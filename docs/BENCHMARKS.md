@@ -130,6 +130,16 @@ same excerpt ≈0.09 s. Comfortably realtime for playback, ~7× slower
 than FLAC; arithmetic-coded segments and the NLMS cascade are the
 likely costs. Named-hardware phone/Windows measurements still owed.
 
+## Real-music update 2026-12-14 evening
+
+After cross-channel FIR, bitplane method 3, NLMS order/mu portfolio,
+second NLMS stage, and 65536-sample frames for 24-bit at effort >= 6:
+same 9 excerpts, effort 6, total **23,542,331 bytes, -1.93% vs
+FLAC-8 (24,005,370) and -0.68% vs WavPack-5 (23,703,976)** — first
+time ahead of WavPack on this corpus. Borodin, previously +0.95%
+worse than FLAC-8, is now 2,528,639. Corpus remains classical-heavy
+and excerpt-based; no general claim.
+
 ## 16-bit genre expansion (2026-12-14)
 
 Seven licence-verified tracks added (metal, rock/pop, hip-hop beats,
