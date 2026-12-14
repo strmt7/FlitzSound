@@ -56,10 +56,11 @@ def run(cmd):
     return elapsed
 
 
-def decode_pcm_sha256(ffmpeg_decode_cmd, tmp: Path):
+def decode_pcm_sha256(ffmpeg_decode_cmd, tmp: Path, bits: int):
     """Decode to raw PCM via ffmpeg and hash it. Caller supplies input args."""
     raw = tmp / "decoded.raw"
-    run(ffmpeg_decode_cmd + ["-f", "s16le", "-y", str(raw)])
+    fmt = {8: "s8", 16: "s16le", 24: "s24le", 32: "s32le"}[bits]
+    run(ffmpeg_decode_cmd + ["-f", fmt, "-y", str(raw)])
     return hashlib.sha256(raw.read_bytes()).hexdigest()
 
 
@@ -104,9 +105,9 @@ def main():
                         encoded = tmp / "out.bin"
                         elapsed = run(["ffmpeg", "-v", "error", "-y", "-i", str(wav),
                                        *spec, "-f", "matroska", str(encoded)])
-                        # 16-bit corpora only for the ffmpeg verification path.
                         sha = decode_pcm_sha256(
-                            ["ffmpeg", "-v", "error", "-i", str(encoded)], tmp)
+                            ["ffmpeg", "-v", "error", "-i", str(encoded)], tmp,
+                            info["bits"])
                         verified = sha == info["pcm_sha256"]
                     row["codecs"][name] = {
                         "bytes": encoded.stat().st_size,

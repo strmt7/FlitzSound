@@ -79,6 +79,29 @@ drives the total; on the least synthetic slices the margin is ~1%.
 A frozen real-music corpus (tier 1/2 above) is required before any
 ratio claim.
 
+### 2026-12-14 real-music excerpts, before/after wasted-bits fix
+
+Tier-2 candidate corpus `docs/corpus/real-v1-manifest.json`: 9 real
+tracks (Musopen public-domain orchestral/chamber/piano, CC0 hi-res
+piano, CC-BY electronic/ambient), licence verified per item. Measured
+on 20 s excerpts from 0:30 at native rate/depth (mostly 48 kHz/24-bit;
+54,432,000 PCM bytes), effort 6, complete file bytes, FlitzSound
+verified bit-exact on every file. Reference-codec verification in this
+run was broken for 24-bit (benchmark tool decoded to s16le; fixed
+afterwards), so reference sizes are reported but their verified flag
+from this run is not evidence.
+
+First run: FlitzSound total **+8.78% vs FLAC-8** — worse. Per file:
+Beethoven +0.38%, Grieg −0.21%, Mendelssohn +6.19%, Haydn quartet
++6.46%, Borodin quartet +9.16%, Schubert **+144.93%**, Bach hi-res
+−0.12%, Cohen +1.37%, Rosevere (16-bit) −8.70%. Diagnosis: the
+Schubert track is 16-bit content padded to 24-bit and FlitzSound had
+no wasted-bits handling; chamber strings are the next weakness.
+Fix landed same day: per-stream wasted-bits count in the frame
+(docs/FORMAT.md). Schubert excerpt after fix: 1,022,725 bytes vs
+FLAC-8 1,089,979 (**−6.17%**), verified. Full-corpus rerun pending;
+until then no real-music ratio claim either way.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).

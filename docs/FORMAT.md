@@ -89,9 +89,14 @@ damaged frame never poisons its neighbours.
   - 3: right/side — `right = R`, `side = L-R`
   - 4: generalized — signed Exp-Golomb coefficient `k` (Q10, -2048..2048)
     follows; `side = L - floor(k*R/1024)`, `mid = R + floor(side/2)`
-- Then one segment tree per stream (2 for stereo modes, `channels` for
-  mode 0). Stream bit widths: mode 0 `bps`; mode 1 `bps+1, bps+1`;
-  modes 2/3 `bps, bps+1`; mode 4 `bps+1, bps+2`.
+- Then, per stream (2 for stereo modes, `channels` for mode 0):
+  `u5` wasted-bits count `w` (`w` < stream bit width; decoders must
+  refuse `w` >= stream bit width), followed by one segment tree coding
+  the stream values arithmetic-shifted right by `w`. The encoder sets
+  `w` to the common trailing-zero-bit count of the stream (e.g. 8 for
+  16-bit content padded to 24-bit); decoding shifts left by `w`.
+  Stream bit widths before wasted-bits removal: mode 0 `bps`; mode 1
+  `bps+1, bps+1`; modes 2/3 `bps, bps+1`; mode 4 `bps+1, bps+2`.
 
 Segment tree node: `u1` split flag. If 1, two child nodes follow covering
 the first `len/2` and remaining samples. If 0, a leaf:

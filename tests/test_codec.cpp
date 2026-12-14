@@ -195,6 +195,18 @@ void test_round_trips() {
         for (size_t i = 0; i < audio.frames(); ++i) audio.planar[1][i] = audio.planar[0][i];
         round_trip(audio, 6);
     }
+    // Wasted bits: 16-bit content padded to 24-bit must round-trip and
+    // compress like 16-bit, not like full 24-bit noise.
+    {
+        AudioBuffer audio = sine_stereo(44100, 24);
+        for (auto& channel : audio.planar)
+            for (auto& sample : channel) sample = (sample >> 8) << 8;
+        flitzsound::EncodeOptions options;
+        options.effort = 6;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(encoded.size() < audio.frames() * 2); // < 8 bits/sample/channel.
+    }
     // Multichannel.
     {
         AudioBuffer audio = make_audio(48000, 6, 24, 48000);

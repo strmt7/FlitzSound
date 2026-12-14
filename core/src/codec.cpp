@@ -1224,8 +1224,22 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
         if (frame.mode == 4) w.write_se(frame.generalized_k);
         for (size_t s = 0; s < frame.streams.size(); ++s) {
-            BitWriter segment =
-                encode_segment(frame.streams[s], 0, len, frame.stream_bits[s], params, 0);
+            // Wasted bits: common trailing zero bits of the whole stream
+            // (e.g. 16-bit content padded to 24-bit) are stored once as a
+            // count and shifted out before prediction. Exact by
+            // construction; FLAC does the same per subframe.
+            uint64_t or_all = 0;
+            for (int64_t v : frame.streams[s]) or_all |= static_cast<uint64_t>(v);
+            int wasted = 0;
+            while (wasted < frame.stream_bits[s] - 1 && ((or_all >> wasted) & 1u) == 0)
+                ++wasted;
+            if (or_all == 0) wasted = frame.stream_bits[s] - 1;
+            w.write_bits(static_cast<uint64_t>(wasted), 5);
+            std::vector<int64_t> shifted = frame.streams[s];
+            if (wasted > 0)
+                for (int64_t& v : shifted) v >>= wasted;
+            BitWriter segment = encode_segment(shifted, 0, len,
+                                               frame.stream_bits[s] - wasted, params, 0);
             append_writer(w, segment);
         }
         std::vector<uint8_t> payload = w.finish();
@@ -1258,8 +1272,14 @@ void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_
         frame.stream_bits = {audio.bits_per_sample, audio.bits_per_sample + 1};
     }
     frame.streams.assign(stream_count, std::vector<int64_t>(len, 0));
-    for (size_t s = 0; s < stream_count; ++s)
-        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s], 0);
+    for (size_t s = 0; s < stream_count; ++s) {
+        const int wasted = static_cast<int>(reader.read_bits(5));
+        if (wasted >= frame.stream_bits[s])
+            throw std::runtime_error("flsound: wasted-bits count out of range");
+        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0);
+        if (wasted > 0)
+            for (int64_t& v : frame.streams[s]) v <<= wasted;
+    }
     recorrelate(frame, audio.planar, offset, len, audio.bits_per_sample);
 }
 
