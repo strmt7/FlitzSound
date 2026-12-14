@@ -89,3 +89,12 @@ except where a profile flag in the file declares otherwise.
 - No copied code from closed codecs (TAK, OptimFROG are targets, not
   sources); patent-sensitive standardized tools (MPEG-4 ALS, integer
   MDCT) require legal review before any adoption.
+
+## Measured negatives (do not retry without new evidence)
+
+- Coefficient coordinate-descent refinement after OLS quantization:
+  +0.019% on Haydn excerpt frames (2026-12-14). Negligible.
+- Interchannel delay search (-64..64): best delay is 0 on Haydn,
+  Cohen and Rosevere excerpts (2026-12-14). Cross-channel FIR taps
+  already cover the useful lag range.
+- Library-level shared models: see docs/LIBRARY_MODEL.md verdict.
