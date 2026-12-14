@@ -150,4 +150,40 @@ fs_status fs_encode(uint32_t sample_rate, uint8_t channels, uint8_t bits_per_sam
 
 void fs_free(void* ptr) { std::free(ptr); }
 
+fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
+                       size_t* out_count) {
+    if (!data || !out_tags || !out_count)
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_tags = nullptr;
+    *out_count = 0;
+    return guard([&]() -> fs_status {
+        const flitzsound::StreamInfo info =
+            flitzsound::probe(std::vector<uint8_t>(data, data + size));
+        if (info.tags.empty()) return FS_OK;
+        char** tags = static_cast<char**>(
+            std::malloc(info.tags.size() * sizeof(char*)));
+        if (!tags) return fail(FS_ERR_INTERNAL, "out of memory");
+        size_t done = 0;
+        for (const auto& [name, value] : info.tags) {
+            const std::string tag = name + "=" + value;
+            tags[done] = static_cast<char*>(std::malloc(tag.size() + 1));
+            if (!tags[done]) {
+                fs_free_tags(tags, done);
+                return fail(FS_ERR_INTERNAL, "out of memory");
+            }
+            std::memcpy(tags[done], tag.c_str(), tag.size() + 1);
+            ++done;
+        }
+        *out_tags = tags;
+        *out_count = done;
+        return FS_OK;
+    });
+}
+
+void fs_free_tags(char** tags, size_t count) {
+    if (!tags) return;
+    for (size_t i = 0; i < count; ++i) std::free(tags[i]);
+    std::free(tags);
+}
+
 } // extern "C"

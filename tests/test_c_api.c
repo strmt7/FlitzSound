@@ -41,6 +41,16 @@ int main(void) {
     fs_free_audio(&audio);
     CHECK(audio.planar == NULL);
 
+    char** read_tags = NULL;
+    size_t tag_count = 0;
+    CHECK(fs_read_tags(data, size, &read_tags, &tag_count) == FS_OK);
+    CHECK(tag_count >= 1 && read_tags != NULL);
+    int found_title = 0;
+    for (size_t i = 0; i < tag_count; ++i)
+        if (strcmp(read_tags[i], "TITLE=C API test") == 0) found_title = 1;
+    CHECK(found_title);
+    fs_free_tags(read_tags, tag_count);
+
     /* Corruption must fail closed. */
     data[size - 1] ^= 0xFF;
     CHECK(fs_decode(data, size, &audio) != FS_OK);

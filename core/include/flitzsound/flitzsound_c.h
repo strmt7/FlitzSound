@@ -80,6 +80,13 @@ fs_status fs_encode(uint32_t sample_rate, uint8_t channels, uint8_t bits_per_sam
                     uint8_t** out_data, size_t* out_size);
 void fs_free(void* ptr);
 
+/* Reads tags as "NAME=value" UTF-8 strings. On success *out_tags is an
+ * array of *out_count malloc-owned strings; free with fs_free_tags.
+ * Zero tags yields *out_tags = NULL, *out_count = 0. */
+fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
+                       size_t* out_count);
+void fs_free_tags(char** tags, size_t count);
+
 #ifdef __cplusplus
 }
 #endif
