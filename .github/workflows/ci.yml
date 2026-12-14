@@ -59,3 +59,28 @@ jobs:
             -DFLITZSOUND_BUILD_CLI=OFF \
             -DFLITZSOUND_BUILD_TESTS=OFF
           cmake --build build-android -j
+
+  app-windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build WinUI app (x64)
+        run: dotnet build apps/windows/FlitzSound.App/FlitzSound.App.csproj -c Release -p:Platform=x64
+
+  app-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Assemble debug APK
+        working-directory: apps/android
+        run: gradle assembleDebug --stacktrace
