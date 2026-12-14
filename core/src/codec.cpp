@@ -1862,6 +1862,13 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         frame_samples = 4096;
         while (frame_samples < 65536 && frame_samples * 4 < audio.sample_rate)
             frame_samples *= 2;
+        // Measured 2026-12-14: 65536-sample frames gain ~1% on 24-bit
+        // material (Haydn -0.94% at 32768, -1.15% at 65536; Cohen
+        // -1.24% at 65536) but lose on 16-bit (Rosevere +0.54% at
+        // 32768). Larger frames amortize adaptation warm-up where
+        // residuals are deep; seek granularity coarsens to ~1.4 s at
+        // 48 kHz, declared in the header.
+        if (effort >= 6 && audio.bits_per_sample >= 24) frame_samples = 65536;
     }
     if (frame_samples > kMaxFrameSamples) throw std::invalid_argument("frame_samples too large");
 
