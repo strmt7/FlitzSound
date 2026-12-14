@@ -1967,8 +1967,10 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     audio.bits_per_sample = parsed.info.bits_per_sample;
     audio.channel_mask = parsed.info.channel_mask;
     const bool unknown_total = parsed.info.total_samples == 0;
-    audio.planar.assign(audio.channels,
-                        std::vector<int32_t>(static_cast<size_t>(parsed.info.total_samples), 0));
+    // Grow per decoded frame: header total_samples is untrusted input
+    // and must never size an allocation (fuzz smoke ASan failure
+    // 2026-12-14: mutated total requested a 4 TB allocation).
+    audio.planar.assign(audio.channels, {});
 
     size_t pos = parsed.frames_offset;
     uint64_t sample_pos = 0;
@@ -1983,9 +1985,8 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
             throw std::runtime_error("flsound: invalid frame length");
         if (!unknown_total && sample_pos + frame_len > parsed.info.total_samples)
             throw std::runtime_error("flsound: frame overruns total samples");
-        if (unknown_total)
-            for (auto& channel : audio.planar)
-                channel.resize(static_cast<size_t>(sample_pos + frame_len), 0);
+        for (auto& channel : audio.planar)
+            channel.resize(static_cast<size_t>(sample_pos + frame_len), 0);
         if (pos + payload_len > file_bytes.size())
             throw std::runtime_error("flsound: truncated frame payload");
         const std::vector<uint8_t> payload(file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
