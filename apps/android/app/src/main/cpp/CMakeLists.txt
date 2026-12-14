@@ -1,4 +1,6 @@
-cmake_minimum_required(VERSION 3.24)
+# 3.22: the CMake bundled with the Android SDK on CI runners; this file
+# uses no newer features (the root CMakeLists keeps its 3.24 floor).
+cmake_minimum_required(VERSION 3.22)
 project(flitzsound_android CXX)
 
 set(CMAKE_CXX_STANDARD 20)
