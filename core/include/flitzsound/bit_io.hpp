@@ -24,7 +24,8 @@ class BitWriter {
         while (remaining > 0) {
             const int space = 64 - buffered_bits_;
             const int take = remaining < space ? remaining : space;
-            const uint64_t chunk = (bits >> (remaining - take)) & ((1ull << take) - 1ull);
+            const uint64_t chunk_mask = take == 64 ? ~0ull : ((1ull << take) - 1ull);
+            const uint64_t chunk = (bits >> (remaining - take)) & chunk_mask;
             accumulator_ = (accumulator_ << take) | chunk;
             buffered_bits_ += take;
             remaining -= take;

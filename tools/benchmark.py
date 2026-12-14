@@ -127,8 +127,9 @@ def main():
                      if "bytes" in r["codecs"].get("flac-8", {}))
     for name in names:
         entries = [r["codecs"][name] for r in results if "bytes" in r["codecs"].get(name, {})]
-        if not entries:
-            print(f"{name:<16} FAILED")
+        if len(entries) != len(results):
+            print(f"{name:<16} FAILED on {len(results) - len(entries)}/{len(results)} files "
+                  f"(see receipt for errors)")
             continue
         total = sum(e["bytes"] for e in entries)
         verified = all(e["verified_lossless"] for e in entries)

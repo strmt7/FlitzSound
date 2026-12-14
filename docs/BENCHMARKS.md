@@ -47,12 +47,37 @@ measured, no pooling of unlike results.
 
 ## Results
 
-_To be filled by the first frozen-corpus run. Until then, the only honest
-statement is: codec under development, no ratio claim._
+_No frozen-corpus claim yet. The run below is a synthetic smoke corpus
+only — it proves the measurement pipeline and gives a first signal, and
+must not be quoted as a general music result._
 
-| Date | Corpus | FlitzSound | FLAC-8 | Relative | Decode speed | Receipt |
-| --- | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | — | — |
+### 2026-12-14 synthetic smoke corpus (not a claim)
+
+5 synthetic stereo 44.1 kHz/16-bit files, 10 s each (piano-like chords,
+electronic loop, detuned strings, speech-like formants, distorted
+guitar-like; generated locally, 8,820,000 PCM bytes). Complete file
+bytes, every output verified bit-exact against source PCM SHA-256.
+Reference codecs via FFmpeg 8.1.2. Encoder on a throttled VM
+(~1.5 shared CPUs): FlitzSound effort 6 took 13–25 s per 10 s file,
+effort 9 roughly double; FLAC-8 under 0.7 s. Encoder speed is a known
+open problem (docs/ROADMAP.md M0/M1); decode speed not yet measured.
+
+| Codec | Total bytes | % PCM | vs FLAC-8 |
+| --- | ---: | ---: | ---: |
+| FlitzSound effort 9 | 4,624,811 | 52.44% | −4.36% |
+| FlitzSound effort 6 | 4,638,292 | 52.59% | −4.08% |
+| WavPack (FFmpeg, level 5) | 4,771,674 | 54.10% | −1.32% |
+| FLAC-8 | 4,835,616 | 54.83% | — |
+| FLAC-5 | 4,848,693 | 54.97% | +0.27% |
+| TTA | 4,889,277 | 55.43% | +1.11% |
+| ALAC | 4,927,372 | 55.87% | +1.90% |
+
+Per-file FlitzSound effort 9 vs FLAC-8: distorted −1.21%, electronic
+−31.74%, piano −0.82%, speech-like −1.43%, strings −4.02%; median
+−1.43%. The electronic slice (highly periodic synthetic material)
+drives the total; on the least synthetic slices the margin is ~1%.
+A frozen real-music corpus (tier 1/2 above) is required before any
+ratio claim.
 
 ## References
 

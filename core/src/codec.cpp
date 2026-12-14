@@ -33,7 +33,6 @@ constexpr uint16_t kFormatMajor = 0; // Pre-1.0: format may still change.
 constexpr uint16_t kFormatMinor = 1;
 constexpr uint32_t kMaxChannels = 8;
 constexpr uint32_t kMaxFrameSamples = 1u << 20;
-constexpr uint32_t kMinSegment = 512;
 constexpr int kMaxLpcOrder = 32;
 constexpr int kMaxPitchLag = 4096;
 
@@ -1442,7 +1441,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         };
         if (threads > 1 && frame_count > 1) {
             std::vector<std::thread> pool;
-            for (unsigned t = 0; t < std::min<unsigned>(threads, frame_count); ++t)
+            for (unsigned t = 0; t < std::min<unsigned>(threads, static_cast<unsigned>(frame_count)); ++t)
                 pool.emplace_back(worker);
             for (auto& thread : pool) thread.join();
         } else {

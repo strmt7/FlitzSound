@@ -109,6 +109,20 @@ void test_bit_io() {
     CHECK(r.read_se() == -999);
     CHECK(r.read_se() == 999);
     CHECK(r.bit_position() == bits);
+
+    // Regression: 64-bit writes and chunk appends at arbitrary offsets
+    // (a 1ull << 64 shift here once corrupted long files).
+    flitzsound::BitWriter w2;
+    w2.write_bits(0b101, 3);
+    w2.write_bits(0xDEADBEEFCAFEBABEull, 64);
+    w2.write_bits(0x123456789ABCDEF0ull, 64);
+    w2.write_bit(1);
+    const std::vector<uint8_t> bytes2 = w2.finish();
+    flitzsound::BitReader r2(bytes2.data(), bytes2.size());
+    CHECK(r2.read_bits(3) == 0b101);
+    CHECK(r2.read_bits(64) == 0xDEADBEEFCAFEBABEull);
+    CHECK(r2.read_bits(64) == 0x123456789ABCDEF0ull);
+    CHECK(r2.read_bit() == 1);
 }
 
 void test_range_coder() {
