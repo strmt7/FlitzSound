@@ -59,3 +59,12 @@ Integer-only deterministic decode; no float in normative path.
 Exact-size admission per frame/segment: neural path only where
 complete coded size wins. Model bytes always charged. Held-out by
 artist/album, never by excerpt. Legally clean training data only.
+
+## Round 2 first probe (2026-12-14)
+
+Bitplane MLP (hidden 32, 1,377 params, 8 causal features) trained on
+rock/pop + pop/electronic OLS-16 proxy residuals, held-out metal:
+11.73 bits/residual vs 12.74 for static plane/significance tables.
+The table baseline is weak (no online adaptation), so this is a
+screening signal only — the bar is the real codec's arithmetic
+coder on real residuals, per round 0/1 gates.

@@ -36,10 +36,10 @@ def load_residuals(path):
     residuals = []
     order = 16
     for s in streams:
-        a = np.stack([s[order - 1 - i:len(s) - 1 - i] for i in range(order)], axis=1)
+        a = np.stack([s[order - 1 - i:len(s) - 1 - i] for i in range(order)], axis=1).astype(np.float32)
         y = s[order:]
         coef, *_ = np.linalg.lstsq(a, y, rcond=None)
-        residuals.append(np.round(y - a @ coef).astype(np.int64))
+        residuals.append(np.round(y - a @ coef).astype(np.int64)[:200000])
     return residuals
 
 
@@ -68,7 +68,7 @@ def features(residuals_list, max_plane=17):
                 np.concatenate([[0, 0], logmag[:-2]]) / 16,
                 scale / 16,
                 np.sign(np.concatenate([[0], r[:-1]])).astype(np.float32),
-            ], axis=1)
+            ], axis=1).astype(np.float32)
             feats.append(f)
             targets.append(bit)
     return np.concatenate(feats), np.concatenate(targets)
