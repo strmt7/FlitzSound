@@ -1,0 +1,139 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "flitzsound/flitzsound_c.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <new>
+#include <stdexcept>
+#include <string>
+
+#include "flitzsound/codec.hpp"
+
+namespace {
+thread_local std::string g_last_error;
+
+fs_status fail(fs_status status, const char* message) {
+    g_last_error = message ? message : "unknown error";
+    return status;
+}
+
+template <typename Fn>
+fs_status guard(Fn&& fn) {
+    try {
+        g_last_error.clear();
+        return fn();
+    } catch (const std::invalid_argument& e) {
+        return fail(FS_ERR_INVALID_ARGUMENT, e.what());
+    } catch (const std::bad_alloc&) {
+        return fail(FS_ERR_INTERNAL, "out of memory");
+    } catch (const std::exception& e) {
+        return fail(FS_ERR_CORRUPT, e.what());
+    } catch (...) {
+        return fail(FS_ERR_INTERNAL, "unknown internal error");
+    }
+}
+} // namespace
+
+extern "C" {
+
+uint32_t fs_abi_version(void) { return FS_ABI_VERSION; }
+
+const char* fs_version_string(void) { return "FlitzSound 0.1.0 (format 0.1)"; }
+
+const char* fs_last_error(void) {
+    return g_last_error.empty() ? "" : g_last_error.c_str();
+}
+
+fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info) {
+    if (!data || !out_info) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        const flitzsound::StreamInfo info =
+            flitzsound::probe(std::vector<uint8_t>(data, data + size));
+        out_info->format_major = info.format_major;
+        out_info->format_minor = info.format_minor;
+        out_info->sample_rate = info.sample_rate;
+        out_info->channels = info.channels;
+        out_info->bits_per_sample = info.bits_per_sample;
+        out_info->channel_mask = info.channel_mask;
+        out_info->total_samples = info.total_samples;
+        out_info->frame_samples = info.frame_samples;
+        return FS_OK;
+    });
+}
+
+fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio) {
+    if (!data || !out_audio) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    std::memset(out_audio, 0, sizeof(*out_audio));
+    return guard([&]() -> fs_status {
+        const flitzsound::AudioBuffer audio =
+            flitzsound::decode(std::vector<uint8_t>(data, data + size));
+        const uint64_t frames = audio.frames();
+        const size_t count = static_cast<size_t>(frames) * audio.channels;
+        int32_t* planar = nullptr;
+        if (count > 0) {
+            planar = static_cast<int32_t*>(std::malloc(count * sizeof(int32_t)));
+            if (!planar) return fail(FS_ERR_INTERNAL, "out of memory");
+            for (uint8_t ch = 0; ch < audio.channels; ++ch)
+                std::memcpy(planar + static_cast<size_t>(ch) * frames,
+                            audio.planar[ch].data(),
+                            static_cast<size_t>(frames) * sizeof(int32_t));
+        }
+        out_audio->sample_rate = audio.sample_rate;
+        out_audio->channels = audio.channels;
+        out_audio->bits_per_sample = audio.bits_per_sample;
+        out_audio->channel_mask = audio.channel_mask;
+        out_audio->total_samples = frames;
+        out_audio->planar = planar;
+        return FS_OK;
+    });
+}
+
+void fs_free_audio(fs_audio* audio) {
+    if (!audio) return;
+    std::free(audio->planar);
+    std::memset(audio, 0, sizeof(*audio));
+}
+
+fs_status fs_encode(uint32_t sample_rate, uint8_t channels, uint8_t bits_per_sample,
+                    uint32_t channel_mask, const int32_t* planar, uint64_t total_samples,
+                    int effort, const char* const* tags, size_t tag_count,
+                    uint8_t** out_data, size_t* out_size) {
+    if (!out_data || !out_size || (total_samples > 0 && !planar) ||
+        (tag_count > 0 && !tags))
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_data = nullptr;
+    *out_size = 0;
+    return guard([&]() -> fs_status {
+        flitzsound::AudioBuffer audio;
+        audio.sample_rate = sample_rate;
+        audio.channels = channels;
+        audio.bits_per_sample = bits_per_sample;
+        audio.channel_mask = channel_mask;
+        audio.planar.assign(channels, {});
+        for (uint8_t ch = 0; ch < channels; ++ch)
+            audio.planar[ch].assign(planar + static_cast<size_t>(ch) * total_samples,
+                                    planar + static_cast<size_t>(ch + 1) * total_samples);
+        flitzsound::EncodeOptions options;
+        options.effort = effort;
+        for (size_t i = 0; i < tag_count; ++i) {
+            const std::string tag = tags[i] ? tags[i] : "";
+            const size_t eq = tag.find('=');
+            if (eq == std::string::npos)
+                return fail(FS_ERR_INVALID_ARGUMENT, "tag must be NAME=value");
+            options.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
+        }
+        const std::vector<uint8_t> bytes = flitzsound::encode(audio, options);
+        uint8_t* out = static_cast<uint8_t*>(std::malloc(bytes.size()));
+        if (!out) return fail(FS_ERR_INTERNAL, "out of memory");
+        std::memcpy(out, bytes.data(), bytes.size());
+        *out_data = out;
+        *out_size = bytes.size();
+        return FS_OK;
+    });
+}
+
+void fs_free(void* ptr) { std::free(ptr); }
+
+} // extern "C"

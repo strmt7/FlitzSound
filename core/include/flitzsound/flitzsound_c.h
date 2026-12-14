@@ -1,0 +1,81 @@
+/* FlitzSound - lossless sound compression and media player.
+ * Copyright (C) 2026 Stratos (strmt7)
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Stable C ABI over the C++ core, for the Windows (P/Invoke) and Android
+ * (JNI) shells. Rules: opaque ownership via fs_free, error codes instead
+ * of exceptions, no STL types across the boundary. Versioned: check
+ * fs_abi_version() against FS_ABI_VERSION at startup.
+ */
+#ifndef FLITZSOUND_C_H
+#define FLITZSOUND_C_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define FS_ABI_VERSION 1u
+
+typedef enum fs_status {
+    FS_OK = 0,
+    FS_ERR_INVALID_ARGUMENT = 1,
+    FS_ERR_CORRUPT = 2,
+    FS_ERR_UNSUPPORTED = 3,
+    FS_ERR_INTERNAL = 4
+} fs_status;
+
+typedef struct fs_stream_info {
+    uint16_t format_major;
+    uint16_t format_minor;
+    uint32_t sample_rate;
+    uint8_t channels;
+    uint8_t bits_per_sample;
+    uint32_t channel_mask;
+    uint64_t total_samples; /* Per channel; 0 = unknown. */
+    uint32_t frame_samples;
+} fs_stream_info;
+
+/* Decoded audio: planar int32 samples, channel-major
+ * (planar[ch * total_samples + n]). Free with fs_free_audio. */
+typedef struct fs_audio {
+    uint32_t sample_rate;
+    uint8_t channels;
+    uint8_t bits_per_sample;
+    uint32_t channel_mask;
+    uint64_t total_samples;
+    int32_t* planar;
+} fs_audio;
+
+uint32_t fs_abi_version(void);
+const char* fs_version_string(void);
+
+/* Last error message for the calling thread; valid until the next
+ * FlitzSound call on that thread. Never NULL. */
+const char* fs_last_error(void);
+
+fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info);
+
+/* Decodes a complete .flsound file, verifying frame CRCs and the PCM
+ * SHA-256. Fails closed on corruption. */
+fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio);
+void fs_free_audio(fs_audio* audio);
+
+/* Encodes planar int32 PCM (channel-major, as in fs_audio) into a
+ * complete .flsound file. effort 0..9. The result is verified by
+ * readback inside the core before it is returned. Free *out_data with
+ * fs_free. Tags are "NAME=value" UTF-8 strings, may be NULL when
+ * tag_count is 0. */
+fs_status fs_encode(uint32_t sample_rate, uint8_t channels, uint8_t bits_per_sample,
+                    uint32_t channel_mask, const int32_t* planar, uint64_t total_samples,
+                    int effort, const char* const* tags, size_t tag_count,
+                    uint8_t** out_data, size_t* out_size);
+void fs_free(void* ptr);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FLITZSOUND_C_H */

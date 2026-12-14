@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(FlitzSound VERSION 0.1.0 LANGUAGES CXX)
+project(FlitzSound VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ option(FLITZSOUND_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 add_library(flitzsound_core
     core/src/codec.cpp
     core/src/wav.cpp
+    core/src/flitzsound_c.cpp
 )
 target_include_directories(flitzsound_core PUBLIC core/include)
 
@@ -45,4 +46,7 @@ if(FLITZSOUND_BUILD_TESTS)
     add_executable(flitzsound_tests tests/test_codec.cpp)
     target_link_libraries(flitzsound_tests PRIVATE flitzsound_core)
     add_test(NAME flitzsound_tests COMMAND flitzsound_tests)
+    add_executable(flitzsound_c_tests tests/test_c_api.c)
+    target_link_libraries(flitzsound_c_tests PRIVATE flitzsound_core)
+    add_test(NAME flitzsound_c_tests COMMAND flitzsound_c_tests)
 endif()

@@ -98,25 +98,39 @@ int best_rice_k(const std::vector<int64_t>& residuals) {
     mean /= static_cast<double>(residuals.size());
     int k = mean > 0.5 ? static_cast<int>(std::floor(std::log2(mean))) : 0;
     k = std::max(0, std::min(30, k));
-    // Check neighbours; the mean-based estimate can be off by one.
-    size_t best_bits = rice_bits_estimate(residuals, k);
-    for (int cand : {k - 1, k + 1}) {
-        if (cand < 0 || cand > 30) continue;
-        const size_t bits = rice_bits_estimate(residuals, cand);
-        if (bits < best_bits) {
-            best_bits = bits;
-            k = cand;
+    // Check neighbours in one pass; the mean-based estimate can be off by one.
+    size_t bits[3] = {0, 0, 0};
+    for (int64_t r : residuals) {
+        const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
+                                       : static_cast<uint64_t>(-r) * 2 - 1;
+        for (int i = 0; i < 3; ++i) {
+            const int cand = k - 1 + i;
+            if (cand >= 0 && cand <= 30)
+                bits[i] += static_cast<size_t>(mapped >> cand) + 1 + static_cast<size_t>(cand);
         }
     }
-    return k;
+    int best = k;
+    size_t best_bits = bits[1];
+    for (int i = 0; i < 3; ++i) {
+        const int cand = k - 1 + i;
+        if (cand >= 0 && cand <= 30 && bits[i] < best_bits) {
+            best_bits = bits[i];
+            best = cand;
+        }
+    }
+    return best;
 }
 
 void write_rice(BitWriter& w, const std::vector<int64_t>& residuals, int k) {
     for (int64_t r : residuals) {
         const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
                                        : static_cast<uint64_t>(-r) * 2 - 1;
-        const uint64_t quotient = mapped >> k;
-        for (uint64_t i = 0; i < quotient; ++i) w.write_bit(0);
+        uint64_t quotient = mapped >> k;
+        while (quotient > 0) {
+            const int chunk = static_cast<int>(std::min<uint64_t>(quotient, 64));
+            w.write_bits(0, chunk);
+            quotient -= static_cast<uint64_t>(chunk);
+        }
         w.write_bit(1);
         if (k > 0) w.write_bits(mapped & ((1ull << k) - 1), k);
     }
@@ -883,6 +897,10 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
     const size_t exact_count = std::min<size_t>(ranked.size(),
                                                 static_cast<size_t>(params.exact_candidates));
     for (size_t i = 0; i < exact_count; ++i) {
+        // The estimate is exact Rice size; arithmetic coding rarely beats
+        // it by more than a few percent, so a candidate estimated >8%
+        // worse than the incumbent cannot win. Skip its exact encode.
+        if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
         BitWriter w;
         w.write_bit(0); // Not split.
         write_leaf(w, stream, offset, len, stream_bits, specs[ranked[i].second],
