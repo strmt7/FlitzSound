@@ -1221,7 +1221,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
             if (specs[index].kind < 2) continue;
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
-                  std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{256, 512}}) {
+                  std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{128, 2048}, std::pair{256, 512}, std::pair{256, 1024}}) {
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = order;
