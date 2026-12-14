@@ -140,3 +140,31 @@ statistics exist even across different artists/ensembles, which
 justifies the proper prototype: a cross-track-trained residual
 context model measured against per-track adaptation on the real
 codec's residuals, held-out, model bytes charged.
+
+## Prototype 1: shared context tables (2026-12-14, negative result)
+
+OLS-16 mid/side residuals for the 9 excerpts, context model
+(stream × local-scale bucket × zero/sign/length/suffix contexts,
+6,144 contexts ≈ 6 KB at 1 byte/context), cross-entropy measured
+leave-one-out:
+
+- Per-track adaptive from uniform: 11.221 bits/residual
+  (partitioned-Rice baseline 11.282).
+- Tables trained on the other 8 excerpts, then adapting:
+  11.226 bits/residual (**+0.05% worse** than self-adaptive).
+- Same-orchestra split (tracks 01–03, Czech National Symphony):
+  +0.01% — still no gain.
+- Fixed trained tables without adaptation are much worse
+  (12.157), dominated by the 16-bit excerpt whose residual scale
+  the 24-bit-trained tables mispredict.
+
+Conclusion: static shared probability tables do **not** carry the
+library gain — within-track adaptation learns the same statistics
+within seconds. If the library model wins, it must win through
+richer conditioning than scale buckets (longer context, spectral/
+instrument state, album embedding — i.e. the small neural model),
+through cross-track history references for repeated material, or
+on cold-start/short tracks where adaptation has not converged.
+Prototype 2 must test those mechanisms specifically, with a
+same-album corpus; the current corpus has no same-album pair, which
+is itself a corpus gap to fix.
