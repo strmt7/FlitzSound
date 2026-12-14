@@ -1888,7 +1888,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         // 32768). Larger frames amortize adaptation warm-up where
         // residuals are deep; seek granularity coarsens to ~1.4 s at
         // 48 kHz, declared in the header.
-        if (effort >= 6 && audio.bits_per_sample >= 24) frame_samples = 65536;
+        if (effort >= 6 && audio.bits_per_sample >= 24)
+            frame_samples = effort >= 8 ? 131072 : 65536;
     }
     if (frame_samples > kMaxFrameSamples) throw std::invalid_argument("frame_samples too large");
 
