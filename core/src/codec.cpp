@@ -1003,9 +1003,19 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     if (spec.kind == 4) header += 24;
     if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
     if (spec.use_nlms) header += spec.use_nlms2 ? 11 : 6;
-    const std::vector<int64_t> residuals =
-        apply_nlms_encode(compute_residuals(stream, offset, len, spec, reference), spec);
-    if (residuals.empty()) return header;
+    const std::vector<int64_t>& primary =
+        compute_residuals(stream, offset, len, spec, reference);
+    if (primary.empty()) return header;
+    if (spec.use_nlms && primary.size() > 8192) {
+        // Rank NLMS variants on a prefix: full-segment NLMS per variant
+        // dominates encoder time at large orders. Exact encoding of
+        // the top candidates still decides by complete size.
+        const std::vector<int64_t> prefix(primary.begin(), primary.begin() + 8192);
+        const std::vector<int64_t> coded = apply_nlms_encode(prefix, spec);
+        const size_t prefix_bits = rice_bits_estimate(coded, best_rice_k(coded));
+        return header + 6 + prefix_bits * primary.size() / prefix.size();
+    }
+    const std::vector<int64_t> residuals = apply_nlms_encode(primary, spec);
     return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
 }
 
