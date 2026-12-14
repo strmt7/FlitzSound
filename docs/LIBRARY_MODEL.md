@@ -200,3 +200,28 @@ codec, and per-album predictor/coefficient priors. If those also
 show ~zero, library compression should be deprioritized in favour
 of the per-track codec and players, and this document updated to
 say so.
+
+## Prototype 2b: coefficient priors + history references (2026-12-14)
+
+- **Coefficient priors:** encoding Var 4's per-block OLS-16
+  coefficients as deltas from the album median (Var 1–3) saves
+  ~24 bits/block/stream over absolute Exp-Golomb — at 16,384-sample
+  blocks that is ~0.0015 bits/sample, negligible.
+- **History references:** exact 32-sample residual windows from
+  Var 4 found in Var 1–3: 190 of 119,998 windows (0.16%, mostly
+  near-silence). Classical same-album material has essentially no
+  exact repeated residual structure to reference.
+
+## Verdict: deprioritized, with one named exception
+
+Four mechanisms tested held-out — shared tables (0.00%), small
+neural context (worse), coefficient priors (negligible), exact
+history references (0.16% coverage) — none carries a library gain
+against the real codec on this corpus. Library compression is
+therefore **deprioritized** in favour of the per-track codec and
+the players. The one untested exception is loop/sample-based
+material (pop, electronic, hip-hop), where repeated sections are
+literal and history references could pay; revisiting requires a
+legally clean corpus of that material and a held-out measurement,
+not enthusiasm. The design above remains valid if that evidence
+ever appears.

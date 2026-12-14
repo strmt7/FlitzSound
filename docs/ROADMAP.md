@@ -32,7 +32,7 @@ exists, not when its code exists.
 - [ ] Target: beat FLAC-8 on held-out music at fast decode; publish
       receipts either way
 
-## M1.5 — Library-level compression (shared local AI model)
+## M1.5 — Library-level compression (DEPRIORITIZED 2026-12-14: four held-out mechanisms showed ~zero gain vs the real codec; see docs/LIBRARY_MODEL.md verdict. Revisit only with loop/sample-based corpus evidence.)
 
 Design and measurement contract: docs/LIBRARY_MODEL.md. Owner
 direction 2026-12-14: compress the whole library with a small local
