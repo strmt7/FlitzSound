@@ -284,6 +284,40 @@ void test_decode_range() {
     CHECK_THROWS(flitzsound::decode_range(encoded, UINT64_MAX, 1));
 }
 
+void test_stream_decoder() {
+    AudioBuffer audio = sine_stereo(100000, 16);
+    flitzsound::EncodeOptions options;
+    options.effort = 3;
+    options.frame_samples = 16384;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    for (size_t chunk : {size_t{1}, size_t{7}, size_t{4096}, encoded.size()}) {
+        flitzsound::StreamDecoder decoder;
+        std::vector<std::vector<int32_t>> planar(2);
+        for (size_t pos = 0; pos < encoded.size(); pos += chunk) {
+            const size_t take = std::min(chunk, encoded.size() - pos);
+            for (const auto& frame : decoder.feed(encoded.data() + pos, take))
+                for (size_t ch = 0; ch < 2; ++ch)
+                    planar[ch].insert(planar[ch].end(), frame.planar[ch].begin(),
+                                      frame.planar[ch].end());
+        }
+        decoder.finish();
+        CHECK(decoder.header_ready());
+        CHECK(decoder.samples_decoded() == 100000);
+        CHECK(planar == audio.planar);
+    }
+    {
+        flitzsound::StreamDecoder decoder;
+        (void)decoder.feed(encoded.data(), encoded.size() - 10);
+        CHECK_THROWS(decoder.finish());
+    }
+    {
+        std::vector<uint8_t> corrupt = encoded;
+        corrupt[corrupt.size() - 5] ^= 0xFF;
+        flitzsound::StreamDecoder decoder;
+        CHECK_THROWS(decoder.feed(corrupt.data(), corrupt.size()));
+    }
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -304,6 +338,7 @@ int main() {
     test_round_trips();
     test_tags_and_corruption();
     test_decode_range();
+    test_stream_decoder();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

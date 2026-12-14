@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,6 +70,33 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
 
 // Reads only the header/metadata. Throws on malformed input.
 StreamInfo probe(const std::vector<uint8_t>& file_bytes);
+
+// Incremental decoder for streaming playback: feed file bytes in any
+// chunking, receive decoded frames as they complete. Frame CRCs are
+// verified as frames decode; finish() verifies total length and, when
+// present, the whole-file PCM SHA-256. Throws on corruption; after a
+// throw the decoder must not be reused.
+class StreamDecoder {
+  public:
+    StreamDecoder();
+    ~StreamDecoder();
+    StreamDecoder(const StreamDecoder&) = delete;
+    StreamDecoder& operator=(const StreamDecoder&) = delete;
+
+    // Returns frames completed by this chunk (possibly none).
+    std::vector<AudioBuffer> feed(const uint8_t* data, size_t size);
+    // Header info; valid once header_ready() is true.
+    bool header_ready() const;
+    StreamInfo info() const;
+    uint64_t samples_decoded() const;
+    // Call at end of input: verifies nothing is truncated and the PCM
+    // hash matches. Throws otherwise.
+    void finish();
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // Canonical PCM byte layout used for hashing: interleaved, little-endian,
 // signed, exactly bits_per_sample/8 bytes per sample (8-bit samples are

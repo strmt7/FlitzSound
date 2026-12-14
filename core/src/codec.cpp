@@ -1753,6 +1753,83 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
     return out;
 }
 
+struct StreamDecoder::Impl {
+    std::vector<uint8_t> buffer;
+    bool header_done = false;
+    ParsedHeader parsed;
+    uint64_t sample_pos = 0;
+    Sha256 pcm_hash;
+    bool finished = false;
+};
+
+StreamDecoder::StreamDecoder() : impl_(std::make_unique<Impl>()) {}
+StreamDecoder::~StreamDecoder() = default;
+
+bool StreamDecoder::header_ready() const { return impl_->header_done; }
+StreamInfo StreamDecoder::info() const { return impl_->parsed.info; }
+uint64_t StreamDecoder::samples_decoded() const { return impl_->sample_pos; }
+
+std::vector<AudioBuffer> StreamDecoder::feed(const uint8_t* data, size_t size) {
+    if (impl_->finished) throw std::runtime_error("flsound: feed after finish");
+    impl_->buffer.insert(impl_->buffer.end(), data, data + size);
+    std::vector<AudioBuffer> frames;
+    if (!impl_->header_done) {
+        if (impl_->buffer.size() < 24) return frames;
+        const uint32_t header_len = get_u32(impl_->buffer.data() + 20);
+        if (header_len < 24 || header_len > (64u << 20))
+            throw std::runtime_error("flsound: invalid header length");
+        if (impl_->buffer.size() < header_len) return frames;
+        impl_->parsed = parse_header(impl_->buffer);
+        impl_->buffer.erase(impl_->buffer.begin(),
+                            impl_->buffer.begin() +
+                                static_cast<std::ptrdiff_t>(impl_->parsed.frames_offset));
+        impl_->header_done = true;
+    }
+    while (impl_->buffer.size() >= 12) {
+        const uint32_t frame_len = get_u32(impl_->buffer.data());
+        const uint32_t payload_len = get_u32(impl_->buffer.data() + 4);
+        const uint32_t expected_crc = get_u32(impl_->buffer.data() + 8);
+        if (frame_len == 0 || frame_len > kMaxFrameSamples)
+            throw std::runtime_error("flsound: invalid frame length");
+        if (impl_->parsed.info.total_samples > 0 &&
+            impl_->sample_pos + frame_len > impl_->parsed.info.total_samples)
+            throw std::runtime_error("flsound: frame overruns total samples");
+        if (impl_->buffer.size() < 12ull + payload_len) break;
+        const std::vector<uint8_t> payload(impl_->buffer.begin() + 12,
+                                           impl_->buffer.begin() + 12 + payload_len);
+        if (crc32c(payload.data(), payload.size()) != expected_crc)
+            throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
+        AudioBuffer frame;
+        frame.sample_rate = impl_->parsed.info.sample_rate;
+        frame.channels = impl_->parsed.info.channels;
+        frame.bits_per_sample = impl_->parsed.info.bits_per_sample;
+        frame.channel_mask = impl_->parsed.info.channel_mask;
+        frame.planar.assign(frame.channels, std::vector<int32_t>(frame_len, 0));
+        decode_frame(payload, frame, 0, frame_len);
+        const std::vector<uint8_t> pcm = canonical_pcm_bytes(frame);
+        impl_->pcm_hash.update(pcm.data(), pcm.size());
+        impl_->sample_pos += frame_len;
+        impl_->buffer.erase(impl_->buffer.begin(),
+                            impl_->buffer.begin() + 12 + payload_len);
+        frames.push_back(std::move(frame));
+    }
+    return frames;
+}
+
+void StreamDecoder::finish() {
+    if (!impl_->header_done)
+        throw std::runtime_error("flsound: truncated stream (no header)");
+    if (!impl_->buffer.empty())
+        throw std::runtime_error("flsound: truncated stream (partial frame)");
+    if (impl_->parsed.info.total_samples > 0 &&
+        impl_->sample_pos != impl_->parsed.info.total_samples)
+        throw std::runtime_error("flsound: truncated stream (missing frames)");
+    if (impl_->parsed.has_pcm_hash &&
+        impl_->pcm_hash.finish() != impl_->parsed.pcm_sha256)
+        throw std::runtime_error("flsound: PCM hash mismatch (file is corrupted)");
+    impl_->finished = true;
+}
+
 StreamInfo probe(const std::vector<uint8_t>& file_bytes) {
     return parse_header(file_bytes).info;
 }
