@@ -99,8 +99,29 @@ Schubert track is 16-bit content padded to 24-bit and FlitzSound had
 no wasted-bits handling; chamber strings are the next weakness.
 Fix landed same day: per-stream wasted-bits count in the frame
 (docs/FORMAT.md). Schubert excerpt after fix: 1,022,725 bytes vs
-FLAC-8 1,089,979 (**−6.17%**), verified. Full-corpus rerun pending;
-until then no real-music ratio claim either way.
+FLAC-8 1,089,979 (**−6.17%**), verified.
+
+Second run (wasted bits only): total **+1.92% vs FLAC-8**, all codecs
+verified. Chamber strings remained +6–9%. Diagnosis: the LPC
+coefficient L1 cap (≤8 dequantized) rejected every OLS/autocorrelation
+candidate on tonal material, whose optimal coefficients are large and
+cancelling (L1 ≈ 40); offline OLS residual entropy was ~11.4
+bits/sample where the encoder achieved ~12.2. Cap raised to ≤64 /
+quantized sum ≤2^22 (int64 accumulation still bounded), and
+partitioned Rice added as a third residual method.
+
+Third run (wasted bits + L1 cap + partitioned Rice), effort 6:
+FlitzSound total 23,844,362 bytes, **−0.67% vs FLAC-8**
+(24,005,370), WavPack −1.26% still ahead, ALAC +21.05%, TTA +9.99%.
+Per file vs FLAC-8: Beethoven −0.23%, Grieg −0.26%, Mendelssohn
+−0.31%, Haydn −0.17%, Borodin +0.95%, Schubert −6.33%, Bach hi-res
+−0.14%, Cohen +0.37%, Rosevere −9.10%; median −0.23%. The two large
+wins are the padded-16-bit and 16-bit slices; on native 24-bit
+classical the margin is a few tenths of a percent. Excerpts are not
+full tracks and the corpus is classical-heavy, so this is a first
+real-music signal, not a frozen-corpus claim. Encoder speed remains
+the open problem (~30 s per 20 s excerpt at effort 6 on the throttled
+VM).
 
 ## References
 
