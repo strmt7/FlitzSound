@@ -67,6 +67,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Build native core DLL for P/Invoke
+        run: |
+          cmake -S . -B build -A x64 -DFLITZSOUND_BUILD_SHARED=ON -DFLITZSOUND_BUILD_TESTS=OFF
+          cmake --build build --config Release --target flitzsound_core_shared
       - name: Build WinUI app (x64)
         run: dotnet build apps/windows/FlitzSound.App/FlitzSound.App.csproj -c Release -p:Platform=x64
 

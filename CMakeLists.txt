@@ -54,6 +54,15 @@ if(FLITZSOUND_BUILD_TESTS)
     add_test(NAME flitzsound_fuzz_smoke COMMAND flitzsound_fuzz_smoke 2000)
 endif()
 
+option(FLITZSOUND_BUILD_SHARED "Build shared core library for P/Invoke" OFF)
+if(FLITZSOUND_BUILD_SHARED)
+    add_library(flitzsound_core_shared SHARED
+        core/src/codec.cpp core/src/wav.cpp core/src/flitzsound_c.cpp)
+    target_include_directories(flitzsound_core_shared PUBLIC core/include)
+    set_target_properties(flitzsound_core_shared PROPERTIES
+        OUTPUT_NAME flitzsound_core WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
+
 option(FLITZSOUND_BUILD_GPU "Build Vulkan encoder-search backend" OFF)
 if(FLITZSOUND_BUILD_GPU)
     find_package(Vulkan REQUIRED)
