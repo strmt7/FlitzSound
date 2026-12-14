@@ -22,6 +22,12 @@
                     <TextBlock Text="Completely lossless. Beautifully simple."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
+                    <Button x:Name="OpenButton" Content="Open .flsound file"
+                            HorizontalAlignment="Center" MinWidth="160"
+                            Click="OnOpenClicked" />
+                    <TextBlock x:Name="StatusText" Text=""
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" TextWrapping="Wrap" />
                     <Button x:Name="PlayPauseButton" Content="Play"
                             HorizontalAlignment="Center" MinWidth="160"
                             Click="OnPlayPauseClicked" />
