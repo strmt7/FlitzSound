@@ -1161,13 +1161,17 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
         int added = 0;
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
-            if (added >= 4) break;
+            if (added >= 2) break;
             if (specs[index].kind < 2) continue;
-            PredictorSpec variant = specs[index];
-            variant.use_nlms = true;
-            variant.nlms_order = 16;
-            variant.nlms_mu_q14 = 4096;
-            variants.push_back(variant);
+            for (auto [order, mu] :
+                 {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
+                  std::pair{16, 8192}, std::pair{32, 4096}}) {
+                PredictorSpec variant = specs[index];
+                variant.use_nlms = true;
+                variant.nlms_order = order;
+                variant.nlms_mu_q14 = mu;
+                variants.push_back(variant);
+            }
             ++added;
         }
         for (const PredictorSpec& variant : variants) {
