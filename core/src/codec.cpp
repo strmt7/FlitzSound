@@ -609,8 +609,11 @@ struct NlmsCascade {
         }
         const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
         const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+        // One division per sample instead of per tap: factor in Q12.
+        const int64_t factor_q12 =
+            (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
         for (int i = 0; i < order; ++i) {
-            const int64_t delta = (static_cast<int64_t>(mu_q14) * e_scaled * xs[i]) / energy;
+            const int64_t delta = (factor_q12 * xs[i]) / 4096;
             const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
             weights[static_cast<size_t>(i)] =
                 static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
