@@ -938,6 +938,7 @@ struct EffortParams {
     bool try_ols = true;
     bool try_autocorr = true;
     bool try_nlms = false;
+    int nlms_max_order = 32;
     bool try_pitch = false;
     bool allow_arith = true;
     int exact_candidates = 3;
@@ -966,6 +967,7 @@ EffortParams effort_params(int effort) {
         p.lpc_orders = {8, 12, 16, 24, 32};
         p.lpc_shifts = {12, 14};
         p.try_nlms = true;
+        p.nlms_max_order = 256;
         p.try_pitch = true;
         p.exact_candidates = 3;
         p.min_segment = 2048;
@@ -973,6 +975,7 @@ EffortParams effort_params(int effort) {
         p.lpc_orders = {8, 12, 16, 24, 32};
         p.lpc_shifts = {12, 14};
         p.try_nlms = true;
+        p.nlms_max_order = 256;
         p.try_pitch = true;
         p.exact_candidates = 4;
         p.min_segment = 1024;
@@ -1222,6 +1225,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
                   std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{128, 2048}, std::pair{256, 512}, std::pair{256, 1024}}) {
+                if (order > params.nlms_max_order) continue;
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = order;
