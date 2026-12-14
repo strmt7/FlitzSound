@@ -17,6 +17,7 @@
 #include <memory>
 #include <numeric>
 #include <thread>
+#include <tuple>
 #include <stdexcept>
 
 #include "flitzsound/bit_io.hpp"
@@ -489,6 +490,9 @@ struct PredictorSpec {
     bool use_nlms = false;
     int nlms_order = 0;
     int nlms_mu_q14 = 0;
+    bool use_nlms2 = false; // Second cascaded stage (Monkey's/WavPack-style).
+    int nlms2_order = 0;
+    int nlms2_mu_q14 = 0;
     int64_t constant_value = 0;
     // Encoder-side residual cache: estimation, NLMS variants and exact
     // encoding of the same spec share one residual computation. Copies
@@ -650,9 +654,9 @@ const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream
 }
 
 // Applies the optional NLMS cascade: coded = residual - nlms_prediction.
-std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, const PredictorSpec& spec) {
-    if (!spec.use_nlms) return residuals;
-    NlmsCascade cascade(spec.nlms_order, spec.nlms_mu_q14);
+std::vector<int64_t> nlms_stage_encode(const std::vector<int64_t>& residuals,
+                                       int order, int mu) {
+    NlmsCascade cascade(order, mu);
     std::vector<int64_t> coded;
     coded.reserve(residuals.size());
     for (int64_t r : residuals) {
@@ -663,9 +667,18 @@ std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, co
     return coded;
 }
 
-std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const PredictorSpec& spec) {
-    if (!spec.use_nlms) return coded;
-    NlmsCascade cascade(spec.nlms_order, spec.nlms_mu_q14);
+std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, const PredictorSpec& spec) {
+    if (!spec.use_nlms) return residuals;
+    std::vector<int64_t> coded =
+        nlms_stage_encode(residuals, spec.nlms_order, spec.nlms_mu_q14);
+    if (spec.use_nlms2)
+        coded = nlms_stage_encode(coded, spec.nlms2_order, spec.nlms2_mu_q14);
+    return coded;
+}
+
+std::vector<int64_t> nlms_stage_decode(const std::vector<int64_t>& coded, int order,
+                                       int mu) {
+    NlmsCascade cascade(order, mu);
     std::vector<int64_t> residuals;
     residuals.reserve(coded.size());
     for (int64_t error : coded) {
@@ -674,6 +687,14 @@ std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const 
         cascade.update(r, error);
     }
     return residuals;
+}
+
+std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const PredictorSpec& spec) {
+    if (!spec.use_nlms) return coded;
+    std::vector<int64_t> residuals = coded;
+    if (spec.use_nlms2)
+        residuals = nlms_stage_decode(residuals, spec.nlms2_order, spec.nlms2_mu_q14);
+    return nlms_stage_decode(residuals, spec.nlms_order, spec.nlms_mu_q14);
 }
 
 // ---------------------------------------------------------------------------
@@ -877,6 +898,16 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
         while (mu_code < 7 && kNlmsMus[mu_code] != spec.nlms_mu_q14) ++mu_code;
         w.write_bits(static_cast<uint64_t>(order_code), 2);
         w.write_bits(static_cast<uint64_t>(mu_code), 3);
+        w.write_bit(spec.use_nlms2 ? 1 : 0);
+        if (spec.use_nlms2) {
+            int order2_code = 0;
+            while (order2_code < 3 && kNlmsOrders[order2_code] != spec.nlms2_order)
+                ++order2_code;
+            int mu2_code = 0;
+            while (mu2_code < 7 && kNlmsMus[mu2_code] != spec.nlms2_mu_q14) ++mu2_code;
+            w.write_bits(static_cast<uint64_t>(order2_code), 2);
+            w.write_bits(static_cast<uint64_t>(mu2_code), 3);
+        }
     }
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
@@ -952,7 +983,7 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     }
     if (spec.kind == 4) header += 24;
     if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
-    if (spec.use_nlms) header += 5;
+    if (spec.use_nlms) header += spec.use_nlms2 ? 11 : 6;
     const std::vector<int64_t> residuals =
         apply_nlms_encode(compute_residuals(stream, offset, len, spec, reference), spec);
     if (residuals.empty()) return header;
@@ -1172,6 +1203,17 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                 variant.nlms_mu_q14 = mu;
                 variants.push_back(variant);
             }
+            for (auto [o1, m1, o2, m2] :
+                 {std::tuple{16, 4096, 32, 2048}, std::tuple{16, 8192, 16, 2048}}) {
+                PredictorSpec variant = specs[index];
+                variant.use_nlms = true;
+                variant.nlms_order = o1;
+                variant.nlms_mu_q14 = m1;
+                variant.use_nlms2 = true;
+                variant.nlms2_order = o2;
+                variant.nlms2_mu_q14 = m2;
+                variants.push_back(variant);
+            }
             ++added;
         }
         for (const PredictorSpec& variant : variants) {
@@ -1313,6 +1355,11 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     if (spec.use_nlms) {
         spec.nlms_order = kNlmsOrders[reader.read_bits(2)];
         spec.nlms_mu_q14 = kNlmsMus[reader.read_bits(3)];
+        spec.use_nlms2 = reader.read_bit() != 0;
+        if (spec.use_nlms2) {
+            spec.nlms2_order = kNlmsOrders[reader.read_bits(2)];
+            spec.nlms2_mu_q14 = kNlmsMus[reader.read_bits(3)];
+        }
     }
     validate_spec(spec);
     const size_t warm = warmup_count(spec, offset, len);
