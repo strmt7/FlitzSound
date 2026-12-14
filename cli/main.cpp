@@ -1,0 +1,119 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// flitzsound CLI: encode WAV -> .flsound, decode back, inspect, verify.
+// Encoding always verifies by decoding the produced file and comparing PCM
+// bit-exactly before writing output (the Flitz family readback rule); the
+// output file is written only after verification succeeds.
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "flitzsound/codec.hpp"
+#include "flitzsound/wav.hpp"
+
+namespace {
+
+std::vector<uint8_t> read_file(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot open " + path);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
+                                std::istreambuf_iterator<char>());
+}
+
+void write_file(const std::string& path, const std::vector<uint8_t>& data) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) throw std::runtime_error("cannot write " + path);
+    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    if (!out) throw std::runtime_error("write failed for " + path);
+}
+
+void usage() {
+    std::cerr
+        << "FlitzSound - completely lossless sound compression\n"
+        << "Usage:\n"
+        << "  flitzsound encode [--effort 0..9] [--tag NAME=value]... <in.wav> <out.flsound>\n"
+        << "  flitzsound decode <in.flsound> <out.wav>\n"
+        << "  flitzsound info <in.flsound>\n"
+        << "  flitzsound test <in.flsound>   (decode + CRC + PCM hash verification)\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc < 2) {
+            usage();
+            return 2;
+        }
+        const std::string command = argv[1];
+        if (command == "encode") {
+            flitzsound::EncodeOptions options;
+            std::vector<std::string> positional;
+            for (int i = 2; i < argc; ++i) {
+                const std::string arg = argv[i];
+                if (arg == "--effort" && i + 1 < argc) {
+                    options.effort = std::stoi(argv[++i]);
+                } else if (arg == "--tag" && i + 1 < argc) {
+                    const std::string tag = argv[++i];
+                    const size_t eq = tag.find('=');
+                    if (eq == std::string::npos) throw std::runtime_error("--tag needs NAME=value");
+                    options.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
+                } else {
+                    positional.push_back(arg);
+                }
+            }
+            if (positional.size() != 2) {
+                usage();
+                return 2;
+            }
+            const std::vector<uint8_t> wav_bytes = read_file(positional[0]);
+            const flitzsound::AudioBuffer audio = flitzsound::read_wav(wav_bytes);
+            const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+            write_file(positional[1], encoded);
+            const double pcm_bytes = static_cast<double>(audio.frames()) * audio.channels *
+                                     (audio.bits_per_sample / 8);
+            std::printf("%s: %zu bytes (%.2f%% of PCM, effort %d, verified lossless)\n",
+                        positional[1].c_str(), encoded.size(),
+                        pcm_bytes > 0 ? 100.0 * static_cast<double>(encoded.size()) / pcm_bytes : 0.0,
+                        options.effort);
+            return 0;
+        }
+        if (command == "decode" && argc == 4) {
+            const flitzsound::AudioBuffer audio = flitzsound::decode(read_file(argv[2]));
+            write_file(argv[3], flitzsound::write_wav(audio));
+            std::printf("%s: %llu samples/channel, %u Hz, %u channels, %u bits\n", argv[3],
+                        static_cast<unsigned long long>(audio.frames()), audio.sample_rate,
+                        audio.channels, audio.bits_per_sample);
+            return 0;
+        }
+        if (command == "info" && argc == 3) {
+            const std::vector<uint8_t> bytes = read_file(argv[2]);
+            const flitzsound::StreamInfo info = flitzsound::probe(bytes);
+            std::printf("format %u.%u, %u Hz, %u channels, %u bits, %llu samples/channel, "
+                        "frame %u samples, %zu file bytes\n",
+                        info.format_major, info.format_minor, info.sample_rate, info.channels,
+                        info.bits_per_sample,
+                        static_cast<unsigned long long>(info.total_samples), info.frame_samples,
+                        bytes.size());
+            for (const auto& [name, value] : info.tags)
+                std::printf("  %s=%s\n", name.c_str(), value.c_str());
+            return 0;
+        }
+        if (command == "test" && argc == 3) {
+            const flitzsound::AudioBuffer audio = flitzsound::decode(read_file(argv[2]));
+            std::printf("%s: OK (%llu samples/channel verified, CRC + PCM hash)\n", argv[2],
+                        static_cast<unsigned long long>(audio.frames()));
+            return 0;
+        }
+        usage();
+        return 2;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "flitzsound: %s\n", e.what());
+        return 1;
+    }
+}

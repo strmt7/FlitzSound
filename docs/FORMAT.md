@@ -1,0 +1,150 @@
+# The .flsound format, version 0.1
+
+Normative specification of the FlitzSound lossless audio format as
+implemented by the reference codec in `core/`. Version 0.x is pre-release:
+the format may still change, and files written by 0.x encoders are not
+guaranteed to be readable by 1.0 decoders. From 1.0 on, this document is
+the contract and the reference decoder is its executable form.
+
+Design rules, learned from FLAC (RFC 9639), Ogg/Opus (RFC 7845) and
+Matroska (RFC 9559):
+
+- Explicit versioning with must-understand vs may-ignore feature flags.
+- Frames are independently decodable and self-describing; the seek table
+  is an optimization, never the sole key to the audio.
+- Integer-only, fully specified decoding: bit-exact PCM on every platform.
+- Fail closed: corruption is detected (CRC-32C per frame, SHA-256 of the
+  canonical PCM) and reported, never silently decoded into wrong samples.
+- Bounded everything: a decoder can cap allocations before trusting any
+  length field.
+
+## File layout
+
+```
+header (header_len bytes)
+frame record 0
+frame record 1
+...
+```
+
+### Header
+
+All integers are little-endian. Bitstreams inside frame payloads are
+MSB-first.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | Magic: `46 4C 53 4E 44 00 00 01` ("FLSND\0\0\1") |
+| 8 | 2 | Format major version (0) |
+| 10 | 2 | Format minor version (1) |
+| 12 | 4 | Must-understand feature flags (0 in 0.1; unknown bits = refuse) |
+| 16 | 4 | May-ignore feature flags (0 in 0.1) |
+| 20 | 4 | Header length in bytes, including this fixed part |
+| 24 | ... | Metadata blocks (TLV) up to header length |
+
+Metadata block: `u32 type`, `u32 length`, payload. Types with the high bit
+set are critical: an unknown critical block must be refused; unknown
+optional blocks are skipped.
+
+| Type | Name | Payload |
+| --- | --- | --- |
+| `0x80000001` | StreamInfo (required, first) | see below |
+| `0x00000002` | Tags | `u32 count`, then per tag `u32 length` + UTF-8 `NAME=value` |
+| `0x00000003` | SeekTable | `u32 count`, then per entry `u64 sample_offset`, `u64 byte_offset` (relative to first frame record), `u32 frame_samples` |
+| `0x00000004` | Padding | ignored; allows in-place tag edits |
+
+StreamInfo payload (54 bytes): `u32 sample_rate`, `u8 channels` (1-8),
+`u8 bits_per_sample` (8/16/24/32), `u32 channel_mask`
+(WAVEFORMATEXTENSIBLE assignments, 0 = unset), `u64 total_samples`
+(per channel), `u32 frame_samples`, 32-byte SHA-256 of the canonical PCM
+(all zero = unknown, for streaming encodes).
+
+Canonical PCM: interleaved, little-endian, signed, exactly
+`bits_per_sample/8` bytes per sample. 8-bit samples are signed in the
+canonical form even though WAV stores them unsigned.
+
+Tags use Vorbis-comment semantics: UTF-8, case-insensitive names, repeated
+fields allowed. Core field names are defined normatively in
+[ARCHITECTURE.md](ARCHITECTURE.md#metadata).
+
+### Frame records
+
+| Size | Field |
+| --- | --- |
+| 4 | Samples per channel in this frame (1 .. 2^20) |
+| 4 | Payload length in bytes |
+| 4 | CRC-32C of the payload |
+| ... | Payload bitstream (MSB-first) |
+
+Frames are independently decodable: prediction history never crosses a
+frame boundary, so seeking is decode-from-frame-start and discard, and a
+damaged frame never poisons its neighbours.
+
+### Frame payload bitstream
+
+- `u3` decorrelation mode:
+  - 0: independent channels
+  - 1: mid/side — `side = L-R`, `mid = R + floor(side/2)`
+  - 2: left/side — `left = L`, `side = L-R`
+  - 3: right/side — `right = R`, `side = L-R`
+  - 4: generalized — signed Exp-Golomb coefficient `k` (Q10, -2048..2048)
+    follows; `side = L - floor(k*R/1024)`, `mid = R + floor(side/2)`
+- Then one segment tree per stream (2 for stereo modes, `channels` for
+  mode 0). Stream bit widths: mode 0 `bps`; mode 1 `bps+1, bps+1`;
+  modes 2/3 `bps, bps+1`; mode 4 `bps+1, bps+2`.
+
+Segment tree node: `u1` split flag. If 1, two child nodes follow covering
+the first `len/2` and remaining samples. If 0, a leaf:
+
+- `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC
+- Constant: one signed value in stream bit width.
+- Verbatim: `len` signed values in stream bit width.
+- Fixed: `u2` order-1 (orders 1-4; coefficients are the binomial
+  predictors `[1]`, `[2,-1]`, `[3,-3,1]`, `[4,-6,4,-1]`).
+- LPC: `u6` order (1-32), `u5` shift (8-20), then `order` signed
+  Exp-Golomb quantized coefficients. Prediction is
+  `floor((sum q_i * x[n-1-i] + 2^(shift-1)) / 2^shift)`.
+  Coefficient L1 norm must satisfy `sum |q_i| <= min(8 * 2^shift, 2^20)`,
+  which bounds decoder accumulation inside int64 for any legal input.
+- Pitch+LPC: unsigned Exp-Golomb `lag-16` (lag 16-4096), signed Exp-Golomb
+  gain (Q10, -2048..2048), then LPC fields as above. The pitch residual
+  `e[n] = x[n] - floor((gain * x[n-lag] + 512) / 1024)` is LPC-predicted.
+- For kinds 2-4: `u1` NLMS flag; if set, `u2` order code
+  (4/8/16/32) and `u3` step-size code. The backward-adaptive NLMS cascade
+  over primary residuals is specified in `core/src/codec.cpp`
+  (`NlmsCascade`) and is integer-only.
+- Warm-up samples: leading segment samples whose predictor history would
+  reach before the frame start are stored verbatim (signed, stream bit
+  width). Count is `max(0, min(len, need - segment_offset))` where `need`
+  is the predictor order (kinds 2/3) or `lag + order` (kind 4). Segments
+  not at the frame start normally store no warm-up: history comes from
+  already-decoded samples in the same frame.
+- Residuals for the remaining samples, entropy coded (below).
+
+### Residual entropy coding
+
+`u1` method:
+
+- 0 = Rice: `u5` parameter `k`, then each residual mapped
+  `r >= 0 ? 2r : -2r-1`, quotient in unary (zeros then a one), `k`
+  remainder bits.
+- 1 = context-adaptive binary arithmetic coding: unsigned Exp-Golomb
+  payload length, then that many payload bytes copied bit by bit
+  (segments start at arbitrary bit offsets, so no byte alignment is
+  assumed). The arithmetic coder, context model (local-scale buckets,
+  zero/sign/length/suffix contexts) and integer adaptation rules are
+  specified by `core/include/flitzsound/range_coder.hpp` and
+  `ResidualContextModel` in `core/src/codec.cpp`.
+
+The encoder trials both and keeps the smaller complete encoding.
+
+## Decoder requirements
+
+- Refuse unknown major versions, unknown must-understand flags and
+  unknown critical blocks.
+- Validate every length before allocating; cap frame samples at 2^20,
+  channels at 8, sample rate at 768000.
+- Verify frame CRC-32C before decoding the frame; verify the PCM SHA-256
+  after decoding when present.
+- Reject decoded samples outside the declared bit depth.
+- Never fetch network resources named by file metadata (no URL pictures).

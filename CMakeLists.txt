@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.24)
+project(FlitzSound VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(FLITZSOUND_BUILD_CLI "Build the flitzsound command-line tool" ON)
+option(FLITZSOUND_BUILD_TESTS "Build the test suite" ON)
+option(FLITZSOUND_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+# The codec core is dependency-free portable C++20: the same source builds
+# for Windows 11 (MSVC), Android (NDK/Clang) and Linux (GCC/Clang). GPU
+# acceleration is an optional encoder-side accelerator behind this core;
+# decoding never depends on a GPU. See docs/GPU.md.
+add_library(flitzsound_core
+    core/src/codec.cpp
+    core/src/wav.cpp
+)
+target_include_directories(flitzsound_core PUBLIC core/include)
+
+if(MSVC)
+    target_compile_options(flitzsound_core PRIVATE /W4 /permissive- /EHsc)
+    if(FLITZSOUND_WARNINGS_AS_ERRORS)
+        target_compile_options(flitzsound_core PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(flitzsound_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+    if(FLITZSOUND_WARNINGS_AS_ERRORS)
+        target_compile_options(flitzsound_core PRIVATE -Werror)
+    endif()
+endif()
+
+if(FLITZSOUND_BUILD_CLI)
+    add_executable(flitzsound cli/main.cpp)
+    target_link_libraries(flitzsound PRIVATE flitzsound_core)
+endif()
+
+if(FLITZSOUND_BUILD_TESTS)
+    enable_testing()
+    add_executable(flitzsound_tests tests/test_codec.cpp)
+    target_link_libraries(flitzsound_tests PRIVATE flitzsound_core)
+    add_test(NAME flitzsound_tests COMMAND flitzsound_tests)
+endif()

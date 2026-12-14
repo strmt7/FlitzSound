@@ -1,0 +1,1572 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The .flsound format is specified in docs/FORMAT.md. This file is the
+// reference encoder/decoder. Decoding is integer-only and deterministic on
+// every platform; floating point is used only inside the encoder's search,
+// never in a way the decoder must reproduce.
+
+#include "flitzsound/codec.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <numeric>
+#include <thread>
+#include <stdexcept>
+
+#include "flitzsound/bit_io.hpp"
+#include "flitzsound/hash.hpp"
+#include "flitzsound/range_coder.hpp"
+
+namespace flitzsound {
+namespace {
+
+// ---------------------------------------------------------------------------
+// Format constants (docs/FORMAT.md). Changing any of these is a format change.
+// ---------------------------------------------------------------------------
+constexpr char kMagic[8] = {'F', 'L', 'S', 'N', 'D', 0, 0, 1};
+constexpr uint16_t kFormatMajor = 0; // Pre-1.0: format may still change.
+constexpr uint16_t kFormatMinor = 1;
+constexpr uint32_t kMaxChannels = 8;
+constexpr uint32_t kMaxFrameSamples = 1u << 20;
+constexpr uint32_t kMinSegment = 512;
+constexpr int kMaxLpcOrder = 32;
+constexpr int kMaxPitchLag = 4096;
+
+// Metadata block types (TLV). Types with the high bit set are critical:
+// a decoder that does not understand one must refuse the file.
+constexpr uint32_t kBlockStreamInfo = 0x80000001;
+constexpr uint32_t kBlockTags = 0x00000002;
+constexpr uint32_t kBlockSeekTable = 0x00000003;
+constexpr uint32_t kBlockPadding = 0x00000004;
+
+void put_u16(std::vector<uint8_t>& out, uint16_t v) {
+    out.push_back(static_cast<uint8_t>(v));
+    out.push_back(static_cast<uint8_t>(v >> 8));
+}
+void put_u32(std::vector<uint8_t>& out, uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+}
+void put_u64(std::vector<uint8_t>& out, uint64_t v) {
+    for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+}
+uint16_t get_u16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+uint32_t get_u32(const uint8_t* p) {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= static_cast<uint32_t>(p[i]) << (8 * i);
+    return v;
+}
+uint64_t get_u64(const uint8_t* p) {
+    uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[i]) << (8 * i);
+    return v;
+}
+
+int64_t clamp_i64(int64_t v, int64_t lo, int64_t hi) { return std::max(lo, std::min(hi, v)); }
+
+// Floor division by 2^shift for possibly negative values, defined exactly
+// (arithmetic shift of negative numbers is implementation-defined pre-C++20
+// and we do not rely on it anywhere in the normative decode path).
+int64_t floor_div_pow2(int64_t v, int shift) {
+    if (shift == 0) return v;
+    if (v >= 0) return v >> shift;
+    return -(((-v) + ((1ll << shift) - 1)) >> shift);
+}
+
+// ---------------------------------------------------------------------------
+// Residual entropy coding: two methods, encoder keeps the smaller.
+// ---------------------------------------------------------------------------
+
+// Method 0: Rice coding with a single parameter per segment.
+size_t rice_bits_estimate(const std::vector<int64_t>& residuals, int k) {
+    size_t bits = 0;
+    for (int64_t r : residuals) {
+        const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
+                                       : static_cast<uint64_t>(-r) * 2 - 1;
+        bits += static_cast<size_t>(mapped >> k) + 1 + static_cast<size_t>(k);
+    }
+    return bits;
+}
+
+int best_rice_k(const std::vector<int64_t>& residuals) {
+    if (residuals.empty()) return 0;
+    double mean = 0;
+    for (int64_t r : residuals) mean += static_cast<double>(r >= 0 ? r : -r);
+    mean /= static_cast<double>(residuals.size());
+    int k = mean > 0.5 ? static_cast<int>(std::floor(std::log2(mean))) : 0;
+    k = std::max(0, std::min(30, k));
+    // Check neighbours; the mean-based estimate can be off by one.
+    size_t best_bits = rice_bits_estimate(residuals, k);
+    for (int cand : {k - 1, k + 1}) {
+        if (cand < 0 || cand > 30) continue;
+        const size_t bits = rice_bits_estimate(residuals, cand);
+        if (bits < best_bits) {
+            best_bits = bits;
+            k = cand;
+        }
+    }
+    return k;
+}
+
+void write_rice(BitWriter& w, const std::vector<int64_t>& residuals, int k) {
+    for (int64_t r : residuals) {
+        const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
+                                       : static_cast<uint64_t>(-r) * 2 - 1;
+        const uint64_t quotient = mapped >> k;
+        for (uint64_t i = 0; i < quotient; ++i) w.write_bit(0);
+        w.write_bit(1);
+        if (k > 0) w.write_bits(mapped & ((1ull << k) - 1), k);
+    }
+}
+
+int64_t read_rice_one(BitReader& r, int k) {
+    uint64_t quotient = 0;
+    while (r.read_bit() == 0) {
+        ++quotient;
+        if (quotient > (1ull << 40)) throw std::runtime_error("flsound: Rice quotient too large");
+    }
+    const uint64_t mapped = (quotient << k) | (k > 0 ? r.read_bits(k) : 0);
+    if (mapped % 2 == 0) return static_cast<int64_t>(mapped / 2);
+    return -static_cast<int64_t>((mapped + 1) / 2);
+}
+
+// Method 1: context-adaptive binary arithmetic coding. Contexts are keyed by
+// a local scale estimate (integer EMA of |residual|), so quiet and loud
+// passages get separate probability models. All adaptation is integer-only.
+struct ResidualContextModel {
+    static constexpr int kBuckets = 28;
+    AdaptiveProb zero[kBuckets];
+    AdaptiveProb sign[kBuckets];
+    AdaptiveProb length_bit[kBuckets][12]; // Unary length of Exp-Golomb code.
+    AdaptiveProb suffix_bit[16];
+    int64_t ema_q8 = 256; // EMA of |r|, scaled by 256. Starts at 1.0.
+
+    int bucket() const {
+        const uint64_t v = static_cast<uint64_t>(ema_q8 >> 8) + 1;
+        int b = 0;
+        while ((v >> (b + 1)) != 0 && b < kBuckets - 1) ++b;
+        return b;
+    }
+    void observe(int64_t r) {
+        const int64_t mag = (r >= 0 ? r : -r) << 8;
+        ema_q8 += (mag - ema_q8) >> 5;
+        if (ema_q8 < 0) ema_q8 = 0;
+    }
+};
+
+std::vector<uint8_t> encode_residuals_arith(const std::vector<int64_t>& residuals) {
+    BinaryRangeEncoder enc;
+    ResidualContextModel model;
+    for (int64_t r : residuals) {
+        const int b = model.bucket();
+        const int is_zero = (r == 0) ? 1 : 0;
+        enc.encode_bit(is_zero, model.zero[b].p1);
+        model.zero[b].update(is_zero);
+        if (!is_zero) {
+            const int sign_bit = r < 0 ? 1 : 0;
+            enc.encode_bit(sign_bit, model.sign[b].p1);
+            model.sign[b].update(sign_bit);
+            uint64_t m = static_cast<uint64_t>(r >= 0 ? r : -r) - 1; // >= 0
+            // Exp-Golomb: unary length, then suffix bits.
+            const uint64_t code_num = m + 1;
+            int length = 0;
+            while ((code_num >> (length + 1)) != 0) ++length;
+            for (int i = 0; i < length; ++i) {
+                AdaptiveProb& ctx = model.length_bit[b][std::min(i, 11)];
+                enc.encode_bit(0, ctx.p1);
+                ctx.update(0);
+            }
+            {
+                AdaptiveProb& ctx = model.length_bit[b][std::min(length, 11)];
+                enc.encode_bit(1, ctx.p1);
+                ctx.update(1);
+            }
+            for (int i = length - 1; i >= 0; --i) {
+                const int bit = static_cast<int>((code_num >> i) & 1u);
+                AdaptiveProb& ctx = model.suffix_bit[std::min(i, 15)];
+                enc.encode_bit(bit, ctx.p1);
+                ctx.update(bit);
+            }
+        }
+        model.observe(r);
+    }
+    return enc.finish();
+}
+
+std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, size_t count) {
+    BinaryRangeDecoder dec(data.data(), data.size());
+    ResidualContextModel model;
+    std::vector<int64_t> out;
+    out.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const int b = model.bucket();
+        const int is_zero = dec.decode_bit(model.zero[b].p1);
+        model.zero[b].update(is_zero);
+        int64_t r = 0;
+        if (!is_zero) {
+            const int sign_bit = dec.decode_bit(model.sign[b].p1);
+            model.sign[b].update(sign_bit);
+            int length = 0;
+            for (;;) {
+                AdaptiveProb& ctx = model.length_bit[b][std::min(length, 11)];
+                const int bit = dec.decode_bit(ctx.p1);
+                ctx.update(bit);
+                if (bit) break;
+                ++length;
+                if (length > 62) throw std::runtime_error("flsound: residual magnitude too large");
+            }
+            uint64_t code_num = 1ull << length;
+            for (int j = length - 1; j >= 0; --j) {
+                AdaptiveProb& ctx = model.suffix_bit[std::min(j, 15)];
+                const int bit = dec.decode_bit(ctx.p1);
+                ctx.update(bit);
+                if (bit) code_num |= (1ull << j);
+            }
+            const int64_t magnitude = static_cast<int64_t>(code_num); // m + 1 = |r|
+            r = sign_bit ? -magnitude : magnitude;
+        }
+        model.observe(r);
+        out.push_back(r);
+    }
+    return out;
+}
+
+// Writes residuals with whichever method is smaller. The arithmetic payload
+// is length-prefixed and copied bit by bit: segments start at arbitrary bit
+// offsets within a frame, so the payload must not rely on byte alignment.
+void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
+    const int k = best_rice_k(residuals);
+    BitWriter rice_writer;
+    write_rice(rice_writer, residuals, k);
+    const size_t rice_bits = 1 + 5 + rice_writer.bit_count();
+
+    std::vector<uint8_t> arith_bytes;
+    size_t arith_bits = SIZE_MAX;
+    if (allow_arith && !residuals.empty()) {
+        arith_bytes = encode_residuals_arith(residuals);
+        // 1 method bit + Exp-Golomb length (<= 17 bits here) + payload.
+        arith_bits = 1 + 17 + arith_bytes.size() * 8;
+    }
+
+    if (arith_bits < rice_bits) {
+        w.write_bit(1);
+        w.write_ue(arith_bytes.size());
+        for (uint8_t byte : arith_bytes) w.write_bits(byte, 8);
+    } else {
+        w.write_bit(0);
+        w.write_bits(static_cast<uint64_t>(k), 5);
+        // Append the Rice bitstream (it is not byte aligned).
+        BitWriter finished = rice_writer;
+        const std::vector<uint8_t> rice_bytes = finished.finish();
+        BitReader reader(rice_bytes.data(), rice_bytes.size());
+        size_t remaining = rice_writer.bit_count();
+        while (remaining > 0) {
+            const int chunk = static_cast<int>(std::min<size_t>(remaining, 64));
+            w.write_bits(reader.read_bits(chunk), chunk);
+            remaining -= static_cast<size_t>(chunk);
+        }
+    }
+}
+
+std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
+    const int method = r.read_bit();
+    if (method == 0) {
+        const int k = static_cast<int>(r.read_bits(5));
+        std::vector<int64_t> out;
+        out.reserve(count);
+        for (size_t i = 0; i < count; ++i) out.push_back(read_rice_one(r, k));
+        return out;
+    }
+    const uint64_t len = r.read_ue();
+    if (len > (1u << 28)) throw std::runtime_error("flsound: arithmetic payload too large");
+    std::vector<uint8_t> payload;
+    payload.reserve(static_cast<size_t>(len));
+    for (uint64_t i = 0; i < len; ++i)
+        payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
+    return decode_residuals_arith(payload, count);
+}
+
+// ---------------------------------------------------------------------------
+// Predictors. A "stream" is one decorrelated channel within one frame.
+// Segments may use samples before the segment (same frame) as history, so
+// warm-up samples are stored only at the very start of a frame.
+// ---------------------------------------------------------------------------
+
+struct PredictorSpec {
+    int kind = 1; // 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC
+    int order = 0;
+    int shift = 0;
+    std::vector<int32_t> coeffs; // Quantized LPC coefficients, Q(shift).
+    int pitch_lag = 0;
+    int32_t pitch_gain_q10 = 0;
+    bool use_nlms = false;
+    int nlms_order = 0;
+    int nlms_mu_q14 = 0;
+    int64_t constant_value = 0;
+};
+
+// Number of leading segment samples stored verbatim because the predictor
+// history reaches before the start of the frame.
+size_t warmup_count(const PredictorSpec& spec, size_t segment_offset, size_t segment_len) {
+    size_t need = 0;
+    if (spec.kind == 2 || spec.kind == 3) need = static_cast<size_t>(spec.order);
+    if (spec.kind == 4) need = static_cast<size_t>(spec.pitch_lag + spec.order);
+    if (segment_offset >= need) return 0;
+    return std::min(segment_len, need - segment_offset);
+}
+
+int64_t fixed_predict(const std::vector<int64_t>& x, size_t n, int order) {
+    switch (order) {
+        case 1: return x[n - 1];
+        case 2: return 2 * x[n - 1] - x[n - 2];
+        case 3: return 3 * x[n - 1] - 3 * x[n - 2] + x[n - 3];
+        case 4: return 4 * x[n - 1] - 6 * x[n - 2] + 4 * x[n - 3] - x[n - 4];
+        default: return 0;
+    }
+}
+
+// Coefficient constraints (enforced by quantize_coefficients and by the
+// decoder's spec validation) bound |acc| below 2^53, so int64 accumulation
+// is exact on every platform including MSVC, which has no __int128.
+int64_t lpc_predict(const std::vector<int64_t>& x, size_t n, const PredictorSpec& spec) {
+    int64_t acc = 0;
+    for (int i = 0; i < spec.order; ++i)
+        acc += static_cast<int64_t>(spec.coeffs[static_cast<size_t>(i)]) *
+               x[n - 1 - static_cast<size_t>(i)];
+    if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
+    return floor_div_pow2(acc, spec.shift);
+}
+
+// Backward-adaptive NLMS cascade over primary residuals. Integer-only and
+// exactly mirrored by the decoder; weights are clamped so no input can make
+// the state diverge into overflow.
+struct NlmsCascade {
+    int order = 0;
+    int mu_q14 = 0;
+    std::vector<int32_t> weights;   // Q14
+    std::vector<int64_t> history;   // Past primary residuals, newest last.
+
+    NlmsCascade() = default;
+    NlmsCascade(int order_, int mu_q14_) : order(order_), mu_q14(mu_q14_), weights(order_, 0) {}
+
+    int64_t predict() const {
+        int64_t acc = 0;
+        const size_t h = history.size();
+        for (int i = 0; i < order; ++i) {
+            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
+            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past;
+        }
+        return floor_div_pow2(acc, 14);
+    }
+
+    // Called with the true primary residual and the coded error
+    // (residual - prediction). Encoder and decoder both call this with
+    // identical arguments, keeping the adaptation in lockstep.
+    void update(int64_t residual, int64_t error) {
+        const size_t h = history.size();
+        int64_t max_mag = 1;
+        for (int i = 0; i < order; ++i) {
+            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
+            max_mag = std::max(max_mag, past >= 0 ? past : -past);
+        }
+        int x_shift = 0;
+        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
+        int64_t energy = 4096;
+        int64_t xs[32];
+        for (int i = 0; i < order; ++i) {
+            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
+            xs[i] = floor_div_pow2(past, x_shift);
+            energy += xs[i] * xs[i];
+        }
+        int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
+        for (int i = 0; i < order; ++i) {
+            const int64_t delta = (static_cast<int64_t>(mu_q14) * e_scaled * xs[i]) / energy;
+            int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
+            weights[static_cast<size_t>(i)] = static_cast<int32_t>(clamp_i64(w, -(1 << 17), 1 << 17));
+        }
+        history.push_back(residual);
+    }
+};
+
+// Computes primary residuals for a segment. `stream` is the whole frame
+// stream (encoder side, original values); the segment is
+// [offset, offset+len). Warm-up samples produce no residual.
+std::vector<int64_t> compute_residuals(const std::vector<int64_t>& stream, size_t offset, size_t len,
+                                       const PredictorSpec& spec) {
+    const size_t warm = warmup_count(spec, offset, len);
+    std::vector<int64_t> residuals;
+    residuals.reserve(len - warm);
+    if (spec.kind == 4) {
+        // Pitch residual sequence e[n] = x[n] - gain*x[n-lag], then LPC on e.
+        // e history before the segment is recomputed from stream history,
+        // exactly as the decoder recomputes it from decoded history.
+        const size_t begin = offset + warm;
+        std::vector<int64_t> e(stream.size(), 0);
+        const size_t e_begin = begin > static_cast<size_t>(spec.order)
+                                   ? begin - static_cast<size_t>(spec.order)
+                                   : 0;
+        for (size_t n = e_begin; n < offset + len; ++n) {
+            const int64_t pitch_pred =
+                floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
+                                   stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
+                               10);
+            e[n] = stream[n] - pitch_pred;
+        }
+        for (size_t n = begin; n < offset + len; ++n)
+            residuals.push_back(e[n] - lpc_predict(e, n, spec));
+        return residuals;
+    }
+    for (size_t n = offset + warm; n < offset + len; ++n) {
+        int64_t pred = 0;
+        if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
+        if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
+        residuals.push_back(stream[n] - pred);
+    }
+    return residuals;
+}
+
+// Applies the optional NLMS cascade: coded = residual - nlms_prediction.
+std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, const PredictorSpec& spec) {
+    if (!spec.use_nlms) return residuals;
+    NlmsCascade cascade(spec.nlms_order, spec.nlms_mu_q14);
+    std::vector<int64_t> coded;
+    coded.reserve(residuals.size());
+    for (int64_t r : residuals) {
+        const int64_t error = r - cascade.predict();
+        coded.push_back(error);
+        cascade.update(r, error);
+    }
+    return coded;
+}
+
+std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const PredictorSpec& spec) {
+    if (!spec.use_nlms) return coded;
+    NlmsCascade cascade(spec.nlms_order, spec.nlms_mu_q14);
+    std::vector<int64_t> residuals;
+    residuals.reserve(coded.size());
+    for (int64_t error : coded) {
+        const int64_t r = error + cascade.predict();
+        residuals.push_back(r);
+        cascade.update(r, error);
+    }
+    return residuals;
+}
+
+// ---------------------------------------------------------------------------
+// LPC analysis (encoder only; floating point allowed here).
+// ---------------------------------------------------------------------------
+
+// Solves A x = b by Gaussian elimination with partial pivoting.
+bool solve_linear(std::vector<std::vector<double>> a, std::vector<double> b, std::vector<double>& x) {
+    const size_t n = b.size();
+    for (size_t col = 0; col < n; ++col) {
+        size_t pivot = col;
+        for (size_t row = col + 1; row < n; ++row)
+            if (std::fabs(a[row][col]) > std::fabs(a[pivot][col])) pivot = row;
+        if (std::fabs(a[pivot][col]) < 1e-18) return false;
+        std::swap(a[pivot], a[col]);
+        std::swap(b[pivot], b[col]);
+        for (size_t row = col + 1; row < n; ++row) {
+            const double factor = a[row][col] / a[col][col];
+            for (size_t k = col; k < n; ++k) a[row][k] -= factor * a[col][k];
+            b[row] -= factor * b[col];
+        }
+    }
+    x.assign(n, 0.0);
+    for (size_t i = n; i-- > 0;) {
+        double sum = b[i];
+        for (size_t k = i + 1; k < n; ++k) sum -= a[i][k] * x[k];
+        x[i] = sum / a[i][i];
+    }
+    return true;
+}
+
+// Ordinary least squares (covariance method): minimizes the actual residual
+// energy over this segment, unlike autocorrelation LPC which optimizes a
+// stationary approximation. This is one of the main gains over FLAC.
+bool ols_coefficients(const std::vector<int64_t>& stream, size_t offset, size_t len, int order,
+                      std::vector<double>& coeffs) {
+    if (len <= static_cast<size_t>(order) + 8) return false;
+    const size_t begin = std::max(offset, static_cast<size_t>(order));
+    if (begin >= offset + len) return false;
+    // Gram matrix entries are lag-correlation sums over shifted ranges:
+    // R[i][j] = sum_n x[n-1-i] * x[n-1-j]. Prefix sums of x[m]*x[m+d] for
+    // each lag d give every entry in O(1) after O(n*order) preprocessing,
+    // instead of the naive O(n*order^2) outer-product accumulation. This
+    // is also the GPU-shaped formulation (independent lag lanes).
+    const size_t lo = begin - static_cast<size_t>(order); // First index used.
+    const size_t hi = offset + len;                       // One past last used.
+    const size_t span = hi - lo;
+    std::vector<std::vector<double>> prefix(static_cast<size_t>(order),
+                                            std::vector<double>(span + 1, 0.0));
+    for (int d = 0; d < order; ++d) {
+        auto& pref = prefix[static_cast<size_t>(d)];
+        for (size_t m = 0; m < span; ++m) {
+            const size_t idx = lo + m;
+            const double term = (idx + static_cast<size_t>(d) < hi)
+                                    ? static_cast<double>(stream[idx]) *
+                                          static_cast<double>(stream[idx + static_cast<size_t>(d)])
+                                    : 0.0;
+            pref[m + 1] = pref[m] + term;
+        }
+    }
+    auto lag_sum = [&](int d, size_t m_begin, size_t m_end) {
+        // Sum of x[m]*x[m+d] for m in [m_begin, m_end), absolute indices.
+        const auto& pref = prefix[static_cast<size_t>(d)];
+        return pref[m_end - lo] - pref[m_begin - lo];
+    };
+    std::vector<std::vector<double>> matrix(static_cast<size_t>(order),
+                                            std::vector<double>(static_cast<size_t>(order), 0.0));
+    std::vector<double> rhs(static_cast<size_t>(order), 0.0);
+    // rhs[i] = sum_n x[n] * x[n-1-i] needs lag i+1 up to `order`;
+    // compute directly in O(n*order).
+    for (int i = 0; i < order; ++i) {
+        double sum = 0;
+        for (size_t n = begin; n < offset + len; ++n)
+            sum += static_cast<double>(stream[n]) *
+                   static_cast<double>(stream[n - 1 - static_cast<size_t>(i)]);
+        rhs[static_cast<size_t>(i)] = sum;
+        for (int j = 0; j < order; ++j) {
+            const int d = i >= j ? i - j : j - i;
+            const int later = std::max(i, j);
+            // m = n-1-later ranges over [begin-1-later, offset+len-1-later)
+            const size_t m_begin = begin - 1 - static_cast<size_t>(later);
+            const size_t m_end = offset + len - 1 - static_cast<size_t>(later);
+            matrix[static_cast<size_t>(i)][static_cast<size_t>(j)] = lag_sum(d, m_begin, m_end);
+        }
+    }
+    double trace = 0;
+    for (int i = 0; i < order; ++i)
+        trace += matrix[static_cast<size_t>(i)][static_cast<size_t>(i)];
+    const double lambda = trace / static_cast<double>(order) * 1e-7 + 1.0;
+    for (int i = 0; i < order; ++i) matrix[static_cast<size_t>(i)][static_cast<size_t>(i)] += lambda;
+    return solve_linear(matrix, rhs, coeffs);
+}
+
+// Autocorrelation LPC via Levinson-Durbin (FLAC's method), kept as a
+// portfolio candidate because it sometimes generalizes better on short
+// segments than OLS.
+bool autocorr_coefficients(const std::vector<int64_t>& stream, size_t offset, size_t len, int order,
+                           std::vector<double>& coeffs) {
+    if (len <= static_cast<size_t>(order) + 8) return false;
+    std::vector<double> r(static_cast<size_t>(order) + 1, 0.0);
+    for (int lag = 0; lag <= order; ++lag) {
+        double sum = 0;
+        for (size_t n = offset + static_cast<size_t>(lag); n < offset + len; ++n)
+            sum += static_cast<double>(stream[n]) *
+                   static_cast<double>(stream[n - static_cast<size_t>(lag)]);
+        r[static_cast<size_t>(lag)] = sum;
+    }
+    if (r[0] <= 0) return false;
+    r[0] *= 1.0001; // White-noise regularization.
+    coeffs.assign(static_cast<size_t>(order), 0.0);
+    std::vector<double> prev(static_cast<size_t>(order), 0.0);
+    double error = r[0];
+    for (int i = 0; i < order; ++i) {
+        double acc = r[static_cast<size_t>(i) + 1];
+        for (int j = 0; j < i; ++j)
+            acc -= prev[static_cast<size_t>(j)] * r[static_cast<size_t>(i - j)];
+        const double k = acc / error;
+        coeffs[static_cast<size_t>(i)] = k;
+        for (int j = 0; j < i; ++j)
+            coeffs[static_cast<size_t>(j)] =
+                prev[static_cast<size_t>(j)] - k * prev[static_cast<size_t>(i - 1 - j)];
+        prev = coeffs;
+        error *= (1.0 - k * k);
+        if (error <= 0) return false;
+    }
+    return true;
+}
+
+// Quantizes floating coefficients to Q(shift) integers with a magnitude cap
+// that keeps decoder accumulation inside int64 for any legal input.
+bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
+                           std::vector<int32_t>& quantized) {
+    quantized.clear();
+    int64_t sum_abs = 0;
+    for (double c : coeffs) {
+        const double scaled = c * static_cast<double>(1 << shift);
+        if (!std::isfinite(scaled) || std::fabs(scaled) > (1 << 20)) return false;
+        const int32_t q = static_cast<int32_t>(std::llround(scaled));
+        quantized.push_back(q);
+        sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
+    }
+    // L1 norm of the dequantized coefficients must stay <= 8 so the
+    // prediction magnitude is bounded for any legal input.
+    return sum_abs <= (8ll << shift) && sum_abs <= (1 << 20);
+}
+
+// ---------------------------------------------------------------------------
+// Segment encoding: a binary split tree whose leaves are predictor specs.
+// The encoder trials a portfolio of candidates and keeps the smallest
+// complete encoding, header bits included (the FlitzZip selection rule).
+// ---------------------------------------------------------------------------
+
+constexpr int kNlmsOrders[4] = {4, 8, 16, 32};
+constexpr int kNlmsMus[8] = {512, 1024, 2048, 4096, 6144, 8192, 12288, 16384};
+
+void append_writer(BitWriter& dst, const BitWriter& src) {
+    if (src.bit_count() == 0) return;
+    BitWriter finished = src;
+    const std::vector<uint8_t> bytes = finished.finish();
+    BitReader reader(bytes.data(), bytes.size());
+    size_t remaining = src.bit_count();
+    while (remaining > 0) {
+        const int chunk = static_cast<int>(std::min<size_t>(remaining, 64));
+        dst.write_bits(reader.read_bits(chunk), chunk);
+        remaining -= static_cast<size_t>(chunk);
+    }
+}
+
+void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
+                int stream_bits, const PredictorSpec& spec, bool allow_arith) {
+    w.write_bits(static_cast<uint64_t>(spec.kind), 3);
+    if (spec.kind == 0) {
+        w.write_signed(spec.constant_value, stream_bits);
+        return;
+    }
+    if (spec.kind == 1) {
+        for (size_t n = offset; n < offset + len; ++n) w.write_signed(stream[n], stream_bits);
+        return;
+    }
+    if (spec.kind == 2) {
+        w.write_bits(static_cast<uint64_t>(spec.order - 1), 2);
+    } else {
+        if (spec.kind == 4) {
+            w.write_ue(static_cast<uint64_t>(spec.pitch_lag - 16));
+            w.write_se(spec.pitch_gain_q10);
+        }
+        w.write_bits(static_cast<uint64_t>(spec.order), 6);
+        w.write_bits(static_cast<uint64_t>(spec.shift), 5);
+        for (int32_t q : spec.coeffs) w.write_se(q);
+    }
+    w.write_bit(spec.use_nlms ? 1 : 0);
+    if (spec.use_nlms) {
+        int order_code = 0;
+        while (order_code < 3 && kNlmsOrders[order_code] != spec.nlms_order) ++order_code;
+        int mu_code = 0;
+        while (mu_code < 7 && kNlmsMus[mu_code] != spec.nlms_mu_q14) ++mu_code;
+        w.write_bits(static_cast<uint64_t>(order_code), 2);
+        w.write_bits(static_cast<uint64_t>(mu_code), 3);
+    }
+    const size_t warm = warmup_count(spec, offset, len);
+    for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
+    const std::vector<int64_t> residuals = compute_residuals(stream, offset, len, spec);
+    write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
+}
+
+struct EffortParams {
+    std::vector<int> lpc_orders;
+    std::vector<int> lpc_shifts;
+    bool try_ols = true;
+    bool try_autocorr = true;
+    bool try_nlms = false;
+    bool try_pitch = false;
+    bool allow_arith = true;
+    int exact_candidates = 3;
+    size_t min_segment = 2048;
+};
+
+EffortParams effort_params(int effort) {
+    EffortParams p;
+    if (effort <= 2) {
+        p.lpc_orders = {8};
+        p.lpc_shifts = {12};
+        p.try_ols = false;
+        p.exact_candidates = 2;
+        p.min_segment = 4096;
+    } else if (effort <= 5) {
+        p.lpc_orders = {8, 16};
+        p.lpc_shifts = {12, 14};
+        p.try_nlms = effort >= 5;
+        p.exact_candidates = 3;
+        p.min_segment = 2048;
+    } else if (effort <= 7) {
+        p.lpc_orders = {8, 12, 16, 24, 32};
+        p.lpc_shifts = {12, 14};
+        p.try_nlms = true;
+        p.try_pitch = true;
+        p.exact_candidates = 3;
+        p.min_segment = 2048;
+    } else {
+        p.lpc_orders = {8, 12, 16, 24, 32};
+        p.lpc_shifts = {12, 14};
+        p.try_nlms = true;
+        p.try_pitch = true;
+        p.exact_candidates = 4;
+        p.min_segment = 1024;
+    }
+    return p;
+}
+
+// Rough coded-size estimate used to rank candidates before exact encoding.
+size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, size_t len,
+                          int stream_bits, const PredictorSpec& spec) {
+    if (spec.kind == 0) return 3 + static_cast<size_t>(stream_bits);
+    if (spec.kind == 1) return 3 + len * static_cast<size_t>(stream_bits);
+    size_t header = 3 + 1 + warmup_count(spec, offset, len) * static_cast<size_t>(stream_bits);
+    if (spec.kind == 2) header += 2;
+    if (spec.kind == 3 || spec.kind == 4) {
+        header += 6 + 5;
+        for (int32_t q : spec.coeffs) {
+            const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q) : static_cast<uint64_t>(-q);
+            int mag_bits = 0;
+            while ((mag >> mag_bits) != 0) ++mag_bits;
+            header += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
+        }
+    }
+    if (spec.kind == 4) header += 24;
+    if (spec.use_nlms) header += 5;
+    const std::vector<int64_t> residuals =
+        apply_nlms_encode(compute_residuals(stream, offset, len, spec), spec);
+    if (residuals.empty()) return header;
+    return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
+}
+
+// Pitch lag search by normalized autocorrelation. Coarse pass over a
+// subsampled segment, then full-resolution refinement around the winner.
+// Encoder-only; the chosen lag is stored in the bitstream.
+bool find_pitch(const std::vector<int64_t>& stream, size_t offset, size_t len, int& lag_out,
+                int32_t& gain_q10_out) {
+    if (len < 512) return false;
+    const int max_lag = static_cast<int>(std::min<size_t>(2048, len / 2));
+    auto correlation = [&](int lag, size_t stride) {
+        double num = 0, den_a = 0, den_b = 0;
+        for (size_t n = offset + static_cast<size_t>(lag); n < offset + len; n += stride) {
+            const double a = static_cast<double>(stream[n]);
+            const double b = static_cast<double>(stream[n - static_cast<size_t>(lag)]);
+            num += a * b;
+            den_a += a * a;
+            den_b += b * b;
+        }
+        if (den_a <= 0 || den_b <= 0) return -1.0;
+        return num / std::sqrt(den_a * den_b);
+    };
+    int best_lag = 0;
+    double best_corr = 0.5; // Require a genuinely periodic segment.
+    for (int lag = 20; lag <= max_lag; ++lag) {
+        const double c = correlation(lag, 4);
+        if (c > best_corr) {
+            best_corr = c;
+            best_lag = lag;
+        }
+    }
+    if (best_lag == 0) return false;
+    for (int lag = std::max(20, best_lag - 4); lag <= std::min(max_lag, best_lag + 4); ++lag) {
+        const double c = correlation(lag, 1);
+        if (c > best_corr) {
+            best_corr = c;
+            best_lag = lag;
+        }
+    }
+    double num = 0, den = 0;
+    for (size_t n = offset + static_cast<size_t>(best_lag); n < offset + len; ++n) {
+        num += static_cast<double>(stream[n]) *
+               static_cast<double>(stream[n - static_cast<size_t>(best_lag)]);
+        const double b = static_cast<double>(stream[n - static_cast<size_t>(best_lag)]);
+        den += b * b;
+    }
+    if (den <= 0) return false;
+    const double gain = std::max(-1.5, std::min(1.5, num / den));
+    lag_out = best_lag;
+    gain_q10_out = static_cast<int32_t>(std::llround(gain * 1024.0));
+    return true;
+}
+
+std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, size_t offset,
+                                           size_t len, const EffortParams& params, int depth) {
+    std::vector<PredictorSpec> specs;
+    bool all_equal = true;
+    for (size_t n = offset + 1; n < offset + len; ++n)
+        if (stream[n] != stream[offset]) { all_equal = false; break; }
+    if (all_equal && len > 0) {
+        PredictorSpec s;
+        s.kind = 0;
+        s.constant_value = stream[offset];
+        specs.push_back(s);
+    }
+    {
+        PredictorSpec s;
+        s.kind = 1;
+        specs.push_back(s);
+    }
+    for (int order = 1; order <= 4; ++order) {
+        PredictorSpec s;
+        s.kind = 2;
+        s.order = order;
+        specs.push_back(s);
+    }
+    for (int order : params.lpc_orders) {
+        if (len <= static_cast<size_t>(order) + 16) continue;
+        std::vector<std::vector<double>> coeff_sets;
+        std::vector<double> coeffs;
+        if (params.try_ols && ols_coefficients(stream, offset, len, order, coeffs))
+            coeff_sets.push_back(coeffs);
+        if (params.try_autocorr && autocorr_coefficients(stream, offset, len, order, coeffs))
+            coeff_sets.push_back(coeffs);
+        for (const auto& set : coeff_sets) {
+            for (int shift : params.lpc_shifts) {
+                PredictorSpec s;
+                s.kind = 3;
+                s.order = order;
+                s.shift = shift;
+                if (!quantize_coefficients(set, shift, s.coeffs)) continue;
+                specs.push_back(s);
+            }
+        }
+    }
+    if (params.try_pitch && depth <= 1) {
+        int lag = 0;
+        int32_t gain = 0;
+        if (find_pitch(stream, offset, len, lag, gain)) {
+            // Build the pitch-residual stream over the whole frame so OLS can
+            // run on it with correct history.
+            std::vector<int64_t> e(stream.size(), 0);
+            for (size_t n = static_cast<size_t>(lag); n < stream.size(); ++n)
+                e[n] = stream[n] - floor_div_pow2(static_cast<int64_t>(gain) *
+                                                          stream[n - static_cast<size_t>(lag)] + 512,
+                                                  10);
+            for (int order : {8, 16}) {
+                std::vector<double> coeffs;
+                if (!ols_coefficients(e, offset, len, order, coeffs)) continue;
+                PredictorSpec s;
+                s.kind = 4;
+                s.order = order;
+                s.shift = 13;
+                s.pitch_lag = lag;
+                s.pitch_gain_q10 = gain;
+                if (!quantize_coefficients(coeffs, s.shift, s.coeffs)) continue;
+                specs.push_back(s);
+            }
+        }
+    }
+    return specs;
+}
+
+// Encodes one segment tree node, returning the smallest complete encoding.
+BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
+                         int stream_bits, const EffortParams& params, int depth) {
+    std::vector<PredictorSpec> specs = candidate_specs(stream, offset, len, params, depth);
+    std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
+    for (size_t i = 0; i < specs.size(); ++i)
+        ranked.emplace_back(estimate_leaf_bits(stream, offset, len, stream_bits, specs[i]), i);
+    std::sort(ranked.begin(), ranked.end());
+    if (params.try_nlms) {
+        // NLMS variants only for the best few base predictors: trialling a
+        // cascade on every candidate costs far more than it can save.
+        std::vector<PredictorSpec> variants;
+        int added = 0;
+        for (const auto& [estimate, index] : ranked) {
+            (void)estimate;
+            if (added >= 4) break;
+            if (specs[index].kind < 2) continue;
+            PredictorSpec variant = specs[index];
+            variant.use_nlms = true;
+            variant.nlms_order = 16;
+            variant.nlms_mu_q14 = 4096;
+            variants.push_back(variant);
+            ++added;
+        }
+        for (const PredictorSpec& variant : variants) {
+            ranked.emplace_back(estimate_leaf_bits(stream, offset, len, stream_bits, variant),
+                                specs.size());
+            specs.push_back(variant);
+        }
+        std::sort(ranked.begin(), ranked.end());
+    }
+
+    BitWriter best_leaf;
+    size_t best_bits = SIZE_MAX;
+    const size_t exact_count = std::min<size_t>(ranked.size(),
+                                                static_cast<size_t>(params.exact_candidates));
+    for (size_t i = 0; i < exact_count; ++i) {
+        BitWriter w;
+        w.write_bit(0); // Not split.
+        write_leaf(w, stream, offset, len, stream_bits, specs[ranked[i].second],
+                   params.allow_arith);
+        if (w.bit_count() < best_bits) {
+            best_bits = w.bit_count();
+            best_leaf = std::move(w);
+        }
+    }
+
+    bool explore_split = false;
+    if (len >= 2 * params.min_segment && depth < 6) {
+        // Gate the recursion: splitting only pays when the halves differ
+        // statistically or the leaf is costly. Exact comparison still
+        // decides whenever the gate opens.
+        const size_t half = len / 2;
+        double energy_a = 0, energy_b = 0;
+        for (size_t i = offset + 1; i < offset + half; ++i) {
+            const double d = static_cast<double>(stream[i] - stream[i - 1]);
+            energy_a += d * d;
+        }
+        for (size_t i = offset + half + 1; i < offset + len; ++i) {
+            const double d = static_cast<double>(stream[i] - stream[i - 1]);
+            energy_b += d * d;
+        }
+        const double ratio = (energy_a + 1.0) / (energy_b + 1.0);
+        explore_split = ratio > 1.5 || ratio < 0.67 ||
+                        best_bits > len * 6; // >6 bits/sample: try harder.
+    }
+    if (explore_split) {
+        const size_t half = len / 2;
+        BitWriter left = encode_segment(stream, offset, half, stream_bits, params, depth + 1);
+        BitWriter right =
+            encode_segment(stream, offset + half, len - half, stream_bits, params, depth + 1);
+        if (1 + left.bit_count() + right.bit_count() < best_bits) {
+            BitWriter split;
+            split.write_bit(1);
+            append_writer(split, left);
+            append_writer(split, right);
+            return split;
+        }
+    }
+    return best_leaf;
+}
+
+void validate_spec(const PredictorSpec& spec) {
+    if (spec.kind < 0 || spec.kind > 4) throw std::runtime_error("flsound: invalid predictor kind");
+    if (spec.kind == 2 && (spec.order < 1 || spec.order > 4))
+        throw std::runtime_error("flsound: invalid fixed predictor order");
+    if (spec.kind == 3 || spec.kind == 4) {
+        if (spec.order < 1 || spec.order > kMaxLpcOrder)
+            throw std::runtime_error("flsound: invalid LPC order");
+        if (spec.shift < 8 || spec.shift > 20)
+            throw std::runtime_error("flsound: invalid LPC shift");
+        int64_t sum_abs = 0;
+        for (int32_t q : spec.coeffs) sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
+        if (sum_abs > (8ll << spec.shift) || sum_abs > (1 << 20))
+            throw std::runtime_error("flsound: LPC coefficients out of bounds");
+    }
+    if (spec.kind == 4) {
+        if (spec.pitch_lag < 16 || spec.pitch_lag > kMaxPitchLag)
+            throw std::runtime_error("flsound: invalid pitch lag");
+        if (spec.pitch_gain_q10 < -2048 || spec.pitch_gain_q10 > 2048)
+            throw std::runtime_error("flsound: invalid pitch gain");
+    }
+}
+
+void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offset, size_t len,
+                    int stream_bits, int depth) {
+    if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
+    if (reader.read_bit() == 1) {
+        if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
+        const size_t half = len / 2;
+        decode_segment(reader, stream, offset, half, stream_bits, depth + 1);
+        decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1);
+        return;
+    }
+    PredictorSpec spec;
+    spec.kind = static_cast<int>(reader.read_bits(3));
+    if (spec.kind == 0) {
+        const int64_t value = reader.read_signed(stream_bits);
+        for (size_t n = offset; n < offset + len; ++n) stream[n] = value;
+        return;
+    }
+    if (spec.kind == 1) {
+        for (size_t n = offset; n < offset + len; ++n) stream[n] = reader.read_signed(stream_bits);
+        return;
+    }
+    if (spec.kind == 2) {
+        spec.order = static_cast<int>(reader.read_bits(2)) + 1;
+    } else if (spec.kind == 3 || spec.kind == 4) {
+        if (spec.kind == 4) {
+            spec.pitch_lag = static_cast<int>(reader.read_ue()) + 16;
+            spec.pitch_gain_q10 = static_cast<int32_t>(reader.read_se());
+        }
+        spec.order = static_cast<int>(reader.read_bits(6));
+        spec.shift = static_cast<int>(reader.read_bits(5));
+        if (spec.order < 1 || spec.order > kMaxLpcOrder)
+            throw std::runtime_error("flsound: invalid LPC order");
+        spec.coeffs.reserve(static_cast<size_t>(spec.order));
+        for (int i = 0; i < spec.order; ++i)
+            spec.coeffs.push_back(static_cast<int32_t>(reader.read_se()));
+    } else {
+        throw std::runtime_error("flsound: invalid predictor kind");
+    }
+    spec.use_nlms = reader.read_bit() != 0;
+    if (spec.use_nlms) {
+        spec.nlms_order = kNlmsOrders[reader.read_bits(2)];
+        spec.nlms_mu_q14 = kNlmsMus[reader.read_bits(3)];
+    }
+    validate_spec(spec);
+    const size_t warm = warmup_count(spec, offset, len);
+    for (size_t i = 0; i < warm; ++i) stream[offset + i] = reader.read_signed(stream_bits);
+    const std::vector<int64_t> coded = read_residuals(reader, len - warm);
+    const std::vector<int64_t> residuals = apply_nlms_decode(coded, spec);
+    const size_t begin = offset + warm;
+    if (spec.kind == 4) {
+        std::vector<int64_t> e(stream.size(), 0);
+        const size_t e_begin = begin > static_cast<size_t>(spec.order)
+                                   ? begin - static_cast<size_t>(spec.order)
+                                   : 0;
+        for (size_t n = e_begin; n < begin; ++n) {
+            e[n] = stream[n] - floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
+                                                      stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
+                                              10);
+        }
+        for (size_t i = 0; i < residuals.size(); ++i) {
+            const size_t n = begin + i;
+            e[n] = residuals[i] + lpc_predict(e, n, spec);
+            stream[n] = e[n] + floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
+                                                      stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
+                                              10);
+        }
+        return;
+    }
+    for (size_t i = 0; i < residuals.size(); ++i) {
+        const size_t n = begin + i;
+        int64_t pred = 0;
+        if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
+        if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
+        stream[n] = residuals[i] + pred;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Frames: channel decorrelation portfolio over segment-encoded streams.
+// ---------------------------------------------------------------------------
+
+struct FrameStreams {
+    int mode = 0; // 0 independent, 1 mid/side, 2 left/side, 3 right/side, 4 generalized
+    int32_t generalized_k = 0; // Q10 coefficient for mode 4.
+    std::vector<std::vector<int64_t>> streams;
+    std::vector<int> stream_bits;
+};
+
+FrameStreams decorrelate(const std::vector<std::vector<int32_t>>& planar, size_t offset, size_t len,
+                         int bits_per_sample, int mode, int32_t generalized_k) {
+    FrameStreams out;
+    out.mode = mode;
+    out.generalized_k = generalized_k;
+    const size_t channels = planar.size();
+    if (channels != 2 || mode == 0) {
+        out.mode = 0;
+        for (size_t c = 0; c < channels; ++c) {
+            std::vector<int64_t> stream(len);
+            for (size_t i = 0; i < len; ++i) stream[i] = planar[c][offset + i];
+            out.streams.push_back(std::move(stream));
+            out.stream_bits.push_back(bits_per_sample);
+        }
+        return out;
+    }
+    std::vector<int64_t> first(len), second(len);
+    for (size_t i = 0; i < len; ++i) {
+        const int64_t l = planar[0][offset + i];
+        const int64_t r = planar[1][offset + i];
+        switch (mode) {
+            case 1: { // mid/side
+                const int64_t side = l - r;
+                first[i] = r + floor_div_pow2(side, 1);
+                second[i] = side;
+                break;
+            }
+            case 2: // left/side
+                first[i] = l;
+                second[i] = l - r;
+                break;
+            case 3: // right/side
+                first[i] = r;
+                second[i] = l - r;
+                break;
+            case 4: { // generalized: side = L - k*R, mid = R + side/2
+                const int64_t side = l - floor_div_pow2(static_cast<int64_t>(generalized_k) * r, 10);
+                first[i] = r + floor_div_pow2(side, 1);
+                second[i] = side;
+                break;
+            }
+            default:
+                throw std::invalid_argument("invalid decorrelation mode");
+        }
+    }
+    out.streams.push_back(std::move(first));
+    out.streams.push_back(std::move(second));
+    if (mode == 4) {
+        out.stream_bits = {bits_per_sample + 1, bits_per_sample + 2};
+    } else if (mode == 1) {
+        out.stream_bits = {bits_per_sample + 1, bits_per_sample + 1};
+    } else {
+        out.stream_bits = {bits_per_sample, bits_per_sample + 1};
+    }
+    return out;
+}
+
+void recorrelate(const FrameStreams& in, std::vector<std::vector<int32_t>>& planar, size_t offset,
+                 size_t len, int bits_per_sample) {
+    const int64_t lo = -(1ll << (bits_per_sample - 1));
+    const int64_t hi = (1ll << (bits_per_sample - 1)) - 1;
+    auto checked = [&](int64_t v) {
+        if (v < lo || v > hi) throw std::runtime_error("flsound: decoded sample out of range");
+        return static_cast<int32_t>(v);
+    };
+    if (in.mode == 0) {
+        for (size_t c = 0; c < planar.size(); ++c)
+            for (size_t i = 0; i < len; ++i) planar[c][offset + i] = checked(in.streams[c][i]);
+        return;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        const int64_t first = in.streams[0][i];
+        const int64_t second = in.streams[1][i];
+        int64_t l = 0, r = 0;
+        switch (in.mode) {
+            case 1:
+                r = first - floor_div_pow2(second, 1);
+                l = r + second;
+                break;
+            case 2:
+                l = first;
+                r = l - second;
+                break;
+            case 3:
+                r = first;
+                l = r + second;
+                break;
+            case 4:
+                r = first - floor_div_pow2(second, 1);
+                l = second + floor_div_pow2(static_cast<int64_t>(in.generalized_k) * r, 10);
+                break;
+            default:
+                throw std::runtime_error("flsound: invalid decorrelation mode");
+        }
+        planar[0][offset + i] = checked(l);
+        planar[1][offset + i] = checked(r);
+    }
+}
+
+// Encodes one frame payload, trying decorrelation modes as a portfolio and
+// keeping the smallest complete payload. Candidate trials are independent,
+// which is what makes this stage GPU-parallelizable (docs/GPU.md); the CPU
+// path here is the normative reference.
+std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_t len, int effort) {
+    const EffortParams params = effort_params(effort);
+    std::vector<std::pair<int, int32_t>> modes;
+    modes.emplace_back(0, 0);
+    if (audio.channels == 2) {
+        modes.emplace_back(1, 0);
+        if (effort >= 3) {
+            modes.emplace_back(2, 0);
+            modes.emplace_back(3, 0);
+        }
+        if (effort >= 6) {
+            double cov = 0, var_r = 0;
+            for (size_t i = 0; i < len; ++i) {
+                cov += static_cast<double>(audio.planar[0][offset + i]) *
+                       static_cast<double>(audio.planar[1][offset + i]);
+                const double r = static_cast<double>(audio.planar[1][offset + i]);
+                var_r += r * r;
+            }
+            if (var_r > 0) {
+                const double a = cov / var_r;
+                const int32_t k = static_cast<int32_t>(
+                    clamp_i64(std::llround(a * 1024.0), -2048, 2048));
+                modes.emplace_back(4, k);
+                if (effort >= 8) {
+                    modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k - 64, -2048, 2048)));
+                    modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k + 64, -2048, 2048)));
+                }
+            }
+        }
+    }
+
+    // Pre-rank modes by fixed-predictor residual energy and exact-encode
+    // only the most promising few. The trials are independent, which is
+    // also the GPU batch shape (docs/GPU.md).
+    if (modes.size() > 2) {
+        std::vector<std::pair<double, size_t>> scored;
+        for (size_t m = 0; m < modes.size(); ++m) {
+            FrameStreams probe = decorrelate(audio.planar, offset, len, audio.bits_per_sample,
+                                             modes[m].first, modes[m].second);
+            double score = 0;
+            for (const auto& stream : probe.streams) {
+                double energy = 0;
+                for (size_t i = 1; i < stream.size(); ++i) {
+                    const double d = static_cast<double>(stream[i] - stream[i - 1]);
+                    energy += d * d;
+                }
+                score += std::log1p(energy / static_cast<double>(std::max<size_t>(len, 1)));
+            }
+            scored.emplace_back(score, m);
+        }
+        std::sort(scored.begin(), scored.end());
+        const size_t keep = effort >= 8 ? 3 : 2;
+        std::vector<std::pair<int, int32_t>> kept;
+        for (size_t i = 0; i < std::min(keep, scored.size()); ++i)
+            kept.push_back(modes[scored[i].second]);
+        modes = kept;
+    }
+
+    std::vector<uint8_t> best;
+    for (const auto& [mode, k] : modes) {
+        FrameStreams frame = decorrelate(audio.planar, offset, len, audio.bits_per_sample, mode, k);
+        BitWriter w;
+        w.write_bits(static_cast<uint64_t>(frame.mode), 3);
+        if (frame.mode == 4) w.write_se(frame.generalized_k);
+        for (size_t s = 0; s < frame.streams.size(); ++s) {
+            BitWriter segment =
+                encode_segment(frame.streams[s], 0, len, frame.stream_bits[s], params, 0);
+            append_writer(w, segment);
+        }
+        std::vector<uint8_t> payload = w.finish();
+        if (best.empty() || payload.size() < best.size()) best = std::move(payload);
+    }
+    return best;
+}
+
+void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_t offset, size_t len) {
+    BitReader reader(payload.data(), payload.size());
+    FrameStreams frame;
+    frame.mode = static_cast<int>(reader.read_bits(3));
+    if (frame.mode > 4) throw std::runtime_error("flsound: invalid decorrelation mode");
+    if (frame.mode == 4) {
+        frame.generalized_k = static_cast<int32_t>(reader.read_se());
+        if (frame.generalized_k < -2048 || frame.generalized_k > 2048)
+            throw std::runtime_error("flsound: generalized coefficient out of bounds");
+    }
+    if (audio.channels != 2 && frame.mode != 0)
+        throw std::runtime_error("flsound: stereo mode in non-stereo stream");
+    const size_t stream_count = audio.channels;
+    // Stream bit widths must match decorrelate() exactly.
+    if (frame.mode == 0) {
+        frame.stream_bits.assign(stream_count, audio.bits_per_sample);
+    } else if (frame.mode == 4) {
+        frame.stream_bits = {audio.bits_per_sample + 1, audio.bits_per_sample + 2};
+    } else if (frame.mode == 1) {
+        frame.stream_bits = {audio.bits_per_sample + 1, audio.bits_per_sample + 1};
+    } else {
+        frame.stream_bits = {audio.bits_per_sample, audio.bits_per_sample + 1};
+    }
+    frame.streams.assign(stream_count, std::vector<int64_t>(len, 0));
+    for (size_t s = 0; s < stream_count; ++s)
+        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s], 0);
+    recorrelate(frame, audio.planar, offset, len, audio.bits_per_sample);
+}
+
+// ---------------------------------------------------------------------------
+// Container: header TLV blocks, frame records, seek table (docs/FORMAT.md).
+// ---------------------------------------------------------------------------
+
+struct ParsedHeader {
+    StreamInfo info;
+    std::array<uint8_t, 32> pcm_sha256{};
+    bool has_pcm_hash = false;
+    size_t frames_offset = 0;
+    struct SeekEntry {
+        uint64_t sample_offset;
+        uint64_t byte_offset; // Relative to frames_offset.
+        uint32_t frame_len;
+    };
+    std::vector<SeekEntry> seek_table;
+};
+
+void append_block(std::vector<uint8_t>& out, uint32_t type, const std::vector<uint8_t>& payload) {
+    put_u32(out, type);
+    put_u32(out, static_cast<uint32_t>(payload.size()));
+    out.insert(out.end(), payload.begin(), payload.end());
+}
+
+ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
+    if (bytes.size() < 8 + 2 + 2 + 4 + 4 + 4)
+        throw std::runtime_error("flsound: file too small");
+    if (std::memcmp(bytes.data(), kMagic, 8) != 0)
+        throw std::runtime_error("flsound: bad magic, not a FlitzSound file");
+    ParsedHeader parsed;
+    parsed.info.format_major = get_u16(bytes.data() + 8);
+    parsed.info.format_minor = get_u16(bytes.data() + 10);
+    const uint32_t must_understand = get_u32(bytes.data() + 12);
+    // const uint32_t may_ignore = get_u32(bytes.data() + 16);
+    const uint32_t header_len = get_u32(bytes.data() + 20);
+    if (parsed.info.format_major != kFormatMajor)
+        throw std::runtime_error("flsound: unsupported format major version");
+    if (must_understand != 0)
+        throw std::runtime_error("flsound: unknown must-understand feature flags");
+    if (header_len < 24 || header_len > bytes.size())
+        throw std::runtime_error("flsound: invalid header length");
+
+    bool have_stream_info = false;
+    size_t pos = 24;
+    while (pos < header_len) {
+        if (pos + 8 > header_len) throw std::runtime_error("flsound: truncated metadata block");
+        const uint32_t type = get_u32(bytes.data() + pos);
+        const uint32_t length = get_u32(bytes.data() + pos + 4);
+        pos += 8;
+        if (pos + length > header_len) throw std::runtime_error("flsound: metadata block overruns header");
+        const uint8_t* payload = bytes.data() + pos;
+        switch (type) {
+            case kBlockStreamInfo: {
+                if (length != 4 + 1 + 1 + 4 + 8 + 4 + 32)
+                    throw std::runtime_error("flsound: invalid stream info block");
+                parsed.info.sample_rate = get_u32(payload);
+                parsed.info.channels = payload[4];
+                parsed.info.bits_per_sample = payload[5];
+                parsed.info.channel_mask = get_u32(payload + 6);
+                parsed.info.total_samples = get_u64(payload + 10);
+                parsed.info.frame_samples = get_u32(payload + 18);
+                std::memcpy(parsed.pcm_sha256.data(), payload + 22, 32);
+                parsed.has_pcm_hash =
+                    std::any_of(parsed.pcm_sha256.begin(), parsed.pcm_sha256.end(),
+                                [](uint8_t b) { return b != 0; });
+                have_stream_info = true;
+                break;
+            }
+            case kBlockTags: {
+                if (length < 4) throw std::runtime_error("flsound: invalid tags block");
+                const uint32_t count = get_u32(payload);
+                size_t p = 4;
+                for (uint32_t i = 0; i < count; ++i) {
+                    if (p + 4 > length) throw std::runtime_error("flsound: truncated tag");
+                    const uint32_t tag_len = get_u32(payload + p);
+                    p += 4;
+                    if (p + tag_len > length) throw std::runtime_error("flsound: truncated tag");
+                    const std::string tag(reinterpret_cast<const char*>(payload + p), tag_len);
+                    p += tag_len;
+                    const size_t eq = tag.find('=');
+                    if (eq == std::string::npos)
+                        parsed.info.tags.emplace_back(tag, "");
+                    else
+                        parsed.info.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
+                }
+                break;
+            }
+            case kBlockSeekTable: {
+                if (length < 4) throw std::runtime_error("flsound: invalid seek table");
+                const uint32_t count = get_u32(payload);
+                if (length != 4 + count * (8 + 8 + 4))
+                    throw std::runtime_error("flsound: invalid seek table length");
+                size_t p = 4;
+                for (uint32_t i = 0; i < count; ++i) {
+                    ParsedHeader::SeekEntry entry;
+                    entry.sample_offset = get_u64(payload + p);
+                    entry.byte_offset = get_u64(payload + p + 8);
+                    entry.frame_len = get_u32(payload + p + 16);
+                    p += 20;
+                    parsed.seek_table.push_back(entry);
+                }
+                break;
+            }
+            case kBlockPadding:
+                break;
+            default:
+                if (type & 0x80000000u)
+                    throw std::runtime_error("flsound: unknown critical metadata block");
+                break; // Unknown optional blocks are skipped.
+        }
+        pos += length;
+    }
+    if (!have_stream_info) throw std::runtime_error("flsound: missing stream info block");
+    if (parsed.info.channels < 1 || parsed.info.channels > kMaxChannels)
+        throw std::runtime_error("flsound: invalid channel count");
+    if (parsed.info.bits_per_sample != 8 && parsed.info.bits_per_sample != 16 &&
+        parsed.info.bits_per_sample != 24 && parsed.info.bits_per_sample != 32)
+        throw std::runtime_error("flsound: invalid bit depth");
+    if (parsed.info.sample_rate == 0 || parsed.info.sample_rate > 768000)
+        throw std::runtime_error("flsound: invalid sample rate");
+    if (parsed.info.frame_samples == 0 || parsed.info.frame_samples > kMaxFrameSamples)
+        throw std::runtime_error("flsound: invalid frame size");
+    parsed.frames_offset = header_len;
+    return parsed;
+}
+
+void validate_audio(const AudioBuffer& audio) {
+    if (audio.channels < 1 || audio.channels > kMaxChannels)
+        throw std::invalid_argument("channels must be 1..8");
+    if (audio.bits_per_sample != 8 && audio.bits_per_sample != 16 &&
+        audio.bits_per_sample != 24 && audio.bits_per_sample != 32)
+        throw std::invalid_argument("bits_per_sample must be 8, 16, 24 or 32");
+    if (audio.sample_rate == 0 || audio.sample_rate > 768000)
+        throw std::invalid_argument("sample_rate out of range");
+    if (audio.planar.size() != audio.channels)
+        throw std::invalid_argument("planar channel count mismatch");
+    const uint64_t frames = audio.frames();
+    const int64_t lo = -(1ll << (audio.bits_per_sample - 1));
+    const int64_t hi = (1ll << (audio.bits_per_sample - 1)) - 1;
+    for (const auto& channel : audio.planar) {
+        if (channel.size() != frames) throw std::invalid_argument("channel lengths differ");
+        for (int32_t sample : channel)
+            if (sample < lo || sample > hi)
+                throw std::invalid_argument("sample out of range for bit depth");
+    }
+}
+
+} // namespace
+
+std::vector<uint8_t> canonical_pcm_bytes(const AudioBuffer& audio) {
+    validate_audio(audio);
+    const size_t bytes_per_sample = audio.bits_per_sample / 8;
+    std::vector<uint8_t> out;
+    out.reserve(static_cast<size_t>(audio.frames()) * audio.channels * bytes_per_sample);
+    for (uint64_t i = 0; i < audio.frames(); ++i) {
+        for (size_t c = 0; c < audio.channels; ++c) {
+            const uint32_t v = static_cast<uint32_t>(audio.planar[c][static_cast<size_t>(i)]);
+            for (size_t b = 0; b < bytes_per_sample; ++b)
+                out.push_back(static_cast<uint8_t>(v >> (8 * b)));
+        }
+    }
+    return out;
+}
+
+std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& options) {
+    validate_audio(audio);
+    const int effort = std::max(0, std::min(9, options.effort));
+    uint32_t frame_samples = options.frame_samples;
+    if (frame_samples == 0) {
+        frame_samples = 4096;
+        while (frame_samples < 65536 && frame_samples * 4 < audio.sample_rate)
+            frame_samples *= 2;
+    }
+    if (frame_samples > kMaxFrameSamples) throw std::invalid_argument("frame_samples too large");
+
+    const uint64_t total = audio.frames();
+    // Encode frames first so the header seek table can carry exact offsets.
+    // Frames are independent, so they encode in parallel; assembly order is
+    // fixed, making output deterministic regardless of thread scheduling.
+    const size_t frame_count =
+        total == 0 ? 0 : static_cast<size_t>((total + frame_samples - 1) / frame_samples);
+    std::vector<std::vector<uint8_t>> payloads(frame_count);
+    {
+        const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+        std::atomic<size_t> next_frame{0};
+        auto worker = [&] {
+            for (;;) {
+                const size_t index = next_frame.fetch_add(1);
+                if (index >= frame_count) break;
+                const uint64_t offset = static_cast<uint64_t>(index) * frame_samples;
+                const size_t len =
+                    static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
+                payloads[index] = encode_frame(audio, static_cast<size_t>(offset), len, effort);
+            }
+        };
+        if (threads > 1 && frame_count > 1) {
+            std::vector<std::thread> pool;
+            for (unsigned t = 0; t < std::min<unsigned>(threads, frame_count); ++t)
+                pool.emplace_back(worker);
+            for (auto& thread : pool) thread.join();
+        } else {
+            worker();
+        }
+    }
+    std::vector<uint8_t> frames_blob;
+    std::vector<ParsedHeader::SeekEntry> seek_table;
+    for (size_t index = 0; index < frame_count; ++index) {
+        const uint64_t offset = static_cast<uint64_t>(index) * frame_samples;
+        const size_t len =
+            static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
+        const std::vector<uint8_t>& payload = payloads[index];
+        seek_table.push_back({offset, frames_blob.size(), static_cast<uint32_t>(len)});
+        put_u32(frames_blob, static_cast<uint32_t>(len));
+        put_u32(frames_blob, static_cast<uint32_t>(payload.size()));
+        put_u32(frames_blob, crc32c(payload.data(), payload.size()));
+        frames_blob.insert(frames_blob.end(), payload.begin(), payload.end());
+    }
+    if (total == 0) {
+        // Zero-length audio still gets a valid header and empty seek table.
+    }
+
+    const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
+    const std::array<uint8_t, 32> digest = sha256(pcm.data(), pcm.size());
+
+    std::vector<uint8_t> header;
+    header.insert(header.end(), kMagic, kMagic + 8);
+    put_u16(header, kFormatMajor);
+    put_u16(header, kFormatMinor);
+    put_u32(header, 0); // must-understand flags
+    put_u32(header, 0); // may-ignore flags
+    put_u32(header, 0); // header length placeholder
+
+    std::vector<uint8_t> stream_info;
+    put_u32(stream_info, audio.sample_rate);
+    stream_info.push_back(audio.channels);
+    stream_info.push_back(audio.bits_per_sample);
+    put_u32(stream_info, audio.channel_mask);
+    put_u64(stream_info, total);
+    put_u32(stream_info, frame_samples);
+    stream_info.insert(stream_info.end(), digest.begin(), digest.end());
+    append_block(header, kBlockStreamInfo, stream_info);
+
+    if (!options.tags.empty()) {
+        std::vector<uint8_t> tags;
+        put_u32(tags, static_cast<uint32_t>(options.tags.size()));
+        for (const auto& [name, value] : options.tags) {
+            const std::string tag = name + "=" + value;
+            put_u32(tags, static_cast<uint32_t>(tag.size()));
+            tags.insert(tags.end(), tag.begin(), tag.end());
+        }
+        append_block(header, kBlockTags, tags);
+    }
+
+    std::vector<uint8_t> seek;
+    put_u32(seek, static_cast<uint32_t>(seek_table.size()));
+    for (const auto& entry : seek_table) {
+        put_u64(seek, entry.sample_offset);
+        put_u64(seek, entry.byte_offset);
+        put_u32(seek, entry.frame_len);
+    }
+    append_block(header, kBlockSeekTable, seek);
+
+    const uint32_t header_len = static_cast<uint32_t>(header.size());
+    for (int i = 0; i < 4; ++i) header[20 + i] = static_cast<uint8_t>(header_len >> (8 * i));
+
+    std::vector<uint8_t> file = header;
+    file.insert(file.end(), frames_blob.begin(), frames_blob.end());
+
+    if (options.verify_after_encode) {
+        const AudioBuffer round_trip = decode(file);
+        if (round_trip.planar != audio.planar || round_trip.sample_rate != audio.sample_rate ||
+            round_trip.channels != audio.channels ||
+            round_trip.bits_per_sample != audio.bits_per_sample)
+            throw std::runtime_error("flsound: encoder verification failed (internal bug)");
+    }
+    return file;
+}
+
+AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
+    const ParsedHeader parsed = parse_header(file_bytes);
+    AudioBuffer audio;
+    audio.sample_rate = parsed.info.sample_rate;
+    audio.channels = parsed.info.channels;
+    audio.bits_per_sample = parsed.info.bits_per_sample;
+    audio.channel_mask = parsed.info.channel_mask;
+    audio.planar.assign(audio.channels,
+                        std::vector<int32_t>(static_cast<size_t>(parsed.info.total_samples), 0));
+
+    size_t pos = parsed.frames_offset;
+    uint64_t sample_pos = 0;
+    while (sample_pos < parsed.info.total_samples) {
+        if (pos + 12 > file_bytes.size()) throw std::runtime_error("flsound: truncated frame record");
+        const uint32_t frame_len = get_u32(file_bytes.data() + pos);
+        const uint32_t payload_len = get_u32(file_bytes.data() + pos + 4);
+        const uint32_t expected_crc = get_u32(file_bytes.data() + pos + 8);
+        pos += 12;
+        if (frame_len == 0 || frame_len > kMaxFrameSamples)
+            throw std::runtime_error("flsound: invalid frame length");
+        if (sample_pos + frame_len > parsed.info.total_samples)
+            throw std::runtime_error("flsound: frame overruns total samples");
+        if (pos + payload_len > file_bytes.size())
+            throw std::runtime_error("flsound: truncated frame payload");
+        const std::vector<uint8_t> payload(file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
+                                           file_bytes.begin() +
+                                               static_cast<std::ptrdiff_t>(pos + payload_len));
+        if (crc32c(payload.data(), payload.size()) != expected_crc)
+            throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
+        decode_frame(payload, audio, static_cast<size_t>(sample_pos), frame_len);
+        pos += payload_len;
+        sample_pos += frame_len;
+    }
+
+    if (parsed.has_pcm_hash) {
+        const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
+        if (sha256(pcm.data(), pcm.size()) != parsed.pcm_sha256)
+            throw std::runtime_error("flsound: PCM hash mismatch (file is corrupted)");
+    }
+    return audio;
+}
+
+StreamInfo probe(const std::vector<uint8_t>& file_bytes) {
+    return parse_header(file_bytes).info;
+}
+
+} // namespace flitzsound

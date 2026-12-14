@@ -1,0 +1,71 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace flitzsound {
+
+// Planar integer PCM. Samples are stored sign-extended in int32_t regardless
+// of the original bit depth (8, 16, 24 or 32 bits per sample).
+struct AudioBuffer {
+    uint32_t sample_rate = 44100;
+    uint8_t channels = 2;
+    uint8_t bits_per_sample = 16;
+    // Channel mask using the WAVEFORMATEXTENSIBLE bit assignments; 0 = unset.
+    uint32_t channel_mask = 0;
+    std::vector<std::vector<int32_t>> planar; // [channel][sample]
+
+    uint64_t frames() const { return planar.empty() ? 0 : planar.front().size(); }
+};
+
+struct EncodeOptions {
+    // 0 = fastest, 9 = smallest. Effort only changes encoder search; every
+    // effort produces files any conforming decoder can read.
+    int effort = 6;
+    // Samples per channel per independently decodable frame. 0 = automatic
+    // (about 0.25 s, clamped), which balances ratio against seek granularity.
+    uint32_t frame_samples = 0;
+    // Vorbis-comment style tags, UTF-8 "NAME=value" semantics.
+    std::vector<std::pair<std::string, std::string>> tags;
+    // After encoding, decode the result and verify bit-exact PCM equality
+    // before returning it. This is the Flitz family verify-by-readback rule
+    // and is on by default; a failed verification is an encoder bug and
+    // throws instead of publishing a bad file.
+    bool verify_after_encode = true;
+};
+
+struct StreamInfo {
+    uint16_t format_major = 0;
+    uint16_t format_minor = 0;
+    uint32_t sample_rate = 0;
+    uint8_t channels = 0;
+    uint8_t bits_per_sample = 0;
+    uint32_t channel_mask = 0;
+    uint64_t total_samples = 0; // Per channel; 0 = unknown (streaming).
+    uint32_t frame_samples = 0;
+    std::vector<std::pair<std::string, std::string>> tags;
+};
+
+// Encodes planar PCM into a complete .flsound file. Throws std::exception
+// subclasses on invalid input or verification failure.
+std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& options = {});
+
+// Decodes a complete .flsound file, verifying every frame CRC and, when
+// present, the SHA-256 of the canonical PCM. Throws on any corruption:
+// a lossless codec must fail closed, never emit wrong samples silently.
+AudioBuffer decode(const std::vector<uint8_t>& file_bytes);
+
+// Reads only the header/metadata. Throws on malformed input.
+StreamInfo probe(const std::vector<uint8_t>& file_bytes);
+
+// Canonical PCM byte layout used for hashing: interleaved, little-endian,
+// signed, exactly bits_per_sample/8 bytes per sample (8-bit samples are
+// stored signed in the hash even though WAV stores them unsigned).
+std::vector<uint8_t> canonical_pcm_bytes(const AudioBuffer& audio);
+
+} // namespace flitzsound

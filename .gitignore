@@ -1,0 +1,6 @@
+build/
+*.flsound
+*.wav
+!tests/fixtures/*.wav
+.gradle/
+local.properties

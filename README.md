@@ -1,1 +1,62 @@
 # FlitzSound
+
+A completely lossless sound compression format and an elegant, simple media
+player for **Windows 11** and **Android**, from the Flitz family
+([FlitzZip](https://github.com/strmt7/FlitzZip),
+[FlitzFS](https://github.com/strmt7/FlitzFS),
+[FlitzRAM](https://github.com/strmt7/FlitzRAM)).
+
+**Status: early development.** The codec core, CLI, format specification and
+benchmark harness are being built and measured now. No release exists yet,
+and no compression claim is made until it is measured on a frozen corpus
+against FLAC and newer codecs — see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+for the methodology and current numbers.
+
+## Goals
+
+1. **World's best lossless compression ratio.** Beat FLAC — and the newer
+   codecs that already beat FLAC (TAK, Monkey's Audio, MPEG-4 ALS,
+   OptimFROG, SAC) — by measured, reproducible margins, while keeping
+   decoding fast enough for a phone. Completely lossless: decoded PCM is
+   bit-exact, verified by CRC-32C per frame and a SHA-256 of the canonical
+   PCM in every file header. See [docs/CODEC.md](docs/CODEC.md) for the
+   design and an honest account of how much headroom over FLAC exists.
+2. **A super intuitive, super elegant, simple player.** Native shells —
+   WinUI 3 on Windows 11, Kotlin/Compose/Media3 on Android — over one shared
+   C++ core. Plays `.flsound` plus common formats (MP3, AAC/M4A, FLAC, ALAC,
+   Opus, Vorbis, WAV, WMA and long-tail formats via OS decoders first and a
+   trimmed LGPL FFmpeg fallback). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+3. **GPU acceleration** for compression (and batch decompression) on
+   Windows and mobile GPUs, with a CPU path that is always complete and
+   normative: a file must never require a GPU to decode. See
+   [docs/GPU.md](docs/GPU.md).
+
+## Quick start (codec CLI)
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/flitzsound encode --effort 6 song.wav song.flsound
+./build/flitzsound test song.flsound
+./build/flitzsound decode song.flsound song-restored.wav
+./build/flitzsound info song.flsound
+```
+
+Encoding always verifies by decoding the produced file and comparing PCM
+bit-exactly before writing output.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `core/` | Dependency-free C++20 codec/container core (Windows/Android/Linux) |
+| `cli/` | `flitzsound` command-line encoder/decoder/verifier |
+| `apps/windows/` | Windows 11 player (WinUI 3) |
+| `apps/android/` | Android player (Kotlin, Compose, Media3) |
+| `tests/` | Round-trip, corruption and conformance tests |
+| `tools/` | Benchmark and corpus tooling |
+| `docs/` | Format spec, codec design, architecture, GPU plan, benchmarks, roadmap |
+
+## License
+
+AGPL-3.0-or-later, like the other Flitz projects. See [LICENSE](LICENSE).

@@ -1,0 +1,32 @@
+<Window
+    x:Class="FlitzSound.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="FlitzSound">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid>
+        <NavigationView IsBackButtonVisible="Collapsed" IsSettingsVisible="True"
+                        PaneDisplayMode="LeftCompact">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Library" Icon="Library" IsSelected="True" />
+                <NavigationViewItem Content="Albums" Icon="Album" />
+                <NavigationViewItem Content="Artists" Icon="Contact" />
+                <NavigationViewItem Content="Playlists" Icon="List" />
+            </NavigationView.MenuItems>
+            <Grid Padding="32">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+                    <TextBlock Text="FlitzSound" FontSize="40" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Completely lossless. Beautifully simple."
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
+                    <Button x:Name="PlayPauseButton" Content="Play"
+                            HorizontalAlignment="Center" MinWidth="160"
+                            Click="OnPlayPauseClicked" />
+                </StackPanel>
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>

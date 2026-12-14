@@ -1,0 +1,261 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Dependency-free test harness. Every test asserts exact behavior; the
+// process exits non-zero on the first failure with file/line context.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "flitzsound/bit_io.hpp"
+#include "flitzsound/codec.hpp"
+#include "flitzsound/hash.hpp"
+#include "flitzsound/range_coder.hpp"
+#include "flitzsound/wav.hpp"
+
+namespace {
+
+int g_checks = 0;
+
+[[noreturn]] void fail(const char* file, int line, const std::string& message) {
+    std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, message.c_str());
+    std::exit(1);
+}
+
+#define CHECK(cond)                                                                            \
+    do {                                                                                       \
+        ++g_checks;                                                                            \
+        if (!(cond)) fail(__FILE__, __LINE__, #cond);                                          \
+    } while (0)
+
+#define CHECK_THROWS(expr)                                                                     \
+    do {                                                                                       \
+        ++g_checks;                                                                            \
+        bool threw = false;                                                                    \
+        try {                                                                                  \
+            expr;                                                                              \
+        } catch (const std::exception&) {                                                      \
+            threw = true;                                                                      \
+        }                                                                                      \
+        if (!threw) fail(__FILE__, __LINE__, "expected throw: " #expr);                        \
+    } while (0)
+
+using flitzsound::AudioBuffer;
+constexpr double kPi = 3.14159265358979323846;
+
+AudioBuffer make_audio(uint32_t rate, uint8_t channels, uint8_t bits, size_t frames) {
+    AudioBuffer audio;
+    audio.sample_rate = rate;
+    audio.channels = channels;
+    audio.bits_per_sample = bits;
+    audio.planar.assign(channels, std::vector<int32_t>(frames, 0));
+    return audio;
+}
+
+int32_t clamp_sample(double v, int bits) {
+    const double hi = static_cast<double>((1ll << (bits - 1)) - 1);
+    const double lo = -static_cast<double>(1ll << (bits - 1));
+    return static_cast<int32_t>(std::llround(std::max(lo, std::min(hi, v))));
+}
+
+void round_trip(const AudioBuffer& audio, int effort) {
+    flitzsound::EncodeOptions options;
+    options.effort = effort;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    const AudioBuffer decoded = flitzsound::decode(encoded);
+    CHECK(decoded.planar == audio.planar);
+    CHECK(decoded.sample_rate == audio.sample_rate);
+    CHECK(decoded.channels == audio.channels);
+    CHECK(decoded.bits_per_sample == audio.bits_per_sample);
+    const flitzsound::StreamInfo info = flitzsound::probe(encoded);
+    CHECK(info.total_samples == audio.frames());
+}
+
+void test_hashes() {
+    // SHA-256("abc") FIPS 180-4 example.
+    const auto digest = flitzsound::sha256(reinterpret_cast<const uint8_t*>("abc"), 3);
+    const uint8_t expected[32] = {0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+                                  0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+                                  0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+                                  0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad};
+    CHECK(std::equal(digest.begin(), digest.end(), expected));
+    // CRC-32C("123456789") check value.
+    CHECK(flitzsound::crc32c(reinterpret_cast<const uint8_t*>("123456789"), 9) == 0xE3069283u);
+}
+
+void test_bit_io() {
+    flitzsound::BitWriter w;
+    w.write_bits(0b101, 3);
+    w.write_signed(-12345, 16);
+    w.write_ue(0);
+    w.write_ue(1);
+    w.write_ue(1000000);
+    w.write_se(0);
+    w.write_se(-999);
+    w.write_se(999);
+    const size_t bits = w.bit_count();
+    const std::vector<uint8_t> bytes = w.finish();
+    flitzsound::BitReader r(bytes.data(), bytes.size());
+    CHECK(r.read_bits(3) == 0b101);
+    CHECK(r.read_signed(16) == -12345);
+    CHECK(r.read_ue() == 0);
+    CHECK(r.read_ue() == 1);
+    CHECK(r.read_ue() == 1000000);
+    CHECK(r.read_se() == 0);
+    CHECK(r.read_se() == -999);
+    CHECK(r.read_se() == 999);
+    CHECK(r.bit_position() == bits);
+}
+
+void test_range_coder() {
+    std::mt19937 rng(12345);
+    for (double p_one : {0.5, 0.9, 0.1, 0.99, 0.01}) {
+        std::vector<int> bits;
+        std::bernoulli_distribution dist(p_one);
+        for (int i = 0; i < 20000; ++i) bits.push_back(dist(rng) ? 1 : 0);
+        flitzsound::BinaryRangeEncoder enc;
+        flitzsound::AdaptiveProb model;
+        for (int bit : bits) {
+            enc.encode_bit(bit, model.p1);
+            model.update(bit);
+        }
+        const std::vector<uint8_t> bytes = enc.finish();
+        flitzsound::BinaryRangeDecoder dec(bytes.data(), bytes.size());
+        flitzsound::AdaptiveProb dec_model;
+        for (int bit : bits) {
+            const int decoded = dec.decode_bit(dec_model.p1);
+            CHECK(decoded == bit);
+            dec_model.update(decoded);
+        }
+        if (p_one == 0.99) CHECK(bytes.size() < bits.size() / 8 / 4); // Actually compresses.
+    }
+}
+
+AudioBuffer sine_stereo(size_t frames, int bits = 16) {
+    AudioBuffer audio = make_audio(44100, 2, static_cast<uint8_t>(bits), frames);
+    const double amp = static_cast<double>((1ll << (bits - 1)) - 1) * 0.8;
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        audio.planar[0][i] = clamp_sample(amp * std::sin(2 * kPi * 440 * t) +
+                                              0.3 * amp * std::sin(2 * kPi * 1320 * t),
+                                          bits);
+        audio.planar[1][i] = clamp_sample(amp * std::sin(2 * kPi * 440 * t + 0.4) +
+                                              0.3 * amp * std::sin(2 * kPi * 1320 * t + 0.4),
+                                          bits);
+    }
+    return audio;
+}
+
+void test_round_trips() {
+    for (int effort : {0, 3, 6, 9}) {
+        round_trip(sine_stereo(44100), effort);
+        round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
+        round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
+        round_trip(make_audio(48000, 1, 16, 0), effort);      // Empty.
+        round_trip(sine_stereo(99991, 24), effort);           // 24-bit, odd length.
+        round_trip(sine_stereo(50000, 32), effort);           // 32-bit.
+        round_trip(sine_stereo(50000, 8), effort);            // 8-bit.
+    }
+    // White noise must round-trip and must not expand catastrophically.
+    {
+        AudioBuffer audio = make_audio(44100, 2, 16, 44100);
+        std::mt19937 rng(777);
+        std::uniform_int_distribution<int> dist(-32768, 32767);
+        for (auto& channel : audio.planar)
+            for (auto& sample : channel) sample = dist(rng);
+        flitzsound::EncodeOptions options;
+        options.effort = 6;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(encoded.size() < audio.frames() * 4 * 1.05);
+    }
+    // Anti-phase and identical channels (decorrelation edge cases).
+    {
+        AudioBuffer audio = sine_stereo(44100);
+        for (size_t i = 0; i < audio.frames(); ++i) audio.planar[1][i] = -audio.planar[0][i];
+        round_trip(audio, 6);
+        for (size_t i = 0; i < audio.frames(); ++i) audio.planar[1][i] = audio.planar[0][i];
+        round_trip(audio, 6);
+    }
+    // Multichannel.
+    {
+        AudioBuffer audio = make_audio(48000, 6, 24, 48000);
+        for (size_t c = 0; c < 6; ++c)
+            for (size_t i = 0; i < audio.frames(); ++i)
+                audio.planar[c][i] = clamp_sample(
+                    1000000.0 * std::sin(2 * kPi * (100 + 50 * c) * static_cast<double>(i) / 48000.0),
+                    24);
+        round_trip(audio, 6);
+    }
+    // Music-like: chord arpeggio + noise bursts + silence gaps.
+    {
+        AudioBuffer audio = make_audio(44100, 2, 16, 44100 * 3);
+        std::mt19937 rng(42);
+        std::uniform_int_distribution<int> noise(-2000, 2000);
+        const double notes[] = {261.63, 329.63, 392.0, 523.25, 392.0, 329.63};
+        for (size_t i = 0; i < audio.frames(); ++i) {
+            const size_t note = (i / 11025) % 6;
+            const double t = static_cast<double>(i) / 44100.0;
+            const double env = std::exp(-3.0 * std::fmod(t, 0.25));
+            const double v = 12000 * env * std::sin(2 * kPi * notes[note] * t) +
+                             4000 * env * std::sin(2 * kPi * notes[note] * 2 * t) + noise(rng);
+            audio.planar[0][i] = clamp_sample(v, 16);
+            audio.planar[1][i] = clamp_sample(v * 0.9, 16);
+        }
+        round_trip(audio, 9);
+        flitzsound::EncodeOptions options;
+        options.effort = 9;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        // Tonal material must compress well below PCM size.
+        CHECK(encoded.size() < audio.frames() * 4 * 0.6);
+    }
+}
+
+void test_tags_and_corruption() {
+    AudioBuffer audio = sine_stereo(22050);
+    flitzsound::EncodeOptions options;
+    options.tags = {{"TITLE", "Test Tone"}, {"ARTIST", "FlitzSound Tests"}};
+    std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    const flitzsound::StreamInfo info = flitzsound::probe(encoded);
+    CHECK(info.tags.size() == 2);
+    CHECK(info.tags[0].first == "TITLE" && info.tags[0].second == "Test Tone");
+
+    // Any single-byte corruption in the frame area must be detected.
+    for (size_t pos = encoded.size() - 1; pos > encoded.size() - 200; pos -= 37) {
+        std::vector<uint8_t> corrupted = encoded;
+        corrupted[pos] ^= 0xFF;
+        CHECK_THROWS(flitzsound::decode(corrupted));
+    }
+    // Truncation and garbage must fail closed.
+    CHECK_THROWS(flitzsound::decode(std::vector<uint8_t>(encoded.begin(), encoded.begin() + 30)));
+    CHECK_THROWS(flitzsound::decode(std::vector<uint8_t>(100, 0xAB)));
+    CHECK_THROWS(flitzsound::probe(std::vector<uint8_t>{1, 2, 3}));
+}
+
+void test_wav() {
+    for (int bits : {8, 16, 24, 32}) {
+        AudioBuffer audio = sine_stereo(12345, bits);
+        const std::vector<uint8_t> wav = flitzsound::write_wav(audio);
+        const AudioBuffer back = flitzsound::read_wav(wav);
+        CHECK(back.planar == audio.planar);
+        CHECK(back.bits_per_sample == bits);
+    }
+    CHECK_THROWS(flitzsound::read_wav(std::vector<uint8_t>(100, 0)));
+}
+
+} // namespace
+
+int main() {
+    test_hashes();
+    test_bit_io();
+    test_range_coder();
+    test_round_trips();
+    test_tags_and_corruption();
+    test_wav();
+    std::printf("all %d checks passed\n", g_checks);
+    return 0;
+}
