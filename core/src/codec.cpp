@@ -259,6 +259,13 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
 struct BitplaneModel {
     // [plane bucket][self_sig][prev_sig][next_sig]
     AdaptiveProb ctx[24][2][2][2];
+    // SSE secondary model: [plane bucket][primary probability bucket].
+    AdaptiveProb sse[24][16];
+    int mixed_p1(int bucket, AdaptiveProb& prob, AdaptiveProb*& sse_out) {
+        const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
+        sse_out = &sse[bucket][pb];
+        return (prob.p1 + sse_out->p1) / 2;
+    }
     static int context_index(int plane, int self_sig, int prev_sig, int next_sig,
                              int& bucket) {
         bucket = std::min(plane, 23);
@@ -292,8 +299,10 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
                 i + 1 < z.size() ? significant[i + 1] : 0, bucket);
             AdaptiveProb& prob =
                 model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
-            enc.encode_bit(bit, prob.p1);
+            AdaptiveProb* sse_prob;
+            enc.encode_bit(bit, model.mixed_p1(bucket, prob, sse_prob));
             prob.update(bit);
+            sse_prob->update(bit);
             if (bit) significant[i] = 1;
         }
     }
@@ -316,8 +325,10 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
                 i + 1 < count ? significant[i + 1] : 0, bucket);
             AdaptiveProb& prob =
                 model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
-            const int bit = dec.decode_bit(prob.p1);
+            AdaptiveProb* sse_prob;
+            const int bit = dec.decode_bit(model.mixed_p1(bucket, prob, sse_prob));
             prob.update(bit);
+            sse_prob->update(bit);
             if (bit) {
                 z[i] |= (1ull << plane);
                 significant[i] = 1;
