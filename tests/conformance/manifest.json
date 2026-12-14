@@ -1,0 +1,122 @@
+{
+ "format": "0.1",
+ "note": "Valid files must decode to PCM with the listed SHA-256 (canonical interleaved LE signed). Invalid files must be rejected.",
+ "cases": [
+  {
+   "file": "silence-stereo-16.flsound",
+   "valid": true,
+   "sample_rate": 44100,
+   "channels": 2,
+   "bits": 16,
+   "samples": 4096,
+   "pcm_sha256": "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe",
+   "file_sha256": "a846322b1a9d0a553c1094d541864fed22056f181691bc2922dd0fcc7b3cd8dd",
+   "bytes": 133
+  },
+  {
+   "file": "sine-stereo-16.flsound",
+   "valid": true,
+   "sample_rate": 44100,
+   "channels": 2,
+   "bits": 16,
+   "samples": 11025,
+   "pcm_sha256": "c8486515e065c067df22e55e9722d5761357471d4dbe3d739afa995b419e7d9b",
+   "file_sha256": "4c4553379f2c93e974b096e9591db141b34d09adf0e2943429e123a318b4a54b",
+   "bytes": 3460
+  },
+  {
+   "file": "noise-mono-24.flsound",
+   "valid": true,
+   "sample_rate": 48000,
+   "channels": 1,
+   "bits": 24,
+   "samples": 8192,
+   "pcm_sha256": "3b3bd430c685a3cbb84e02fd6cd058bab5d2a8376533db3f478184bf297a2c6e",
+   "file_sha256": "1e4831021c09164994a08055397beaafbd842b2b51d588e7589d131ad42a3ea9",
+   "bytes": 24708
+  },
+  {
+   "file": "antiphase-16.flsound",
+   "valid": true,
+   "sample_rate": 44100,
+   "channels": 2,
+   "bits": 16,
+   "samples": 8192,
+   "pcm_sha256": "85da47ae4c69905dd8602b45f688ceff119f93b2dc2196a622049bfec285704b",
+   "file_sha256": "b80e60baba36a5dbc6498ae46bab2ac3b2ab9eec2388afccb809d0a2e49ddb9b",
+   "bytes": 1270
+  },
+  {
+   "file": "padded-16-in-24.flsound",
+   "valid": true,
+   "sample_rate": 44100,
+   "channels": 2,
+   "bits": 24,
+   "samples": 8192,
+   "pcm_sha256": "21bd08372180bbfcebae1fecc802e524c4210bc1b81a259a57557dba557cf032",
+   "file_sha256": "5ad9bf170a44e8693a205b4061cb04ea491a6d495c8b3f20a63ad6c9e3a0438a",
+   "bytes": 2530
+  },
+  {
+   "file": "fullscale-32.flsound",
+   "valid": true,
+   "sample_rate": 96000,
+   "channels": 2,
+   "bits": 32,
+   "samples": 2048,
+   "pcm_sha256": "d662f14a047ecf58fafee670e9bb7a8409faa414418031f43e7de0a3ec2ebda4",
+   "file_sha256": "8cd27d4555422d758b5115a689fefddef0d0bdc4df81abc595658e39355905f7",
+   "bytes": 256
+  },
+  {
+   "file": "one-sample-8.flsound",
+   "valid": true,
+   "sample_rate": 8000,
+   "channels": 1,
+   "bits": 8,
+   "samples": 1,
+   "pcm_sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+   "file_sha256": "82af73abe4036a96e784d617c0ed004f5a1a8ad2c07a4847aafd1a2a475ea647",
+   "bytes": 133
+  },
+  {
+   "file": "empty-stereo-16.flsound",
+   "valid": true,
+   "sample_rate": 44100,
+   "channels": 2,
+   "bits": 16,
+   "samples": 0,
+   "pcm_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "file_sha256": "1c991a514db294977dceb225a6225c4fe696e9afe99c222598c97f025be2b37e",
+   "bytes": 98
+  },
+  {
+   "file": "invalid-frame-crc.flsound",
+   "valid": false,
+   "why": "frame payload byte flipped: CRC mismatch",
+   "file_sha256": "6c33e57825fa6c95643220ffdde71b8c64c96cbe225e41fc51b5ed04d05eff94",
+   "bytes": 3460
+  },
+  {
+   "file": "invalid-truncated.flsound",
+   "valid": false,
+   "why": "truncated mid-frame",
+   "file_sha256": "ae3937d62b06cd0796b556bd6b08bd15b95e9d4746d6997b6e17f32ac5ab7e51",
+   "bytes": 1730
+  },
+  {
+   "file": "invalid-magic.flsound",
+   "valid": false,
+   "why": "bad magic",
+   "file_sha256": "0ff84c393ca4810bb88925b38731948d6c3a839e4398e79008493fc9b6458606",
+   "bytes": 3460
+  },
+  {
+   "file": "invalid-major.flsound",
+   "valid": false,
+   "why": "unsupported format major 9",
+   "file_sha256": "aa3c9dc5c652ccf8bf663544387e4d8ecbf8090871cafb70c2da479bf9d5077a",
+   "bytes": 3460
+  }
+ ]
+}
