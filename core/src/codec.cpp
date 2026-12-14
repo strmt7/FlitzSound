@@ -1229,7 +1229,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                 variants.push_back(variant);
             }
             for (auto [o1, m1, o2, m2] :
-                 {std::tuple{16, 4096, 32, 2048}, std::tuple{16, 8192, 16, 2048}}) {
+                 {std::tuple{128, 1024, 32, 2048}, std::tuple{64, 2048, 64, 1024}}) {
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = o1;
