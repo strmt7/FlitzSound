@@ -168,3 +168,17 @@ on cold-start/short tracks where adaptation has not converged.
 Prototype 2 must test those mechanisms specifically, with a
 same-album corpus; the current corpus has no same-album pair, which
 is itself a corpus gap to fix.
+
+## Prototype 1b: same-album split (2026-12-14)
+
+Same-album corpus added to the manifest: Goldberg Variations 1–3
+(Kimiko Ishizaka, CC0, same album/session as track 07). Leave-one-out
+over the 4 same-album excerpts, same context model as prototype 1:
+self-adaptive 11.445 bits/residual, cross-track trained + adapting
+11.445 (**−0.00%**). Even same piano, same session, same mastering:
+static tables gain nothing. The crude shared-dictionary probe on
+fixed-predictor residuals gave −6.56% held-out on the same album
+(vs −4.86% mixed artists), with the same weak-baseline caveat —
+dictionary/history structure exists, but whether it survives against
+the real codec's LPC + arithmetic coding is exactly what prototype 2
+must measure, alongside a genuinely neural context model.
