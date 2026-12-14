@@ -4,3 +4,4 @@ build/
 !tests/fixtures/*.wav
 .gradle/
 local.properties
+build-*/
