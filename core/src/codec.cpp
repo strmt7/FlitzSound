@@ -249,6 +249,87 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
     return out;
 }
 
+// Method 3: bitplane context arithmetic (SAC/PAQ-style online context
+// mixing groundwork). Zigzag residuals coded plane by plane, MSB first;
+// contexts key on plane, own higher-bit significance, and neighbour
+// significance (known at decode time because higher planes of the whole
+// segment decode first). Integer-only adaptation, exact-size admission
+// against the other methods, so it can never make a file larger.
+struct BitplaneModel {
+    // [plane bucket][self_sig][prev_sig][next_sig]
+    AdaptiveProb ctx[24][2][2][2];
+    static int context_index(int plane, int self_sig, int prev_sig, int next_sig,
+                             int& bucket) {
+        bucket = std::min(plane, 23);
+        return self_sig * 4 + prev_sig * 2 + next_sig;
+    }
+};
+
+std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& residuals,
+                                               int& max_plane_out) {
+    std::vector<uint64_t> z(residuals.size());
+    uint64_t max_z = 0;
+    for (size_t i = 0; i < residuals.size(); ++i) {
+        const int64_t r = residuals[i];
+        z[i] = r >= 0 ? static_cast<uint64_t>(r) * 2
+                      : static_cast<uint64_t>(-r) * 2 - 1;
+        max_z = std::max(max_z, z[i]);
+    }
+    int max_plane = 0;
+    while ((max_z >> (max_plane + 1)) != 0) ++max_plane;
+    max_plane_out = max_plane;
+    BinaryRangeEncoder enc;
+    BitplaneModel model;
+    std::vector<char> significant(residuals.size(), 0);
+    for (int plane = max_plane; plane >= 0; --plane) {
+        for (size_t i = 0; i < z.size(); ++i) {
+            const int bit = static_cast<int>((z[i] >> plane) & 1u);
+            int bucket;
+            const int idx = BitplaneModel::context_index(
+                plane, significant[i],
+                i > 0 ? significant[i - 1] : 0,
+                i + 1 < z.size() ? significant[i + 1] : 0, bucket);
+            AdaptiveProb& prob =
+                model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
+            enc.encode_bit(bit, prob.p1);
+            prob.update(bit);
+            if (bit) significant[i] = 1;
+        }
+    }
+    return enc.finish();
+}
+
+std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
+                                               size_t count, int max_plane) {
+    if (max_plane < 0 || max_plane > 62)
+        throw std::runtime_error("flsound: invalid bitplane count");
+    BinaryRangeDecoder dec(data.data(), data.size());
+    BitplaneModel model;
+    std::vector<uint64_t> z(count, 0);
+    std::vector<char> significant(count, 0);
+    for (int plane = max_plane; plane >= 0; --plane) {
+        for (size_t i = 0; i < count; ++i) {
+            int bucket;
+            const int idx = BitplaneModel::context_index(
+                plane, significant[i], i > 0 ? significant[i - 1] : 0,
+                i + 1 < count ? significant[i + 1] : 0, bucket);
+            AdaptiveProb& prob =
+                model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
+            const int bit = dec.decode_bit(prob.p1);
+            prob.update(bit);
+            if (bit) {
+                z[i] |= (1ull << plane);
+                significant[i] = 1;
+            }
+        }
+    }
+    std::vector<int64_t> out(count);
+    for (size_t i = 0; i < count; ++i)
+        out[i] = (z[i] % 2 == 0) ? static_cast<int64_t>(z[i] / 2)
+                                 : -static_cast<int64_t>((z[i] + 1) / 2);
+    return out;
+}
+
 // Writes residuals with whichever method is smallest: plain Rice,
 // context-adaptive arithmetic, or partitioned Rice (local Rice parameter
 // per partition, FLAC-style, for nonstationary residual scale). The
@@ -298,7 +379,21 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
         }
     }
 
-    if (arith_bits < rice_bits && arith_bits <= partitioned_bits) {
+    std::vector<uint8_t> bitplane_bytes;
+    size_t bitplane_bits = SIZE_MAX;
+    int bitplane_max = 0;
+    if (allow_arith && residuals.size() >= 256) {
+        bitplane_bytes = encode_residuals_bitplane(residuals, bitplane_max);
+        bitplane_bits = 2 + 6 + 17 + bitplane_bytes.size() * 8;
+    }
+
+    if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
+        bitplane_bits <= partitioned_bits) {
+        w.write_bits(3, 2);
+        w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
+        w.write_ue(bitplane_bytes.size());
+        for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
+    } else if (arith_bits < rice_bits && arith_bits <= partitioned_bits) {
         w.write_bits(1, 2);
         w.write_ue(arith_bytes.size());
         for (uint8_t byte : arith_bytes) w.write_bits(byte, 8);
@@ -354,6 +449,17 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
             for (size_t i = begin; i < end; ++i) out.push_back(read_rice_one(r, k));
         }
         return out;
+    }
+    if (method == 3) {
+        const int max_plane = static_cast<int>(r.read_bits(6));
+        const uint64_t len = r.read_ue();
+        if (len > (1u << 28))
+            throw std::runtime_error("flsound: bitplane payload too large");
+        std::vector<uint8_t> payload;
+        payload.reserve(static_cast<size_t>(len));
+        for (uint64_t i = 0; i < len; ++i)
+            payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
+        return decode_residuals_bitplane(payload, count, max_plane);
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();

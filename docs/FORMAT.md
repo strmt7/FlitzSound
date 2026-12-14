@@ -136,7 +136,7 @@ the first `len/2` and remaining samples. If 0, a leaf:
 
 ### Residual entropy coding
 
-`u2` method (3 is reserved; decoders must refuse it):
+`u2` method:
 
 - 0 = Rice: `u5` parameter `k`, then each residual mapped
   `r >= 0 ? 2r : -2r-1`, quotient in unary (zeros then a one), `k`
@@ -155,7 +155,15 @@ the first `len/2` and remaining samples. If 0, a leaf:
   `u5` Rice parameter `k` followed by its Rice-coded residuals.
   `count` must be at least `2^o`.
 
-The encoder trials all three and keeps the smallest complete encoding.
+- 3 = bitplane context arithmetic: `u6` maximum plane, unsigned
+  Exp-Golomb payload length, payload bytes bit by bit. Zigzag
+  residuals are coded plane by plane MSB first; contexts key on
+  plane bucket, own higher-bit significance and neighbour
+  significance, with integer adaptive probabilities specified by
+  `BitplaneModel` in `core/src/codec.cpp`. Maximum plane > 62 is
+  invalid.
+
+The encoder trials all four and keeps the smallest complete encoding.
 
 ## Decoder requirements
 
