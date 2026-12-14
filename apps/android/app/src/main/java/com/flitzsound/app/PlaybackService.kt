@@ -19,11 +19,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val extractorsFactory = DefaultExtractorsFactory()
-        val mediaSourceFactory = DefaultMediaSourceFactory(this) { uri, headers ->
-            val defaults = extractorsFactory.createExtractors(uri, headers)
-            arrayOf<Extractor>(FlitzSoundExtractor()) + defaults
-        }
+        val defaults = DefaultExtractorsFactory()
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            this,
+            androidx.media3.extractor.ExtractorsFactory { uri, headers ->
+                arrayOf<Extractor>(FlitzSoundExtractor()) +
+                    defaults.createExtractors(uri, headers)
+            }
+        )
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()

@@ -8,7 +8,9 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.PositionHolder
+import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
 import java.io.EOFException
 import java.nio.ByteBuffer
@@ -68,7 +70,7 @@ class FlitzSoundExtractor : Extractor {
                 override fun getDurationUs(): Long =
                     if (sampleRate > 0) totalSamples * 1_000_000 / sampleRate else 0
                 override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints =
-                    SeekMap.SeekPoints(SeekMap.SeekPoint(0, 0))
+                    SeekMap.SeekPoints(SeekPoint(0, 0))
             })
         }
         if (!formatSent) {
@@ -98,7 +100,7 @@ class FlitzSoundExtractor : Extractor {
             }
         }
         buffer.flip()
-        track?.sampleData(buffer, buffer.remaining())
+        track?.sampleData(ParsableByteArray(buffer.array()), buffer.remaining())
         val timeUs = if (sampleRate > 0) cursor * 1_000_000 / sampleRate else 0
         track?.sampleMetadata(timeUs, C.BUFFER_FLAG_KEY_FRAME, buffer.capacity(), 0, null)
         cursor += chunk
