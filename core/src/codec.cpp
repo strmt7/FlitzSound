@@ -1143,6 +1143,15 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
             std::vector<double> cross(coeffs.begin() + order, coeffs.end());
             if (!quantize_coefficients(own, s.shift, s.coeffs)) continue;
             if (!quantize_coefficients(cross, s.shift, s.cross_coeffs)) continue;
+            // Decoder validates own+cross combined L1; each part passing
+            // separately is not sufficient (Monplaisir live excerpt,
+            // 2026-12-14: encode produced a file its own verifier
+            // rejected).
+            int64_t combined = 0;
+            for (int32_t q : s.coeffs) combined += q >= 0 ? q : -static_cast<int64_t>(q);
+            for (int32_t q : s.cross_coeffs)
+                combined += q >= 0 ? q : -static_cast<int64_t>(q);
+            if (combined > (64ll << s.shift) || combined > (1 << 22)) continue;
             specs.push_back(s);
         }
     }
