@@ -182,3 +182,21 @@ fixed-predictor residuals gave −6.56% held-out on the same album
 dictionary/history structure exists, but whether it survives against
 the real codec's LPC + arithmetic coding is exactly what prototype 2
 must measure, alongside a genuinely neural context model.
+
+## Prototype 2a: small neural context model (2026-12-14, negative)
+
+A small MLP (11 features: stream, local scale EMA, lagged residual
+log-magnitudes/signs; 128 hidden units; ~7.7k parameters) trained on
+Goldberg Variations 1–3 residuals, tested held-out on Variation 4:
+length/sign/zero cross-entropy 3.92 bits + 7.95 suffix bits ≈
+**11.87 bits/residual vs 11.504 for per-track adaptive tables**.
+The small MLP with hand features does not beat adaptive tables.
+This does not refute large autoregressive models (published
+per-dataset gains used 90M+ parameter transformers, impractical for
+phone decode), but it does refute the hope that a tiny context MLP
+trained on a few tracks wins easily. Remaining library mechanisms
+worth one more test: cross-track history references against the real
+codec, and per-album predictor/coefficient priors. If those also
+show ~zero, library compression should be deprioritized in favour
+of the per-track codec and players, and this document updated to
+say so.
