@@ -36,7 +36,7 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--tag NAME=value]... <in.wav> <out.flsound>\n"
+        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... <in.wav> <out.flsound>\n"
         << "  flitzsound decode <in.flsound> <out.wav>\n"
         << "  flitzsound info <in.flsound>\n"
         << "  flitzsound test <in.flsound>   (decode + CRC + PCM hash verification)\n";
@@ -58,6 +58,9 @@ int main(int argc, char** argv) {
                 const std::string arg = argv[i];
                 if (arg == "--effort" && i + 1 < argc) {
                     options.effort = std::stoi(argv[++i]);
+                } else if (arg == "--frame-samples" && i + 1 < argc) {
+                    options.frame_samples =
+                        static_cast<uint32_t>(std::stoul(argv[++i]));
                 } else if (arg == "--tag" && i + 1 < argc) {
                     const std::string tag = argv[++i];
                     const size_t eq = tag.find('=');

@@ -248,29 +248,73 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
     return out;
 }
 
-// Writes residuals with whichever method is smaller. The arithmetic payload
-// is length-prefixed and copied bit by bit: segments start at arbitrary bit
-// offsets within a frame, so the payload must not rely on byte alignment.
+// Writes residuals with whichever method is smallest: plain Rice,
+// context-adaptive arithmetic, or partitioned Rice (local Rice parameter
+// per partition, FLAC-style, for nonstationary residual scale). The
+// arithmetic payload is length-prefixed and copied bit by bit: segments
+// start at arbitrary bit offsets within a frame, so the payload must not
+// rely on byte alignment.
 void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
     const int k = best_rice_k(residuals);
     BitWriter rice_writer;
     write_rice(rice_writer, residuals, k);
-    const size_t rice_bits = 1 + 5 + rice_writer.bit_count();
+    const size_t rice_bits = 2 + 5 + rice_writer.bit_count();
 
     std::vector<uint8_t> arith_bytes;
     size_t arith_bits = SIZE_MAX;
     if (allow_arith && !residuals.empty()) {
         arith_bytes = encode_residuals_arith(residuals);
-        // 1 method bit + Exp-Golomb length (<= 17 bits here) + payload.
-        arith_bits = 1 + 17 + arith_bytes.size() * 8;
+        // 2 method bits + Exp-Golomb length (<= 17 bits here) + payload.
+        arith_bits = 2 + 17 + arith_bytes.size() * 8;
     }
 
-    if (arith_bits < rice_bits) {
-        w.write_bit(1);
+    // Partitioned Rice candidate, chosen by exact estimate.
+    int best_order = 0;
+    size_t partitioned_bits = SIZE_MAX;
+    std::vector<int> partition_ks;
+    if (residuals.size() >= 256) {
+        for (int order = 1; order <= 6; ++order) {
+            const size_t partitions = size_t{1} << order;
+            if (residuals.size() / partitions < 32) break;
+            const size_t part_len = residuals.size() / partitions;
+            size_t bits = 2 + 3 + partitions * 5;
+            std::vector<int> ks;
+            for (size_t part = 0; part < partitions; ++part) {
+                const size_t begin = part * part_len;
+                const size_t end = part + 1 == partitions ? residuals.size()
+                                                          : begin + part_len;
+                std::vector<int64_t> slice(residuals.begin() + begin,
+                                           residuals.begin() + end);
+                const int pk = best_rice_k(slice);
+                ks.push_back(pk);
+                bits += rice_bits_estimate(slice, pk);
+            }
+            if (bits < partitioned_bits) {
+                partitioned_bits = bits;
+                best_order = order;
+                partition_ks = ks;
+            }
+        }
+    }
+
+    if (arith_bits < rice_bits && arith_bits <= partitioned_bits) {
+        w.write_bits(1, 2);
         w.write_ue(arith_bytes.size());
         for (uint8_t byte : arith_bytes) w.write_bits(byte, 8);
+    } else if (partitioned_bits < rice_bits) {
+        w.write_bits(2, 2);
+        w.write_bits(static_cast<uint64_t>(best_order), 3);
+        const size_t partitions = size_t{1} << best_order;
+        const size_t part_len = residuals.size() / partitions;
+        for (size_t part = 0; part < partitions; ++part) {
+            w.write_bits(static_cast<uint64_t>(partition_ks[part]), 5);
+            const size_t begin = part * part_len;
+            const size_t end = part + 1 == partitions ? residuals.size() : begin + part_len;
+            std::vector<int64_t> slice(residuals.begin() + begin, residuals.begin() + end);
+            write_rice(w, slice, partition_ks[part]);
+        }
     } else {
-        w.write_bit(0);
+        w.write_bits(0, 2);
         w.write_bits(static_cast<uint64_t>(k), 5);
         // Append the Rice bitstream (it is not byte aligned).
         BitWriter finished = rice_writer;
@@ -286,7 +330,7 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
 }
 
 std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
-    const int method = r.read_bit();
+    const int method = static_cast<int>(r.read_bits(2));
     if (method == 0) {
         const int k = static_cast<int>(r.read_bits(5));
         std::vector<int64_t> out;
@@ -294,6 +338,23 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
         for (size_t i = 0; i < count; ++i) out.push_back(read_rice_one(r, k));
         return out;
     }
+    if (method == 2) {
+        const int order = static_cast<int>(r.read_bits(3));
+        const size_t partitions = size_t{1} << order;
+        if (count < partitions)
+            throw std::runtime_error("flsound: partitioned Rice count too small");
+        const size_t part_len = count / partitions;
+        std::vector<int64_t> out;
+        out.reserve(count);
+        for (size_t part = 0; part < partitions; ++part) {
+            const int k = static_cast<int>(r.read_bits(5));
+            const size_t begin = part * part_len;
+            const size_t end = part + 1 == partitions ? count : begin + part_len;
+            for (size_t i = begin; i < end; ++i) out.push_back(read_rice_one(r, k));
+        }
+        return out;
+    }
+    if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();
     if (len > (1u << 28)) throw std::runtime_error("flsound: arithmetic payload too large");
     std::vector<uint8_t> payload;
@@ -343,7 +404,7 @@ int64_t fixed_predict(const std::vector<int64_t>& x, size_t n, int order) {
 }
 
 // Coefficient constraints (enforced by quantize_coefficients and by the
-// decoder's spec validation) bound |acc| below 2^53, so int64 accumulation
+// decoder's spec validation) bound |acc| below 2^55, so int64 accumulation
 // is exact on every platform including MSVC, which has no __int128.
 int64_t lpc_predict(const std::vector<int64_t>& x, size_t n, const PredictorSpec& spec) {
     int64_t acc = 0;
@@ -608,9 +669,11 @@ bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
         quantized.push_back(q);
         sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
     }
-    // L1 norm of the dequantized coefficients must stay <= 8 so the
-    // prediction magnitude is bounded for any legal input.
-    return sum_abs <= (8ll << shift) && sum_abs <= (1 << 20);
+    // L1 norm of the dequantized coefficients must stay <= 64 (and the
+    // quantized sum <= 2^22) so int64 prediction accumulation is exact
+    // for any legal input, while still admitting the large cancelling
+    // coefficients tonal material needs.
+    return sum_abs <= (64ll << shift) && sum_abs <= (1 << 22);
 }
 
 // ---------------------------------------------------------------------------
@@ -957,7 +1020,7 @@ void validate_spec(const PredictorSpec& spec) {
             throw std::runtime_error("flsound: invalid LPC shift");
         int64_t sum_abs = 0;
         for (int32_t q : spec.coeffs) sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
-        if (sum_abs > (8ll << spec.shift) || sum_abs > (1 << 20))
+        if (sum_abs > (64ll << spec.shift) || sum_abs > (1 << 22))
             throw std::runtime_error("flsound: LPC coefficients out of bounds");
     }
     if (spec.kind == 4) {

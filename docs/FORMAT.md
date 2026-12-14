@@ -109,7 +109,7 @@ the first `len/2` and remaining samples. If 0, a leaf:
 - LPC: `u6` order (1-32), `u5` shift (8-20), then `order` signed
   Exp-Golomb quantized coefficients. Prediction is
   `floor((sum q_i * x[n-1-i] + 2^(shift-1)) / 2^shift)`.
-  Coefficient L1 norm must satisfy `sum |q_i| <= min(8 * 2^shift, 2^20)`,
+  Coefficient L1 norm must satisfy `sum |q_i| <= min(64 * 2^shift, 2^22)`,
   which bounds decoder accumulation inside int64 for any legal input.
 - Pitch+LPC: unsigned Exp-Golomb `lag-16` (lag 16-4096), signed Exp-Golomb
   gain (Q10, -2048..2048), then LPC fields as above. The pitch residual
@@ -128,7 +128,7 @@ the first `len/2` and remaining samples. If 0, a leaf:
 
 ### Residual entropy coding
 
-`u1` method:
+`u2` method (3 is reserved; decoders must refuse it):
 
 - 0 = Rice: `u5` parameter `k`, then each residual mapped
   `r >= 0 ? 2r : -2r-1`, quotient in unary (zeros then a one), `k`
@@ -140,8 +140,14 @@ the first `len/2` and remaining samples. If 0, a leaf:
   zero/sign/length/suffix contexts) and integer adaptation rules are
   specified by `core/include/flitzsound/range_coder.hpp` and
   `ResidualContextModel` in `core/src/codec.cpp`.
+- 2 = partitioned Rice: `u3` partition order `o` (0-7), then
+  `2^o` partitions. Partition `p` covers residuals
+  `[p * floor(count / 2^o), (p+1) * floor(count / 2^o))`, except the
+  last partition, which extends to `count`. Each partition stores
+  `u5` Rice parameter `k` followed by its Rice-coded residuals.
+  `count` must be at least `2^o`.
 
-The encoder trials both and keeps the smaller complete encoding.
+The encoder trials all three and keeps the smallest complete encoding.
 
 ## Decoder requirements
 
