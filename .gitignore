@@ -5,3 +5,4 @@ build/
 .gradle/
 local.properties
 build-*/
+!tests/conformance/*.flsound
