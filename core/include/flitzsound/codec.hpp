@@ -98,6 +98,32 @@ class StreamDecoder {
     std::unique_ptr<Impl> impl_;
 };
 
+// Incremental encoder for unknown-length input (live capture, pipes):
+// feed planar chunks, receive header + frame records as frames fill.
+// The header carries total_samples = 0 (unknown) and no PCM hash or
+// seek table, since neither is knowable before the end; frame CRCs
+// still protect every frame. finish() flushes the final partial frame.
+// Each emitted frame is verified by decoding it before emission.
+class StreamEncoder {
+  public:
+    StreamEncoder(uint32_t sample_rate, uint8_t channels, uint8_t bits_per_sample,
+                  uint32_t channel_mask, const EncodeOptions& options = {});
+    ~StreamEncoder();
+    StreamEncoder(const StreamEncoder&) = delete;
+    StreamEncoder& operator=(const StreamEncoder&) = delete;
+
+    // planar[ch] must each hold sample_count samples. Returns bytes to
+    // write (header on first call, then completed frame records).
+    std::vector<uint8_t> feed(const std::vector<std::vector<int32_t>>& planar,
+                              size_t sample_count);
+    std::vector<uint8_t> finish();
+    uint64_t samples_fed() const;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
 // Canonical PCM byte layout used for hashing: interleaved, little-endian,
 // signed, exactly bits_per_sample/8 bytes per sample (8-bit samples are
 // stored signed in the hash even though WAV stores them unsigned).

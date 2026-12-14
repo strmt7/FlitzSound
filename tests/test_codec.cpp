@@ -318,6 +318,42 @@ void test_stream_decoder() {
     }
 }
 
+void test_stream_encoder() {
+    AudioBuffer audio = sine_stereo(100000, 16);
+    flitzsound::EncodeOptions options;
+    options.effort = 3;
+    options.frame_samples = 16384;
+    options.tags = {{"TITLE", "streamed"}};
+    flitzsound::StreamEncoder encoder(44100, 2, 16, 0, options);
+    std::vector<uint8_t> bytes;
+    for (size_t pos = 0; pos < 100000; pos += 7000) {
+        const size_t take = std::min<size_t>(7000, 100000 - pos);
+        std::vector<std::vector<int32_t>> chunk(2);
+        for (size_t ch = 0; ch < 2; ++ch)
+            chunk[ch].assign(audio.planar[ch].begin() + static_cast<std::ptrdiff_t>(pos),
+                             audio.planar[ch].begin() +
+                                 static_cast<std::ptrdiff_t>(pos + take));
+        const std::vector<uint8_t> out = encoder.feed(chunk, take);
+        bytes.insert(bytes.end(), out.begin(), out.end());
+    }
+    const std::vector<uint8_t> tail = encoder.finish();
+    bytes.insert(bytes.end(), tail.begin(), tail.end());
+    CHECK(encoder.samples_fed() == 100000);
+    const flitzsound::StreamInfo info = flitzsound::probe(bytes);
+    CHECK(info.total_samples == 0); // Unknown length streaming header.
+    CHECK(flitzsound::decode(bytes).planar == audio.planar);
+    flitzsound::StreamDecoder decoder;
+    size_t decoded = 0;
+    for (const auto& frame : decoder.feed(bytes.data(), bytes.size()))
+        decoded += static_cast<size_t>(frame.frames());
+    decoder.finish();
+    CHECK(decoded == 100000);
+    // Empty stream: header only, decodes to zero samples.
+    flitzsound::StreamEncoder empty(44100, 2, 16, 0, options);
+    const std::vector<uint8_t> empty_bytes = empty.finish();
+    CHECK(flitzsound::decode(empty_bytes).frames() == 0);
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -339,6 +375,7 @@ int main() {
     test_tags_and_corruption();
     test_decode_range();
     test_stream_decoder();
+    test_stream_encoder();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

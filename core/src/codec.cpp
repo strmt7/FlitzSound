@@ -1612,6 +1612,53 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     return parsed;
 }
 
+std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
+                                  uint8_t bits_per_sample, uint32_t channel_mask,
+                                  uint64_t total, uint32_t frame_samples,
+                                  const std::array<uint8_t, 32>& digest,
+                                  const std::vector<std::pair<std::string, std::string>>& tags,
+                                  const std::vector<ParsedHeader::SeekEntry>* seek_table) {
+    std::vector<uint8_t> header;
+    header.insert(header.end(), kMagic, kMagic + 8);
+    put_u16(header, kFormatMajor);
+    put_u16(header, kFormatMinor);
+    put_u32(header, 0);
+    put_u32(header, 0);
+    put_u32(header, 0);
+    std::vector<uint8_t> stream_info;
+    put_u32(stream_info, sample_rate);
+    stream_info.push_back(channels);
+    stream_info.push_back(bits_per_sample);
+    put_u32(stream_info, channel_mask);
+    put_u64(stream_info, total);
+    put_u32(stream_info, frame_samples);
+    stream_info.insert(stream_info.end(), digest.begin(), digest.end());
+    append_block(header, kBlockStreamInfo, stream_info);
+    if (!tags.empty()) {
+        std::vector<uint8_t> tag_block;
+        put_u32(tag_block, static_cast<uint32_t>(tags.size()));
+        for (const auto& [name, value] : tags) {
+            const std::string tag = name + "=" + value;
+            put_u32(tag_block, static_cast<uint32_t>(tag.size()));
+            tag_block.insert(tag_block.end(), tag.begin(), tag.end());
+        }
+        append_block(header, kBlockTags, tag_block);
+    }
+    if (seek_table) {
+        std::vector<uint8_t> seek;
+        put_u32(seek, static_cast<uint32_t>(seek_table->size()));
+        for (const auto& entry : *seek_table) {
+            put_u64(seek, entry.sample_offset);
+            put_u64(seek, entry.byte_offset);
+            put_u32(seek, entry.frame_len);
+        }
+        append_block(header, kBlockSeekTable, seek);
+    }
+    const uint32_t header_len = static_cast<uint32_t>(header.size());
+    for (int i = 0; i < 4; ++i) header[20 + i] = static_cast<uint8_t>(header_len >> (8 * i));
+    return header;
+}
+
 void validate_audio(const AudioBuffer& audio) {
     if (audio.channels < 1 || audio.channels > kMaxChannels)
         throw std::invalid_argument("channels must be 1..8");
@@ -1710,46 +1757,9 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
     const std::array<uint8_t, 32> digest = sha256(pcm.data(), pcm.size());
 
-    std::vector<uint8_t> header;
-    header.insert(header.end(), kMagic, kMagic + 8);
-    put_u16(header, kFormatMajor);
-    put_u16(header, kFormatMinor);
-    put_u32(header, 0); // must-understand flags
-    put_u32(header, 0); // may-ignore flags
-    put_u32(header, 0); // header length placeholder
-
-    std::vector<uint8_t> stream_info;
-    put_u32(stream_info, audio.sample_rate);
-    stream_info.push_back(audio.channels);
-    stream_info.push_back(audio.bits_per_sample);
-    put_u32(stream_info, audio.channel_mask);
-    put_u64(stream_info, total);
-    put_u32(stream_info, frame_samples);
-    stream_info.insert(stream_info.end(), digest.begin(), digest.end());
-    append_block(header, kBlockStreamInfo, stream_info);
-
-    if (!options.tags.empty()) {
-        std::vector<uint8_t> tags;
-        put_u32(tags, static_cast<uint32_t>(options.tags.size()));
-        for (const auto& [name, value] : options.tags) {
-            const std::string tag = name + "=" + value;
-            put_u32(tags, static_cast<uint32_t>(tag.size()));
-            tags.insert(tags.end(), tag.begin(), tag.end());
-        }
-        append_block(header, kBlockTags, tags);
-    }
-
-    std::vector<uint8_t> seek;
-    put_u32(seek, static_cast<uint32_t>(seek_table.size()));
-    for (const auto& entry : seek_table) {
-        put_u64(seek, entry.sample_offset);
-        put_u64(seek, entry.byte_offset);
-        put_u32(seek, entry.frame_len);
-    }
-    append_block(header, kBlockSeekTable, seek);
-
-    const uint32_t header_len = static_cast<uint32_t>(header.size());
-    for (int i = 0; i < 4; ++i) header[20 + i] = static_cast<uint8_t>(header_len >> (8 * i));
+    std::vector<uint8_t> header = build_header(
+        audio.sample_rate, audio.channels, audio.bits_per_sample, audio.channel_mask,
+        total, frame_samples, digest, options.tags, &seek_table);
 
     std::vector<uint8_t> file = header;
     file.insert(file.end(), frames_blob.begin(), frames_blob.end());
@@ -1771,12 +1781,14 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     audio.channels = parsed.info.channels;
     audio.bits_per_sample = parsed.info.bits_per_sample;
     audio.channel_mask = parsed.info.channel_mask;
+    const bool unknown_total = parsed.info.total_samples == 0;
     audio.planar.assign(audio.channels,
                         std::vector<int32_t>(static_cast<size_t>(parsed.info.total_samples), 0));
 
     size_t pos = parsed.frames_offset;
     uint64_t sample_pos = 0;
-    while (sample_pos < parsed.info.total_samples) {
+    while (unknown_total ? pos < file_bytes.size()
+                         : sample_pos < parsed.info.total_samples) {
         if (pos + 12 > file_bytes.size()) throw std::runtime_error("flsound: truncated frame record");
         const uint32_t frame_len = get_u32(file_bytes.data() + pos);
         const uint32_t payload_len = get_u32(file_bytes.data() + pos + 4);
@@ -1784,8 +1796,11 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
         pos += 12;
         if (frame_len == 0 || frame_len > kMaxFrameSamples)
             throw std::runtime_error("flsound: invalid frame length");
-        if (sample_pos + frame_len > parsed.info.total_samples)
+        if (!unknown_total && sample_pos + frame_len > parsed.info.total_samples)
             throw std::runtime_error("flsound: frame overruns total samples");
+        if (unknown_total)
+            for (auto& channel : audio.planar)
+                channel.resize(static_cast<size_t>(sample_pos + frame_len), 0);
         if (pos + payload_len > file_bytes.size())
             throw std::runtime_error("flsound: truncated frame payload");
         const std::vector<uint8_t> payload(file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
@@ -1868,6 +1883,118 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
         }
         pos += payload_len;
         sample_pos += frame_len;
+    }
+    return out;
+}
+
+struct StreamEncoder::Impl {
+    AudioBuffer format;
+    EncodeOptions options;
+    int effort = 6;
+    uint32_t frame_samples = 16384;
+    std::vector<std::vector<int32_t>> pending;
+    bool header_sent = false;
+    bool finished = false;
+    uint64_t fed = 0;
+
+    std::vector<uint8_t> header_bytes() {
+        const std::array<uint8_t, 32> zero_digest{};
+        return build_header(format.sample_rate, format.channels, format.bits_per_sample,
+                            format.channel_mask, 0, frame_samples, zero_digest,
+                            options.tags, nullptr);
+    }
+    std::vector<uint8_t> emit_frame(size_t len) {
+        AudioBuffer frame = format;
+        frame.planar.assign(format.channels, {});
+        for (size_t ch = 0; ch < format.channels; ++ch)
+            frame.planar[ch].assign(pending[ch].begin(),
+                                    pending[ch].begin() + static_cast<std::ptrdiff_t>(len));
+        const std::vector<uint8_t> payload = encode_frame(frame, 0, len, effort);
+        AudioBuffer check = format;
+        check.planar.assign(format.channels, std::vector<int32_t>(len, 0));
+        decode_frame(payload, check, 0, len);
+        if (check.planar != frame.planar)
+            throw std::runtime_error("flsound: stream encoder verification failed");
+        std::vector<uint8_t> record;
+        put_u32(record, static_cast<uint32_t>(len));
+        put_u32(record, static_cast<uint32_t>(payload.size()));
+        put_u32(record, crc32c(payload.data(), payload.size()));
+        record.insert(record.end(), payload.begin(), payload.end());
+        for (auto& channel : pending)
+            channel.erase(channel.begin(),
+                          channel.begin() + static_cast<std::ptrdiff_t>(len));
+        return record;
+    }
+};
+
+StreamEncoder::StreamEncoder(uint32_t sample_rate, uint8_t channels,
+                             uint8_t bits_per_sample, uint32_t channel_mask,
+                             const EncodeOptions& options)
+    : impl_(std::make_unique<Impl>()) {
+    impl_->format.sample_rate = sample_rate;
+    impl_->format.channels = channels;
+    impl_->format.bits_per_sample = bits_per_sample;
+    impl_->format.channel_mask = channel_mask;
+    impl_->format.planar.assign(channels, {});
+    validate_audio(impl_->format);
+    impl_->options = options;
+    impl_->effort = std::max(0, std::min(9, options.effort));
+    impl_->frame_samples = options.frame_samples;
+    if (impl_->frame_samples == 0) {
+        impl_->frame_samples = 4096;
+        while (impl_->frame_samples < 65536 && impl_->frame_samples * 4 < sample_rate)
+            impl_->frame_samples *= 2;
+    }
+    if (impl_->frame_samples > kMaxFrameSamples)
+        throw std::invalid_argument("frame_samples too large");
+    impl_->pending.assign(channels, {});
+}
+
+StreamEncoder::~StreamEncoder() = default;
+uint64_t StreamEncoder::samples_fed() const { return impl_->fed; }
+
+std::vector<uint8_t> StreamEncoder::feed(
+    const std::vector<std::vector<int32_t>>& planar, size_t sample_count) {
+    if (impl_->finished) throw std::runtime_error("flsound: feed after finish");
+    if (planar.size() != impl_->format.channels)
+        throw std::invalid_argument("planar channel count mismatch");
+    for (const auto& channel : planar)
+        if (channel.size() < sample_count)
+            throw std::invalid_argument("channel shorter than sample_count");
+    const int64_t lo = -(1ll << (impl_->format.bits_per_sample - 1));
+    const int64_t hi = (1ll << (impl_->format.bits_per_sample - 1)) - 1;
+    for (size_t ch = 0; ch < planar.size(); ++ch)
+        for (size_t n = 0; n < sample_count; ++n)
+            if (planar[ch][n] < lo || planar[ch][n] > hi)
+                throw std::invalid_argument("sample out of range for bit depth");
+    std::vector<uint8_t> out;
+    if (!impl_->header_sent) {
+        out = impl_->header_bytes();
+        impl_->header_sent = true;
+    }
+    for (size_t ch = 0; ch < planar.size(); ++ch)
+        impl_->pending[ch].insert(impl_->pending[ch].end(), planar[ch].begin(),
+                                  planar[ch].begin() +
+                                      static_cast<std::ptrdiff_t>(sample_count));
+    impl_->fed += sample_count;
+    while (impl_->pending[0].size() >= impl_->frame_samples) {
+        const std::vector<uint8_t> record = impl_->emit_frame(impl_->frame_samples);
+        out.insert(out.end(), record.begin(), record.end());
+    }
+    return out;
+}
+
+std::vector<uint8_t> StreamEncoder::finish() {
+    if (impl_->finished) throw std::runtime_error("flsound: finish called twice");
+    impl_->finished = true;
+    std::vector<uint8_t> out;
+    if (!impl_->header_sent) {
+        out = impl_->header_bytes();
+        impl_->header_sent = true;
+    }
+    if (!impl_->pending[0].empty()) {
+        const std::vector<uint8_t> record = impl_->emit_frame(impl_->pending[0].size());
+        out.insert(out.end(), record.begin(), record.end());
     }
     return out;
 }
