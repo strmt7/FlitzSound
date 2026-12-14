@@ -1239,6 +1239,11 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
                   std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{128, 2048}, std::pair{256, 512}, std::pair{256, 1024}}) {
                 if (order > params.nlms_max_order) continue;
+                // Large orders only near segment-tree top: deep leaves
+                // are short, adaptation cannot amortize, and encoder
+                // time explodes (Beethoven effort 6 was 6.5 min/20 s).
+                if (order > 64 && depth > 2) continue;
+                if (order > 32 && depth > 4) continue;
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = order;
