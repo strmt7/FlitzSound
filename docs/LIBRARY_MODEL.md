@@ -1,0 +1,142 @@
+# Library-level compression: shared model, dictionary and history
+
+Owner direction (2026-12-14): do not stop at per-track compression.
+Compress the whole music library with a small local AI model, in the
+spirit of the experimental shared-model/dictionary work in FlitzFS and
+FlitzZip. A model that has learned *this* library — its artists,
+recording chains, genres, mastering and dither fingerprints, repeated
+choruses, loops, intros and silence — can predict residuals better
+than any per-track codec that starts from zero on every file. The
+model is stored once and amortized over the whole library, so savings
+that are impossible per file become possible per library.
+
+This document is the design and the measurement contract. Nothing here
+is a claim until measured under docs/BENCHMARKS.md rules, with the
+model/dictionary bytes charged to the total.
+
+## Why this can beat per-track limits
+
+Per-track lossless codecs (FLAC, TAK, Monkey's, OptimFROG, and
+FlitzSound's own core) are bounded by the conditional entropy of one
+track given only itself. A library model conditions on far more:
+
+- **Same artist/album/session:** identical microphones, room, console,
+  mastering chain and dither/noise-shaping fingerprint across tracks.
+  The residual distribution is measurably narrower once the model
+  knows the chain.
+- **Repeated material:** choruses, loops, samples, intros/outros,
+  applause, silence and even whole near-duplicate takes recur within
+  and across tracks. History references (FlitzZip) and coherence
+  sketches (FlitzFS) find them; a per-track codec cannot reference
+  another file at all.
+- **Genre/instrument priors:** a model fine-tuned on the library
+  predicts piano, strings or distorted guitar residuals with sharper
+  context probabilities than a generic model. Published evidence:
+  a generalist neural model merely matches FLAC-8 on unseen music,
+  while a per-dataset model was ~6.5% smaller (see docs/CODEC.md).
+  A personal library is the extreme per-dataset case.
+- **Metadata/artwork deduplication:** identical cover art, tags and
+  embedded lyrics stored once (small, but free).
+
+Amortization arithmetic: a 5 MB model over a 100-track library
+(~3 GB FLAC) breaks even at 0.17% saving; over 10,000 tracks at
+0.002%. Model size is therefore not the constraint it is for
+single-file neural codecs — decode speed, determinism and honest
+held-out measurement are.
+
+## Architecture: three layers, exact-size admission
+
+1. **Standalone track (always available).** Current `.flsound`:
+   independently decodable, seekable, shareable. This is the fallback
+   and the export format; library compression never traps the user.
+2. **Library pack (`.flsound` library profile).** Tracks encoded
+   against a shared, versioned **library model pack** stored once:
+   - shared residual-context probability tables / small integer
+     neural context model, fine-tuned locally on the library;
+   - shared dictionary and cross-track history references for
+     repeated sections (exact-match and near-duplicate via sketches);
+   - deduplicated artwork/tags.
+   Each track header records the model pack ID and SHA-256; the
+   decoder refuses a mismatched pack rather than decoding wrong.
+3. **Exact-size admission (inherited Flitz discipline).** A track is
+   stored in library form only if its complete charged size —
+   including its share of model/dictionary growth — is strictly
+   smaller than standalone. Otherwise it stays standalone. Losing
+   candidates are retained in benchmark receipts, never silently
+   dropped.
+
+## The small local AI model
+
+- **Trained locally, never uploaded.** Training runs on the user's
+  machine (GPU-accelerated search/training per docs/GPU.md; CPU
+  fallback complete). The model can memorize library content, so it
+  is treated as private user data: local only, exportable only by
+  explicit user action, deletable with the library.
+- **Integer-only deterministic inference.** The normative decode path
+  stays integer (AGENTS.md): quantized weights, fixed-point
+  activations, specified rounding. The same pack decodes bit-exactly
+  on Windows, Android, CPU and GPU. Floating-point training may
+  propose weights; only the quantized integer model is stored.
+- **Small by design.** Target ≤ 8 MB pack (context tables + quantized
+  delta over a shipped generic prior, LoRA-style), so it fits phone
+  storage and syncs cheaply. Size is a measured tradeoff, not a goal:
+  admission accounting decides.
+- **Context model, not waveform generator.** The model predicts
+  residual symbol probabilities (sign/magnitude/bitplane contexts,
+  conditioned on predictor state, channel, local energy, and
+  track/album embedding) for the existing arithmetic coder. It does
+  not replace the LPC/NLMS predictors; it sharpens the entropy coding
+  of their residuals, which is where the remaining bits are.
+- **Seekability preserved.** Model state resets at frame boundaries
+  exactly like predictor history; seeking never requires decoding
+  earlier tracks. Cross-track references are resolved through the
+  pack index, bounded and CRC/SHA-256 verified like everything else.
+- **Versioning.** Pack format versioned; old packs remain decodable
+  or are transcoded with verify-by-readback. Adding tracks may
+  retrain/extend the pack; tracks pin the pack version they were
+  encoded against, and re-encoding is admitted only on exact-size win.
+
+## Measurement contract (before any claim)
+
+- **Held-out discipline:** train the model on part of a library,
+  measure on tracks the model never saw (same artist/album and
+  different-artist splits reported separately). Training-set savings
+  are memorization, not compression, and are reported only as such.
+- **Charge everything:** model pack, dictionary, index, artwork
+  dedup and per-track headers in the total; compare against the same
+  library as standalone FlitzSound and as FLAC-8.
+- **Report decode cost:** ×realtime on named Windows/Android
+  hardware, battery-relevant; a library profile that cannot play in
+  realtime on a phone is an archival profile and labelled so.
+- **Profiles:** Standalone (shareable), Library (balanced, realtime
+  phone decode), Library Archival (largest model/search, still
+  integer-deterministic). The player shows which profile a track is
+  in and can export any track to standalone/FLAC/WAV losslessly.
+
+## Roadmap placement
+
+New milestone **M1.5 — Library model prototype** (docs/ROADMAP.md):
+offline residual-context experiment first (does a cross-track-trained
+context model beat per-track adaptation on held-out tracks, and by how
+much?), then dictionary/history references, then the pack format.
+The prototype result decides the model size and whether the neural
+context model or plain shared tables carry the gain.
+
+## First redundancy probe (2026-12-14, not a claim)
+
+Leave-one-out shared-dictionary test on the 9 real-music excerpts:
+mid/side streams, fixed order-2 predictor residuals, zigzag byte
+planes, zstd level 3 with a 110 KB dictionary trained on the other
+8 excerpts vs no dictionary. Held-out track improved on every file,
+−0.86% to −13.27%, total **−4.86%** with the dictionary amortized
+over only 9 excerpts.
+
+Caveats, plainly: the baseline is deliberately crude (32.65 MB total
+vs FlitzSound's 23.84 MB on the same excerpts), so −4.86% on that
+baseline does **not** transfer to the real codec; much of what the
+dictionary captures, per-track LPC/arithmetic coding already
+captures. What the probe does establish is that cross-track shared
+statistics exist even across different artists/ensembles, which
+justifies the proper prototype: a cross-track-trained residual
+context model measured against per-track adaptation on the real
+codec's residuals, held-out, model bytes charged.

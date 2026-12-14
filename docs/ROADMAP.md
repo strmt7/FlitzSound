@@ -32,6 +32,27 @@ exists, not when its code exists.
 - [ ] Target: beat FLAC-8 on held-out music at fast decode; publish
       receipts either way
 
+## M1.5 — Library-level compression (shared local AI model)
+
+Design and measurement contract: docs/LIBRARY_MODEL.md. Owner
+direction 2026-12-14: compress the whole library with a small local
+AI model (FlitzFS/FlitzZip experimental direction), amortized over
+the library, instead of per-track only.
+
+- [ ] Offline prototype: cross-track-trained residual context model
+      vs per-track adaptation on held-out tracks (same-artist and
+      different-artist splits), model bytes charged
+- [ ] Shared dictionary + cross-track history references for repeated
+      sections (coherence sketches, exact-size admission)
+- [ ] Library pack format: versioned model pack (≤8 MB target,
+      integer-only deterministic inference), per-track pack pinning,
+      standalone fallback and lossless export
+- [ ] Local training pipeline (GPU-accelerated, CPU fallback); model
+      treated as private user data, never uploaded
+- [ ] Target: measured held-out library total (model charged) beats
+      standalone FlitzSound and FLAC-8; realtime phone decode for the
+      balanced profile, archival profile labelled honestly
+
 ## M2 — GPU acceleration
 
 - [ ] Vulkan compute backend: candidate evaluation, Gram/autocorrelation,
