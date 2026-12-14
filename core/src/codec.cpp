@@ -599,7 +599,7 @@ struct NlmsCascade {
         int x_shift = 0;
         while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
         int64_t energy = 4096;
-        int64_t xs[32];
+        int64_t xs[64];
         for (int i = 0; i < order; ++i) {
             const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
             xs[i] = floor_div_pow2(past, x_shift);
@@ -860,7 +860,7 @@ bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
 // complete encoding, header bits included (the FlitzZip selection rule).
 // ---------------------------------------------------------------------------
 
-constexpr int kNlmsOrders[4] = {4, 8, 16, 32};
+constexpr int kNlmsOrders[4] = {8, 16, 32, 64};
 constexpr int kNlmsMus[8] = {512, 1024, 2048, 4096, 6144, 8192, 12288, 16384};
 
 void append_writer(BitWriter& dst, const BitWriter& src) {
@@ -1216,7 +1216,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
             if (specs[index].kind < 2) continue;
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
-                  std::pair{16, 8192}, std::pair{32, 4096}}) {
+                  std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}}) {
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = order;

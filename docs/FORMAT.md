@@ -123,7 +123,7 @@ the first `len/2` and remaining samples. If 0, a leaf:
   plus cross coefficients together. Kind 5 in any other stream is
   invalid and decoders must refuse it.
 - For kinds 2-5: `u1` NLMS flag; if set, `u2` order code
-  (4/8/16/32), `u3` step-size code, then `u1` second-stage flag; if
+  (8/16/32/64), `u3` step-size code, then `u1` second-stage flag; if
   set, another `u2` order code and `u3` step-size code for a second
   cascaded stage over the first stage's errors. The backward-adaptive
   NLMS cascade over primary residuals is specified in
