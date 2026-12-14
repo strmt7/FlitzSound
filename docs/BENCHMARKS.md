@@ -140,6 +140,17 @@ time ahead of WavPack on this corpus. Borodin, previously +0.95%
 worse than FLAC-8, is now 2,528,639. Corpus remains classical-heavy
 and excerpt-based; no general claim.
 
+## Real-music update 2026-12-15 (NLMS orders to 256)
+
+Same 9 excerpts, effort 6: total **23,204,521 bytes, -3.34% vs
+FLAC-8 and -2.11% vs WavPack-5**. Large-order NLMS cascades
+(64/128/256, depth-gated) plus SSE bitplane moved every track;
+Haydn 2,655,119, Borodin 2,495,607, Cohen 2,333,090, Rosevere
+878,157. Cost: encoder ~2-4 min per 20 s excerpt on throttled VM
+at effort 6 (archival-class), decode ~9x realtime. TAK/Monkey's
+territory on this corpus; OptimFROG/SAC comparison still owed
+with matched settings on frozen corpus.
+
 ## 16-bit genre expansion (2026-12-14)
 
 Seven licence-verified tracks added (metal, rock/pop, hip-hop beats,
