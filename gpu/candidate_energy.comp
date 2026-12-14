@@ -1,0 +1,34 @@
+#version 450
+// Candidate residual-energy evaluation for encoder search.
+// One workgroup per candidate; threads stride over samples.
+// GPU results only rank candidates: the CPU verifies exact coded
+// size before selection, so float approximation here is safe and
+// the bitstream never depends on GPU arithmetic.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer Stream { int samples[]; };
+layout(set = 0, binding = 1) readonly buffer Coeffs { float coeffs[]; }; // cand * 32
+layout(set = 0, binding = 2) buffer Out { uint energy[]; };
+layout(push_constant) uniform Params { uint sampleCount; uint order; } params;
+
+shared uint partial[256];
+
+void main() {
+    uint cand = gl_WorkGroupID.x;
+    uint tid = gl_LocalInvocationID.x;
+    uint sum = 0;
+    for (uint n = params.order + tid; n < params.sampleCount; n += 256) {
+        float pred = 0.0;
+        for (uint i = 0; i < params.order; ++i)
+            pred += coeffs[cand * 32 + i] * float(samples[n - 1 - i]);
+        float r = abs(float(samples[n]) - pred);
+        // Approximate coded bits: Exp-Golomb-like length of |residual|.
+        sum += uint(log2(r + 1.0)) + 1;
+    }
+    partial[tid] = sum;
+    barrier();
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (tid < stride) partial[tid] += partial[tid + stride];
+        barrier();
+    }
+    if (tid == 0) energy[cand] = partial[0];
+}
