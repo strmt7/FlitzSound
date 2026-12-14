@@ -162,6 +162,19 @@ On 16-bit material we beat FLAC-8 on every slice and WavPack on
 rock/pop and pop/electronic. Combined with the classical set, the
 weak slice remains native 24-bit classical.
 
+## Genre expansion round 2 (2026-12-14)
+
+10 more licence-verified tracks (jazz x2, live, piano solo, ambient,
+folk x2, ragtime, sampled orchestral, vocal hip-hop stem). 20 s
+excerpts effort 6 vs FLAC-8: historical Dixieland -23.8%, jazz swing
+vocal -1.32%, live ambient -5.78%, piano solo -13.2%, piano ambient
+-4.21%, folk vocal -2.06%, Arirang folk -1.82%, ragtime -8.10%,
+sampled orchestral -1.04%, vocal stem -15.5%. Beat FLAC-8 on all
+10; WavPack-5 still ahead on jazz swing, folk, Arirang, orchestral.
+This round also caught a real bug: kind-5 own+cross combined L1
+validation gap made Monplaisir encode fail verify-by-readback;
+fixed and regression-covered by the corpus excerpt.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).
