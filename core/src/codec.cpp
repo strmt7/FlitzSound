@@ -570,19 +570,23 @@ int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>&
 struct NlmsCascade {
     int order = 0;
     int mu_q14 = 0;
-    std::vector<int32_t> weights;   // Q14
-    std::vector<int64_t> history;   // Past primary residuals, newest last.
+    std::vector<int32_t> weights; // Q14
+    // Ring buffer of past primary residuals (order <= 256).
+    int64_t history[256] = {};
+    uint64_t count = 0;
 
     NlmsCascade() = default;
     NlmsCascade(int order_, int mu_q14_) : order(order_), mu_q14(mu_q14_), weights(order_, 0) {}
 
+    int64_t past_at(int i) const {
+        if (count <= static_cast<uint64_t>(i)) return 0;
+        return history[(count - 1 - static_cast<uint64_t>(i)) & 255];
+    }
+
     int64_t predict() const {
         int64_t acc = 0;
-        const size_t h = history.size();
-        for (int i = 0; i < order; ++i) {
-            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
-            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past;
-        }
+        for (int i = 0; i < order; ++i)
+            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past_at(i);
         return floor_div_pow2(acc, 14);
     }
 
@@ -590,10 +594,9 @@ struct NlmsCascade {
     // (residual - prediction). Encoder and decoder both call this with
     // identical arguments, keeping the adaptation in lockstep.
     void update(int64_t residual, int64_t error) {
-        const size_t h = history.size();
         int64_t max_mag = 1;
         for (int i = 0; i < order; ++i) {
-            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
+            const int64_t past = past_at(i);
             max_mag = std::max(max_mag, past >= 0 ? past : -past);
         }
         int x_shift = 0;
@@ -601,19 +604,19 @@ struct NlmsCascade {
         int64_t energy = 4096;
         int64_t xs[256];
         for (int i = 0; i < order; ++i) {
-            const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
-            xs[i] = floor_div_pow2(past, x_shift);
+            xs[i] = floor_div_pow2(past_at(i), x_shift);
             energy += xs[i] * xs[i];
         }
-        int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
+        const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
+        const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
         for (int i = 0; i < order; ++i) {
             const int64_t delta = (static_cast<int64_t>(mu_q14) * e_scaled * xs[i]) / energy;
-            int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
-            const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+            const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
             weights[static_cast<size_t>(i)] =
                 static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
         }
-        history.push_back(residual);
+        history[count & 255] = residual;
+        ++count;
     }
 };
 
