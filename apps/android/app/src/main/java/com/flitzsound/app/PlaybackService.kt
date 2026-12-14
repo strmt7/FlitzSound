@@ -1,6 +1,10 @@
 package com.flitzsound.app
 
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -9,12 +13,20 @@ import androidx.media3.session.MediaSessionService
  * platform decoders; .flsound goes through the native core
  * (FlitzSoundNative) in the custom extractor/decoder landing next.
  */
+@UnstableApi
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this).build()
+        val extractorsFactory = DefaultExtractorsFactory()
+        val mediaSourceFactory = DefaultMediaSourceFactory(this) { uri, headers ->
+            val defaults = extractorsFactory.createExtractors(uri, headers)
+            arrayOf<Extractor>(FlitzSoundExtractor()) + defaults
+        }
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
