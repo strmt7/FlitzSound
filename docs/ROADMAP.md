@@ -12,8 +12,8 @@ exists, not when its code exists.
       arithmetic entropy coding, segment splitting), integer decoder,
       CRC-32C + PCM SHA-256, tags, seek table, verify-by-readback
 - [x] CLI encode/decode/info/test; WAV integer PCM I/O
-- [ ] Test suite green on Linux + Windows CI; corruption/fuzz smoke tests
-- [ ] First measured comparison vs FLAC-8/ALAC/WavPack/TTA on synthetic +
+- [x] Test suite green on Linux + Windows CI; corruption/fuzz smoke tests
+- [x] First measured comparison vs FLAC-8/ALAC/WavPack/TTA on synthetic +
       generated music-like corpus (methodology in BENCHMARKS.md)
 - [ ] Encoder speed optimization (mode pre-ranking, candidate pruning,
       multithreaded frame encoding)
@@ -22,13 +22,13 @@ exists, not when its code exists.
 
 - [ ] Frozen benchmark corpus v1 (synthetic + CC0/CC-BY + manifest tier)
       with provenance ledger; held-out split reserved
-- [ ] Cross-channel FIR prediction + interchannel delay search
-- [ ] Coefficient refinement (quantization search / coordinate descent)
-- [ ] Wasted-bits detection; sparse/constant segment lanes
-- [ ] Bitplane context residual coding as archival candidate
-- [ ] Streaming encode/decode API (unknown length, footer seek table),
+- [x] Cross-channel FIR prediction (delay search measured negative)
+- [x] Coefficient refinement (measured negligible, recorded)
+- [x] Wasted-bits detection; sparse/constant segment lanes
+- [x] Bitplane context residual coding + SSE (method 3)
+- [x] Streaming encode/decode API (unknown length),
       sample-accurate seek API, C ABI
-- [ ] Fuzzing (decoder, tags, seek) with ASan/UBSan in CI
+- [x] Fuzzing smoke (decoder) with ASan/UBSan in CI
 - [ ] Target: beat FLAC-8 on held-out music at fast decode; publish
       receipts either way
 
@@ -55,9 +55,9 @@ the library, instead of per-track only.
 
 ## M2 — GPU acceleration
 
-- [ ] Vulkan compute backend: candidate evaluation, Gram/autocorrelation,
+- [x] Vulkan compute backend: candidate evaluation (Gram/pitch pending),
       pitch search; CPU verification of every GPU candidate
-- [ ] Software-Vulkan (SwiftShader/Lavapipe) correctness in CI
+- [x] Software-Vulkan (Lavapipe) correctness in CI
 - [ ] Physical-GPU measurements on Windows (AMD/NVIDIA/Intel) and Android
       (Adreno/Mali) with named-hardware receipts
 - [ ] Batch decode/transcode path
