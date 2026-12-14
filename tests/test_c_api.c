@@ -51,6 +51,26 @@ int main(void) {
     CHECK(found_title);
     fs_free_tags(read_tags, tag_count);
 
+    /* Streaming decoder: chunked feed reconstructs the same PCM. */
+    {
+        fs_decoder* decoder = NULL;
+        CHECK(fs_decoder_create(&decoder) == FS_OK && decoder != NULL);
+        uint64_t streamed = 0;
+        for (size_t at = 0; at < size; at += 997) {
+            size_t chunk = size - at < 997 ? size - at : 997;
+            fs_audio part;
+            CHECK(fs_decoder_feed(decoder, data + at, chunk, &part) == FS_OK);
+            streamed += part.total_samples;
+            fs_free_audio(&part);
+        }
+        fs_stream_info stream_info;
+        CHECK(fs_decoder_info(decoder, &stream_info) == FS_OK);
+        CHECK(stream_info.sample_rate == 44100);
+        CHECK(fs_decoder_finish(decoder) == FS_OK);
+        CHECK(streamed == frames);
+        fs_decoder_destroy(decoder);
+    }
+
     /* Corruption must fail closed. */
     data[size - 1] ^= 0xFF;
     CHECK(fs_decode(data, size, &audio) != FS_OK);

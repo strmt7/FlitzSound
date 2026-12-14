@@ -186,4 +186,80 @@ void fs_free_tags(char** tags, size_t count) {
     std::free(tags);
 }
 
+struct fs_decoder {
+    flitzsound::StreamDecoder impl;
+};
+
+fs_status fs_decoder_create(fs_decoder** out_decoder) {
+    if (!out_decoder) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_decoder = nullptr;
+    return guard([&]() -> fs_status {
+        *out_decoder = new fs_decoder();
+        return FS_OK;
+    });
+}
+
+void fs_decoder_destroy(fs_decoder* decoder) { delete decoder; }
+
+fs_status fs_decoder_feed(fs_decoder* decoder, const uint8_t* data, size_t size,
+                          fs_audio* out_audio) {
+    if (!decoder || !out_audio || (!data && size > 0))
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    std::memset(out_audio, 0, sizeof(*out_audio));
+    return guard([&]() -> fs_status {
+        const std::vector<flitzsound::AudioBuffer> frames =
+            decoder->impl.feed(data, size);
+        uint64_t total_frames = 0;
+        for (const auto& frame : frames) total_frames += frame.frames();
+        if (frames.empty() || total_frames == 0) return FS_OK;
+        const auto& first = frames.front();
+        int32_t* planar = static_cast<int32_t*>(
+            std::malloc(static_cast<size_t>(total_frames) * first.channels *
+                        sizeof(int32_t)));
+        if (!planar) return fail(FS_ERR_INTERNAL, "out of memory");
+        for (uint8_t ch = 0; ch < first.channels; ++ch) {
+            uint64_t at = 0;
+            for (const auto& frame : frames) {
+                std::memcpy(planar + static_cast<size_t>(ch) * total_frames + at,
+                            frame.planar[ch].data(),
+                            static_cast<size_t>(frame.frames()) * sizeof(int32_t));
+                at += frame.frames();
+            }
+        }
+        out_audio->sample_rate = first.sample_rate;
+        out_audio->channels = first.channels;
+        out_audio->bits_per_sample = first.bits_per_sample;
+        out_audio->channel_mask = first.channel_mask;
+        out_audio->total_samples = total_frames;
+        out_audio->planar = planar;
+        return FS_OK;
+    });
+}
+
+fs_status fs_decoder_info(fs_decoder* decoder, fs_stream_info* out_info) {
+    if (!decoder || !out_info) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        if (!decoder->impl.header_ready())
+            return fail(FS_ERR_CORRUPT, "header not yet received");
+        const flitzsound::StreamInfo info = decoder->impl.info();
+        out_info->format_major = info.format_major;
+        out_info->format_minor = info.format_minor;
+        out_info->sample_rate = info.sample_rate;
+        out_info->channels = info.channels;
+        out_info->bits_per_sample = info.bits_per_sample;
+        out_info->channel_mask = info.channel_mask;
+        out_info->total_samples = info.total_samples;
+        out_info->frame_samples = info.frame_samples;
+        return FS_OK;
+    });
+}
+
+fs_status fs_decoder_finish(fs_decoder* decoder) {
+    if (!decoder) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        decoder->impl.finish();
+        return FS_OK;
+    });
+}
+
 } // extern "C"

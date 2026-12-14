@@ -87,6 +87,18 @@ fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
                        size_t* out_count);
 void fs_free_tags(char** tags, size_t count);
 
+/* Streaming decoder for player pipelines: feed arbitrary chunks, get
+ * back completed frames as one fs_audio (possibly empty). Frame CRCs
+ * verified as frames complete; fs_decoder_finish verifies truncation
+ * and the PCM SHA-256. */
+typedef struct fs_decoder fs_decoder;
+fs_status fs_decoder_create(fs_decoder** out_decoder);
+void fs_decoder_destroy(fs_decoder* decoder);
+fs_status fs_decoder_feed(fs_decoder* decoder, const uint8_t* data, size_t size,
+                          fs_audio* out_audio);
+fs_status fs_decoder_info(fs_decoder* decoder, fs_stream_info* out_info);
+fs_status fs_decoder_finish(fs_decoder* decoder);
+
 #ifdef __cplusplus
 }
 #endif
