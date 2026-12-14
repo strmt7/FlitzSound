@@ -63,17 +63,21 @@ fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info) {
     });
 }
 
-fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio) {
+namespace {
+fs_status decode_into(const uint8_t* data, size_t size, bool range, uint64_t start,
+                      uint64_t count, fs_audio* out_audio) {
     if (!data || !out_audio) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
     std::memset(out_audio, 0, sizeof(*out_audio));
     return guard([&]() -> fs_status {
+        const std::vector<uint8_t> bytes(data, data + size);
         const flitzsound::AudioBuffer audio =
-            flitzsound::decode(std::vector<uint8_t>(data, data + size));
+            range ? flitzsound::decode_range(bytes, start, count)
+                  : flitzsound::decode(bytes);
         const uint64_t frames = audio.frames();
-        const size_t count = static_cast<size_t>(frames) * audio.channels;
+        const size_t total = static_cast<size_t>(frames) * audio.channels;
         int32_t* planar = nullptr;
-        if (count > 0) {
-            planar = static_cast<int32_t*>(std::malloc(count * sizeof(int32_t)));
+        if (total > 0) {
+            planar = static_cast<int32_t*>(std::malloc(total * sizeof(int32_t)));
             if (!planar) return fail(FS_ERR_INTERNAL, "out of memory");
             for (uint8_t ch = 0; ch < audio.channels; ++ch)
                 std::memcpy(planar + static_cast<size_t>(ch) * frames,
@@ -88,6 +92,16 @@ fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio) {
         out_audio->planar = planar;
         return FS_OK;
     });
+}
+} // namespace
+
+fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio) {
+    return decode_into(data, size, false, 0, 0, out_audio);
+}
+
+fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sample,
+                          uint64_t sample_count, fs_audio* out_audio) {
+    return decode_into(data, size, true, start_sample, sample_count, out_audio);
 }
 
 void fs_free_audio(fs_audio* audio) {

@@ -262,6 +262,28 @@ void test_tags_and_corruption() {
     CHECK_THROWS(flitzsound::probe(std::vector<uint8_t>{1, 2, 3}));
 }
 
+void test_decode_range() {
+    AudioBuffer audio = sine_stereo(100000, 16);
+    flitzsound::EncodeOptions options;
+    options.effort = 3;
+    options.frame_samples = 16384;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    const AudioBuffer full = flitzsound::decode(encoded);
+    for (auto [start, count] : {std::pair<uint64_t, uint64_t>{0, 100000},
+                                {0, 1}, {16383, 3}, {50000, 12345},
+                                {99999, 1}, {100000, 0}, {0, 0}}) {
+        const AudioBuffer range = flitzsound::decode_range(encoded, start, count);
+        CHECK(range.frames() == count);
+        for (size_t ch = 0; ch < 2; ++ch)
+            for (uint64_t n = 0; n < count; ++n)
+                CHECK(range.planar[ch][static_cast<size_t>(n)] ==
+                      full.planar[ch][static_cast<size_t>(start + n)]);
+    }
+    CHECK_THROWS(flitzsound::decode_range(encoded, 100000, 1));
+    CHECK_THROWS(flitzsound::decode_range(encoded, 99999, 2));
+    CHECK_THROWS(flitzsound::decode_range(encoded, UINT64_MAX, 1));
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -281,6 +303,7 @@ int main() {
     test_range_coder();
     test_round_trips();
     test_tags_and_corruption();
+    test_decode_range();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

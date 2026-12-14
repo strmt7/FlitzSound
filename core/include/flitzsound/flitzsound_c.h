@@ -61,6 +61,12 @@ fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info);
 /* Decodes a complete .flsound file, verifying frame CRCs and the PCM
  * SHA-256. Fails closed on corruption. */
 fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio);
+
+/* Decodes only [start_sample, start_sample + sample_count) per channel
+ * (seek). Frame CRCs verified; whole-file PCM hash cannot be verified
+ * for a partial range. Same ownership as fs_decode. */
+fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sample,
+                          uint64_t sample_count, fs_audio* out_audio);
 void fs_free_audio(fs_audio* audio);
 
 /* Encodes planar int32 PCM (channel-major, as in fs_audio) into a

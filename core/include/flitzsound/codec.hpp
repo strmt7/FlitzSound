@@ -60,6 +60,13 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
 // a lossless codec must fail closed, never emit wrong samples silently.
 AudioBuffer decode(const std::vector<uint8_t>& file_bytes);
 
+// Decodes only [start_sample, start_sample + sample_count) per channel,
+// using the seek table when present. Frame CRCs are verified; the
+// whole-file PCM hash cannot be verified for a partial range. Throws
+// on out-of-range requests and on corruption in the decoded frames.
+AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_sample,
+                         uint64_t sample_count);
+
 // Reads only the header/metadata. Throws on malformed input.
 StreamInfo probe(const std::vector<uint8_t>& file_bytes);
 

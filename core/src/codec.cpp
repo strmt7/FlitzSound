@@ -1683,6 +1683,72 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     return audio;
 }
 
+AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_sample,
+                         uint64_t sample_count) {
+    const ParsedHeader parsed = parse_header(file_bytes);
+    if (start_sample > parsed.info.total_samples ||
+        sample_count > parsed.info.total_samples - start_sample)
+        throw std::invalid_argument("flsound: decode range out of bounds");
+    AudioBuffer out;
+    out.sample_rate = parsed.info.sample_rate;
+    out.channels = parsed.info.channels;
+    out.bits_per_sample = parsed.info.bits_per_sample;
+    out.channel_mask = parsed.info.channel_mask;
+    out.planar.assign(out.channels,
+                      std::vector<int32_t>(static_cast<size_t>(sample_count), 0));
+    if (sample_count == 0) return out;
+    const uint64_t end_sample = start_sample + sample_count;
+
+    // Locate the first overlapping frame: seek table if it has an entry
+    // at or before start_sample, else scan frame records from the start.
+    size_t pos = parsed.frames_offset;
+    uint64_t sample_pos = 0;
+    for (const auto& entry : parsed.seek_table) {
+        if (entry.sample_offset > start_sample) break;
+        if (entry.byte_offset > file_bytes.size() - parsed.frames_offset)
+            throw std::runtime_error("flsound: seek table byte offset out of bounds");
+        pos = parsed.frames_offset + static_cast<size_t>(entry.byte_offset);
+        sample_pos = entry.sample_offset;
+    }
+    while (sample_pos < end_sample) {
+        if (pos + 12 > file_bytes.size())
+            throw std::runtime_error("flsound: truncated frame record");
+        const uint32_t frame_len = get_u32(file_bytes.data() + pos);
+        const uint32_t payload_len = get_u32(file_bytes.data() + pos + 4);
+        const uint32_t expected_crc = get_u32(file_bytes.data() + pos + 8);
+        pos += 12;
+        if (frame_len == 0 || frame_len > kMaxFrameSamples)
+            throw std::runtime_error("flsound: invalid frame length");
+        if (sample_pos + frame_len > parsed.info.total_samples)
+            throw std::runtime_error("flsound: frame overruns total samples");
+        if (pos + payload_len > file_bytes.size())
+            throw std::runtime_error("flsound: truncated frame payload");
+        if (sample_pos + frame_len > start_sample) {
+            const std::vector<uint8_t> payload(
+                file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
+                file_bytes.begin() + static_cast<std::ptrdiff_t>(pos + payload_len));
+            if (crc32c(payload.data(), payload.size()) != expected_crc)
+                throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
+            AudioBuffer frame;
+            frame.sample_rate = parsed.info.sample_rate;
+            frame.channels = parsed.info.channels;
+            frame.bits_per_sample = parsed.info.bits_per_sample;
+            frame.channel_mask = parsed.info.channel_mask;
+            frame.planar.assign(frame.channels, std::vector<int32_t>(frame_len, 0));
+            decode_frame(payload, frame, 0, frame_len);
+            const uint64_t copy_begin = std::max(start_sample, sample_pos);
+            const uint64_t copy_end = std::min(end_sample, sample_pos + frame_len);
+            for (size_t ch = 0; ch < out.planar.size(); ++ch)
+                for (uint64_t n = copy_begin; n < copy_end; ++n)
+                    out.planar[ch][static_cast<size_t>(n - start_sample)] =
+                        frame.planar[ch][static_cast<size_t>(n - sample_pos)];
+        }
+        pos += payload_len;
+        sample_pos += frame_len;
+    }
+    return out;
+}
+
 StreamInfo probe(const std::vector<uint8_t>& file_bytes) {
     return parse_header(file_bytes).info;
 }
