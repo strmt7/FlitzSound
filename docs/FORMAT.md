@@ -101,7 +101,8 @@ damaged frame never poisons its neighbours.
 Segment tree node: `u1` split flag. If 1, two child nodes follow covering
 the first `len/2` and remaining samples. If 0, a leaf:
 
-- `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC
+- `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
+  5 cross-channel FIR + LPC (second stereo stream only)
 - Constant: one signed value in stream bit width.
 - Verbatim: `len` signed values in stream bit width.
 - Fixed: `u2` order-1 (orders 1-4; coefficients are the binomial
@@ -114,7 +115,14 @@ the first `len/2` and remaining samples. If 0, a leaf:
 - Pitch+LPC: unsigned Exp-Golomb `lag-16` (lag 16-4096), signed Exp-Golomb
   gain (Q10, -2048..2048), then LPC fields as above. The pitch residual
   `e[n] = x[n] - floor((gain * x[n-lag] + 512) / 1024)` is LPC-predicted.
-- For kinds 2-4: `u1` NLMS flag; if set, `u2` order code
+- Cross-channel FIR + LPC (kind 5): LPC fields as above, then 8 signed
+  Exp-Golomb cross coefficients. Prediction adds
+  `sum c_i * ref[n-i]` (i = 0..7) inside the same shifted sum, where
+  `ref` is the first stream's wasted-bits-shifted values; reference
+  samples before the frame start are zero. The L1 bound applies to own
+  plus cross coefficients together. Kind 5 in any other stream is
+  invalid and decoders must refuse it.
+- For kinds 2-5: `u1` NLMS flag; if set, `u2` order code
   (4/8/16/32) and `u3` step-size code. The backward-adaptive NLMS cascade
   over primary residuals is specified in `core/src/codec.cpp`
   (`NlmsCascade`) and is integer-only.

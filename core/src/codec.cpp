@@ -372,7 +372,9 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
 // ---------------------------------------------------------------------------
 
 struct PredictorSpec {
-    int kind = 1; // 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC
+    int kind = 1; // 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
+                  // 5 cross-channel FIR + LPC (second stereo stream only)
+    std::vector<int32_t> cross_coeffs; // Kind 5: 8 taps on reference stream.
     int order = 0;
     int shift = 0;
     std::vector<int32_t> coeffs; // Quantized LPC coefficients, Q(shift).
@@ -395,7 +397,8 @@ struct PredictorSpec {
 // history reaches before the start of the frame.
 size_t warmup_count(const PredictorSpec& spec, size_t segment_offset, size_t segment_len) {
     size_t need = 0;
-    if (spec.kind == 2 || spec.kind == 3) need = static_cast<size_t>(spec.order);
+    if (spec.kind == 2 || spec.kind == 3 || spec.kind == 5)
+        need = static_cast<size_t>(spec.order);
     if (spec.kind == 4) need = static_cast<size_t>(spec.pitch_lag + spec.order);
     if (segment_offset >= need) return 0;
     return std::min(segment_len, need - segment_offset);
@@ -419,6 +422,23 @@ int64_t lpc_predict(const std::vector<int64_t>& x, size_t n, const PredictorSpec
     for (int i = 0; i < spec.order; ++i)
         acc += static_cast<int64_t>(spec.coeffs[static_cast<size_t>(i)]) *
                x[n - 1 - static_cast<size_t>(i)];
+    if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
+    return floor_div_pow2(acc, spec.shift);
+}
+
+// Kind 5 prediction: own LPC history plus 8 cross taps on the reference
+// (first) stream at lags 0..7. Reference samples before the frame start
+// are zero on both sides. Same coefficient bounds as LPC.
+int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>& ref,
+                      size_t n, const PredictorSpec& spec) {
+    int64_t acc = 0;
+    for (int i = 0; i < spec.order; ++i)
+        acc += static_cast<int64_t>(spec.coeffs[static_cast<size_t>(i)]) *
+               x[n - 1 - static_cast<size_t>(i)];
+    for (size_t i = 0; i < spec.cross_coeffs.size(); ++i) {
+        const int64_t r = n >= i ? ref[n - i] : 0;
+        acc += static_cast<int64_t>(spec.cross_coeffs[i]) * r;
+    }
     if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
     return floor_div_pow2(acc, spec.shift);
 }
@@ -478,7 +498,8 @@ struct NlmsCascade {
 // stream (encoder side, original values); the segment is
 // [offset, offset+len). Warm-up samples produce no residual.
 const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream, size_t offset, size_t len,
-                                       const PredictorSpec& spec) {
+                                       const PredictorSpec& spec,
+                                       const std::vector<int64_t>* reference = nullptr) {
     if (spec.cached_residuals && spec.cached_offset == offset && spec.cached_len == len)
         return *spec.cached_residuals;
     const size_t warm = warmup_count(spec, offset, len);
@@ -512,6 +533,7 @@ const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream
         int64_t pred = 0;
         if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
         if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
+        if (spec.kind == 5 && reference) pred = cross_predict(stream, *reference, n, spec);
         residuals.push_back(stream[n] - pred);
     }
     spec.cached_residuals =
@@ -717,7 +739,8 @@ void append_writer(BitWriter& dst, const BitWriter& src) {
 }
 
 void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
-                int stream_bits, const PredictorSpec& spec, bool allow_arith) {
+                int stream_bits, const PredictorSpec& spec, bool allow_arith,
+                const std::vector<int64_t>* reference = nullptr) {
     w.write_bits(static_cast<uint64_t>(spec.kind), 3);
     if (spec.kind == 0) {
         w.write_signed(spec.constant_value, stream_bits);
@@ -737,6 +760,8 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
         w.write_bits(static_cast<uint64_t>(spec.order), 6);
         w.write_bits(static_cast<uint64_t>(spec.shift), 5);
         for (int32_t q : spec.coeffs) w.write_se(q);
+        if (spec.kind == 5)
+            for (int32_t q : spec.cross_coeffs) w.write_se(q);
     }
     w.write_bit(spec.use_nlms ? 1 : 0);
     if (spec.use_nlms) {
@@ -749,7 +774,8 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
     }
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
-    const std::vector<int64_t>& residuals = compute_residuals(stream, offset, len, spec);
+    const std::vector<int64_t>& residuals =
+        compute_residuals(stream, offset, len, spec, reference);
     write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
 }
 
@@ -803,12 +829,13 @@ EffortParams effort_params(int effort) {
 
 // Rough coded-size estimate used to rank candidates before exact encoding.
 size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, size_t len,
-                          int stream_bits, const PredictorSpec& spec) {
+                          int stream_bits, const PredictorSpec& spec,
+                          const std::vector<int64_t>* reference = nullptr) {
     if (spec.kind == 0) return 3 + static_cast<size_t>(stream_bits);
     if (spec.kind == 1) return 3 + len * static_cast<size_t>(stream_bits);
     size_t header = 3 + 1 + warmup_count(spec, offset, len) * static_cast<size_t>(stream_bits);
     if (spec.kind == 2) header += 2;
-    if (spec.kind == 3 || spec.kind == 4) {
+    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         header += 6 + 5;
         for (int32_t q : spec.coeffs) {
             const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q) : static_cast<uint64_t>(-q);
@@ -818,9 +845,10 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
         }
     }
     if (spec.kind == 4) header += 24;
+    if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
     if (spec.use_nlms) header += 5;
     const std::vector<int64_t> residuals =
-        apply_nlms_encode(compute_residuals(stream, offset, len, spec), spec);
+        apply_nlms_encode(compute_residuals(stream, offset, len, spec, reference), spec);
     if (residuals.empty()) return header;
     return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
 }
@@ -875,8 +903,52 @@ bool find_pitch(const std::vector<int64_t>& stream, size_t offset, size_t len, i
     return true;
 }
 
+// Joint OLS for kind 5: own history (order taps) + reference cross taps
+// (8, lags 0..7). Normal equations built directly; only trialled at
+// shallow segment depth, so the O(n * p^2) cost is bounded.
+bool joint_ols_coefficients(const std::vector<int64_t>& stream,
+                            const std::vector<int64_t>& reference, size_t offset,
+                            size_t len, int order, std::vector<double>& coeffs) {
+    const int cross = 8;
+    const int p = order + cross;
+    const size_t begin = std::max(offset, static_cast<size_t>(order));
+    if (begin + 64 >= offset + len) return false;
+    std::vector<std::vector<double>> gram(static_cast<size_t>(p),
+                                          std::vector<double>(static_cast<size_t>(p), 0.0));
+    std::vector<double> rhs(static_cast<size_t>(p), 0.0);
+    std::vector<double> feat(static_cast<size_t>(p));
+    for (size_t n = begin; n < offset + len; ++n) {
+        for (int i = 0; i < order; ++i)
+            feat[static_cast<size_t>(i)] =
+                static_cast<double>(stream[n - 1 - static_cast<size_t>(i)]);
+        for (int i = 0; i < cross; ++i)
+            feat[static_cast<size_t>(order + i)] =
+                n >= static_cast<size_t>(i)
+                    ? static_cast<double>(reference[n - static_cast<size_t>(i)])
+                    : 0.0;
+        const double y = static_cast<double>(stream[n]);
+        for (int i = 0; i < p; ++i) {
+            rhs[static_cast<size_t>(i)] += feat[static_cast<size_t>(i)] * y;
+            for (int j = i; j < p; ++j)
+                gram[static_cast<size_t>(i)][static_cast<size_t>(j)] +=
+                    feat[static_cast<size_t>(i)] * feat[static_cast<size_t>(j)];
+        }
+    }
+    double trace = 0;
+    for (int i = 0; i < p; ++i) {
+        trace += gram[static_cast<size_t>(i)][static_cast<size_t>(i)];
+        for (int j = i + 1; j < p; ++j)
+            gram[static_cast<size_t>(j)][static_cast<size_t>(i)] =
+                gram[static_cast<size_t>(i)][static_cast<size_t>(j)];
+    }
+    const double lambda = trace / p * 1e-7 + 1.0;
+    for (int i = 0; i < p; ++i) gram[static_cast<size_t>(i)][static_cast<size_t>(i)] += lambda;
+    return solve_linear(gram, rhs, coeffs);
+}
+
 std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, size_t offset,
-                                           size_t len, const EffortParams& params, int depth) {
+                                           size_t len, const EffortParams& params, int depth,
+                                           const std::vector<int64_t>* reference = nullptr) {
     std::vector<PredictorSpec> specs;
     bool all_equal = true;
     for (size_t n = offset + 1; n < offset + len; ++n)
@@ -917,6 +989,26 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
             }
         }
     }
+    if (reference && params.try_pitch && depth <= 1) {
+        // Cross-channel FIR candidates (effort >= 6 via try_pitch gate):
+        // measured gain is on electronic/ambient material, small on
+        // classical; exact-size selection decides per segment.
+        for (int order : {12, 16}) {
+            if (len <= static_cast<size_t>(order) + 64) continue;
+            std::vector<double> coeffs;
+            if (!joint_ols_coefficients(stream, *reference, offset, len, order, coeffs))
+                continue;
+            PredictorSpec s;
+            s.kind = 5;
+            s.order = order;
+            s.shift = 14;
+            std::vector<double> own(coeffs.begin(), coeffs.begin() + order);
+            std::vector<double> cross(coeffs.begin() + order, coeffs.end());
+            if (!quantize_coefficients(own, s.shift, s.coeffs)) continue;
+            if (!quantize_coefficients(cross, s.shift, s.cross_coeffs)) continue;
+            specs.push_back(s);
+        }
+    }
     if (params.try_pitch && depth <= 1) {
         int lag = 0;
         int32_t gain = 0;
@@ -947,11 +1039,14 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
 
 // Encodes one segment tree node, returning the smallest complete encoding.
 BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
-                         int stream_bits, const EffortParams& params, int depth) {
-    std::vector<PredictorSpec> specs = candidate_specs(stream, offset, len, params, depth);
+                         int stream_bits, const EffortParams& params, int depth,
+                         const std::vector<int64_t>* reference = nullptr) {
+    std::vector<PredictorSpec> specs =
+        candidate_specs(stream, offset, len, params, depth, reference);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
     for (size_t i = 0; i < specs.size(); ++i)
-        ranked.emplace_back(estimate_leaf_bits(stream, offset, len, stream_bits, specs[i]), i);
+        ranked.emplace_back(
+            estimate_leaf_bits(stream, offset, len, stream_bits, specs[i], reference), i);
     std::sort(ranked.begin(), ranked.end());
     if (params.try_nlms) {
         // NLMS variants only for the best few base predictors: trialling a
@@ -970,8 +1065,9 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
             ++added;
         }
         for (const PredictorSpec& variant : variants) {
-            ranked.emplace_back(estimate_leaf_bits(stream, offset, len, stream_bits, variant),
-                                specs.size());
+            ranked.emplace_back(
+                estimate_leaf_bits(stream, offset, len, stream_bits, variant, reference),
+                specs.size());
             specs.push_back(variant);
         }
         std::sort(ranked.begin(), ranked.end());
@@ -989,7 +1085,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
         BitWriter w;
         w.write_bit(0); // Not split.
         write_leaf(w, stream, offset, len, stream_bits, specs[ranked[i].second],
-                   params.allow_arith);
+                   params.allow_arith, reference);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
             best_leaf = std::move(w);
@@ -1017,9 +1113,10 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
     }
     if (explore_split) {
         const size_t half = len / 2;
-        BitWriter left = encode_segment(stream, offset, half, stream_bits, params, depth + 1);
-        BitWriter right =
-            encode_segment(stream, offset + half, len - half, stream_bits, params, depth + 1);
+        BitWriter left =
+            encode_segment(stream, offset, half, stream_bits, params, depth + 1, reference);
+        BitWriter right = encode_segment(stream, offset + half, len - half, stream_bits,
+                                         params, depth + 1, reference);
         if (1 + left.bit_count() + right.bit_count() < best_bits) {
             BitWriter split;
             split.write_bit(1);
@@ -1032,16 +1129,19 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
 }
 
 void validate_spec(const PredictorSpec& spec) {
-    if (spec.kind < 0 || spec.kind > 4) throw std::runtime_error("flsound: invalid predictor kind");
+    if (spec.kind < 0 || spec.kind > 5) throw std::runtime_error("flsound: invalid predictor kind");
     if (spec.kind == 2 && (spec.order < 1 || spec.order > 4))
         throw std::runtime_error("flsound: invalid fixed predictor order");
-    if (spec.kind == 3 || spec.kind == 4) {
+    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         if (spec.order < 1 || spec.order > kMaxLpcOrder)
             throw std::runtime_error("flsound: invalid LPC order");
         if (spec.shift < 8 || spec.shift > 20)
             throw std::runtime_error("flsound: invalid LPC shift");
         int64_t sum_abs = 0;
         for (int32_t q : spec.coeffs) sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
+        for (int32_t q : spec.cross_coeffs) sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
+        if (spec.kind == 5 && spec.cross_coeffs.size() != 8)
+            throw std::runtime_error("flsound: invalid cross coefficient count");
         if (sum_abs > (64ll << spec.shift) || sum_abs > (1 << 22))
             throw std::runtime_error("flsound: LPC coefficients out of bounds");
     }
@@ -1054,13 +1154,15 @@ void validate_spec(const PredictorSpec& spec) {
 }
 
 void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offset, size_t len,
-                    int stream_bits, int depth) {
+                    int stream_bits, int depth,
+                    const std::vector<int64_t>* reference = nullptr) {
     if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
     if (reader.read_bit() == 1) {
         if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
         const size_t half = len / 2;
-        decode_segment(reader, stream, offset, half, stream_bits, depth + 1);
-        decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1);
+        decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference);
+        decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1,
+                       reference);
         return;
     }
     PredictorSpec spec;
@@ -1076,7 +1178,7 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     }
     if (spec.kind == 2) {
         spec.order = static_cast<int>(reader.read_bits(2)) + 1;
-    } else if (spec.kind == 3 || spec.kind == 4) {
+    } else if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         if (spec.kind == 4) {
             spec.pitch_lag = static_cast<int>(reader.read_ue()) + 16;
             spec.pitch_gain_q10 = static_cast<int32_t>(reader.read_se());
@@ -1088,6 +1190,12 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         spec.coeffs.reserve(static_cast<size_t>(spec.order));
         for (int i = 0; i < spec.order; ++i)
             spec.coeffs.push_back(static_cast<int32_t>(reader.read_se()));
+        if (spec.kind == 5) {
+            if (!reference)
+                throw std::runtime_error("flsound: cross predictor without reference stream");
+            for (int i = 0; i < 8; ++i)
+                spec.cross_coeffs.push_back(static_cast<int32_t>(reader.read_se()));
+        }
     } else {
         throw std::runtime_error("flsound: invalid predictor kind");
     }
@@ -1126,6 +1234,7 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         int64_t pred = 0;
         if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
         if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
+        if (spec.kind == 5 && reference) pred = cross_predict(stream, *reference, n, spec);
         stream[n] = residuals[i] + pred;
     }
 }
@@ -1308,6 +1417,7 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         BitWriter w;
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
         if (frame.mode == 4) w.write_se(frame.generalized_k);
+        std::vector<int64_t> shifted_first;
         for (size_t s = 0; s < frame.streams.size(); ++s) {
             // Wasted bits: common trailing zero bits of the whole stream
             // (e.g. 16-bit content padded to 24-bit) are stored once as a
@@ -1323,8 +1433,12 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
             std::vector<int64_t> shifted = frame.streams[s];
             if (wasted > 0)
                 for (int64_t& v : shifted) v >>= wasted;
+            const std::vector<int64_t>* reference =
+                (s == 1 && frame.streams.size() == 2) ? &shifted_first : nullptr;
             BitWriter segment = encode_segment(shifted, 0, len,
-                                               frame.stream_bits[s] - wasted, params, 0);
+                                               frame.stream_bits[s] - wasted, params, 0,
+                                               reference);
+            if (s == 0) shifted_first = shifted;
             append_writer(w, segment);
         }
         std::vector<uint8_t> payload = w.finish();
@@ -1357,11 +1471,16 @@ void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_
         frame.stream_bits = {audio.bits_per_sample, audio.bits_per_sample + 1};
     }
     frame.streams.assign(stream_count, std::vector<int64_t>(len, 0));
+    std::vector<int64_t> shifted_first;
     for (size_t s = 0; s < stream_count; ++s) {
         const int wasted = static_cast<int>(reader.read_bits(5));
         if (wasted >= frame.stream_bits[s])
             throw std::runtime_error("flsound: wasted-bits count out of range");
-        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0);
+        const std::vector<int64_t>* reference =
+            (s == 1 && stream_count == 2) ? &shifted_first : nullptr;
+        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
+                       reference);
+        if (s == 0) shifted_first = frame.streams[s];
         if (wasted > 0)
             for (int64_t& v : frame.streams[s]) v <<= wasted;
     }
