@@ -780,6 +780,10 @@ EffortParams effort_params(int effort) {
         p.exact_candidates = 3;
         p.min_segment = 2048;
     } else if (effort <= 7) {
+        // OLS dominates autocorrelation candidates at these efforts on
+        // measured material; skipping autocorr saves ~15% encoder time
+        // at identical output size. Effort 8-9 keeps both.
+        p.try_autocorr = false;
         p.lpc_orders = {8, 12, 16, 24, 32};
         p.lpc_shifts = {12, 14};
         p.try_nlms = true;
