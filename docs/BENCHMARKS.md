@@ -130,6 +130,28 @@ same excerpt ≈0.09 s. Comfortably realtime for playback, ~7× slower
 than FLAC; arithmetic-coded segments and the NLMS cascade are the
 likely costs. Named-hardware phone/Windows measurements still owed.
 
+## 16-bit genre expansion (2026-12-14)
+
+Seven licence-verified tracks added (metal, rock/pop, hip-hop beats,
+pop/electronic, surf rock, 2x LibriSpeech speech; CC0/CC-BY, verified
+beyond uploader claims; jazz still uncovered). 20 s excerpts, effort 6
+vs FLAC-8 (FFmpeg) and WavPack-5, complete file bytes, verified
+lossless:
+
+| Slice | FlitzSound | vs FLAC-8 | WavPack vs FLAC-8 |
+|---|---:|---:|---:|
+| metal | 2,450,031 | -3.28% | -4.22% |
+| rock/pop | 1,548,251 | -2.31% | -1.80% |
+| hip-hop beats | 2,383,040 | -0.80% | -1.63% |
+| pop/electronic | 921,913 | -7.37% | -0.23% |
+| surf rock | 2,268,692 | -2.51% | -3.34% |
+| speech 1 | 369,342 | -4.08% | -4.61% |
+| speech 2 | 355,392 | -4.54% | -5.61% |
+
+On 16-bit material we beat FLAC-8 on every slice and WavPack on
+rock/pop and pop/electronic. Combined with the classical set, the
+weak slice remains native 24-bit classical.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).
