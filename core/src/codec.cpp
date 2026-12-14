@@ -599,7 +599,7 @@ struct NlmsCascade {
         int x_shift = 0;
         while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
         int64_t energy = 4096;
-        int64_t xs[64];
+        int64_t xs[256];
         for (int i = 0; i < order; ++i) {
             const int64_t past = (h > static_cast<size_t>(i)) ? history[h - 1 - static_cast<size_t>(i)] : 0;
             xs[i] = floor_div_pow2(past, x_shift);
@@ -609,7 +609,9 @@ struct NlmsCascade {
         for (int i = 0; i < order; ++i) {
             const int64_t delta = (static_cast<int64_t>(mu_q14) * e_scaled * xs[i]) / energy;
             int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
-            weights[static_cast<size_t>(i)] = static_cast<int32_t>(clamp_i64(w, -(1 << 17), 1 << 17));
+            const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+            weights[static_cast<size_t>(i)] =
+                static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
         }
         history.push_back(residual);
     }
@@ -860,7 +862,7 @@ bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
 // complete encoding, header bits included (the FlitzZip selection rule).
 // ---------------------------------------------------------------------------
 
-constexpr int kNlmsOrders[4] = {8, 16, 32, 64};
+constexpr int kNlmsOrders[6] = {8, 16, 32, 64, 128, 256};
 constexpr int kNlmsMus[8] = {512, 1024, 2048, 4096, 6144, 8192, 12288, 16384};
 
 void append_writer(BitWriter& dst, const BitWriter& src) {
@@ -904,19 +906,19 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
     w.write_bit(spec.use_nlms ? 1 : 0);
     if (spec.use_nlms) {
         int order_code = 0;
-        while (order_code < 3 && kNlmsOrders[order_code] != spec.nlms_order) ++order_code;
+        while (order_code < 5 && kNlmsOrders[order_code] != spec.nlms_order) ++order_code;
         int mu_code = 0;
         while (mu_code < 7 && kNlmsMus[mu_code] != spec.nlms_mu_q14) ++mu_code;
-        w.write_bits(static_cast<uint64_t>(order_code), 2);
+        w.write_bits(static_cast<uint64_t>(order_code), 3);
         w.write_bits(static_cast<uint64_t>(mu_code), 3);
         w.write_bit(spec.use_nlms2 ? 1 : 0);
         if (spec.use_nlms2) {
             int order2_code = 0;
-            while (order2_code < 3 && kNlmsOrders[order2_code] != spec.nlms2_order)
+            while (order2_code < 5 && kNlmsOrders[order2_code] != spec.nlms2_order)
                 ++order2_code;
             int mu2_code = 0;
             while (mu2_code < 7 && kNlmsMus[mu2_code] != spec.nlms2_mu_q14) ++mu2_code;
-            w.write_bits(static_cast<uint64_t>(order2_code), 2);
+            w.write_bits(static_cast<uint64_t>(order2_code), 3);
             w.write_bits(static_cast<uint64_t>(mu2_code), 3);
         }
     }
@@ -1216,7 +1218,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
             if (specs[index].kind < 2) continue;
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
-                  std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}}) {
+                  std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{256, 512}}) {
                 PredictorSpec variant = specs[index];
                 variant.use_nlms = true;
                 variant.nlms_order = order;
@@ -1373,11 +1375,16 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     }
     spec.use_nlms = reader.read_bit() != 0;
     if (spec.use_nlms) {
-        spec.nlms_order = kNlmsOrders[reader.read_bits(2)];
+        const uint64_t order_code = reader.read_bits(3);
+        if (order_code >= 6) throw std::runtime_error("flsound: invalid NLMS order");
+        spec.nlms_order = kNlmsOrders[order_code];
         spec.nlms_mu_q14 = kNlmsMus[reader.read_bits(3)];
         spec.use_nlms2 = reader.read_bit() != 0;
         if (spec.use_nlms2) {
-            spec.nlms2_order = kNlmsOrders[reader.read_bits(2)];
+            const uint64_t order2_code = reader.read_bits(3);
+            if (order2_code >= 6)
+                throw std::runtime_error("flsound: invalid NLMS order");
+            spec.nlms2_order = kNlmsOrders[order2_code];
             spec.nlms2_mu_q14 = kNlmsMus[reader.read_bits(3)];
         }
     }

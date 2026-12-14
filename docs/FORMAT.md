@@ -122,9 +122,9 @@ the first `len/2` and remaining samples. If 0, a leaf:
   samples before the frame start are zero. The L1 bound applies to own
   plus cross coefficients together. Kind 5 in any other stream is
   invalid and decoders must refuse it.
-- For kinds 2-5: `u1` NLMS flag; if set, `u2` order code
-  (8/16/32/64), `u3` step-size code, then `u1` second-stage flag; if
-  set, another `u2` order code and `u3` step-size code for a second
+- For kinds 2-5: `u1` NLMS flag; if set, `u3` order code
+  (8/16/32/64/128/256), `u3` step-size code, then `u1` second-stage flag; if
+  set, another `u3` order code and `u3` step-size code for a second
   cascaded stage over the first stage's errors. The backward-adaptive
   NLMS cascade over primary residuals is specified in
   `core/src/codec.cpp` (`NlmsCascade`) and is integer-only.
