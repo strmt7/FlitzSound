@@ -123,6 +123,13 @@ real-music signal, not a frozen-corpus claim. Encoder speed remains
 the open problem (~30 s per 20 s excerpt at effort 6 on the throttled
 VM).
 
+Decode speed, first measurement (2026-12-14, throttled VM, single
+thread): Haydn excerpt (20 s, 48 kHz/24-bit stereo, effort-6 file)
+decodes in 0.58 s ≈ **34× realtime**, vs FFmpeg FLAC decode of the
+same excerpt ≈0.09 s. Comfortably realtime for playback, ~7× slower
+than FLAC; arithmetic-coded segments and the NLMS cascade are the
+likely costs. Named-hardware phone/Windows measurements still owed.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).

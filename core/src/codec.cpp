@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <thread>
 #include <stdexcept>
@@ -381,6 +382,13 @@ struct PredictorSpec {
     int nlms_order = 0;
     int nlms_mu_q14 = 0;
     int64_t constant_value = 0;
+    // Encoder-side residual cache: estimation, NLMS variants and exact
+    // encoding of the same spec share one residual computation. Copies
+    // of the spec share the cache; the key guards against reuse for a
+    // different segment. Never serialized.
+    mutable std::shared_ptr<const std::vector<int64_t>> cached_residuals;
+    mutable size_t cached_offset = SIZE_MAX;
+    mutable size_t cached_len = 0;
 };
 
 // Number of leading segment samples stored verbatim because the predictor
@@ -469,8 +477,10 @@ struct NlmsCascade {
 // Computes primary residuals for a segment. `stream` is the whole frame
 // stream (encoder side, original values); the segment is
 // [offset, offset+len). Warm-up samples produce no residual.
-std::vector<int64_t> compute_residuals(const std::vector<int64_t>& stream, size_t offset, size_t len,
+const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream, size_t offset, size_t len,
                                        const PredictorSpec& spec) {
+    if (spec.cached_residuals && spec.cached_offset == offset && spec.cached_len == len)
+        return *spec.cached_residuals;
     const size_t warm = warmup_count(spec, offset, len);
     std::vector<int64_t> residuals;
     residuals.reserve(len - warm);
@@ -492,7 +502,11 @@ std::vector<int64_t> compute_residuals(const std::vector<int64_t>& stream, size_
         }
         for (size_t n = begin; n < offset + len; ++n)
             residuals.push_back(e[n] - lpc_predict(e, n, spec));
-        return residuals;
+        spec.cached_residuals =
+            std::make_shared<const std::vector<int64_t>>(std::move(residuals));
+        spec.cached_offset = offset;
+        spec.cached_len = len;
+        return *spec.cached_residuals;
     }
     for (size_t n = offset + warm; n < offset + len; ++n) {
         int64_t pred = 0;
@@ -500,7 +514,11 @@ std::vector<int64_t> compute_residuals(const std::vector<int64_t>& stream, size_
         if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
         residuals.push_back(stream[n] - pred);
     }
-    return residuals;
+    spec.cached_residuals =
+        std::make_shared<const std::vector<int64_t>>(std::move(residuals));
+    spec.cached_offset = offset;
+    spec.cached_len = len;
+    return *spec.cached_residuals;
 }
 
 // Applies the optional NLMS cascade: coded = residual - nlms_prediction.
@@ -731,7 +749,7 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
     }
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
-    const std::vector<int64_t> residuals = compute_residuals(stream, offset, len, spec);
+    const std::vector<int64_t>& residuals = compute_residuals(stream, offset, len, spec);
     write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
 }
 
