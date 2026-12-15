@@ -151,6 +151,13 @@ at effort 6 (archival-class), decode ~9x realtime. TAK/Monkey's
 territory on this corpus; OptimFROG/SAC comparison still owed
 with matched settings on frozen corpus.
 
+## Held-out split (performer-disjoint, frozen hash buckets)
+
+Rounds 3+4 tracks in the heldout split (33 tracks, effort 5):
+**-2.28% vs FLAC-8, -0.05% vs WavPack-5**. Train split is
+stronger (-2.9%/-1.3% approx), as expected; the held-out number
+is the honest generalization estimate so far.
+
 ## Corpus round 4, 27 tracks (2026-12-15)
 
 Same protocol, effort 5: FlitzSound 83,283,697; FLAC-8
