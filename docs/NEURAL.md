@@ -210,3 +210,56 @@ unless planes are capped / low planes use Rice verbatim, or the
 correction is distilled into context tables. Next: train on the
 full corpus (all performers except held-out split), cap-plane
 variants, int8 QAT check. Not integrated; no format change.
+
+## Cap-plane / gating cost probe (2026-12-15)
+
+Follow-up to the round-1/2 probe (`tools/neural_cap_probe.py`):
+same train/test dumps, hidden 16, 3 epochs, 6M train bit-rows,
+304,920 held-out residuals, bar 9.3831 bits/residual. The model is
+trained on all planes; at inference the correction is applied only
+on gated bit-rows and ungated rows fall back to the current mixer's
+own probability. Two seeds (42 / 7): all-planes correction is
+9.3524 / 9.3352 bits/residual (-0.33% / -0.51%; seed variance is
+real, the earlier unseeded -0.53% sits at the good end).
+Rows/residual on this slice is 12.53, so all-planes cost is
+688 x 12.53 = 8,621 MACs/sample, not ~11k.
+
+| gate | bits/res (s42/s7) | vs current | gain kept | MACs/sample |
+|---|---|---|---|---|
+| all planes | 9.3524 / 9.3352 | -0.33% / -0.51% | 100% | 8,621 |
+| top-4 planes | 9.3948 / 9.3792 | +0.12% / -0.04% | -38% / 8% | 2,752 |
+| top-6 planes | 9.3903 / 9.3708 | +0.08% / -0.13% | -23% / 26% | 4,128 |
+| top-8 planes | 9.3805 / 9.3607 | -0.03% / -0.24% | 8% / 47% | 5,499 |
+| self-significant only | 9.3456 / 9.3447 | -0.40% / -0.41% | 123% / 80% | 4,682 |
+| top-4 & sig | 9.3833 / 9.3814 | +0.00% / -0.02% | -1% / 4% | 110 |
+| top-6 & sig | 9.3807 / 9.3772 | -0.03% / -0.06% | 8% / 12% | 689 |
+| top-8 & sig | 9.3726 / 9.3692 | -0.11% / -0.15% | 34% / 29% | 1,718 |
+| low-8 planes (diag) | 9.3447 / 9.3433 | -0.41% / -0.42% | 125% / 83% | 5,499 |
+| sig & low-6 | 9.3519 / 9.3539 | -0.33% / -0.31% | 102% / 61% | 3,631 |
+| sig & low-4 | 9.3596 / 9.3618 | -0.25% / -0.23% | 77% / 45% | 2,609 |
+
+Findings:
+- The correction gain lives in the **low planes and
+  already-significant rows**, not the top planes: top-K-only
+  correction retains almost nothing (and can hurt). Capping to
+  top planes is the wrong direction; the earlier "cap planes"
+  intuition is refuted for a correction model (it would apply to
+  a from-scratch model, where low planes are near-verbatim).
+- Self-significant-only gating keeps most of the gain at 54% of
+  rows (4,682 MACs/sample). `sig & low-6` is the best
+  cost/retention point measured: -0.33% / -0.31% at 3,631
+  MACs/sample, still over the Balanced ~2k budget.
+- The only sub-2k gate with real gain is top-8 & sig
+  (1,718 MACs/sample, -0.11% / -0.15%) — below the 0.3%
+  keep-researching gate on its own. Balanced-profile integration
+  needs a cheaper model (fewer features/hidden units) or
+  distillation, not just gating.
+- **Int8 fake-quant is free**: per-output-channel symmetric int8
+  weights (activations float) change held-out CE by at most
+  0.0003 bits/residual on every gate/seed (usually 0.0000).
+  Quantization is not a blocker; QAT likely unnecessary at
+  hidden 16.
+- Caveats: inference gating of an ungated-trained model
+  (per-gate retraining could specialize and retain more);
+  single held-out performer; MACs exclude feature construction
+  and the existing mixer. Not integrated; no format change.
