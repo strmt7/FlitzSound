@@ -37,7 +37,7 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] <in.wav> <out.fls>\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"
         << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n";
@@ -68,6 +68,10 @@ int main(int argc, char** argv) {
                     flitzsound::Picture picture;
                     picture.bytes = read_file(argv[++i]);
                     options.picture = std::move(picture);
+                } else if (arg == "--dump-residuals" && i + 1 < argc) {
+                    // AI round 0 training dump (docs/NEURAL.md);
+                    // encoder-side only, never changes the .fls bytes.
+                    options.residual_dump_path = argv[++i];
                 } else if (arg == "--tag" && i + 1 < argc) {
                     const std::string tag = argv[++i];
                     const size_t eq = tag.find('=');

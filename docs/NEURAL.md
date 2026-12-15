@@ -121,3 +121,53 @@ Findings:
   or make effort-8-quality decisions at effort-6 cost (GPU
   candidate ranking). Zero decode cost still makes it the
   ship-first track, but expected gain is sub-1%, not headline.
+
+## Round 0 residual dump (2026-12-15)
+
+Training data must come from the real codec, not OLS proxies
+(probes 1-2 above). `flitzsound encode --dump-residuals <path>`
+(or `EncodeOptions.residual_dump_path`) writes a JSONL dump of
+the leaves that actually won the encoder portfolio — losing
+decorrelation modes, predictor candidates and split alternatives
+are discarded with their bitstreams, so the dump describes the
+exact published file. Enabling the dump never changes the encoded
+bytes (unit-tested); it is not part of the .fls format. Records
+are held in memory and written in frame order after
+verify-by-readback; `StreamEncoder` truncates + writes the header
+at construction and appends per emitted frame.
+
+Schema v1: first line is a header
+`{"type":"header","format":"flitzsound-residual-dump","version":1,
+"sample_rate","channels","bits_per_sample","effort",
+"frame_samples","total_samples"}` (`total_samples` is `null` for
+streaming). Each following line is one chosen leaf:
+
+- Context: `frame`, `frame_offset` (samples/channel before the
+  frame), `stream`, `decorrelation_mode`, `generalized_k`,
+  `stream_bits` (before wasted-bit shift), `wasted_bits`,
+  `segment_offset` (within frame), `segment_len`, `depth`.
+- Predictor: `predictor_kind` (0 constant, 1 verbatim, 2 fixed,
+  3 LPC, 4 pitch+LPC, 5 cross-channel FIR+LPC), `order`, `shift`,
+  `coeffs`, `cross_coeffs`, `pitch_lag`, `pitch_gain_q10`,
+  `constant_value`.
+- Cascade: `nlms` object with `enabled`, `order`, `mu_q14`,
+  `stage2_enabled/order/mu_q14`, `signsign_enabled/order/step`.
+- Entropy: `entropy_method` (0 Rice, 1 arithmetic, 2 partitioned
+  Rice, 3 bitplane; -1 for constant/verbatim).
+- Values, all in the wasted-bit-shifted stream domain (the exact
+  domain the entropy coder sees): `warmup` + `warmup_values`
+  (verbatim history samples at frame start), `primary_residuals`
+  (predictor output error, before cascade), `coded_residuals`
+  (after NLMS/sign-sign cascade = entropy-coder input; for
+  verbatim leaves the stream values themselves; empty for
+  constant leaves). For predictor kinds >= 2,
+  `len(primary) == len(coded) == segment_len - warmup`, and
+  `segment_len` summed over a stream equals the total samples.
+
+Verified 2026-12-15 on the pop excerpt
+(`16_soft_and_furious_game_on.wav`, effort 5): 109 leaves over
+54 frames, segment lengths sum to 882,000 x 2 channels, per-stream
+coverage contiguous 0..882,000, coded+warmup counts exact;
+all leaves LPC + NLMS, 38 with sign-sign third stage, entropy
+method 3 on 102 leaves / method 1 on 7. Dump file 8.4 MB for
+20 s stereo (JSONL is verbose; convert to arrays for training).

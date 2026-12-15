@@ -52,6 +52,16 @@ struct EncodeOptions {
     // and is on by default; a failed verification is an encoder bug and
     // throws instead of publishing a bad file.
     bool verify_after_encode = true;
+    // Encoder-side training-data dump (AI round 0, docs/NEURAL.md):
+    // when non-empty, encode() also writes a JSONL file at this path
+    // with one record per chosen segment leaf: coded residuals (the
+    // exact entropy-coder input), primary residuals, predictor and
+    // NLMS/sign-sign configuration, and stream/decorrelation context.
+    // This is not part of the .fls format and never changes the
+    // encoded bytes. Records are held in memory until the encode has
+    // verified, then written in deterministic frame order; a write
+    // failure throws. StreamEncoder appends records as frames emit.
+    std::string residual_dump_path;
 };
 
 struct StreamInfo {

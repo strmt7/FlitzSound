@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <cstdlib>
 #include <random>
 #include <string>
@@ -436,6 +438,46 @@ void test_picture() {
     }
 }
 
+
+void test_residual_dump() {
+    // AI round 0: dump describes chosen leaves, counts cover every
+    // sample exactly once per stream, and enabling it must not
+    // change the encoded bytes.
+    const AudioBuffer audio = sine_stereo(44100);
+    flitzsound::EncodeOptions plain;
+    plain.effort = 5;
+    const std::vector<uint8_t> expected = flitzsound::encode(audio, plain);
+
+    const std::string path = "residual_dump_test.jsonl";
+    flitzsound::EncodeOptions options = plain;
+    options.residual_dump_path = path;
+    CHECK(flitzsound::encode(audio, options) == expected);
+
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"type\":\"header\"") != std::string::npos);
+    CHECK(dump.find("\"format\":\"flitzsound-residual-dump\"") !=
+          std::string::npos);
+    CHECK(dump.find("\"total_samples\":44100") != std::string::npos);
+    CHECK(dump.find("\"predictor_kind\":") != std::string::npos);
+    CHECK(dump.find("\"decorrelation_mode\":") != std::string::npos);
+    CHECK(dump.find("\"nlms\":{") != std::string::npos);
+    CHECK(dump.find("\"coded_residuals\":[") != std::string::npos);
+    long long segment_total = 0;
+    const std::string key = "\"segment_len\":";
+    for (size_t pos = dump.find(key); pos != std::string::npos;
+         pos = dump.find(key, pos + key.size()))
+        segment_total += std::stoll(dump.substr(pos + key.size()));
+    CHECK(segment_total == 44100LL * 2);
+    // Unwritable dump path fails closed instead of silently skipping.
+    options.residual_dump_path = "/nonexistent-dir-xyz/dump.jsonl";
+    CHECK_THROWS(flitzsound::encode(audio, options));
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -459,6 +501,7 @@ int main() {
     test_stream_decoder();
     test_stream_encoder();
     test_picture();
+    test_residual_dump();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

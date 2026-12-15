@@ -13,6 +13,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -420,7 +422,9 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
 // arithmetic payload is length-prefixed and copied bit by bit: segments
 // start at arbitrary bit offsets within a frame, so the payload must not
 // rely on byte alignment.
-void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
+// Returns the entropy method written (0 Rice, 1 arithmetic,
+// 2 partitioned Rice, 3 bitplane); used by the residual dump.
+int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
     const int k = best_rice_k(residuals);
     BitWriter rice_writer;
     write_rice(rice_writer, residuals, k);
@@ -475,10 +479,12 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
         w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
+        return 3;
     } else if (arith_bits < rice_bits && arith_bits <= partitioned_bits) {
         w.write_bits(1, 2);
         w.write_ue(arith_bytes.size());
         for (uint8_t byte : arith_bytes) w.write_bits(byte, 8);
+        return 1;
     } else if (partitioned_bits < rice_bits) {
         w.write_bits(2, 2);
         w.write_bits(static_cast<uint64_t>(best_order), 3);
@@ -491,6 +497,7 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
             std::vector<int64_t> slice(residuals.begin() + begin, residuals.begin() + end);
             write_rice(w, slice, partition_ks[part]);
         }
+        return 2;
     } else {
         w.write_bits(0, 2);
         w.write_bits(static_cast<uint64_t>(k), 5);
@@ -504,6 +511,7 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
             w.write_bits(reader.read_bits(chunk), chunk);
             remaining -= static_cast<size_t>(chunk);
         }
+        return 0;
     }
 }
 
@@ -586,6 +594,134 @@ struct PredictorSpec {
     mutable size_t cached_offset = SIZE_MAX;
     mutable size_t cached_len = 0;
 };
+
+
+// ---------------------------------------------------------------------------
+// Residual dump (AI round 0, docs/NEURAL.md). Encoder-side only: records
+// describe the leaves of the winning decorrelation mode / segment tree,
+// never losing portfolio trials, and never change the encoded bytes.
+// Residuals are in the wasted-bit-shifted stream domain (the exact values
+// the entropy coder sees). Format: JSONL, one header line then one leaf
+// record per line; see docs/NEURAL.md for the schema.
+// ---------------------------------------------------------------------------
+struct ResidualDumpContext {
+    uint64_t frame_index = 0;
+    uint64_t frame_offset = 0; // Samples per channel before this frame.
+    int stream = 0;
+    int decorrelation_mode = 0;
+    int32_t generalized_k = 0;
+    int stream_bits = 0; // Before wasted-bit shift.
+    int wasted_bits = 0;
+};
+
+struct ResidualDumpRecord {
+    ResidualDumpContext context;
+    size_t segment_offset = 0; // Within the frame.
+    size_t segment_len = 0;
+    int depth = 0;
+    PredictorSpec spec; // Cache pointers in the copy are ignored.
+    int entropy_method = -1;
+    size_t warmup = 0;
+    std::vector<int64_t> warmup_values;
+    std::vector<int64_t> primary_residuals;
+    std::vector<int64_t> coded_residuals;
+};
+
+void append_json_ints(std::string& out, const std::vector<int64_t>& values) {
+    out.push_back('[');
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i) out.push_back(',');
+        out += std::to_string(values[i]);
+    }
+    out.push_back(']');
+}
+void append_json_ints32(std::string& out, const std::vector<int32_t>& values) {
+    out.push_back('[');
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i) out.push_back(',');
+        out += std::to_string(values[i]);
+    }
+    out.push_back(']');
+}
+
+std::string residual_dump_header(uint32_t sample_rate, uint8_t channels,
+                                 uint8_t bits_per_sample, int effort,
+                                 uint32_t frame_samples, uint64_t total_samples,
+                                 bool total_known) {
+    std::string out = "{\"type\":\"header\",\"format\":\"flitzsound-residual-dump\","
+                      "\"version\":1";
+    out += ",\"sample_rate\":" + std::to_string(sample_rate);
+    out += ",\"channels\":" + std::to_string(channels);
+    out += ",\"bits_per_sample\":" + std::to_string(bits_per_sample);
+    out += ",\"effort\":" + std::to_string(effort);
+    out += ",\"frame_samples\":" + std::to_string(frame_samples);
+    out += ",\"total_samples\":";
+    out += total_known ? std::to_string(total_samples) : "null";
+    out += "}\n";
+    return out;
+}
+
+std::string residual_dump_line(const ResidualDumpRecord& r) {
+    const PredictorSpec& spec = r.spec;
+    std::string out = "{\"type\":\"leaf\"";
+    out += ",\"frame\":" + std::to_string(r.context.frame_index);
+    out += ",\"frame_offset\":" + std::to_string(r.context.frame_offset);
+    out += ",\"stream\":" + std::to_string(r.context.stream);
+    out += ",\"decorrelation_mode\":" +
+           std::to_string(r.context.decorrelation_mode);
+    out += ",\"generalized_k\":" + std::to_string(r.context.generalized_k);
+    out += ",\"stream_bits\":" + std::to_string(r.context.stream_bits);
+    out += ",\"wasted_bits\":" + std::to_string(r.context.wasted_bits);
+    out += ",\"segment_offset\":" + std::to_string(r.segment_offset);
+    out += ",\"segment_len\":" + std::to_string(r.segment_len);
+    out += ",\"depth\":" + std::to_string(r.depth);
+    out += ",\"predictor_kind\":" + std::to_string(spec.kind);
+    out += ",\"order\":" + std::to_string(spec.order);
+    out += ",\"shift\":" + std::to_string(spec.shift);
+    out += ",\"coeffs\":";
+    append_json_ints32(out, spec.coeffs);
+    out += ",\"cross_coeffs\":";
+    append_json_ints32(out, spec.cross_coeffs);
+    out += ",\"pitch_lag\":" + std::to_string(spec.pitch_lag);
+    out += ",\"pitch_gain_q10\":" + std::to_string(spec.pitch_gain_q10);
+    out += ",\"constant_value\":" + std::to_string(spec.constant_value);
+    out += ",\"nlms\":{\"enabled\":";
+    out += spec.use_nlms ? "true" : "false";
+    out += ",\"order\":" + std::to_string(spec.nlms_order);
+    out += ",\"mu_q14\":" + std::to_string(spec.nlms_mu_q14);
+    out += ",\"stage2_enabled\":";
+    out += spec.use_nlms2 ? "true" : "false";
+    out += ",\"stage2_order\":" + std::to_string(spec.nlms2_order);
+    out += ",\"stage2_mu_q14\":" + std::to_string(spec.nlms2_mu_q14);
+    out += ",\"signsign_enabled\":";
+    out += spec.use_signsign ? "true" : "false";
+    out += ",\"signsign_order\":" + std::to_string(spec.signsig_order);
+    out += ",\"signsign_step\":" + std::to_string(spec.signsig_step);
+    out += "}";
+    out += ",\"entropy_method\":" + std::to_string(r.entropy_method);
+    out += ",\"warmup\":" + std::to_string(r.warmup);
+    out += ",\"warmup_values\":";
+    append_json_ints(out, r.warmup_values);
+    out += ",\"primary_residuals\":";
+    append_json_ints(out, r.primary_residuals);
+    out += ",\"coded_residuals\":";
+    append_json_ints(out, r.coded_residuals);
+    out += "}\n";
+    return out;
+}
+
+void write_residual_dump(const std::string& path, const std::string& header,
+                         const std::vector<ResidualDumpRecord>& records,
+                         bool append) {
+    std::ofstream out(path, std::ios::binary |
+                                (append ? std::ios::app : std::ios::trunc));
+    if (!out) throw std::runtime_error("cannot write residual dump " + path);
+    out << header;
+    for (const ResidualDumpRecord& record : records)
+        out << residual_dump_line(record);
+    out.flush();
+    if (!out) throw std::runtime_error("residual dump write failed for " + path);
+}
 
 // Number of leading segment samples stored verbatim because the predictor
 // history reaches before the start of the frame.
@@ -1087,17 +1223,18 @@ void append_writer(BitWriter& dst, const BitWriter& src) {
     }
 }
 
-void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
+// Returns the entropy method, or -1 for constant/verbatim leaves.
+int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
                 int stream_bits, const PredictorSpec& spec, bool allow_arith,
                 const std::vector<int64_t>* reference = nullptr) {
     w.write_bits(static_cast<uint64_t>(spec.kind), 3);
     if (spec.kind == 0) {
         w.write_signed(spec.constant_value, stream_bits);
-        return;
+        return -1;
     }
     if (spec.kind == 1) {
         for (size_t n = offset; n < offset + len; ++n) w.write_signed(stream[n], stream_bits);
-        return;
+        return -1;
     }
     if (spec.kind == 2) {
         w.write_bits(static_cast<uint64_t>(spec.order - 1), 2);
@@ -1146,7 +1283,7 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
     const std::vector<int64_t>& residuals =
         compute_residuals(stream, offset, len, spec, reference);
-    write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
+    return write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
 }
 
 struct EffortParams {
@@ -1444,10 +1581,20 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
     return specs;
 }
 
+struct SegmentResult {
+    BitWriter writer;
+    // Chosen leaves only; empty unless a residual dump was requested.
+    std::vector<ResidualDumpRecord> records;
+};
+
 // Encodes one segment tree node, returning the smallest complete encoding.
-BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
-                         int stream_bits, const EffortParams& params, int depth,
-                         const std::vector<int64_t>* reference = nullptr) {
+// When dump_context is non-null, the winning leaf/leaves are also
+// recorded for the residual dump; losing trials are discarded with
+// their bitstreams, so the dump always describes the published file.
+SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
+                             int stream_bits, const EffortParams& params, int depth,
+                             const std::vector<int64_t>* reference = nullptr,
+                             const ResidualDumpContext* dump_context = nullptr) {
     std::vector<PredictorSpec> specs =
         candidate_specs(stream, offset, len, params, depth, reference);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
@@ -1528,7 +1675,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
         std::sort(ranked.begin(), ranked.end());
     }
 
-    BitWriter best_leaf;
+    SegmentResult best_leaf;
     size_t best_bits = SIZE_MAX;
     const size_t exact_count = std::min<size_t>(ranked.size(),
                                                 static_cast<size_t>(params.exact_candidates));
@@ -1539,11 +1686,38 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
         if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
         BitWriter w;
         w.write_bit(0); // Not split.
-        write_leaf(w, stream, offset, len, stream_bits, specs[ranked[i].second],
-                   params.allow_arith, reference);
+        const PredictorSpec& spec = specs[ranked[i].second];
+        const int method = write_leaf(w, stream, offset, len, stream_bits, spec,
+                                      params.allow_arith, reference);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
-            best_leaf = std::move(w);
+            best_leaf.writer = std::move(w);
+            best_leaf.records.clear();
+            if (dump_context) {
+                ResidualDumpRecord record;
+                record.context = *dump_context;
+                record.segment_offset = offset;
+                record.segment_len = len;
+                record.depth = depth;
+                record.spec = spec;
+                record.spec.cached_residuals.reset();
+                record.entropy_method = method;
+                if (spec.kind == 1) {
+                    // Verbatim: the coded values are the stream itself.
+                    record.coded_residuals.assign(stream.begin() + offset,
+                                                  stream.begin() + offset + len);
+                } else if (spec.kind >= 2) {
+                    record.warmup = warmup_count(spec, offset, len);
+                    record.warmup_values.assign(
+                        stream.begin() + offset,
+                        stream.begin() + offset + record.warmup);
+                    record.primary_residuals =
+                        compute_residuals(stream, offset, len, spec, reference);
+                    record.coded_residuals =
+                        apply_nlms_encode(record.primary_residuals, spec);
+                }
+                best_leaf.records.push_back(std::move(record));
+            }
         }
     }
 
@@ -1568,15 +1742,20 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
     }
     if (explore_split) {
         const size_t half = len / 2;
-        BitWriter left =
-            encode_segment(stream, offset, half, stream_bits, params, depth + 1, reference);
-        BitWriter right = encode_segment(stream, offset + half, len - half, stream_bits,
-                                         params, depth + 1, reference);
-        if (1 + left.bit_count() + right.bit_count() < best_bits) {
-            BitWriter split;
-            split.write_bit(1);
-            append_writer(split, left);
-            append_writer(split, right);
+        SegmentResult left = encode_segment(stream, offset, half, stream_bits, params,
+                                            depth + 1, reference, dump_context);
+        SegmentResult right =
+            encode_segment(stream, offset + half, len - half, stream_bits, params,
+                           depth + 1, reference, dump_context);
+        if (1 + left.writer.bit_count() + right.writer.bit_count() < best_bits) {
+            SegmentResult split;
+            split.writer.write_bit(1);
+            append_writer(split.writer, left.writer);
+            append_writer(split.writer, right.writer);
+            split.records = std::move(left.records);
+            split.records.insert(split.records.end(),
+                                 std::make_move_iterator(right.records.begin()),
+                                 std::make_move_iterator(right.records.end()));
             return split;
         }
     }
@@ -1826,7 +2005,13 @@ void recorrelate(const FrameStreams& in, std::vector<std::vector<int32_t>>& plan
 // keeping the smallest complete payload. Candidate trials are independent,
 // which is what makes this stage GPU-parallelizable (docs/GPU.md); the CPU
 // path here is the normative reference.
-std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_t len, int effort) {
+// When dump_records is non-null it receives the winning mode's leaf
+// records (frame_index labels them); losing modes' records are dropped.
+std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_t len,
+                                  int effort,
+                                  std::vector<ResidualDumpRecord>* dump_records = nullptr,
+                                  uint64_t frame_index = 0,
+                                  uint64_t dump_frame_offset = UINT64_MAX) {
     const EffortParams params = effort_params(effort);
     std::vector<std::pair<int, int32_t>> modes;
     modes.emplace_back(0, 0);
@@ -1885,12 +2070,14 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
     }
 
     std::vector<uint8_t> best;
+    std::vector<ResidualDumpRecord> best_records;
     for (const auto& [mode, k] : modes) {
         FrameStreams frame = decorrelate(audio.planar, offset, len, audio.bits_per_sample, mode, k);
         BitWriter w;
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
         if (frame.mode == 4) w.write_se(frame.generalized_k);
         std::vector<int64_t> shifted_first;
+        std::vector<ResidualDumpRecord> mode_records;
         for (size_t s = 0; s < frame.streams.size(); ++s) {
             // Wasted bits: common trailing zero bits of the whole stream
             // (e.g. 16-bit content padded to 24-bit) are stored once as a
@@ -1908,15 +2095,31 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                 for (int64_t& v : shifted) v >>= wasted;
             const std::vector<int64_t>* reference =
                 (s == 1 && frame.streams.size() == 2) ? &shifted_first : nullptr;
-            BitWriter segment = encode_segment(shifted, 0, len,
-                                               frame.stream_bits[s] - wasted, params, 0,
-                                               reference);
+            ResidualDumpContext dump_context;
+            dump_context.frame_index = frame_index;
+            dump_context.frame_offset =
+                dump_frame_offset == UINT64_MAX ? offset : dump_frame_offset;
+            dump_context.stream = static_cast<int>(s);
+            dump_context.decorrelation_mode = frame.mode;
+            dump_context.generalized_k = frame.generalized_k;
+            dump_context.stream_bits = frame.stream_bits[s];
+            dump_context.wasted_bits = wasted;
+            SegmentResult segment = encode_segment(
+                shifted, 0, len, frame.stream_bits[s] - wasted, params, 0, reference,
+                dump_records ? &dump_context : nullptr);
             if (s == 0) shifted_first = shifted;
-            append_writer(w, segment);
+            append_writer(w, segment.writer);
+            mode_records.insert(mode_records.end(),
+                                std::make_move_iterator(segment.records.begin()),
+                                std::make_move_iterator(segment.records.end()));
         }
         std::vector<uint8_t> payload = w.finish();
-        if (best.empty() || payload.size() < best.size()) best = std::move(payload);
+        if (best.empty() || payload.size() < best.size()) {
+            best = std::move(payload);
+            best_records = std::move(mode_records);
+        }
     }
+    if (dump_records) *dump_records = std::move(best_records);
     return best;
 }
 
@@ -2244,6 +2447,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     const size_t frame_count =
         total == 0 ? 0 : static_cast<size_t>((total + frame_samples - 1) / frame_samples);
     std::vector<std::vector<uint8_t>> payloads(frame_count);
+    const bool dump_residuals = !options.residual_dump_path.empty();
+    std::vector<std::vector<ResidualDumpRecord>> dump_by_frame(frame_count);
     {
         const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
         std::atomic<size_t> next_frame{0};
@@ -2254,7 +2459,9 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 const uint64_t offset = static_cast<uint64_t>(index) * frame_samples;
                 const size_t len =
                     static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
-                payloads[index] = encode_frame(audio, static_cast<size_t>(offset), len, effort);
+                payloads[index] = encode_frame(
+                    audio, static_cast<size_t>(offset), len, effort,
+                    dump_residuals ? &dump_by_frame[index] : nullptr, index);
             }
         };
         if (threads > 1 && frame_count > 1) {
@@ -2299,6 +2506,21 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             round_trip.channels != audio.channels ||
             round_trip.bits_per_sample != audio.bits_per_sample)
             throw std::runtime_error("flsound: encoder verification failed (internal bug)");
+    }
+    if (dump_residuals) {
+        // Written only after verification, in frame order, so the dump
+        // always describes the exact bytes being returned.
+        std::vector<ResidualDumpRecord> records;
+        for (auto& frame_records : dump_by_frame)
+            records.insert(records.end(),
+                           std::make_move_iterator(frame_records.begin()),
+                           std::make_move_iterator(frame_records.end()));
+        write_residual_dump(
+            options.residual_dump_path,
+            residual_dump_header(audio.sample_rate, audio.channels,
+                                 audio.bits_per_sample, effort, frame_samples,
+                                 total, true),
+            records, false);
     }
     return file;
 }
@@ -2482,6 +2704,8 @@ struct StreamEncoder::Impl {
     bool header_sent = false;
     bool finished = false;
     uint64_t fed = 0;
+    uint64_t emitted_frames = 0;
+    uint64_t emitted_samples = 0;
 
     std::vector<uint8_t> header_bytes() {
         const std::array<uint8_t, 32> zero_digest{};
@@ -2495,12 +2719,21 @@ struct StreamEncoder::Impl {
         for (size_t ch = 0; ch < format.channels; ++ch)
             frame.planar[ch].assign(pending[ch].begin(),
                                     pending[ch].begin() + static_cast<std::ptrdiff_t>(len));
-        const std::vector<uint8_t> payload = encode_frame(frame, 0, len, effort);
+        std::vector<ResidualDumpRecord> dump_records;
+        const bool dump_residuals = !options.residual_dump_path.empty();
+        const std::vector<uint8_t> payload =
+            encode_frame(frame, 0, len, effort,
+                         dump_residuals ? &dump_records : nullptr, emitted_frames,
+                         emitted_samples);
         AudioBuffer check = format;
         check.planar.assign(format.channels, std::vector<int32_t>(len, 0));
         decode_frame(payload, check, 0, len);
         if (check.planar != frame.planar)
             throw std::runtime_error("flsound: stream encoder verification failed");
+        if (dump_residuals)
+            write_residual_dump(options.residual_dump_path, "", dump_records, true);
+        ++emitted_frames;
+        emitted_samples += len;
         std::vector<uint8_t> record;
         put_u32(record, static_cast<uint32_t>(len));
         put_u32(record, static_cast<uint32_t>(payload.size()));
@@ -2540,6 +2773,14 @@ StreamEncoder::StreamEncoder(uint32_t sample_rate, uint8_t channels,
     if (impl_->frame_samples > kMaxFrameSamples)
         throw std::invalid_argument("frame_samples too large");
     impl_->pending.assign(channels, {});
+    if (!options.residual_dump_path.empty()) {
+        // Truncate + header now; leaf records append as frames emit.
+        write_residual_dump(
+            options.residual_dump_path,
+            residual_dump_header(sample_rate, channels, bits_per_sample,
+                                 impl_->effort, impl_->frame_samples, 0, false),
+            {}, false);
+    }
 }
 
 StreamEncoder::~StreamEncoder() = default;
