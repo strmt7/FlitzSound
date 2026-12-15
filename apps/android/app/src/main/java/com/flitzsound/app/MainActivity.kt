@@ -142,7 +142,11 @@ fun NowPlayingScreen() {
                     modifier = Modifier.clickable {
                         title = name
                         controller?.let {
-                            it.setMediaItem(MediaItem.fromUri(uri))
+                            val index = library.indexOfFirst { entry -> entry.second == uri }
+                            it.setMediaItems(
+                                library.map { entry -> MediaItem.fromUri(entry.second) },
+                                index.coerceAtLeast(0), 0L,
+                            )
                             it.prepare()
                             it.play()
                             playing = true
