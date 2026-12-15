@@ -101,3 +101,38 @@ except where a profile flag in the file declares otherwise.
 - Adaptive bitplane mixer weights (online gradient, several learning
   rates): worse than fixed 2:1:1 mix on pop excerpt (894,576 vs
   894,185 bytes, 2026-12-15). Fixed mix kept.
+
+## Screening probe: sign-sign cascade stage (2026-12-15)
+
+Offline only, no codec/format change. Proxy residuals (screening,
+not codec residuals): mid/side, per-16384-frame OLS-16 with
+shift-14 quantized coefficients, Haydn/Borodin/Cohen/Rosevere
+excerpts, first 65,536 samples/stream, stages reset per frame,
+metric exact optimal-Rice bits/sample averaged over both streams
+and 4 tracks. NLMS stage is an integer replica of the codec
+cascade; sign-sign is Q14 weights, `w += step*sign(err)*sign(past)`,
+step swept 2..64.
+
+| Configuration | bits/sample |
+|---|---:|
+| OLS-16 only | 12.083 |
+| NLMS 32/4096 | 11.005 |
+| NLMS 32/4096 + NLMS 16/2048 | 10.670 |
+| Sign-sign 32 alone, best step 64 | 11.141 |
+| NLMS 32 + sign-sign 128 step 16 (as 2nd stage) | 10.675 |
+| NLMS 32+16 + NLMS 64/1024 (3rd-stage control) | 10.547 |
+| NLMS 32+16 + sign-sign 64 step 16 (3rd) | 10.554 |
+| NLMS 32+16 + sign-sign 128 step 16 (3rd) | **10.512** |
+
+Reading: sign-sign alone loses to NLMS at equal order, and as a
+second stage only ties the NLMS second stage. As a *third* stage
+it improves every track (mean -0.158 bits/sample, -1.48% relative
+to the 2-stage proxy) and beats the third-stage NLMS control by
+0.036 bits/sample. Caveats: OLS-16 proxy is far weaker than the
+real predictor portfolio and the proxy NLMS orders (32+16) are far
+below effort>=6 codec orders (to 256 plus large second stage), so
+the gain will shrink, possibly to zero, on real residuals; Rice
+metric, no header/decode-cost accounting (order-128 third stage
+adds decode MACs). Verdict: positive screening signal worth one
+exact-size codec variant trial behind an effort gate, measured on
+real residuals; not evidence for shipping as-is.
