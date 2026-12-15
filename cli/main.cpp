@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "flitzsound/codec.hpp"
@@ -36,7 +37,7 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] <in.wav> <out.fls>\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"
         << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n";
@@ -61,6 +62,12 @@ int main(int argc, char** argv) {
                 } else if (arg == "--frame-samples" && i + 1 < argc) {
                     options.frame_samples =
                         static_cast<uint32_t>(std::stoul(argv[++i]));
+                } else if (arg == "--picture" && i + 1 < argc) {
+                    // Mime is sniffed from magic bytes by the core;
+                    // the file name/extension is never trusted.
+                    flitzsound::Picture picture;
+                    picture.bytes = read_file(argv[++i]);
+                    options.picture = std::move(picture);
                 } else if (arg == "--tag" && i + 1 < argc) {
                     const std::string tag = argv[++i];
                     const size_t eq = tag.find('=');
@@ -105,6 +112,9 @@ int main(int argc, char** argv) {
                         bytes.size());
             for (const auto& [name, value] : info.tags)
                 std::printf("  %s=%s\n", name.c_str(), value.c_str());
+            if (info.has_picture)
+                std::printf("  picture: %s, %u bytes\n", info.picture_mime.c_str(),
+                            info.picture_size);
             return 0;
         }
         if (command == "test" && argc == 3) {

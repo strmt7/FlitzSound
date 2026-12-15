@@ -52,6 +52,17 @@ optional blocks are skipped.
 | `0x00000002` | Tags | `u32 count`, then per tag `u32 length` + UTF-8 `NAME=value` |
 | `0x00000003` | SeekTable | `u32 count`, then per entry `u64 sample_offset`, `u64 byte_offset` (relative to first frame record), `u32 frame_samples` |
 | `0x00000004` | Padding | ignored; allows in-place tag edits |
+| `0x00000005` | Picture | `u32 mime_length`, MIME bytes, then image bytes (see below) |
+
+Picture block: at most one per file. The image must be JPEG, PNG or
+WebP, identified by magic bytes (`FF D8 FF`; the 8-byte PNG signature;
+`RIFF....WEBP`); the stored MIME string must be exactly the matching
+`image/jpeg`, `image/png` or `image/webp`, and the image must be at
+most 2 MiB. Decoders must refuse a picture block that violates any of
+these (bad magic, MIME/magic mismatch, oversize, duplicate block)
+rather than handing untrusted bytes to an image decoder. There is no
+URL form: pictures are always inline, and decoders never fetch
+network resources named by file metadata.
 
 StreamInfo payload (54 bytes): `u32 sample_rate`, `u8 channels` (1-8),
 `u8 bits_per_sample` (8/16/24/32), `u32 channel_mask`

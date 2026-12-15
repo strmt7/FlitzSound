@@ -4,11 +4,13 @@
 //
 // Dependency-free test harness. Every test asserts exact behavior; the
 // process exits non-zero on the first failure with file/line context.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "flitzsound/bit_io.hpp"
@@ -354,6 +356,86 @@ void test_stream_encoder() {
     CHECK(flitzsound::decode(empty_bytes).frames() == 0);
 }
 
+void test_picture() {
+    AudioBuffer audio = sine_stereo(22050);
+    const std::vector<uint8_t> png = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A,
+                                      0x0A, 0x00, 0x01, 0x02, 0x03};
+    const std::vector<uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10};
+    const std::vector<uint8_t> webp = {'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00,
+                                       'W', 'E', 'B', 'P', 0x01, 0x02};
+    for (const auto& [bytes, mime] :
+         {std::pair{png, "image/png"}, std::pair{jpeg, "image/jpeg"},
+          std::pair{webp, "image/webp"}}) {
+        flitzsound::EncodeOptions options;
+        options.effort = 3;
+        options.picture = flitzsound::Picture{"", bytes}; // Mime sniffed.
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        const flitzsound::StreamInfo info = flitzsound::probe(encoded);
+        CHECK(info.has_picture);
+        CHECK(info.picture_mime == mime);
+        CHECK(info.picture_size == bytes.size());
+        const auto picture = flitzsound::read_picture(encoded);
+        CHECK(picture.has_value());
+        CHECK(picture->mime == mime);
+        CHECK(picture->bytes == bytes);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    }
+    // No picture: probe says so, read_picture is empty.
+    {
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, {});
+        CHECK(!flitzsound::probe(encoded).has_picture);
+        CHECK(!flitzsound::read_picture(encoded).has_value());
+    }
+    // Rejected on encode: bad magic, mime/magic mismatch, empty, oversize.
+    for (const flitzsound::Picture& bad :
+         {flitzsound::Picture{"", {0x47, 0x49, 0x46, 0x38}}, // GIF magic.
+          flitzsound::Picture{"image/jpeg", png},
+          flitzsound::Picture{"https://example.invalid/cover.png", png},
+          flitzsound::Picture{"", {}}}) {
+        flitzsound::EncodeOptions options;
+        options.picture = bad;
+        CHECK_THROWS(flitzsound::encode(audio, options));
+    }
+    {
+        std::vector<uint8_t> oversize = png;
+        oversize.resize((2u << 20) + 1, 0);
+        flitzsound::EncodeOptions options;
+        options.picture = flitzsound::Picture{"image/png", oversize};
+        CHECK_THROWS(flitzsound::encode(audio, options));
+        // Exactly at the limit is accepted.
+        oversize.resize(2u << 20);
+        options.picture = flitzsound::Picture{"image/png", oversize};
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::probe(encoded).picture_size == (2u << 20));
+    }
+    // Corrupted picture magic in the header: fail closed everywhere.
+    {
+        flitzsound::EncodeOptions options;
+        options.picture = flitzsound::Picture{"image/png", png};
+        std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        const auto at = std::search(encoded.begin(), encoded.end(), png.begin(),
+                                    png.end());
+        CHECK(at != encoded.end());
+        *at ^= 0xFF;
+        CHECK_THROWS(flitzsound::probe(encoded));
+        CHECK_THROWS(flitzsound::read_picture(encoded));
+        CHECK_THROWS(flitzsound::decode(encoded));
+    }
+    // Streaming encoder carries the picture in its header too.
+    {
+        flitzsound::EncodeOptions options;
+        options.effort = 3;
+        options.picture = flitzsound::Picture{"image/webp", webp};
+        flitzsound::StreamEncoder encoder(44100, 2, 16, 0, options);
+        std::vector<uint8_t> bytes = encoder.finish();
+        CHECK(flitzsound::probe(bytes).has_picture);
+        CHECK(flitzsound::read_picture(bytes)->bytes == webp);
+        flitzsound::EncodeOptions bad;
+        bad.picture = flitzsound::Picture{"", {1, 2, 3}};
+        CHECK_THROWS(flitzsound::StreamEncoder(44100, 2, 16, 0, bad));
+    }
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -376,6 +458,7 @@ int main() {
     test_decode_range();
     test_stream_decoder();
     test_stream_encoder();
+    test_picture();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

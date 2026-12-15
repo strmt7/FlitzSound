@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,16 @@ struct AudioBuffer {
     uint64_t frames() const { return planar.empty() ? 0 : planar.front().size(); }
 };
 
+// Embedded cover picture. Only JPEG, PNG and WebP are accepted,
+// sniffed by magic bytes (the declared mime must match the sniffed
+// type when given; empty mime means "derive from magic"). Hard limit
+// 2 MiB. Pictures are stored inline in the header; URLs are never
+// stored or fetched.
+struct Picture {
+    std::string mime; // "image/jpeg", "image/png" or "image/webp".
+    std::vector<uint8_t> bytes;
+};
+
 struct EncodeOptions {
     // 0 = fastest, 9 = smallest. Effort only changes encoder search; every
     // effort produces files any conforming decoder can read.
@@ -33,6 +44,9 @@ struct EncodeOptions {
     uint32_t frame_samples = 0;
     // Vorbis-comment style tags, UTF-8 "NAME=value" semantics.
     std::vector<std::pair<std::string, std::string>> tags;
+    // Optional embedded picture (see Picture). Validated on encode;
+    // invalid type, mime/magic mismatch or > 2 MiB throws.
+    std::optional<Picture> picture;
     // After encoding, decode the result and verify bit-exact PCM equality
     // before returning it. This is the Flitz family verify-by-readback rule
     // and is on by default; a failed verification is an encoder bug and
@@ -50,6 +64,9 @@ struct StreamInfo {
     uint64_t total_samples = 0; // Per channel; 0 = unknown (streaming).
     uint32_t frame_samples = 0;
     std::vector<std::pair<std::string, std::string>> tags;
+    bool has_picture = false;
+    std::string picture_mime;    // Empty when has_picture is false.
+    uint32_t picture_size = 0;   // Image bytes, excluding block overhead.
 };
 
 // Encodes planar PCM into a complete .fls file. Throws std::exception
@@ -70,6 +87,11 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
 
 // Reads only the header/metadata. Throws on malformed input.
 StreamInfo probe(const std::vector<uint8_t>& file_bytes);
+
+// Reads the embedded picture, if any. The block is validated exactly
+// as on decode (magic sniffing, mime match, 2 MiB cap); a malformed
+// picture block throws instead of returning untrusted bytes.
+std::optional<Picture> read_picture(const std::vector<uint8_t>& file_bytes);
 
 // Incremental decoder for streaming playback: feed file bytes in any
 // chunking, receive decoded frames as they complete. Frame CRCs are

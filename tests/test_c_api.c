@@ -51,6 +51,20 @@ int main(void) {
     CHECK(found_title);
     fs_free_tags(read_tags, tag_count);
 
+    /* No embedded picture: FS_OK with NULL outputs, not an error. */
+    {
+        uint8_t* picture = (uint8_t*)1;
+        size_t picture_size = 123;
+        char* picture_mime = (char*)1;
+        CHECK(fs_read_picture(data, size, &picture, &picture_size,
+                              &picture_mime) == FS_OK);
+        CHECK(picture == NULL && picture_size == 0 && picture_mime == NULL);
+        CHECK(fs_read_picture(NULL, 0, &picture, &picture_size, &picture_mime) ==
+              FS_ERR_INVALID_ARGUMENT);
+        CHECK(fs_read_picture(data, size, NULL, &picture_size, &picture_mime) ==
+              FS_ERR_INVALID_ARGUMENT);
+    }
+
     /* Streaming decoder: chunked feed reconstructs the same PCM. */
     {
         fs_decoder* decoder = NULL;

@@ -44,6 +44,8 @@ constexpr uint32_t kBlockStreamInfo = 0x80000001;
 constexpr uint32_t kBlockTags = 0x00000002;
 constexpr uint32_t kBlockSeekTable = 0x00000003;
 constexpr uint32_t kBlockPadding = 0x00000004;
+constexpr uint32_t kBlockPicture = 0x00000005;
+constexpr size_t kMaxPictureBytes = 2u << 20; // 2 MiB hard limit.
 
 void put_u16(std::vector<uint8_t>& out, uint16_t v) {
     out.push_back(static_cast<uint8_t>(v));
@@ -65,6 +67,38 @@ uint64_t get_u64(const uint8_t* p) {
     uint64_t v = 0;
     for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[i]) << (8 * i);
     return v;
+}
+
+// Embedded picture validation, shared by encoder (invalid_argument)
+// and decoder (runtime_error via the caller wrapping the message).
+// Only JPEG/PNG/WebP, identified by magic bytes alone; the declared
+// mime, when present, must match the sniffed type exactly. No URL
+// form exists in the format, so nothing here can trigger a fetch.
+const char* sniff_picture_mime(const uint8_t* data, size_t size) {
+    if (size >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
+        return "image/jpeg";
+    static constexpr uint8_t kPngMagic[8] = {0x89, 0x50, 0x4E, 0x47,
+                                             0x0D, 0x0A, 0x1A, 0x0A};
+    if (size >= 8 && std::memcmp(data, kPngMagic, 8) == 0) return "image/png";
+    if (size >= 12 && std::memcmp(data, "RIFF", 4) == 0 &&
+        std::memcmp(data + 8, "WEBP", 4) == 0)
+        return "image/webp";
+    return nullptr;
+}
+
+// Returns an error message, or nullptr when the picture is valid.
+// On success *mime_out (if given) receives the sniffed mime.
+const char* validate_picture(const uint8_t* data, size_t size,
+                             const std::string& declared_mime,
+                             std::string* mime_out) {
+    if (size == 0) return "picture is empty";
+    if (size > kMaxPictureBytes) return "picture exceeds 2 MiB limit";
+    const char* sniffed = sniff_picture_mime(data, size);
+    if (!sniffed) return "picture is not JPEG, PNG or WebP (bad magic)";
+    if (!declared_mime.empty() && declared_mime != sniffed)
+        return "picture mime does not match image magic";
+    if (mime_out) *mime_out = sniffed;
+    return nullptr;
 }
 
 int64_t clamp_i64(int64_t v, int64_t lo, int64_t hi) { return std::max(lo, std::min(hi, v)); }
@@ -1941,6 +1975,7 @@ struct ParsedHeader {
         uint32_t frame_len;
     };
     std::vector<SeekEntry> seek_table;
+    std::optional<Picture> picture;
 };
 
 void append_block(std::vector<uint8_t>& out, uint32_t type, const std::vector<uint8_t>& payload) {
@@ -2028,6 +2063,31 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                 }
                 break;
             }
+            case kBlockPicture: {
+                if (parsed.picture)
+                    throw std::runtime_error("flsound: duplicate picture block");
+                if (length < 4)
+                    throw std::runtime_error("flsound: invalid picture block");
+                const uint32_t mime_len = get_u32(payload);
+                if (mime_len > 64 || 4ull + mime_len > length)
+                    throw std::runtime_error("flsound: invalid picture block");
+                const std::string mime(
+                    reinterpret_cast<const char*>(payload + 4), mime_len);
+                const uint8_t* image = payload + 4 + mime_len;
+                const size_t image_size = length - 4 - mime_len;
+                std::string sniffed;
+                if (const char* error =
+                        validate_picture(image, image_size, mime, &sniffed))
+                    throw std::runtime_error(std::string("flsound: ") + error);
+                Picture picture;
+                picture.mime = sniffed;
+                picture.bytes.assign(image, image + image_size);
+                parsed.info.has_picture = true;
+                parsed.info.picture_mime = sniffed;
+                parsed.info.picture_size = static_cast<uint32_t>(image_size);
+                parsed.picture = std::move(picture);
+                break;
+            }
             case kBlockPadding:
                 break;
             default:
@@ -2056,7 +2116,8 @@ std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
                                   uint64_t total, uint32_t frame_samples,
                                   const std::array<uint8_t, 32>& digest,
                                   const std::vector<std::pair<std::string, std::string>>& tags,
-                                  const std::vector<ParsedHeader::SeekEntry>* seek_table) {
+                                  const std::vector<ParsedHeader::SeekEntry>* seek_table,
+                                  const std::optional<Picture>& picture = std::nullopt) {
     std::vector<uint8_t> header;
     header.insert(header.end(), kMagic, kMagic + 8);
     put_u16(header, kFormatMajor);
@@ -2082,6 +2143,18 @@ std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
             tag_block.insert(tag_block.end(), tag.begin(), tag.end());
         }
         append_block(header, kBlockTags, tag_block);
+    }
+    if (picture) {
+        std::string mime;
+        if (const char* error = validate_picture(picture->bytes.data(),
+                                                 picture->bytes.size(),
+                                                 picture->mime, &mime))
+            throw std::invalid_argument(error);
+        std::vector<uint8_t> block;
+        put_u32(block, static_cast<uint32_t>(mime.size()));
+        block.insert(block.end(), mime.begin(), mime.end());
+        block.insert(block.end(), picture->bytes.begin(), picture->bytes.end());
+        append_block(header, kBlockPicture, block);
     }
     if (seek_table) {
         std::vector<uint8_t> seek;
@@ -2138,6 +2211,12 @@ std::vector<uint8_t> canonical_pcm_bytes(const AudioBuffer& audio) {
 
 std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& options) {
     validate_audio(audio);
+    if (options.picture) {
+        if (const char* error = validate_picture(options.picture->bytes.data(),
+                                                 options.picture->bytes.size(),
+                                                 options.picture->mime, nullptr))
+            throw std::invalid_argument(error);
+    }
     const int effort = std::max(0, std::min(9, options.effort));
     uint32_t frame_samples = options.frame_samples;
     if (frame_samples == 0) {
@@ -2209,7 +2288,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
 
     std::vector<uint8_t> header = build_header(
         audio.sample_rate, audio.channels, audio.bits_per_sample, audio.channel_mask,
-        total, frame_samples, digest, options.tags, &seek_table);
+        total, frame_samples, digest, options.tags, &seek_table, options.picture);
 
     std::vector<uint8_t> file = header;
     file.insert(file.end(), frames_blob.begin(), frames_blob.end());
@@ -2408,7 +2487,7 @@ struct StreamEncoder::Impl {
         const std::array<uint8_t, 32> zero_digest{};
         return build_header(format.sample_rate, format.channels, format.bits_per_sample,
                             format.channel_mask, 0, frame_samples, zero_digest,
-                            options.tags, nullptr);
+                            options.tags, nullptr, options.picture);
     }
     std::vector<uint8_t> emit_frame(size_t len) {
         AudioBuffer frame = format;
@@ -2444,6 +2523,12 @@ StreamEncoder::StreamEncoder(uint32_t sample_rate, uint8_t channels,
     impl_->format.channel_mask = channel_mask;
     impl_->format.planar.assign(channels, {});
     validate_audio(impl_->format);
+    if (options.picture) {
+        if (const char* error = validate_picture(options.picture->bytes.data(),
+                                                 options.picture->bytes.size(),
+                                                 options.picture->mime, nullptr))
+            throw std::invalid_argument(error);
+    }
     impl_->options = options;
     impl_->effort = std::max(0, std::min(9, options.effort));
     impl_->frame_samples = options.frame_samples;
@@ -2585,6 +2670,10 @@ void StreamDecoder::finish() {
 
 StreamInfo probe(const std::vector<uint8_t>& file_bytes) {
     return parse_header(file_bytes).info;
+}
+
+std::optional<Picture> read_picture(const std::vector<uint8_t>& file_bytes) {
+    return parse_header(file_bytes).picture;
 }
 
 } // namespace flitzsound

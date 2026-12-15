@@ -186,6 +186,34 @@ void fs_free_tags(char** tags, size_t count) {
     std::free(tags);
 }
 
+fs_status fs_read_picture(const uint8_t* data, size_t size, uint8_t** out_data,
+                          size_t* out_size, char** out_mime) {
+    if (!data || !out_data || !out_size || !out_mime)
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_data = nullptr;
+    *out_size = 0;
+    *out_mime = nullptr;
+    return guard([&]() -> fs_status {
+        const std::optional<flitzsound::Picture> picture =
+            flitzsound::read_picture(std::vector<uint8_t>(data, data + size));
+        if (!picture) return FS_OK;
+        uint8_t* bytes =
+            static_cast<uint8_t*>(std::malloc(picture->bytes.size()));
+        if (!bytes) return fail(FS_ERR_INTERNAL, "out of memory");
+        std::memcpy(bytes, picture->bytes.data(), picture->bytes.size());
+        char* mime = static_cast<char*>(std::malloc(picture->mime.size() + 1));
+        if (!mime) {
+            std::free(bytes);
+            return fail(FS_ERR_INTERNAL, "out of memory");
+        }
+        std::memcpy(mime, picture->mime.c_str(), picture->mime.size() + 1);
+        *out_data = bytes;
+        *out_size = picture->bytes.size();
+        *out_mime = mime;
+        return FS_OK;
+    });
+}
+
 struct fs_decoder {
     flitzsound::StreamDecoder impl;
 };

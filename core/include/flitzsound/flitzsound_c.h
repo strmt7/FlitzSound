@@ -87,6 +87,14 @@ fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
                        size_t* out_count);
 void fs_free_tags(char** tags, size_t count);
 
+/* Reads the embedded picture (JPEG/PNG/WebP, max 2 MiB, magic-sniffed
+ * and mime-checked on read; malformed blocks are FS_ERR_CORRUPT).
+ * No picture is not an error: FS_OK with *out_data = NULL,
+ * *out_size = 0, *out_mime = NULL. On success both outputs are
+ * malloc-owned; free each with fs_free. */
+fs_status fs_read_picture(const uint8_t* data, size_t size, uint8_t** out_data,
+                          size_t* out_size, char** out_mime);
+
 /* Streaming decoder for player pipelines: feed arbitrary chunks, get
  * back completed frames as one fs_audio (possibly empty). Frame CRCs
  * verified as frames complete; fs_decoder_finish verifies truncation
