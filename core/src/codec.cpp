@@ -621,6 +621,59 @@ struct NlmsCascade {
         history[count & 255] = residual;
         ++count;
     }
+
+    // Fused predict+update gathering past residuals once.
+    // Encode: returns coded error. Decode: returns residual.
+    int64_t step_encode(int64_t residual) {
+        int64_t past[256];
+        int64_t acc = 0;
+        int64_t max_mag = 1;
+        for (int i = 0; i < order; ++i) {
+            past[i] = past_at(i);
+            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
+            max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+        }
+        const int64_t error = residual - floor_div_pow2(acc, 14);
+        adapt(past, max_mag, residual, error);
+        return error;
+    }
+    int64_t step_decode(int64_t error) {
+        int64_t past[256];
+        int64_t acc = 0;
+        int64_t max_mag = 1;
+        for (int i = 0; i < order; ++i) {
+            past[i] = past_at(i);
+            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
+            max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+        }
+        const int64_t residual = error + floor_div_pow2(acc, 14);
+        adapt(past, max_mag, residual, error);
+        return residual;
+    }
+
+  private:
+    void adapt(const int64_t* past, int64_t max_mag, int64_t residual, int64_t error) {
+        int x_shift = 0;
+        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
+        int64_t energy = 4096;
+        int64_t xs[256];
+        for (int i = 0; i < order; ++i) {
+            xs[i] = floor_div_pow2(past[i], x_shift);
+            energy += xs[i] * xs[i];
+        }
+        const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
+        const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+        const int64_t factor_q12 =
+            (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
+        for (int i = 0; i < order; ++i) {
+            const int64_t delta = (factor_q12 * xs[i]) / 4096;
+            const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
+            weights[static_cast<size_t>(i)] =
+                static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
+        }
+        history[count & 255] = residual;
+        ++count;
+    }
 };
 
 // Computes primary residuals for a segment. `stream` is the whole frame
@@ -678,11 +731,7 @@ std::vector<int64_t> nlms_stage_encode(const std::vector<int64_t>& residuals,
     NlmsCascade cascade(order, mu);
     std::vector<int64_t> coded;
     coded.reserve(residuals.size());
-    for (int64_t r : residuals) {
-        const int64_t error = r - cascade.predict();
-        coded.push_back(error);
-        cascade.update(r, error);
-    }
+    for (int64_t r : residuals) coded.push_back(cascade.step_encode(r));
     return coded;
 }
 
@@ -700,11 +749,7 @@ std::vector<int64_t> nlms_stage_decode(const std::vector<int64_t>& coded, int or
     NlmsCascade cascade(order, mu);
     std::vector<int64_t> residuals;
     residuals.reserve(coded.size());
-    for (int64_t error : coded) {
-        const int64_t r = error + cascade.predict();
-        residuals.push_back(r);
-        cascade.update(r, error);
-    }
+    for (int64_t error : coded) residuals.push_back(cascade.step_decode(error));
     return residuals;
 }
 
