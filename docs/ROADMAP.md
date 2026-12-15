@@ -4,83 +4,113 @@ Development is main-only. No release, tag or publication without the
 owner's explicit permission. Each milestone is done when its evidence
 exists, not when its code exists.
 
-## M0 — Foundation (in progress)
+State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
+20 s excerpts; methodology and receipts in BENCHMARKS.md):
+
+- 9-excerpt real-music set, effort 6: 23,092,701 bytes, **-3.80% vs
+  FLAC-8, -2.58% vs WavPack-5** (sign-sign third stage + 131072
+  frames at 24-bit effort >=6).
+- Corpus rounds 3+4, 78 tracks, effort 5: beat FLAC-8 on **78/78**,
+  **-2.46% vs FLAC-8, -0.69% vs WavPack-5**.
+- Frozen performer-disjoint held-out split, 33 tracks, effort 5:
+  **-2.28% vs FLAC-8, -0.05% vs WavPack-5** — the honest
+  generalization estimate. Corpus ~107 licence-verified tracks.
+- File extension is `.fls` (players also accept legacy `.flsound`).
+- Honest gaps: encoder is archival-slow at high effort (tens of
+  seconds to minutes per 20 s excerpt on a throttled VM), decode
+  ~9x realtime single-threaded before parallel frame decode,
+  OptimFROG/SAC still ahead on ratio, no physical-GPU or
+  real-device measurements yet, format is 0.1 pre-release and may
+  still change.
+
+## M0 — Foundation (done, speed ongoing)
 
 - [x] Repository, license (AGPL-3.0), architecture/format/codec/GPU docs
-- [x] Codec core v0: portfolio encoder (decorrelation modes, fixed/OLS/
-      autocorrelation LPC, pitch+LPC, NLMS cascade, Rice + context
-      arithmetic entropy coding, segment splitting), integer decoder,
-      CRC-32C + PCM SHA-256, tags, seek table, verify-by-readback
+- [x] Codec core: portfolio encoder (generalized decorrelation,
+      fixed/OLS/autocorrelation LPC, pitch+LPC, cross-channel FIR,
+      cascaded NLMS to order 256, sign-sign third stage, Rice /
+      partitioned Rice / context arithmetic / bitplane+SSE+second-
+      context mixer entropy coding, segment splitting), integer
+      decoder, CRC-32C + PCM SHA-256, tags, seek table,
+      verify-by-readback on every encode
 - [x] CLI encode/decode/info/test; WAV integer PCM I/O
-- [x] Test suite green on Linux + Windows CI; corruption/fuzz smoke tests
-- [x] First measured comparison vs FLAC-8/ALAC/WavPack/TTA on synthetic +
-      generated music-like corpus (methodology in BENCHMARKS.md)
-- [ ] Encoder speed optimization (mode pre-ranking, candidate pruning,
-      multithreaded frame encoding)
+- [x] Test suite + ASan/UBSan + fuzz smoke green in CI
+      (Linux/Windows/Android core, both apps, gpu-linux)
+- [x] Measured comparisons vs FLAC-8/WavPack-5 on synthetic and
+      real-music corpora (BENCHMARKS.md)
+- [ ] Encoder speed: pruning landed (NLMS top-1 base at effort <=5,
+      depth gates, prefix ranking); GPU candidate ranking and SIMD
+      still open. Fast/Balanced/Archival profile definitions owed.
 
-## M1 — Codec competitiveness
+## M1 — Codec competitiveness (in progress)
 
-- [ ] Frozen benchmark corpus v1 (synthetic + CC0/CC-BY + manifest tier)
-      with provenance ledger; held-out split reserved
+- [x] Corpus ~107 licence-verified tracks with manifests in
+      docs/corpus/, frozen performer-disjoint splits
+      (tools/corpus_splits.py)
 - [x] Cross-channel FIR prediction (delay search measured negative)
 - [x] Coefficient refinement (measured negligible, recorded)
 - [x] Wasted-bits detection; sparse/constant segment lanes
-- [x] Bitplane context residual coding + SSE (method 3)
-- [x] Streaming encode/decode API (unknown length),
-      sample-accurate seek API, C ABI
-- [x] Fuzzing smoke (decoder) with ASan/UBSan in CI
-- [ ] Target: beat FLAC-8 on held-out music at fast decode; publish
-      receipts either way
+- [x] Bitplane context residual coding + SSE + second-context mixer
+      (adaptive mixer weights measured negative, fixed mix kept)
+- [x] Sign-sign adaptive third cascade stage
+- [x] Streaming encode/decode API (unknown length) in C++ and C ABI,
+      sample-accurate seek API, stable C ABI v1
+- [x] Parallel frame decode
+- [x] Beat FLAC-8 on held-out music (33 tracks, -2.28%); receipts in
+      BENCHMARKS.md
+- [ ] Matched comparison vs TAK/Monkey's/OptimFROG/SAC on the frozen
+      corpus (currently territory-estimated, not measured head-to-head)
+- [ ] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist and
+      adaptive mixer weights lose to fixed mix (recorded negatives);
+      online mixer is the productive direction; trained model on real
+      residuals with richer features still open
+- [ ] Decode speed on named phone/Windows hardware
 
-## M1.5 — Library-level compression (DEPRIORITIZED 2026-12-14: four held-out mechanisms showed ~zero gain vs the real codec; see docs/LIBRARY_MODEL.md verdict. Revisit only with loop/sample-based corpus evidence.)
+## M1.5 — Library-level compression (DEPRIORITIZED 2026-12-14: held-out mechanisms showed ~zero gain vs the real codec; see docs/LIBRARY_MODEL.md verdict. Revisit only with loop/sample-based corpus evidence.)
 
-Design and measurement contract: docs/LIBRARY_MODEL.md. Owner
-direction 2026-12-14: compress the whole library with a small local
-AI model (FlitzFS/FlitzZip experimental direction), amortized over
-the library, instead of per-track only.
+## M2 — GPU acceleration (kernels done, integration open)
 
-- [ ] Offline prototype: cross-track-trained residual context model
-      vs per-track adaptation on held-out tracks (same-artist and
-      different-artist splits), model bytes charged
-- [ ] Shared dictionary + cross-track history references for repeated
-      sections (coherence sketches, exact-size admission)
-- [ ] Library pack format: versioned model pack (≤8 MB target,
-      integer-only deterministic inference), per-track pack pinning,
-      standalone fallback and lossless export
-- [ ] Local training pipeline (GPU-accelerated, CPU fallback); model
-      treated as private user data, never uploaded
-- [ ] Target: measured held-out library total (model charged) beats
-      standalone FlitzSound and FLAC-8; realtime phone decode for the
-      balanced profile, archival profile labelled honestly
+- [x] Vulkan compute backend: candidate residual-energy kernel and
+      autocorrelation/Gram kernel (lags 0-32), CPU reference for both,
+      CPU verification of every GPU candidate; decode never uses GPU
+- [x] Software-Vulkan (Lavapipe) correctness in CI (gpu-linux job)
+- [ ] Wire GPU ranking into the encoder search (currently standalone)
+- [ ] Physical-GPU measurements on Windows (AMD/NVIDIA/Intel) and
+      Android (Adreno/Mali) with named-hardware receipts; no speed
+      claims until then
+- [ ] Batch transcode path
 
-## M2 — GPU acceleration
+## M3 — Windows 11 player (basic end-to-end)
 
-- [x] Vulkan compute backend: candidate evaluation (Gram/pitch pending),
-      pitch search; CPU verification of every GPU candidate
-- [x] Software-Vulkan (Lavapipe) correctness in CI
-- [ ] Physical-GPU measurements on Windows (AMD/NVIDIA/Intel) and Android
-      (Adreno/Mali) with named-hardware receipts
-- [ ] Batch decode/transcode path
+- [x] WinUI 3 shell: open single/multiple files, queue with
+      previous/next/auto-advance, library view, play/pause
+- [x] `.fls` playback via native core (P/Invoke decode), common
+      formats via OS decoders, tags shown and sent to SMTC
+- [x] SMTC: media keys/flyout metadata (compile-verified in CI;
+      real-machine behavior untested)
+- [x] Unsigned MSIX package built and verified present in CI
+- [ ] Streaming decode chunks instead of whole-file decode to
+      in-memory WAV; gapless queue; WASAPI shared/exclusive;
+      albums/artists/playlists; inspector; drag-and-drop; file
+      activation; signed/Store packaging
 
-## M3 — Windows 11 player
+## M4 — Android player (basic end-to-end)
 
-- [ ] WinUI 3 shell: library, albums/artists/playlists, now playing,
-      queue, inspector; Fluent/Mica, keyboard, drag-and-drop
-- [ ] PCM pipeline: core + Media Foundation + FFmpeg fallback decoders,
-      gapless queue, WASAPI shared/exclusive, SMTC, file activation
-- [ ] MSIX packaging; CI build + package verification on Windows runners
+- [x] Kotlin/Compose Material 3 shell: library list (MediaStore),
+      tap queues the library, now-playing screen, play/pause
+- [x] Media3 custom FlitzSound extractor over JNI core (sniffs
+      `.fls`/`.flsound`, tag metadata), MediaSessionService
+      background playback
+- [x] Unsigned release AAB + debug APK built in CI
+- [ ] Streaming extractor feed instead of whole-file in memory;
+      SAF library; queue UI; USB-DAC bit-perfect path (Android 14+)
+      with honest output reporting; emulator/device instrumented
+      playback tests; signed AAB
 
-## M4 — Android player
+## M5 — Format freeze and release readiness (not started)
 
-- [ ] Kotlin/Compose Material 3 shell mirroring the same simple UX
-- [ ] Media3 custom FlitzSound extractor/decoder over JNI core,
-      MediaSessionService background playback
-- [ ] MediaStore + SAF library, USB-DAC bit-perfect path (Android 14+)
-- [ ] AAB/APK CI, emulator instrumented playback tests
-
-## M5 — Format freeze and release readiness
-
-- [ ] Format 1.0 spec freeze, conformance vectors (valid/invalid/edge),
+- [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
+      (8 valid/4 invalid) and must be regenerated at freeze;
       independent decoder check
 - [ ] Held-out corpus final evaluation vs FLAC-8 and available
       TAK/Monkey's/OptimFROG/ALS; publish complete receipts

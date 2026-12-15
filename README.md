@@ -6,11 +6,20 @@ player for **Windows 11** and **Android**, from the Flitz family
 [FlitzFS](https://github.com/strmt7/FlitzFS),
 [FlitzRAM](https://github.com/strmt7/FlitzRAM)).
 
-**Status: early development.** The codec core, CLI, format specification and
-benchmark harness are being built and measured now. No release exists yet,
-and no compression claim is made until it is measured on a frozen corpus
-against FLAC and newer codecs — see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
-for the methodology and current numbers.
+**Status: working codec and basic players, pre-release (format 0.1,
+extension `.fls`).** Measured 2026-12-15, bit-exact, complete file
+bytes on 20 s excerpts: 9-excerpt real-music set at effort 6 is
+**3.80% smaller than FLAC-8** and 2.58% smaller than WavPack-5;
+78 corpus tracks at effort 5 beat FLAC-8 on 78/78 (-2.46% total);
+the frozen performer-disjoint held-out split (33 tracks) is -2.28%
+vs FLAC-8. That is TAK/Monkey's territory on these corpora;
+OptimFROG/SAC remain ahead, the encoder is archival-slow at high
+effort, and no release exists yet. Both players play `.fls`
+end-to-end at a basic level (Android library/queue/now-playing,
+Windows queue/SMTC/library, unsigned AAB/MSIX in CI) and common
+formats via OS decoders. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+for methodology/receipts and [docs/ROADMAP.md](docs/ROADMAP.md) for
+milestone state and remaining gaps.
 
 ## Goals
 
