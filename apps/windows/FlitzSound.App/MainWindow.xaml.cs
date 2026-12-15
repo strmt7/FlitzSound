@@ -25,11 +25,23 @@ public sealed partial class MainWindow : Window
     {
         var picker = new FileOpenPicker();
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add(".flsound");
+        foreach (string ext in new[]
+                 { ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" })
+            picker.FileTypeFilter.Add(ext);
         var file = await picker.PickSingleFileAsync();
         if (file == null) return;
         try
         {
+            if (!file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
+            {
+                // Common formats: OS Media Foundation decoders.
+                _player.Source = MediaSource.CreateFromUri(new Uri(file.Path));
+                _player.Play();
+                _playing = true;
+                PlayPauseButton.Content = "Pause";
+                StatusText.Text = file.Name;
+                return;
+            }
             byte[] bytes = await File.ReadAllBytesAsync(file.Path);
             int status = FlitzSoundNative.Probe(bytes, (nuint)bytes.Length, out var info);
             if (status != 0)
