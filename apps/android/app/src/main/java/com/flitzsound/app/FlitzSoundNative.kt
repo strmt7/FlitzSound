@@ -21,4 +21,7 @@ object FlitzSoundNative {
      * in the core; corrupt input never yields samples.
      */
     external fun decodeRange(data: ByteArray, start: Long, count: Long): IntArray?
+
+    /** Vorbis-style "NAME=value" tags, empty array if none/invalid. */
+    external fun readTags(data: ByteArray): Array<String>
 }

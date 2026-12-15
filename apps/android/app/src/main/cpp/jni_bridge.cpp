@@ -67,4 +67,29 @@ JNIEXPORT jintArray JNICALL Java_com_flitzsound_app_FlitzSoundNative_decodeRange
     return array;
 }
 
+JNIEXPORT jobjectArray JNICALL Java_com_flitzsound_app_FlitzSoundNative_readTags(
+    JNIEnv* env, jobject, jbyteArray data) {
+    jclass string_class = env->FindClass("java/lang/String");
+    jobjectArray empty = env->NewObjectArray(0, string_class, nullptr);
+    if (!data) return empty;
+    const jsize size = env->GetArrayLength(data);
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    if (!bytes) return empty;
+    char** tags = nullptr;
+    size_t count = 0;
+    const fs_status status = fs_read_tags(
+        reinterpret_cast<const uint8_t*>(bytes), static_cast<size_t>(size), &tags, &count);
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+    if (status != FS_OK) return empty;
+    jobjectArray array =
+        env->NewObjectArray(static_cast<jsize>(count), string_class, nullptr);
+    if (array) {
+        for (size_t i = 0; i < count; ++i)
+            env->SetObjectArrayElement(array, static_cast<jsize>(i),
+                                       env->NewStringUTF(tags[i]));
+    }
+    fs_free_tags(tags, count);
+    return array ? array : empty;
+}
+
 } // extern "C"
