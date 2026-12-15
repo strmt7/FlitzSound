@@ -77,3 +77,47 @@ baseline** — MLP loses cross-artist at this size/features/epochs.
 Screening conclusion: tiny hand-feature MLP is not the path;
 round 1 logistic mixer + SSE on real residuals remains the bar,
 and any trained model needs richer features + far more data.
+
+## Track E headroom probe (2026-12-15)
+
+Encoder-side meta-parameter search upper bound, measured with the
+existing CLI (build at main 01797da) on three 20 s excerpts.
+Complete bytes, verify-by-readback on every encode. Wall times are
+throttled-VM and heavily contended by parallel agents — ratios
+only, not speed claims.
+
+| excerpt | e6 auto | e8 auto | e6 f8192 | e6 f32768 | e6 f131072 |
+|---|---:|---:|---:|---:|---:|
+| Haydn 48k/24 | 2,654,018 (316.5 s) | 2,648,562 (564.0 s) | 2,707,599 | 2,663,120 | 2,648,562 |
+| Cohen 44.1k/24 | 2,331,767 (272.0 s) | 2,311,283 (902.9 s) | 2,373,262 | 2,342,629 | 2,311,536 |
+| Rosevere 44.1k/16 | 876,592 (155.1 s) | 875,214 (310.0 s) | 877,248 | 878,853 | 893,898 |
+
+Findings:
+
+- Effort 8 vs 6: Haydn -0.21%, Cohen -0.88%, Rosevere -0.16%;
+  total -0.47% (5,835,059 vs 5,862,377 bytes) at roughly
+  1.8-3.3x wall time. Oracle best-of-these-variants per track
+  equals effort 8 on all three, so this variant set shows no
+  headroom beyond what effort 8 already captures.
+- On both 24-bit excerpts the effort-8 gain is almost entirely
+  frame size: e6 with --frame-samples 131072 matches e8 exactly
+  on Haydn (2,648,562) and within 253 bytes on Cohen. The other
+  effort-8 parameters (autocorrelation candidates, exact-4,
+  min-segment 1024) contribute ~0-0.01% there. Rosevere (16-bit,
+  frame 16384 at both efforts) shows the non-frame parameters
+  alone are worth -0.16%.
+- Frame size is the dominant meta-parameter and its optimum is
+  material-dependent: 131072 best for 24-bit Haydn/Cohen, worst
+  for 16-bit Rosevere (+1.97%); 8192 is bad everywhere here
+  (+0.08..+2.02%). Current auto policy (65536 for 24-bit at
+  effort >=6, 131072 at >=8, 16384 for 16-bit) is already near
+  the measured optimum; a per-track DDS search over frame size
+  alone would mostly rediscover it.
+- Implication for Track E: a DDS/meta search restricted to
+  existing effort/frame knobs has <=~0.5% headroom over effort 6
+  on this material, and ~0% over effort 8. Worthwhile search
+  must reach parameters the effort ladder does not already vary
+  (per-segment NLMS order/mu, decorrelation mode, split policy)
+  or make effort-8-quality decisions at effort-6 cost (GPU
+  candidate ranking). Zero decode cost still makes it the
+  ship-first track, but expected gain is sub-1%, not headline.
