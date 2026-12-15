@@ -306,6 +306,11 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
 // segment decode first). Integer-only adaptation, exact-size admission
 // against the other methods, so it can never make a file larger.
 struct BitplaneModel {
+    // Per-leaf exact choice (u1 in method 3 header): encoder trials
+    // with and without the learned correction table and keeps the
+    // smaller; the table helps held-out overall but regressed some
+    // material (pop +0.16%) when always-on.
+    bool use_correction = true;
     // [plane bucket][self_sig][prev_sig][next_sig]
     AdaptiveProb ctx[24][2][2][2];
     // Second model: [plane bucket][prev higher-bit magnitude bucket].
@@ -334,6 +339,7 @@ struct BitplaneModel {
         // Held-out gain -0.360% exact bits (2026-12-15). Integer odds
         // scaling; exact-size admission against other methods is
         // unchanged, so this can never make a file larger.
+        if (!use_correction) return p_mix;
         const int delta_q =
             detail::kCorrectionDeltaQ[p_mix >> 10][bucket][self_sig];
         if (delta_q == 0) return p_mix;
@@ -357,7 +363,8 @@ struct BitplaneModel {
 };
 
 std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& residuals,
-                                               int& max_plane_out) {
+                                               int& max_plane_out,
+                                               bool use_correction) {
     std::vector<uint64_t> z(residuals.size());
     uint64_t max_z = 0;
     for (size_t i = 0; i < residuals.size(); ++i) {
@@ -371,6 +378,7 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
     max_plane_out = max_plane;
     BinaryRangeEncoder enc;
     BitplaneModel model;
+    model.use_correction = use_correction;
     std::vector<char> significant(residuals.size(), 0);
     for (int plane = max_plane; plane >= 0; --plane) {
         for (size_t i = 0; i < z.size(); ++i) {
@@ -396,11 +404,13 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
 }
 
 std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
-                                               size_t count, int max_plane) {
+                                               size_t count, int max_plane,
+                                               bool use_correction) {
     if (max_plane < 0 || max_plane > 62)
         throw std::runtime_error("flsound: invalid bitplane count");
     BinaryRangeDecoder dec(data.data(), data.size());
     BitplaneModel model;
+    model.use_correction = use_correction;
     std::vector<uint64_t> z(count, 0);
     std::vector<char> significant(count, 0);
     for (int plane = max_plane; plane >= 0; --plane) {
@@ -484,15 +494,28 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     std::vector<uint8_t> bitplane_bytes;
     size_t bitplane_bits = SIZE_MAX;
     int bitplane_max = 0;
+    bool bitplane_correction = true;
     if (allow_arith && residuals.size() >= 256) {
-        bitplane_bytes = encode_residuals_bitplane(residuals, bitplane_max);
-        bitplane_bits = 2 + 6 + 17 + bitplane_bytes.size() * 8;
+        // Trial correction table on and off; keep the smaller exact
+        // payload. The u1 flag is charged in bitplane_bits.
+        std::vector<uint8_t> corrected =
+            encode_residuals_bitplane(residuals, bitplane_max, true);
+        std::vector<uint8_t> plain =
+            encode_residuals_bitplane(residuals, bitplane_max, false);
+        if (plain.size() < corrected.size()) {
+            bitplane_bytes = std::move(plain);
+            bitplane_correction = false;
+        } else {
+            bitplane_bytes = std::move(corrected);
+        }
+        bitplane_bits = 2 + 6 + 1 + 17 + bitplane_bytes.size() * 8;
     }
 
     if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
         bitplane_bits <= partitioned_bits) {
         w.write_bits(3, 2);
         w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
+        w.write_bits(bitplane_correction ? 1 : 0, 1);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
         return 3;
@@ -558,6 +581,7 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
     }
     if (method == 3) {
         const int max_plane = static_cast<int>(r.read_bits(6));
+        const bool use_correction = r.read_bits(1) != 0;
         const uint64_t len = r.read_ue();
         if (len > (1u << 28))
             throw std::runtime_error("flsound: bitplane payload too large");
@@ -565,7 +589,7 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
         payload.reserve(static_cast<size_t>(len));
         for (uint64_t i = 0; i < len; ++i)
             payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
-        return decode_residuals_bitplane(payload, count, max_plane);
+        return decode_residuals_bitplane(payload, count, max_plane, use_correction);
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();

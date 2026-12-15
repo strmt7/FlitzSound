@@ -26,3 +26,7 @@ docs/FORMAT.md); same PCM cases and invalid derivations.
 Regenerated again 2026-12-15 after the bitplane mixer gained the
 learned lookup correction table (decoder-known constant in
 docs/FORMAT.md); same PCM cases and invalid derivations.
+
+Regenerated again 2026-12-15 after method 3 gained the per-leaf
+u1 correction flag (encoder trials the learned table on/off);
+same PCM cases and invalid derivations.
