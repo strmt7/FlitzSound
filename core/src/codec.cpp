@@ -1185,6 +1185,9 @@ bool ols_coefficients(const std::vector<int64_t>& stream, size_t offset, size_t 
     return solve_linear(matrix, rhs, coeffs);
 }
 
+bool levinson_from_autocorr(std::vector<double> r, int order,
+                            std::vector<double>& coeffs);
+
 // Autocorrelation LPC via Levinson-Durbin (FLAC's method), kept as a
 // portfolio candidate because it sometimes generalizes better on short
 // segments than OLS.
@@ -1199,7 +1202,17 @@ bool autocorr_coefficients(const std::vector<int64_t>& stream, size_t offset, si
                    static_cast<double>(stream[n - static_cast<size_t>(lag)]);
         r[static_cast<size_t>(lag)] = sum;
     }
-    if (r[0] <= 0) return false;
+    return levinson_from_autocorr(r, order, coeffs);
+}
+
+// Levinson-Durbin recursion from autocorrelation sums r[0..order].
+// Shared by the CPU autocorrelation candidate and the GPU-accelerated
+// one (accelerator-supplied r); both feed the same exact-size
+// selection, so float differences in r can only add a candidate.
+bool levinson_from_autocorr(std::vector<double> r, int order,
+                            std::vector<double>& coeffs) {
+    if (order < 1 || r.size() <= static_cast<size_t>(order) || r[0] <= 0)
+        return false;
     r[0] *= 1.0001; // White-noise regularization.
     coeffs.assign(static_cast<size_t>(order), 0.0);
     std::vector<double> prev(static_cast<size_t>(order), 0.0);
@@ -1338,6 +1351,9 @@ struct EffortParams {
     bool allow_arith = true;
     int exact_candidates = 3;
     size_t min_segment = 2048;
+    // Optional GPU search accelerator; null = pure CPU (identical
+    // output). Only widens the portfolio; see SearchAccelerator.
+    const SearchAccelerator* accelerator = nullptr;
 };
 
 EffortParams effort_params(int effort) {
@@ -1545,6 +1561,14 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
         s.order = order;
         specs.push_back(s);
     }
+    // GPU autocorrelation (optional accelerator): one dispatch per
+    // shallow, large segment; Levinson on the GPU sums adds one extra
+    // candidate per LPC order. Empty result (no device / failure)
+    // leaves the CPU portfolio untouched.
+    std::vector<double> gpu_autocorr;
+    if (params.accelerator && depth <= 1 && len >= 4096)
+        gpu_autocorr = params.accelerator->autocorrelation(
+            stream.data() + offset, len, 32);
     for (int order : params.lpc_orders) {
         if (len <= static_cast<size_t>(order) + 16) continue;
         std::vector<std::vector<double>> coeff_sets;
@@ -1561,6 +1585,25 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
                 s.shift = shift;
                 if (!quantize_coefficients(set, shift, s.coeffs)) continue;
                 specs.push_back(s);
+            }
+        }
+        // Accelerator-derived set, deduplicated against the CPU specs
+        // above so an identical candidate cannot crowd exact trials.
+        std::vector<double> gpu_coeffs;
+        if (!gpu_autocorr.empty() &&
+            levinson_from_autocorr(gpu_autocorr, order, gpu_coeffs)) {
+            for (int shift : params.lpc_shifts) {
+                PredictorSpec s;
+                s.kind = 3;
+                s.order = order;
+                s.shift = shift;
+                if (!quantize_coefficients(gpu_coeffs, shift, s.coeffs)) continue;
+                bool duplicate = false;
+                for (const PredictorSpec& existing : specs)
+                    if (existing.kind == 3 && existing.order == order &&
+                        existing.shift == shift && existing.coeffs == s.coeffs)
+                        duplicate = true;
+                if (!duplicate) specs.push_back(s);
             }
         }
     }
@@ -1642,15 +1685,51 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         ranked.emplace_back(
             estimate_leaf_bits(stream, offset, len, stream_bits, specs[i], reference), i);
     std::sort(ranked.begin(), ranked.end());
+    bool gpu_extra_base = false;
     if (params.try_nlms) {
         // NLMS variants only for the best few base predictors: trialling a
         // cascade on every candidate costs far more than it can save.
+        // Optional accelerator: GPU candidate-energy ranking over the
+        // LPC bases nominates one extra NLMS base at the segment-tree
+        // top. It only widens the portfolio (exact trials grow by one
+        // below); empty GPU result = pure CPU selection.
+        size_t gpu_base = SIZE_MAX;
+        if (params.accelerator && depth == 0 && len >= 4096) {
+            std::vector<size_t> lpc_indices;
+            std::vector<std::vector<float>> candidates;
+            uint32_t max_order = 0;
+            for (size_t i = 0; i < specs.size(); ++i) {
+                if (specs[i].kind != 3) continue;
+                lpc_indices.push_back(i);
+                max_order = std::max(max_order, static_cast<uint32_t>(specs[i].order));
+                std::vector<float> coeffs;
+                const float scale = 1.0f / static_cast<float>(1 << specs[i].shift);
+                for (int32_t q : specs[i].coeffs)
+                    coeffs.push_back(static_cast<float>(q) * scale);
+                candidates.push_back(std::move(coeffs));
+            }
+            if (candidates.size() >= 2 && max_order >= 1 && max_order <= 32) {
+                const std::vector<uint32_t> energies =
+                    params.accelerator->candidate_energy(
+                        stream.data() + offset, len, candidates, max_order);
+                if (energies.size() == candidates.size()) {
+                    size_t winner = 0;
+                    for (size_t i = 1; i < energies.size(); ++i)
+                        if (energies[i] < energies[winner]) winner = i;
+                    gpu_base = lpc_indices[winner];
+                }
+            }
+        }
         std::vector<PredictorSpec> variants;
         int added = 0;
+        bool gpu_added = gpu_base == SIZE_MAX;
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
-            if (added >= params.nlms_bases) break;
+            if (added >= params.nlms_bases && gpu_added) break;
             if (specs[index].kind < 2) continue;
+            const bool is_gpu_base = index == gpu_base;
+            if (added >= params.nlms_bases && !is_gpu_base) continue;
+            if (is_gpu_base && added >= params.nlms_bases) gpu_extra_base = true;
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
                   std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{128, 2048}, std::pair{256, 512}, std::pair{256, 1024}}) {
@@ -1704,7 +1783,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 ss.signsig_step = 8;
                 variants.push_back(ss);
             }
-            ++added;
+            if (is_gpu_base) gpu_added = true;
+            if (!is_gpu_base || added < params.nlms_bases) ++added;
         }
         for (const PredictorSpec& variant : variants) {
             ranked.emplace_back(
@@ -1717,8 +1797,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
 
     SegmentResult best_leaf;
     size_t best_bits = SIZE_MAX;
-    const size_t exact_count = std::min<size_t>(ranked.size(),
-                                                static_cast<size_t>(params.exact_candidates));
+    // A GPU-nominated extra base also gets one extra exact trial, so
+    // widening the portfolio cannot crowd out a CPU-selected trial.
+    const size_t exact_count = std::min<size_t>(
+        ranked.size(),
+        static_cast<size_t>(params.exact_candidates) + (gpu_extra_base ? 1 : 0));
     for (size_t i = 0; i < exact_count; ++i) {
         // The estimate is exact Rice size; arithmetic coding rarely beats
         // it by more than a few percent, so a candidate estimated >8%
@@ -2051,8 +2134,10 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                   int effort,
                                   std::vector<ResidualDumpRecord>* dump_records = nullptr,
                                   uint64_t frame_index = 0,
-                                  uint64_t dump_frame_offset = UINT64_MAX) {
-    const EffortParams params = effort_params(effort);
+                                  uint64_t dump_frame_offset = UINT64_MAX,
+                                  const SearchAccelerator* accelerator = nullptr) {
+    EffortParams params = effort_params(effort);
+    params.accelerator = accelerator;
     std::vector<std::pair<int, int32_t>> modes;
     modes.emplace_back(0, 0);
     if (audio.channels == 2) {
@@ -2501,7 +2586,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                     static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
                 payloads[index] = encode_frame(
                     audio, static_cast<size_t>(offset), len, effort,
-                    dump_residuals ? &dump_by_frame[index] : nullptr, index);
+                    dump_residuals ? &dump_by_frame[index] : nullptr, index,
+                    UINT64_MAX, options.accelerator.get());
             }
         };
         if (threads > 1 && frame_count > 1) {
@@ -2764,7 +2850,7 @@ struct StreamEncoder::Impl {
         const std::vector<uint8_t> payload =
             encode_frame(frame, 0, len, effort,
                          dump_residuals ? &dump_records : nullptr, emitted_frames,
-                         emitted_samples);
+                         emitted_samples, options.accelerator.get());
         AudioBuffer check = format;
         check.planar.assign(format.channels, std::vector<int32_t>(len, 0));
         decode_frame(payload, check, 0, len);

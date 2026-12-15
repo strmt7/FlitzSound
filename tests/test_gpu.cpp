@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <random>
 
+#include "flitzsound/codec.hpp"
+#include "flitzsound/gpu_encoder.hpp"
 #include "flitzsound/gpu_search.hpp"
 
 int main() {
@@ -43,7 +45,92 @@ int main() {
             return 1;
         }
     }
+    // Encoder integration: a counting accelerator backed by the CPU
+    // references must be consulted during encode, and the result must
+    // decode bit-exactly. (Size is reported, not asserted: widening
+    // the portfolio is exact-size selected but not a size guarantee.)
+    {
+        struct CountingAccelerator final : flitzsound::SearchAccelerator {
+            mutable int autocorr_calls = 0;
+            mutable int energy_calls = 0;
+            bool available() const override { return true; }
+            std::vector<double> autocorrelation(const int64_t* stream,
+                                                size_t count,
+                                                uint32_t max_lag) const override {
+                ++autocorr_calls;
+                std::vector<int32_t> in(count);
+                for (size_t i = 0; i < count; ++i)
+                    in[i] = static_cast<int32_t>(stream[i]);
+                return autocorrelation_cpu(in, max_lag);
+            }
+            std::vector<uint32_t> candidate_energy(
+                const int64_t* stream, size_t count,
+                const std::vector<std::vector<float>>& candidates,
+                uint32_t order) const override {
+                ++energy_calls;
+                std::vector<int32_t> in(count);
+                for (size_t i = 0; i < count; ++i)
+                    in[i] = static_cast<int32_t>(stream[i]);
+                std::vector<Candidate> gpu_candidates;
+                for (const auto& coeffs : candidates) {
+                    Candidate c;
+                    c.coeffs.assign(order, 0.0f);
+                    for (uint32_t i = 0; i < order && i < coeffs.size(); ++i)
+                        c.coeffs[i] = coeffs[i];
+                    gpu_candidates.push_back(c);
+                }
+                return candidate_energy_cpu(in, gpu_candidates, order);
+            }
+        };
+        flitzsound::AudioBuffer audio;
+        audio.sample_rate = 44100;
+        audio.channels = 2;
+        audio.bits_per_sample = 16;
+        audio.planar.assign(2, std::vector<int32_t>(44100));
+        double ph = 0;
+        for (size_t i = 0; i < 44100; ++i) {
+            ph += 0.09;
+            audio.planar[0][i] = static_cast<int32_t>(10000 * std::sin(ph));
+            audio.planar[1][i] =
+                static_cast<int32_t>(9000 * std::sin(ph + 0.3));
+        }
+        flitzsound::EncodeOptions cpu_options;
+        cpu_options.effort = 5;
+        const std::vector<uint8_t> cpu_file =
+            flitzsound::encode(audio, cpu_options);
+        auto accelerator = std::make_shared<CountingAccelerator>();
+        flitzsound::EncodeOptions gpu_options = cpu_options;
+        gpu_options.accelerator = accelerator;
+        const std::vector<uint8_t> gpu_file =
+            flitzsound::encode(audio, gpu_options);
+        if (accelerator->autocorr_calls == 0 ||
+            accelerator->energy_calls == 0) {
+            std::printf("FAIL: accelerator not consulted (autocorr=%d "
+                        "energy=%d)\n",
+                        accelerator->autocorr_calls,
+                        accelerator->energy_calls);
+            return 1;
+        }
+        const flitzsound::AudioBuffer decoded = flitzsound::decode(gpu_file);
+        if (decoded.planar != audio.planar) {
+            std::printf("FAIL: accelerated encode not lossless\n");
+            return 1;
+        }
+        // No accelerator must be byte-identical to a repeated CPU encode.
+        if (flitzsound::encode(audio, cpu_options) != cpu_file) {
+            std::printf("FAIL: CPU encode not deterministic\n");
+            return 1;
+        }
+        std::printf("accelerator encode OK (autocorr=%d energy=%d calls, "
+                    "cpu=%zu gpu=%zu bytes)\n",
+                    accelerator->autocorr_calls, accelerator->energy_calls,
+                    cpu_file.size(), gpu_file.size());
+    }
     if (!have_device) {
+        if (make_gpu_accelerator() != nullptr) {
+            std::printf("FAIL: accelerator without device\n");
+            return 1;
+        }
         std::printf("no Vulkan device; GPU dispatch skipped, CPU reference OK\n");
         return 0;
     }

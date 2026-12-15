@@ -16,6 +16,10 @@
 
 #include "flitzsound/codec.hpp"
 #include "flitzsound/wav.hpp"
+#ifdef FLITZSOUND_HAVE_GPU
+#include "flitzsound/gpu_encoder.hpp"
+#include "flitzsound/gpu_search.hpp"
+#endif
 
 namespace {
 
@@ -37,7 +41,8 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] <in.wav> <out.fls>\n"
+        << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"
         << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n";
@@ -54,6 +59,7 @@ int main(int argc, char** argv) {
         const std::string command = argv[1];
         if (command == "encode") {
             flitzsound::EncodeOptions options;
+            bool use_gpu = false;
             std::vector<std::string> positional;
             for (int i = 2; i < argc; ++i) {
                 const std::string arg = argv[i];
@@ -72,6 +78,8 @@ int main(int argc, char** argv) {
                     // AI round 0 training dump (docs/NEURAL.md);
                     // encoder-side only, never changes the .fls bytes.
                     options.residual_dump_path = argv[++i];
+                } else if (arg == "--gpu") {
+                    use_gpu = true;
                 } else if (arg == "--tag" && i + 1 < argc) {
                     const std::string tag = argv[++i];
                     const size_t eq = tag.find('=');
@@ -85,6 +93,21 @@ int main(int argc, char** argv) {
                 usage();
                 return 2;
             }
+            if (use_gpu) {
+#ifdef FLITZSOUND_HAVE_GPU
+                options.accelerator = flitzsound::gpu::make_gpu_accelerator();
+                if (options.accelerator)
+                    std::fprintf(stderr, "gpu search: %s\n",
+                                 options.accelerator->device_name().c_str());
+                else
+                    std::fprintf(stderr,
+                                 "gpu search: no Vulkan device, CPU path\n");
+#else
+                std::fprintf(stderr,
+                             "gpu search: not built (FLITZSOUND_BUILD_GPU=OFF), "
+                             "CPU path\n");
+#endif
+            }
             const std::vector<uint8_t> wav_bytes = read_file(positional[0]);
             const flitzsound::AudioBuffer audio = flitzsound::read_wav(wav_bytes);
             const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
@@ -95,6 +118,19 @@ int main(int argc, char** argv) {
                         positional[1].c_str(), encoded.size(),
                         pcm_bytes > 0 ? 100.0 * static_cast<double>(encoded.size()) / pcm_bytes : 0.0,
                         options.effort);
+            return 0;
+        }
+        if (command == "gpu-info" && argc == 2) {
+#ifdef FLITZSOUND_HAVE_GPU
+            if (flitzsound::gpu::available())
+                std::printf("gpu encoder search: %s (Vulkan)\n",
+                            flitzsound::gpu::device_name().c_str());
+            else
+                std::printf("gpu encoder search: no Vulkan device; CPU path\n");
+#else
+            std::printf("gpu encoder search: not built "
+                        "(FLITZSOUND_BUILD_GPU=OFF); CPU path\n");
+#endif
             return 0;
         }
         if (command == "decode" && argc == 4) {

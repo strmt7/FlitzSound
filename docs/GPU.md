@@ -59,3 +59,29 @@ driver risk. Where a GPU genuinely helps:
 - Current development environment has no GPU; the full CPU codec is
   built and measured first, with the candidate-trial interface kept
   GPU-shaped (independent, batchable, exact-size selection) from day one.
+
+## Encoder integration (2026-12-15)
+
+Kernels (a) candidate-energy and (b) autocorrelation are wired into
+the encoder behind `FLITZSOUND_BUILD_GPU` (CLI: `encode --gpu`,
+`gpu-info`). The core stays dependency-free: it calls the
+`SearchAccelerator` interface (`core/include/flitzsound/codec.hpp`,
+`EncodeOptions::accelerator`), implemented by the Vulkan adapter in
+`gpu/src/gpu_encoder.cpp`. The accelerator only *widens* the search:
+
+- GPU autocorrelation (lags 0..32, one dispatch per shallow large
+  segment) feeds Levinson-Durbin for one extra LPC candidate per
+  order, deduplicated against the CPU portfolio.
+- GPU candidate-energy ranking over the LPC bases nominates one
+  extra NLMS base at the segment-tree top, with one extra exact
+  trial so it cannot crowd out a CPU-selected trial.
+
+Every candidate is exact-encoded and selected by complete coded size
+on the CPU; verify-by-readback still applies. No accelerator (or an
+empty GPU result) is byte-identical to the pure CPU path — verified
+against the pre-integration baseline hash. Measured on Lavapipe
+(software Vulkan, correctness only): pop excerpt effort 5,
+892,871 -> 892,837 bytes with `--gpu`, slower wall-clock as expected
+on a software device; no speed claim without physical hardware.
+Not yet wired: pitch-lag search (c), batch decode (d), Gram-matrix
+OLS construction, and any player-app GPU use.

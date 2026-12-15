@@ -111,5 +111,6 @@ jobs:
       - name: Build and test GPU backend (correctness only)
         run: |
           cmake -S . -B build-gpu -DFLITZSOUND_BUILD_GPU=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-gpu -j --target flitzsound_gpu_tests
+          cmake --build build-gpu -j --target flitzsound_gpu_tests flitzsound
           ./build-gpu/flitzsound_gpu_tests
+          ./build-gpu/flitzsound gpu-info

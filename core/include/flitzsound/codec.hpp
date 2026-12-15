@@ -35,6 +35,44 @@ struct Picture {
     std::vector<uint8_t> bytes;
 };
 
+// Optional encoder-search accelerator (e.g. the Vulkan GPU backend in
+// gpu/). The core stays dependency-free: it only calls this interface,
+// and only to *widen* the candidate portfolio — an accelerator may add
+// predictor candidates and nominate an extra NLMS base, but every
+// candidate is still exact-encoded and selected by complete coded size
+// on the CPU, and decoding never touches an accelerator. With no
+// accelerator (the default) encoding is byte-identical to the pure CPU
+// path; an accelerator that returns empty results (no device, dispatch
+// failure) is treated exactly like no accelerator. Methods are const
+// and may be called concurrently from frame-encoding threads, so
+// implementations must synchronize internally.
+struct SearchAccelerator {
+    virtual ~SearchAccelerator() = default;
+    virtual bool available() const { return false; }
+    virtual std::string device_name() const { return {}; }
+    // Autocorrelation r[lag] = sum x[n]*x[n-lag], lag = 0..max_lag
+    // (max_lag <= 32), raw un-normalized sums. Empty = unavailable.
+    virtual std::vector<double> autocorrelation(const int64_t* stream, size_t count,
+                                                uint32_t max_lag) const {
+        (void)stream;
+        (void)count;
+        (void)max_lag;
+        return {};
+    }
+    // Approximate coded-bit energy per candidate predictor (float
+    // coefficients, each padded/truncated to `order` taps, order <= 32)
+    // over the stream. Lower is better. Empty = unavailable.
+    virtual std::vector<uint32_t> candidate_energy(
+        const int64_t* stream, size_t count,
+        const std::vector<std::vector<float>>& candidates, uint32_t order) const {
+        (void)stream;
+        (void)count;
+        (void)candidates;
+        (void)order;
+        return {};
+    }
+};
+
 struct EncodeOptions {
     // 0 = fastest, 9 = smallest. Effort only changes encoder search; every
     // effort produces files any conforming decoder can read.
@@ -62,6 +100,12 @@ struct EncodeOptions {
     // verified, then written in deterministic frame order; a write
     // failure throws. StreamEncoder appends records as frames emit.
     std::string residual_dump_path;
+    // Optional GPU search accelerator (see SearchAccelerator). Null
+    // (default) = pure CPU encoding, byte-identical output. When set,
+    // the accelerator only adds/nominates candidates; selection is by
+    // exact CPU-coded size, so files stay decodable everywhere and
+    // verify-by-readback still applies.
+    std::shared_ptr<const SearchAccelerator> accelerator;
 };
 
 struct StreamInfo {
