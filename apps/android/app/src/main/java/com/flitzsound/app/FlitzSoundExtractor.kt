@@ -13,6 +13,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.metadata.flac.PictureFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import java.io.EOFException
 import java.nio.ByteBuffer
@@ -78,10 +79,21 @@ class FlitzSoundExtractor : Extractor {
         if (!formatSent) {
             // Surface .fls tags as VorbisComment metadata entries;
             // the player maps TITLE/ARTIST/ALBUM onto MediaMetadata.
-            val entries = FlitzSoundNative.readTags(fileBytes!!).mapNotNull { tag ->
+            val entries = mutableListOf<Metadata.Entry>()
+            FlitzSoundNative.readTags(fileBytes!!).forEach { tag ->
                 val eq = tag.indexOf('=')
-                if (eq <= 0) null
-                else VorbisComment(tag.substring(0, eq), tag.substring(eq + 1))
+                if (eq > 0) {
+                    entries += VorbisComment(tag.substring(0, eq), tag.substring(eq + 1))
+                }
+            }
+            // Embedded artwork: PictureFrame.populateMediaMetadata sets
+            // artworkData/artworkDataType, so the media session and
+            // notification show the cover. Type 3 = front cover;
+            // dimensions unknown (0), core already validated the image.
+            FlitzSoundNative.readPicture(fileBytes!!)?.let { picture ->
+                entries += PictureFrame(
+                    3, picture.mimeType, "", 0, 0, 0, 0, picture.bytes,
+                )
             }
             track?.format(
                 Format.Builder()

@@ -24,4 +24,15 @@ object FlitzSoundNative {
 
     /** Vorbis-style "NAME=value" tags, empty array if none/invalid. */
     external fun readTags(data: ByteArray): Array<String>
+
+    /** Embedded picture (JPEG/PNG/WebP, core-validated), or null. */
+    data class Picture(val bytes: ByteArray, val mimeType: String)
+
+    fun readPicture(data: ByteArray): Picture? {
+        val result = readPictureNative(data) ?: return null
+        return Picture(result[0] as ByteArray, result[1] as String)
+    }
+
+    /** Returns [pictureBytes, mimeType], or null if none/invalid. */
+    private external fun readPictureNative(data: ByteArray): Array<Any>?
 }

@@ -92,4 +92,42 @@ JNIEXPORT jobjectArray JNICALL Java_com_flitzsound_app_FlitzSoundNative_readTags
     return array ? array : empty;
 }
 
+// Returns Object[2]: byte[] picture, String mimeType; null if the
+// file has no picture or the block is malformed (core validates
+// magic bytes, mime match and the 2 MiB cap).
+JNIEXPORT jobjectArray JNICALL
+Java_com_flitzsound_app_FlitzSoundNative_readPictureNative(JNIEnv* env, jobject,
+                                                           jbyteArray data) {
+    if (!data) return nullptr;
+    const jsize size = env->GetArrayLength(data);
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    if (!bytes) return nullptr;
+    uint8_t* picture = nullptr;
+    size_t picture_size = 0;
+    char* mime = nullptr;
+    const fs_status status = fs_read_picture(
+        reinterpret_cast<const uint8_t*>(bytes), static_cast<size_t>(size),
+        &picture, &picture_size, &mime);
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+    if (status != FS_OK || !picture) {
+        fs_free(picture);
+        fs_free(mime);
+        return nullptr;
+    }
+    jbyteArray picture_array = env->NewByteArray(static_cast<jsize>(picture_size));
+    if (picture_array && picture_size > 0)
+        env->SetByteArrayRegion(picture_array, 0, static_cast<jsize>(picture_size),
+                                reinterpret_cast<const jbyte*>(picture));
+    jstring mime_string = env->NewStringUTF(mime);
+    fs_free(picture);
+    fs_free(mime);
+    if (!picture_array || !mime_string) return nullptr;
+    jclass object_class = env->FindClass("java/lang/Object");
+    jobjectArray result = env->NewObjectArray(2, object_class, nullptr);
+    if (!result) return nullptr;
+    env->SetObjectArrayElement(result, 0, picture_array);
+    env->SetObjectArrayElement(result, 1, mime_string);
+    return result;
+}
+
 } // extern "C"
