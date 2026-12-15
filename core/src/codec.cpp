@@ -808,11 +808,19 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     for (int64_t v : in) {
         int64_t past[256];
         int64_t acc = 0;
-        for (int i = 0; i < order; ++i) {
-            past[i] = count > static_cast<uint64_t>(i)
-                          ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
-                          : 0;
-            acc += static_cast<int64_t>(weights[i]) * past[i];
+        if (count >= static_cast<uint64_t>(order)) {
+            const int64_t* base = &history[256 + ((count - 1) & 255)];
+            for (int i = 0; i < order; ++i) {
+                past[i] = base[-i];
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+            }
+        } else {
+            for (int i = 0; i < order; ++i) {
+                past[i] = count > static_cast<uint64_t>(i)
+                              ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
+                              : 0;
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+            }
         }
         const int64_t prediction = floor_div_pow2(acc, 14);
         const int64_t residual = encode ? v : v + prediction;
@@ -1175,11 +1183,23 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     const std::vector<int64_t>& primary =
         compute_residuals(stream, offset, len, spec, reference);
     if (primary.empty()) return header;
-    if (spec.use_nlms && primary.size() > 8192) {
+    if (spec.use_nlms && primary.size() > 2048) {
         // Rank NLMS variants on a prefix: full-segment NLMS per variant
         // dominates encoder time at large orders. Exact encoding of
         // the top candidates still decides by complete size.
-        const std::vector<int64_t> prefix(primary.begin(), primary.begin() + 8192);
+        // Prefix budget inversely proportional to cascade order: large
+        // orders dominate estimation time and rank reliably on less.
+        const size_t total_order = static_cast<size_t>(spec.nlms_order) +
+                                   (spec.use_nlms2 ? spec.nlms2_order : 0) +
+                                   (spec.use_signsign ? spec.signsig_order : 0);
+        size_t prefix_len = 2097152 / std::max<size_t>(total_order, 1);
+        prefix_len = std::max<size_t>(4096, std::min<size_t>(8192, prefix_len));
+        if (primary.size() <= prefix_len) {
+            const std::vector<int64_t> residuals = apply_nlms_encode(primary, spec);
+            return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
+        }
+        const std::vector<int64_t> prefix(primary.begin(),
+                                          primary.begin() + prefix_len);
         const std::vector<int64_t> coded = apply_nlms_encode(prefix, spec);
         const size_t prefix_bits = rice_bits_estimate(coded, best_rice_k(coded));
         return header + 6 + prefix_bits * primary.size() / prefix.size();
