@@ -648,7 +648,15 @@ reconstructing its pitch-residual sequence first.)
 - Validate every length before allocating; cap header length at
   64 MiB, frame samples (header and each record) at 2^20, channels
   at 8, sample rate at 768000, arithmetic/bitplane payloads at
-  2^28 bytes, coded residual magnitude at 2^62.
+  2^28 bytes (and at the bits actually remaining in the frame),
+  coded residual magnitude at 2^62.
+- NLMS/sign-sign cascade prediction clamps each past residual to
+  ±2^44 and saturates the accumulation at ±2^62 before the Q14
+  shift. Legitimate history never approaches 2^44, so this only
+  bounds crafted CRC-valid frames, whose feedback through the
+  prediction could otherwise overflow int64; such frames then fail
+  the stream-width or SHA-256 check. Encoders apply the identical
+  clamp, keeping adaptation in lockstep.
 - Verify frame CRC-32C before decoding the frame; verify the PCM SHA-256
   after decoding when present.
 - Reject decoded samples outside the declared bit depth, and stream

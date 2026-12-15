@@ -533,6 +533,86 @@ void test_format_strictness() {
     CHECK_THROWS(flitzsound::probe(duplicate));
 }
 
+// CRC-valid crafted frames: payloads that pass the frame CRC-32C and
+// reach deep decode paths with adversarial residual sequences. The
+// cascade pump (constant huge Rice residuals into NLMS-256 + sign-sign
+// -256) overflowed int64 prediction accumulation before the
+// past-clamp/saturating-accumulator fix; it must now fail closed with
+// an exception, never UB (sanitizers enforce this in CI).
+void test_crafted_frames() {
+    AudioBuffer audio = sine_stereo(8192);
+    flitzsound::EncodeOptions options;
+    options.frame_samples = 8192;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    const uint32_t header_len = static_cast<uint32_t>(encoded[20]) |
+                                (static_cast<uint32_t>(encoded[21]) << 8) |
+                                (static_cast<uint32_t>(encoded[22]) << 16) |
+                                (static_cast<uint32_t>(encoded[23]) << 24);
+
+    auto splice = [&](const std::vector<uint8_t>& payload, uint32_t samples) {
+        std::vector<uint8_t> out(encoded.begin(),
+                                 encoded.begin() + header_len);
+        auto put32 = [&](uint32_t v) {
+            for (int i = 0; i < 4; ++i)
+                out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        put32(samples);
+        put32(static_cast<uint32_t>(payload.size()));
+        put32(flitzsound::crc32c(payload.data(), payload.size()));
+        out.insert(out.end(), payload.begin(), payload.end());
+        return out;
+    };
+    auto pump_payload = [](int64_t value) {
+        flitzsound::BitWriter w;
+        w.write_bits(0, 3);  // independent channels
+        w.write_bits(0, 5);  // wasted bits
+        w.write_bit(0);      // leaf
+        w.write_bits(3, 3);  // LPC
+        w.write_bits(1, 6);  // order 1
+        w.write_bits(12, 5); // shift 12
+        w.write_se(0);       // coefficient 0
+        w.write_bit(1);      // NLMS on
+        w.write_bits(5, 3);  // order 256
+        w.write_bits(7, 3);  // mu 16384
+        w.write_bit(1);      // second stage on
+        w.write_bits(5, 3);
+        w.write_bits(7, 3);
+        w.write_bit(1);      // sign-sign on
+        w.write_bits(5, 3);  // order 256
+        w.write_bits(7, 3);  // step 256
+        w.write_bits(0, 2);  // Rice
+        w.write_bits(31, 5); // k = 31
+        const uint64_t mapped = value >= 0
+                                    ? static_cast<uint64_t>(value) * 2
+                                    : static_cast<uint64_t>(-value) * 2 - 1;
+        for (int i = 0; i < 1023; ++i) {
+            for (uint64_t q = 0; q < (mapped >> 31); ++q) w.write_bit(0);
+            w.write_bit(1);
+            w.write_bits(mapped & ((1ull << 31) - 1), 31);
+        }
+        return w.finish();
+    };
+    for (int64_t value : {1ll << 36, -(1ll << 36), 1ll << 40}) {
+        const std::vector<uint8_t> crafted = splice(pump_payload(value), 1024);
+        CHECK_THROWS(flitzsound::decode(crafted));
+        CHECK_THROWS(flitzsound::decode_range(crafted, 0, 64));
+        flitzsound::StreamDecoder decoder;
+        CHECK_THROWS(decoder.feed(crafted.data(), crafted.size()));
+    }
+    // Random CRC-valid payloads must decode or throw, never crash.
+    std::mt19937 rng(777);
+    for (int i = 0; i < 200; ++i) {
+        std::vector<uint8_t> payload(rng() % 2048);
+        for (auto& b : payload) b = static_cast<uint8_t>(rng() % 256);
+        if (payload.empty()) payload.push_back(0);
+        try {
+            (void)flitzsound::decode(splice(payload, 8192));
+        } catch (const std::exception&) {
+        }
+        ++g_checks;
+    }
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -558,6 +638,7 @@ int main() {
     test_picture();
     test_residual_dump();
     test_format_strictness();
+    test_crafted_frames();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

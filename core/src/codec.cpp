@@ -112,7 +112,10 @@ int64_t clamp_i64(int64_t v, int64_t lo, int64_t hi) { return std::max(lo, std::
 int64_t floor_div_pow2(int64_t v, int shift) {
     if (shift == 0) return v;
     if (v >= 0) return v >> shift;
-    return -(((-v) + ((1ll << shift) - 1)) >> shift);
+    // Unsigned magnitude: -v would overflow for INT64_MIN, which crafted
+    // residual sequences can approach through the NLMS cascade.
+    const uint64_t mag = static_cast<uint64_t>(-(v + 1)) + 1;
+    return -static_cast<int64_t>((mag + ((1ull << shift) - 1)) >> shift);
 }
 
 // ---------------------------------------------------------------------------
@@ -220,8 +223,15 @@ struct ResidualContextModel {
         return b;
     }
     void observe(int64_t r) {
-        const int64_t mag = (r >= 0 ? r : -r) << 8;
-        ema_q8 += (mag - ema_q8) >> 5;
+        // Coded residuals are capped at 2^62, so |r| << 8 would
+        // overflow; clamp the magnitude first. The bucket index
+        // saturates far below this, so legitimate files (residuals
+        // bounded by stream width plus predictor gain) are unaffected.
+        uint64_t mag = r >= 0 ? static_cast<uint64_t>(r)
+                              : static_cast<uint64_t>(-(r + 1)) + 1;
+        if (mag > (1ull << 54)) mag = 1ull << 54;
+        const int64_t mag_q8 = static_cast<int64_t>(mag << 8);
+        ema_q8 += (mag_q8 - ema_q8) >> 5;
         if (ema_q8 < 0) ema_q8 = 0;
     }
 };
@@ -587,7 +597,11 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
         const int max_plane = static_cast<int>(r.read_bits(6));
         const bool use_correction = r.read_bits(1) != 0;
         const uint64_t len = r.read_ue();
-        if (len > (1u << 28))
+        // Validate against bits actually present before allocating:
+        // reserving the declared length first let a crafted frame
+        // force a 256 MiB allocation from a tiny payload (found by
+        // the CRC-valid fuzz campaign).
+        if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
         std::vector<uint8_t> payload;
         payload.reserve(static_cast<size_t>(len));
@@ -597,7 +611,8 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();
-    if (len > (1u << 28)) throw std::runtime_error("flsound: arithmetic payload too large");
+    if (len > (1u << 28) || len > r.bits_remaining() / 8)
+        throw std::runtime_error("flsound: arithmetic payload too large");
     std::vector<uint8_t> payload;
     payload.reserve(static_cast<size_t>(len));
     for (uint64_t i = 0; i < len; ++i)
@@ -829,9 +844,39 @@ int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>&
     return floor_div_pow2(acc, spec.shift);
 }
 
+// Cascade prediction accumulation bounds. Coded residuals are capped at
+// 2^62 and cascade history feeds back through the prediction, so a
+// crafted CRC-valid frame can pump history magnitudes far beyond any
+// legitimate residual (bounded by stream width plus predictor gain,
+// < 2^41) and overflow a plain int64 dot product — confirmed by the
+// CRC-valid fuzz campaign (tests/fuzz_decode.cpp) as a signed-overflow
+// in the sign-sign stage. The prediction therefore clamps each past
+// value to +-2^44 and saturates the accumulator at +-2^62. Encoder and
+// decoder apply the identical clamp, so adaptation stays in lockstep
+// and legitimate files (history never near 2^44) decode bit-exactly as
+// before; only crafted files see the clamp, and they then fail the
+// stream-width check or the PCM SHA-256. Bounds: |weight| <= 2^17, so
+// |term| <= 2^61 and acc + term <= 2^62 + 2^61 < 2^63 before clamping;
+// |prediction| <= 2^48, so residual = error + prediction stays inside
+// int64 for |error| <= 2^62.
+constexpr int64_t kCascadePastClamp = 1ll << 44;
+constexpr int64_t kCascadeAccClamp = 1ll << 62;
+
+int64_t cascade_prediction(const int32_t* weights, const int64_t* past,
+                           int order) {
+    int64_t acc = 0;
+    for (int i = 0; i < order; ++i) {
+        const int64_t clamped =
+            clamp_i64(past[i], -kCascadePastClamp, kCascadePastClamp);
+        acc = clamp_i64(acc + static_cast<int64_t>(weights[i]) * clamped,
+                        -kCascadeAccClamp, kCascadeAccClamp);
+    }
+    return floor_div_pow2(acc, 14);
+}
+
 // Backward-adaptive NLMS cascade over primary residuals. Integer-only and
-// exactly mirrored by the decoder; weights are clamped so no input can make
-// the state diverge into overflow.
+// exactly mirrored by the decoder; weights are clamped and prediction
+// accumulation is bounded by cascade_prediction above.
 struct NlmsCascade {
     int order = 0;
     int mu_q14 = 0;
@@ -862,94 +907,60 @@ struct NlmsCascade {
     }
 
     int64_t predict() const {
-        int64_t acc = 0;
-        for (int i = 0; i < order; ++i)
-            acc += static_cast<int64_t>(weights[i]) * past_at(i);
-        return floor_div_pow2(acc, 14);
+        int64_t past[256];
+        (void)gather_past(past);
+        return cascade_prediction(weights, past, order);
     }
 
     // Called with the true primary residual and the coded error
     // (residual - prediction). Encoder and decoder both call this with
     // identical arguments, keeping the adaptation in lockstep.
     void update(int64_t residual, int64_t error) {
-        int64_t max_mag = 1;
-        for (int i = 0; i < order; ++i) {
-            const int64_t past = past_at(i);
-            max_mag = std::max(max_mag, past >= 0 ? past : -past);
-        }
-        int x_shift = 0;
-        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
-        int64_t energy = 4096;
-        int64_t xs[256];
-        for (int i = 0; i < order; ++i) {
-            xs[i] = floor_div_pow2(past_at(i), x_shift);
-            energy += xs[i] * xs[i];
-        }
-        const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
-        const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
-        // One division per sample instead of per tap: factor in Q12.
-        const int64_t factor_q12 =
-            (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
-        for (int i = 0; i < order; ++i) {
-            const int64_t delta = (factor_q12 * xs[i]) / 4096;
-            const int64_t w = static_cast<int64_t>(weights[i]) + delta;
-            weights[i] =
-                static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
-        }
-        push_history(residual);
+        int64_t past[256];
+        const uint64_t max_mag = gather_past(past);
+        adapt(past, max_mag, residual, error);
     }
 
     // Fused predict+update gathering past residuals once.
     // Encode: returns coded error. Decode: returns residual.
     int64_t step_encode(int64_t residual) {
         int64_t past[256];
-        int64_t acc = 0;
-        int64_t max_mag = 1;
-        if (count >= static_cast<uint64_t>(order)) {
-            const int64_t* base = past_base();
-            for (int i = 0; i < order; ++i) {
-                past[i] = base[-i];
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
-            }
-        } else {
-            for (int i = 0; i < order; ++i) {
-                past[i] = past_at(i);
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
-            }
-        }
-        const int64_t error = residual - floor_div_pow2(acc, 14);
+        const uint64_t max_mag = gather_past(past);
+        const int64_t error = residual - cascade_prediction(weights, past, order);
         adapt(past, max_mag, residual, error);
         return error;
     }
     int64_t step_decode(int64_t error) {
         int64_t past[256];
-        int64_t acc = 0;
-        int64_t max_mag = 1;
-        if (count >= static_cast<uint64_t>(order)) {
-            const int64_t* base = past_base();
-            for (int i = 0; i < order; ++i) {
-                past[i] = base[-i];
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
-            }
-        } else {
-            for (int i = 0; i < order; ++i) {
-                past[i] = past_at(i);
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
-            }
-        }
-        const int64_t residual = error + floor_div_pow2(acc, 14);
+        const uint64_t max_mag = gather_past(past);
+        const int64_t residual = error + cascade_prediction(weights, past, order);
         adapt(past, max_mag, residual, error);
         return residual;
     }
 
   private:
-    void adapt(const int64_t* past, int64_t max_mag, int64_t residual, int64_t error) {
+    // Fills past[0..order) with the most recent residuals (0 before the
+    // segment start) and returns their maximum magnitude (unsigned, so
+    // crafted near-INT64_MIN history cannot overflow a negation).
+    uint64_t gather_past(int64_t* past) const {
+        uint64_t max_mag = 1;
+        const int64_t* base =
+            count >= static_cast<uint64_t>(order) ? past_base() : nullptr;
+        for (int i = 0; i < order; ++i) {
+            past[i] = base ? base[-i] : past_at(i);
+            const uint64_t mag = past[i] >= 0
+                                     ? static_cast<uint64_t>(past[i])
+                                     : static_cast<uint64_t>(-(past[i] + 1)) + 1;
+            max_mag = std::max(max_mag, mag);
+        }
+        return max_mag;
+    }
+
+    void adapt(const int64_t* past, uint64_t max_mag, int64_t residual, int64_t error) {
         int x_shift = 0;
         while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
+        // x_shift caps at 40, so |xs| <= 2^23 for crafted history
+        // (< 2^63) and energy stays below 2^54: no overflow.
         int64_t energy = 4096;
         int64_t xs[256];
         for (int i = 0; i < order; ++i) {
@@ -958,6 +969,7 @@ struct NlmsCascade {
         }
         const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
         const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+        // One division per sample instead of per tap: factor in Q12.
         const int64_t factor_q12 =
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
         for (int i = 0; i < order; ++i) {
@@ -1042,22 +1054,16 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     out.reserve(in.size());
     for (int64_t v : in) {
         int64_t past[256];
-        int64_t acc = 0;
         if (count >= static_cast<uint64_t>(order)) {
             const int64_t* base = &history[256 + ((count - 1) & 255)];
-            for (int i = 0; i < order; ++i) {
-                past[i] = base[-i];
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-            }
+            for (int i = 0; i < order; ++i) past[i] = base[-i];
         } else {
-            for (int i = 0; i < order; ++i) {
+            for (int i = 0; i < order; ++i)
                 past[i] = count > static_cast<uint64_t>(i)
                               ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
                               : 0;
-                acc += static_cast<int64_t>(weights[i]) * past[i];
-            }
         }
-        const int64_t prediction = floor_div_pow2(acc, 14);
+        const int64_t prediction = cascade_prediction(weights, past, order);
         const int64_t residual = encode ? v : v + prediction;
         const int64_t error = encode ? v - prediction : v;
         const int sign_err = (error > 0) - (error < 0);

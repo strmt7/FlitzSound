@@ -162,13 +162,26 @@ Remaining freeze blockers:
       verified by an independent Python transcription of the
       pseudocode reproducing reference-codec vectors exactly
       (range coder, methods 1/3, cascade inverses).
-- [ ] Overflow audit for crafted CRC-valid frames: residual/stream
-      caps landed 2026-12-15, but NLMS/sign-sign prediction
-      accumulation with adversarial (yet in-cap) residual sequences
-      and weight saturation has not been proven int64-safe; the
-      2026-12-15 fuzz campaign mutated bytes (breaking CRCs), so
-      CRC-valid crafted payloads are untested. Needs a crafted-frame
-      fuzz harness that recomputes CRCs, plus ASan/UBSan runs.
+- [x] Overflow audit for crafted CRC-valid frames. Done 2026-12-15:
+      tests/fuzz_decode.cpp gained a CRC-valid campaign (payload
+      mutation/splice/replacement/sample-count mutation with the
+      frame CRC-32C recomputed, plus deterministic NLMS/sign-sign
+      cascade-pump templates). It found a real signed-overflow:
+      constant huge Rice residuals pump sign-sign weights to
+      saturation while history magnitudes grow through prediction
+      feedback, overflowing the int64 accumulation. Fixed by
+      clamping cascade past values to ±2^44 and saturating the
+      accumulator at ±2^62 (identical in encoder/decoder, normative
+      in FORMAT.md; legitimate history never approaches the clamp),
+      plus unsigned-magnitude adaptation, an arithmetic-model EMA
+      clamp, INT64_MIN-safe floor division, and validating
+      arithmetic/bitplane payload length against bits remaining
+      before allocating (a crafted frame could force a 256 MiB
+      reserve from a tiny payload). Campaign: 22,000 CRC-valid
+      iterations (4 seeds × 5,500) under ASan/UBSan with leak
+      detection — 2,119 decoded, 19,897 rejected, 0 crashes, hangs,
+      leaks or sanitizer reports; regression tests in
+      test_crafted_frames.
 - [ ] Decide decoder leniencies: minor version and may-ignore flags
       ignored; payload padding/unconsumed bits ignored; zero-length
       arithmetic/bitplane payloads accepted; tag UTF-8 and channel
