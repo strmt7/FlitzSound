@@ -68,3 +68,12 @@ rock/pop + pop/electronic OLS-16 proxy residuals, held-out metal:
 The table baseline is weak (no online adaptation), so this is a
 screening signal only — the bar is the real codec's arithmetic
 coder on real residuals, per round 0/1 gates.
+
+## Probe 2 (2026-12-15, artist-disjoint)
+
+Same MLP trained on 3 Loyalty Freak excerpts, held-out Komiku
+(performer-disjoint split): **11.83 bits/residual vs 11.56 table
+baseline** — MLP loses cross-artist at this size/features/epochs.
+Screening conclusion: tiny hand-feature MLP is not the path;
+round 1 logistic mixer + SSE on real residuals remains the bar,
+and any trained model needs richer features + far more data.
