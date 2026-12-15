@@ -151,6 +151,22 @@ at effort 6 (archival-class), decode ~9x realtime. TAK/Monkey's
 territory on this corpus; OptimFROG/SAC comparison still owed
 with matched settings on frozen corpus.
 
+## Corpus round 3, 51 tracks (2026-12-15)
+
+20 s excerpts (0:30; two short tracks 0:05), effort 5, verified
+lossless, complete bytes vs FFmpeg FLAC-8 / WavPack-5 on identical
+PCM: FlitzSound 119,370,253; FLAC-8 122,499,387 (**-2.55%**);
+WavPack-5 120,211,399 (**-0.70%**). Beat FLAC-8 on **51/51**
+tracks (median -2.59%, worst -0.81% Bach fugue 96k/24, best
+-14.65%); beat WavPack on 37/51 (median -0.54%). Slices vs FLAC:
+soundtrack/ambient -4.50%, chiptune -4.16%, hip-hop -3.93%,
+rock/pop -3.63%, ambient/piano -3.36%, pop/electronic -3.10%,
+metal -1.64%, piano 96k/24 -0.93..-1.14%. WavPack still ahead
+chiptune (+1.51% for us) and hip-hop beats (+0.72%). Corpus is
+CC0-catalogue-heavy; splits by performer via tools/corpus_splits.py.
+Encoder effort 5 ~90 s per 20 s excerpt throttled VM (96k piano
+~240 s): speed remains the main weakness.
+
 ## 16-bit genre expansion (2026-12-14)
 
 Seven licence-verified tracks added (metal, rock/pop, hip-hop beats,
