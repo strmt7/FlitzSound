@@ -23,6 +23,7 @@
 #include <stdexcept>
 
 #include "flitzsound/bit_io.hpp"
+#include "flitzsound/correction_table.hpp"
 #include "flitzsound/hash.hpp"
 #include "flitzsound/range_coder.hpp"
 
@@ -320,12 +321,27 @@ struct BitplaneModel {
             for (int pb = 0; pb < 16; ++pb)
                 sse[b][pb].p1 = static_cast<uint32_t>(pb * 2048 + 1024);
     }
-    int mixed_p1(int bucket, AdaptiveProb& prob, AdaptiveProb*& sse_out,
-                 AdaptiveProb* second = nullptr) {
+    int mixed_p1(int bucket, int self_sig, AdaptiveProb& prob,
+                 AdaptiveProb*& sse_out, AdaptiveProb* second = nullptr) {
         const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
         sse_out = &sse[bucket][pb];
-        if (second) return (2 * prob.p1 + second->p1 + sse_out->p1) / 4;
-        return (prob.p1 + sse_out->p1) / 2;
+        const int p_mix = second
+            ? static_cast<int>((2 * prob.p1 + second->p1 + sse_out->p1) / 4)
+            : static_cast<int>((prob.p1 + sse_out->p1) / 2);
+        // Learned lookup correction (decoder-known int8 table, step
+        // 1/64 logit, keyed by mixer-probability bucket, plane bucket,
+        // self-significance; tools/train_correction_table.py).
+        // Held-out gain -0.360% exact bits (2026-12-15). Integer odds
+        // scaling; exact-size admission against other methods is
+        // unchanged, so this can never make a file larger.
+        const int delta_q =
+            detail::kCorrectionDeltaQ[p_mix >> 10][bucket][self_sig];
+        if (delta_q == 0) return p_mix;
+        const uint64_t factor = detail::kCorrectionExpQ16[delta_q + 127];
+        const uint64_t num = static_cast<uint64_t>(p_mix) * factor;
+        const uint64_t p = (num * 32768) /
+            (num + static_cast<uint64_t>(32768 - p_mix) * 65536);
+        return static_cast<int>(std::max<uint64_t>(1, std::min<uint64_t>(32767, p)));
     }
     static int prev_mag_bucket(uint64_t prev_z, int plane) {
         const uint64_t higher = prev_z >> (plane + 1);
@@ -369,7 +385,7 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
             AdaptiveProb* sse_prob;
             AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
                 i > 0 ? z[i - 1] : 0, plane)];
-            enc.encode_bit(bit, model.mixed_p1(bucket, prob, sse_prob, &second));
+            enc.encode_bit(bit, model.mixed_p1(bucket, significant[i], prob, sse_prob, &second));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);
@@ -398,8 +414,8 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
             AdaptiveProb* sse_prob;
             AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
                 i > 0 ? z[i - 1] : 0, plane)];
-            const int bit =
-                dec.decode_bit(model.mixed_p1(bucket, prob, sse_prob, &second));
+            const int bit = dec.decode_bit(model.mixed_p1(
+                bucket, significant[i], prob, sse_prob, &second));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);

@@ -22,3 +22,7 @@ unchanged) and same 4 invalid derivations from the sine case.
 Regenerated again 2026-12-15 after bitplane SSE contexts gained a
 bucket-centre cold-start prior (decoder-known constant in
 docs/FORMAT.md); same PCM cases and invalid derivations.
+
+Regenerated again 2026-12-15 after the bitplane mixer gained the
+learned lookup correction table (decoder-known constant in
+docs/FORMAT.md); same PCM cases and invalid derivations.
