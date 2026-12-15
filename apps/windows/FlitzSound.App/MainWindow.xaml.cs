@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -27,6 +26,8 @@ public sealed partial class MainWindow : Window
     private int _queueIndex = -1;
     // Kept alive while SMTC may read the thumbnail stream.
     private InMemoryRandomAccessStream? _thumbnailStream;
+    // Kept alive while the player may request samples from it.
+    private FlitzStreamSource? _streamSource;
     private bool _playing;
 
     public MainWindow()
@@ -156,35 +157,22 @@ public sealed partial class MainWindow : Window
                 StatusText.Text =
                     $"{file.Name}: {info.SampleRate} Hz, {info.Channels} ch, " +
                     $"{info.BitsPerSample}-bit, {info.TotalSamples} samples";
-                // Decode whole file via the native core and hand the OS
-                // player an in-memory WAV stream. Streaming decode_range
-                // chunks replace this in a later M3 step.
-                status = FlitzSoundNative.DecodeRange(
-                    bytes, (nuint)bytes.Length, 0, info.TotalSamples, out var audio);
-                if (status != 0)
+                if (info.TotalSamples == 0)
                 {
-                    StatusText.Text += $" — decode failed ({FlitzSoundNative.LastError()})";
+                    // Unknown-length (streaming-encoded) file: chunked
+                    // decode_range needs a total to bound requests.
+                    // fs_decoder_* feeding is the follow-up for these.
+                    StatusText.Text += " — unknown-length .fls not yet playable";
                     _playing = false;
                     UpdateTransport();
                     return;
                 }
-                try
-                {
-                    byte[] wav = BuildWav(audio);
-                    var stream = new InMemoryRandomAccessStream();
-                    using (var writer = new DataWriter(stream))
-                    {
-                        writer.WriteBytes(wav);
-                        await writer.StoreAsync();
-                        writer.DetachStream();
-                    }
-                    stream.Seek(0);
-                    _player.Source = MediaSource.CreateFromStream(stream, "audio/wav");
-                }
-                finally
-                {
-                    FlitzSoundNative.FreeAudio(ref audio);
-                }
+                // Streaming: MediaStreamSource pulls bounded PCM
+                // chunks decoded on demand via fs_decode_range
+                // (see FlitzStreamSource); no whole-file WAV.
+                _streamSource = new FlitzStreamSource(bytes, info);
+                _player.Source = MediaSource.CreateFromMediaStreamSource(
+                    _streamSource.Source);
             }
             _player.Play();
             _playing = true;
@@ -300,39 +288,4 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private static byte[] BuildWav(FlitzSoundNative.Audio audio)
-    {
-        int channels = audio.Channels;
-        int bits = audio.BitsPerSample;
-        int bytesPerSample = bits / 8;
-        long frames = (long)audio.TotalSamples;
-        long dataBytes = frames * channels * bytesPerSample;
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
-        w.Write("RIFF"u8);
-        w.Write((uint)(36 + dataBytes));
-        w.Write("WAVE"u8);
-        w.Write("fmt "u8);
-        w.Write(16u);
-        w.Write((ushort)1); // PCM
-        w.Write((ushort)channels);
-        w.Write(audio.SampleRate);
-        w.Write(audio.SampleRate * (uint)(channels * bytesPerSample));
-        w.Write((ushort)(channels * bytesPerSample));
-        w.Write((ushort)bits);
-        w.Write("data"u8);
-        w.Write((uint)dataBytes);
-        for (long i = 0; i < frames; i++)
-        {
-            for (int ch = 0; ch < channels; ch++)
-            {
-                int sample = Marshal.ReadInt32(
-                    audio.Planar, (int)((ch * frames + i) * 4));
-                for (int b = 0; b < bytesPerSample; b++)
-                    w.Write((byte)(sample >> (8 * b)));
-            }
-        }
-        w.Flush();
-        return ms.ToArray();
-    }
 }

@@ -6,4 +6,8 @@ library/albums/artists/playlists, now playing, gapless PCM pipeline with
 Media Foundation + FFmpeg-fallback decoders, WASAPI shared/exclusive
 output, SMTC, MSIX packaging.
 
-The scaffold project builds the shell UI; playback wiring lands in M3.
+.fls playback streams through a MediaStreamSource that decodes
+bounded PCM chunks on demand via the core's fs_decode_range
+(FlitzStreamSource.cs); common formats play through OS decoders.
+Unknown-length (streaming-encoded) .fls files are not yet playable
+on Windows — fs_decoder_* feeding is the follow-up.
