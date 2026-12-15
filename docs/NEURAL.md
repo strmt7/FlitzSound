@@ -171,3 +171,42 @@ coverage contiguous 0..882,000, coded+warmup counts exact;
 all leaves LPC + NLMS, 38 with sign-sign third stage, entropy
 method 3 on 102 leaves / method 1 on 7. Dump file 8.4 MB for
 20 s stereo (JSONL is verbose; convert to arrays for training).
+
+## Round 1/2 real-residual MLP probe (2026-12-15)
+
+First trained-model test against the real bar, using round-0 dumps
+(`tools/neural_real_probe.py`). Train: 8 excerpts effort 5
+(Loyalty Freak 30-33 + Soft & Furious 69-72), 6M bitplane bit-rows
+subsampled. Test: performer-disjoint Komiku (44, 45, 75, 76),
+32 sampled leaves, 304,920 coded residuals (method 3 on 294,680,
+Rice/partitioned on the rest). Bar = exact replication of the
+chosen entropy coder per leaf (ideal -log2 p bits, same integer
+adaptation): **9.3831 bits/residual**.
+
+Features (26, all decoder-causal in bitplane order): plane/max/
+relative plane, significance of self and neighbours +-1/+-2,
+neighbour/own higher-bit magnitude buckets, previous bits in the
+same plane, leaf metadata (stream, decorrelation, predictor
+kind/order, NLMS stage flags/orders, wasted bits, segment length,
+depth), position, and — decisive — the current mixer's own
+probability (logit) as a correction input.
+
+Results held-out:
+- MLP without the mixer-probability feature (hidden 64, 5,761
+  params): 9.9546 bits/residual, **+6.09% worse** than current.
+  A tiny MLP cannot relearn the online adaptive mixer.
+- With correction feature, hidden 64 (5,953 params): 9.3553,
+  **-0.30%**.
+- Hidden 32 (1,953 params, 3 epochs): 9.3317, **-0.55%**.
+- Hidden 16 (721 params, 3 epochs): 9.3334, **-0.53%**.
+
+Interpretation: a tiny shipped MLP as a *correction* on top of the
+online mixer generalizes cross-artist on real residuals, ~-0.5%
+of entropy-coded size on this slice — above the 0.3% keep-
+researching gate, below the 1.0% integrate gate. Cost is the
+blocker: 688 MACs/bit-row (hidden 16) x ~16 planes/residual
+~= 11k MACs/sample, over the Balanced budget (~2k); archival-only
+unless planes are capped / low planes use Rice verbatim, or the
+correction is distilled into context tables. Next: train on the
+full corpus (all performers except held-out split), cap-plane
+variants, int8 QAT check. Not integrated; no format change.
