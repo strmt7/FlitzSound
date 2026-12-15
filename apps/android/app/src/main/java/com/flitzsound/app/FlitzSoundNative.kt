@@ -35,4 +35,12 @@ object FlitzSoundNative {
 
     /** Returns [pictureBytes, mimeType], or null if none/invalid. */
     private external fun readPictureNative(data: ByteArray): Array<Any>?
+
+    // Streaming decoder (bounded memory): create, feed input chunks,
+    // receive planar IntArray for completed frames (possibly empty,
+    // null on corruption), finish at EOF, destroy. Handle 0 = error.
+    external fun decoderCreate(): Long
+    external fun decoderDestroy(handle: Long)
+    external fun decoderFeed(handle: Long, data: ByteArray, length: Int): IntArray?
+    external fun decoderFinish(handle: Long): Boolean
 }

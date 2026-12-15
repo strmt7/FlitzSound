@@ -131,3 +131,50 @@ Java_com_flitzsound_app_FlitzSoundNative_readPictureNative(JNIEnv* env, jobject,
 }
 
 } // extern "C"
+
+// Streaming decoder handle (fs_decoder) for bounded-memory playback:
+// the extractor feeds ExtractorInput chunks and receives completed
+// frames. Handle is the native pointer as jlong; 0 = failure.
+JNIEXPORT jlong JNICALL Java_com_flitzsound_app_FlitzSoundNative_decoderCreate(
+    JNIEnv*, jobject) {
+    fs_decoder* decoder = nullptr;
+    if (fs_decoder_create(&decoder) != FS_OK) return 0;
+    return reinterpret_cast<jlong>(decoder);
+}
+
+JNIEXPORT void JNICALL Java_com_flitzsound_app_FlitzSoundNative_decoderDestroy(
+    JNIEnv*, jobject, jlong handle) {
+    fs_decoder_destroy(reinterpret_cast<fs_decoder*>(handle));
+}
+
+// Feeds data[0..length); returns planar int32 for frames completed by
+// this chunk (possibly empty), or null on corruption. Frame CRCs are
+// verified in the core as frames complete.
+JNIEXPORT jintArray JNICALL Java_com_flitzsound_app_FlitzSoundNative_decoderFeed(
+    JNIEnv* env, jobject, jlong handle, jbyteArray data, jint length) {
+    auto* decoder = reinterpret_cast<fs_decoder*>(handle);
+    if (!decoder || !data || length < 0 || length > env->GetArrayLength(data))
+        return nullptr;
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    if (!bytes) return nullptr;
+    fs_audio audio{};
+    const fs_status status = fs_decoder_feed(
+        decoder, reinterpret_cast<const uint8_t*>(bytes),
+        static_cast<size_t>(length), &audio);
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+    if (status != FS_OK) return nullptr;
+    jintArray array = make_int_array(
+        env, audio.planar,
+        static_cast<size_t>(audio.channels) * static_cast<size_t>(audio.total_samples));
+    fs_free_audio(&audio);
+    return array;
+}
+
+// True when the stream ended cleanly (no truncation; PCM SHA-256
+// verified by the core when decoding started at sample 0).
+JNIEXPORT jboolean JNICALL Java_com_flitzsound_app_FlitzSoundNative_decoderFinish(
+    JNIEnv*, jobject, jlong handle) {
+    auto* decoder = reinterpret_cast<fs_decoder*>(handle);
+    if (!decoder) return JNI_FALSE;
+    return fs_decoder_finish(decoder) == FS_OK ? JNI_TRUE : JNI_FALSE;
+}
