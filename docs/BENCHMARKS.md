@@ -161,6 +161,17 @@ Mendelssohn 2,551,376; Haydn 2,644,795; Borodin 2,466,744;
 Schubert 962,312; Bach 5,485,665; Cohen 2,297,066; Rosevere
 873,984. Encoder 97-436 s per 20 s excerpt on throttled VM.
 
+## Real-music update 2026-12-15 (bitplane correction table + per-leaf flag)
+
+Same 9 excerpts, effort 6, main 6c253e3, verified lossless:
+total **23,000,178 bytes, -4.19% vs FLAC-8 (24,005,370) and
+-2.97% vs WavPack-5 (23,703,976)**, down 92,523 bytes (-0.40%)
+from 23,092,701. Per file: Beethoven 3,095,633; Grieg 2,693,312;
+Mendelssohn 2,540,608; Haydn 2,633,948; Borodin 2,459,525;
+Schubert 963,047 (+735 vs previous, only regression); Bach
+5,463,888; Cohen 2,277,898; Rosevere 872,319. Encoder 90-474 s
+per 20 s excerpt on throttled VM under parallel-agent contention.
+
 ## Held-out split (performer-disjoint, frozen hash buckets)
 
 Rounds 3+4 tracks in the heldout split (33 tracks, effort 5):
