@@ -997,6 +997,7 @@ struct EffortParams {
     bool try_autocorr = true;
     bool try_nlms = false;
     int nlms_max_order = 32;
+    int nlms_bases = 1;
     bool try_pitch = false;
     bool allow_arith = true;
     int exact_candidates = 3;
@@ -1026,6 +1027,7 @@ EffortParams effort_params(int effort) {
         p.lpc_shifts = {12, 14};
         p.try_nlms = true;
         p.nlms_max_order = 256;
+        p.nlms_bases = 2;
         p.try_pitch = true;
         p.exact_candidates = 3;
         p.min_segment = 2048;
@@ -1034,6 +1036,7 @@ EffortParams effort_params(int effort) {
         p.lpc_shifts = {12, 14};
         p.try_nlms = true;
         p.nlms_max_order = 256;
+        p.nlms_bases = 2;
         p.try_pitch = true;
         p.exact_candidates = 4;
         p.min_segment = 1024;
@@ -1288,7 +1291,7 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
         int added = 0;
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
-            if (added >= 2) break;
+            if (added >= params.nlms_bases) break;
             if (specs[index].kind < 2) continue;
             for (auto [order, mu] :
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
