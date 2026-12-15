@@ -31,4 +31,16 @@ std::vector<uint32_t> candidate_energy_cpu(const std::vector<int32_t>& stream,
                                            const std::vector<Candidate>& candidates,
                                            uint32_t order);
 
+// Autocorrelation r[lag] = sum_{n>=lag} x[n] * x[n-lag] for
+// lag = 0..max_lag (max_lag <= 32), the Toeplitz Gram row used to
+// build OLS/LPC predictor candidates. Raw (un-normalized) sums as
+// doubles. Returns empty vector when no device is available or
+// max_lag > 32.
+std::vector<double> autocorrelation(const std::vector<int32_t>& stream,
+                                    uint32_t max_lag = 32);
+
+// CPU reference (long-double accumulation), for verification/fallback.
+std::vector<double> autocorrelation_cpu(const std::vector<int32_t>& stream,
+                                        uint32_t max_lag = 32);
+
 } // namespace flitzsound::gpu

@@ -6,6 +6,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "../autocorrelation_spv.h"
 #include "../candidate_energy_spv.h"
 
 namespace flitzsound::gpu {
@@ -129,6 +130,134 @@ bool write_buffer(Context& ctx, Buffer& b, const void* data, size_t bytes) {
     return true;
 }
 
+std::mutex& dispatch_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+// Runs one compute dispatch over storage buffers (bindings 0..n-1).
+// Caller holds dispatch_mutex() and owns the buffers.
+bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
+                 const std::vector<Buffer*>& buffers, const void* push_data,
+                 uint32_t push_size, uint32_t groups) {
+    VkShaderModuleCreateInfo smci{};
+    smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    smci.codeSize = spv_bytes;
+    smci.pCode = spv;
+    VkShaderModule shader = VK_NULL_HANDLE;
+    if (vkCreateShaderModule(ctx.device, &smci, nullptr, &shader) != VK_SUCCESS)
+        return false;
+    const uint32_t binding_count = static_cast<uint32_t>(buffers.size());
+    std::vector<VkDescriptorSetLayoutBinding> bindings(binding_count);
+    for (uint32_t i = 0; i < binding_count; ++i) {
+        bindings[i].binding = i;
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo dslci{};
+    dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dslci.bindingCount = binding_count;
+    dslci.pBindings = bindings.data();
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    vkCreateDescriptorSetLayout(ctx.device, &dslci, nullptr, &layout);
+    VkPushConstantRange push{};
+    push.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    push.size = push_size;
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &layout;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &push;
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    vkCreatePipelineLayout(ctx.device, &plci, nullptr, &pipeline_layout);
+    VkComputePipelineCreateInfo cpci{};
+    cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    cpci.stage.module = shader;
+    cpci.stage.pName = "main";
+    cpci.layout = pipeline_layout;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    vkCreateComputePipelines(ctx.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline);
+
+    VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, binding_count};
+    VkDescriptorPoolCreateInfo dpci{};
+    dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpci.maxSets = 1;
+    dpci.poolSizeCount = 1;
+    dpci.pPoolSizes = &pool_size;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    vkCreateDescriptorPool(ctx.device, &dpci, nullptr, &pool);
+    VkDescriptorSetAllocateInfo dsai{};
+    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsai.descriptorPool = pool;
+    dsai.descriptorSetCount = 1;
+    dsai.pSetLayouts = &layout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    vkAllocateDescriptorSets(ctx.device, &dsai, &set);
+    std::vector<VkDescriptorBufferInfo> infos(binding_count);
+    std::vector<VkWriteDescriptorSet> writes(binding_count);
+    for (uint32_t i = 0; i < binding_count; ++i) {
+        infos[i] = {buffers[i]->buffer, 0, VK_WHOLE_SIZE};
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[i].pBufferInfo = &infos[i];
+    }
+    vkUpdateDescriptorSets(ctx.device, binding_count, writes.data(), 0, nullptr);
+
+    VkCommandPoolCreateInfo cpoolci{};
+    cpoolci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    cpoolci.queueFamilyIndex = ctx.queue_family;
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    vkCreateCommandPool(ctx.device, &cpoolci, nullptr, &command_pool);
+    VkCommandBufferAllocateInfo cbai{};
+    cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cbai.commandPool = command_pool;
+    cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cbai.commandBufferCount = 1;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    vkAllocateCommandBuffers(ctx.device, &cbai, &cmd);
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &begin);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1,
+                            &set, 0, nullptr);
+    vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size,
+                       push_data);
+    vkCmdDispatch(cmd, groups, 1, 1);
+    vkEndCommandBuffer(cmd);
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &cmd;
+    const bool ok = vkQueueSubmit(ctx.queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    vkQueueWaitIdle(ctx.queue) == VK_SUCCESS;
+    vkDestroyCommandPool(ctx.device, command_pool, nullptr);
+    vkDestroyDescriptorPool(ctx.device, pool, nullptr);
+    vkDestroyPipeline(ctx.device, pipeline, nullptr);
+    vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+    vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+    vkDestroyShaderModule(ctx.device, shader, nullptr);
+    return ok;
+}
+
+template <typename T>
+bool read_buffer(Context& ctx, Buffer& b, std::vector<T>& out, size_t count) {
+    void* mapped = nullptr;
+    if (vkMapMemory(ctx.device, b.memory, 0, b.size, 0, &mapped) != VK_SUCCESS)
+        return false;
+    out.assign(static_cast<T*>(mapped), static_cast<T*>(mapped) + count);
+    vkUnmapMemory(ctx.device, b.memory);
+    return true;
+}
+
 } // namespace
 
 bool available() { return context().ok; }
@@ -157,8 +286,7 @@ std::vector<uint32_t> candidate_energy(const std::vector<int32_t>& stream,
                                        uint32_t order) {
     Context& ctx = context();
     if (!ctx.ok || candidates.empty() || stream.size() <= order || order > 32) return {};
-    static std::mutex mutex;
-    std::lock_guard<std::mutex> lock(mutex);
+    std::lock_guard<std::mutex> lock(dispatch_mutex());
 
     std::vector<float> coeffs(candidates.size() * 32, 0.0f);
     for (size_t c = 0; c < candidates.size(); ++c)
@@ -180,126 +308,71 @@ std::vector<uint32_t> candidate_energy(const std::vector<int32_t>& stream,
         return {};
     }
 
-    VkShaderModuleCreateInfo smci{};
-    smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    smci.codeSize = sizeof(kCandidateEnergySpv);
-    smci.pCode = kCandidateEnergySpv;
-    VkShaderModule shader = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(ctx.device, &smci, nullptr, &shader) != VK_SUCCESS) {
+    const uint32_t params[2] = {static_cast<uint32_t>(stream.size()), order};
+    std::vector<uint32_t> result;
+    if (run_compute(ctx, kCandidateEnergySpv, sizeof(kCandidateEnergySpv),
+                    {&stream_buf, &coeff_buf, &out_buf}, params, sizeof(params),
+                    static_cast<uint32_t>(candidates.size())))
+        read_buffer(ctx, out_buf, result, candidates.size());
+    cleanup();
+    return result;
+}
+
+
+std::vector<double> autocorrelation_cpu(const std::vector<int32_t>& stream,
+                                        uint32_t max_lag) {
+    if (max_lag > 32) return {};
+    std::vector<double> out(max_lag + 1, 0.0);
+    for (uint32_t lag = 0; lag <= max_lag; ++lag) {
+        long double sum = 0;
+        for (size_t n = lag; n < stream.size(); ++n)
+            sum += static_cast<long double>(stream[n]) * stream[n - lag];
+        out[lag] = static_cast<double>(sum);
+    }
+    return out;
+}
+
+std::vector<double> autocorrelation(const std::vector<int32_t>& stream,
+                                    uint32_t max_lag) {
+    Context& ctx = context();
+    if (!ctx.ok || stream.empty() || max_lag > 32) return {};
+    std::lock_guard<std::mutex> lock(dispatch_mutex());
+
+    // Pre-scale to [-1, 1] so float accumulation cannot overflow;
+    // rescale sums by scale^2 on return.
+    int64_t peak = 1;
+    for (int32_t v : stream) {
+        const int64_t a = v < 0 ? -static_cast<int64_t>(v) : v;
+        if (a > peak) peak = a;
+    }
+    const double scale = static_cast<double>(peak);
+    std::vector<float> scaled(stream.size());
+    for (size_t i = 0; i < stream.size(); ++i)
+        scaled[i] = static_cast<float>(stream[i] / scale);
+
+    Buffer stream_buf, out_buf;
+    auto cleanup = [&] {
+        destroy_buffer(ctx, stream_buf);
+        destroy_buffer(ctx, out_buf);
+    };
+    if (!make_buffer(ctx, scaled.size() * sizeof(float), stream_buf) ||
+        !make_buffer(ctx, (max_lag + 1) * sizeof(float), out_buf) ||
+        !write_buffer(ctx, stream_buf, scaled.data(), scaled.size() * sizeof(float))) {
         cleanup();
         return {};
     }
-    VkDescriptorSetLayoutBinding bindings[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
-        bindings[i].binding = i;
-        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        bindings[i].descriptorCount = 1;
-        bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    }
-    VkDescriptorSetLayoutCreateInfo dslci{};
-    dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 3;
-    dslci.pBindings = bindings;
-    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-    vkCreateDescriptorSetLayout(ctx.device, &dslci, nullptr, &layout);
-    VkPushConstantRange push{};
-    push.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    push.size = 8;
-    VkPipelineLayoutCreateInfo plci{};
-    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    plci.setLayoutCount = 1;
-    plci.pSetLayouts = &layout;
-    plci.pushConstantRangeCount = 1;
-    plci.pPushConstantRanges = &push;
-    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    vkCreatePipelineLayout(ctx.device, &plci, nullptr, &pipeline_layout);
-    VkComputePipelineCreateInfo cpci{};
-    cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cpci.stage.module = shader;
-    cpci.stage.pName = "main";
-    cpci.layout = pipeline_layout;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-    vkCreateComputePipelines(ctx.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline);
-
-    VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
-    VkDescriptorPoolCreateInfo dpci{};
-    dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets = 1;
-    dpci.poolSizeCount = 1;
-    dpci.pPoolSizes = &pool_size;
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    vkCreateDescriptorPool(ctx.device, &dpci, nullptr, &pool);
-    VkDescriptorSetAllocateInfo dsai{};
-    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    dsai.descriptorPool = pool;
-    dsai.descriptorSetCount = 1;
-    dsai.pSetLayouts = &layout;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    vkAllocateDescriptorSets(ctx.device, &dsai, &set);
-    VkDescriptorBufferInfo infos[3] = {
-        {stream_buf.buffer, 0, VK_WHOLE_SIZE},
-        {coeff_buf.buffer, 0, VK_WHOLE_SIZE},
-        {out_buf.buffer, 0, VK_WHOLE_SIZE},
-    };
-    VkWriteDescriptorSet writes[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = set;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        writes[i].pBufferInfo = &infos[i];
-    }
-    vkUpdateDescriptorSets(ctx.device, 3, writes, 0, nullptr);
-
-    VkCommandPoolCreateInfo cpoolci{};
-    cpoolci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    cpoolci.queueFamilyIndex = ctx.queue_family;
-    VkCommandPool command_pool = VK_NULL_HANDLE;
-    vkCreateCommandPool(ctx.device, &cpoolci, nullptr, &command_pool);
-    VkCommandBufferAllocateInfo cbai{};
-    cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cbai.commandPool = command_pool;
-    cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cbai.commandBufferCount = 1;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    vkAllocateCommandBuffers(ctx.device, &cbai, &cmd);
-    VkCommandBufferBeginInfo begin{};
-    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(cmd, &begin);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1,
-                            &set, 0, nullptr);
-    const uint32_t params[2] = {static_cast<uint32_t>(stream.size()), order};
-    vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 8, params);
-    vkCmdDispatch(cmd, static_cast<uint32_t>(candidates.size()), 1, 1);
-    vkEndCommandBuffer(cmd);
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cmd;
-    std::vector<uint32_t> result;
-    if (vkQueueSubmit(ctx.queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
-        vkQueueWaitIdle(ctx.queue) == VK_SUCCESS) {
-        void* mapped = nullptr;
-        if (vkMapMemory(ctx.device, out_buf.memory, 0, out_buf.size, 0, &mapped) ==
-            VK_SUCCESS) {
-            result.assign(static_cast<uint32_t*>(mapped),
-                          static_cast<uint32_t*>(mapped) + candidates.size());
-            vkUnmapMemory(ctx.device, out_buf.memory);
-        }
-    }
-    vkDestroyCommandPool(ctx.device, command_pool, nullptr);
-    vkDestroyDescriptorPool(ctx.device, pool, nullptr);
-    vkDestroyPipeline(ctx.device, pipeline, nullptr);
-    vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
-    vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
-    vkDestroyShaderModule(ctx.device, shader, nullptr);
+    const uint32_t sample_count = static_cast<uint32_t>(stream.size());
+    std::vector<float> sums;
+    const bool ok =
+        run_compute(ctx, kAutocorrelationSpv, sizeof(kAutocorrelationSpv),
+                    {&stream_buf, &out_buf}, &sample_count, sizeof(sample_count),
+                    max_lag + 1) &&
+        read_buffer(ctx, out_buf, sums, max_lag + 1);
     cleanup();
-    return result;
+    if (!ok) return {};
+    std::vector<double> out(sums.size());
+    for (size_t i = 0; i < sums.size(); ++i) out[i] = sums[i] * scale * scale;
+    return out;
 }
 
 } // namespace flitzsound::gpu

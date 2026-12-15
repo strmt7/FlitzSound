@@ -1,0 +1,30 @@
+#version 450
+// Autocorrelation (Toeplitz Gram row) for encoder-side OLS/LPC
+// candidate construction: r[lag] = sum_n x[n] * x[n - lag],
+// lags 0..32, one workgroup per lag, threads stride over samples.
+// Input samples are pre-scaled to [-1, 1] by the host so float
+// accumulation cannot overflow; the host rescales the sums back.
+// GPU results only propose predictor candidates: the CPU verifies
+// exact coded size before selection, so float approximation here
+// is safe and the bitstream never depends on GPU arithmetic.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer Stream { float samples[]; };
+layout(set = 0, binding = 1) buffer Out { float sums[]; };
+layout(push_constant) uniform Params { uint sampleCount; } params;
+
+shared float partial[256];
+
+void main() {
+    uint lag = gl_WorkGroupID.x;
+    uint tid = gl_LocalInvocationID.x;
+    float sum = 0.0;
+    for (uint n = lag + tid; n < params.sampleCount; n += 256)
+        sum += samples[n] * samples[n - lag];
+    partial[tid] = sum;
+    barrier();
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (tid < stride) partial[tid] += partial[tid + stride];
+        barrier();
+    }
+    if (tid == 0) sums[lag] = partial[0];
+}
