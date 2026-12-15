@@ -347,10 +347,11 @@ fs_status fs_encoder_feed(fs_encoder* encoder, const int32_t* planar,
         std::vector<std::vector<int32_t>> channels(
             encoder->channels,
             std::vector<int32_t>(static_cast<size_t>(sample_count)));
-        for (uint8_t ch = 0; ch < encoder->channels; ++ch)
-            std::memcpy(channels[ch].data(),
-                        planar + static_cast<size_t>(ch) * sample_count,
-                        static_cast<size_t>(sample_count) * sizeof(int32_t));
+        if (sample_count > 0)
+            for (uint8_t ch = 0; ch < encoder->channels; ++ch)
+                std::memcpy(channels[ch].data(),
+                            planar + static_cast<size_t>(ch) * sample_count,
+                            static_cast<size_t>(sample_count) * sizeof(int32_t));
         return emit_bytes(
             encoder->impl.feed(channels, static_cast<size_t>(sample_count)),
             out_data, out_size);

@@ -105,18 +105,22 @@ int main(void) {
                 stream_cap = (stream_size + out_size) * 2 + 1024;
                 stream = (uint8_t*)realloc(stream, stream_cap);
             }
-            memcpy(stream + stream_size, out, out_size);
+            if (out_size > 0) memcpy(stream + stream_size, out, out_size);
             stream_size += out_size;
             fs_free(out);
         }
         uint8_t* out = NULL;
         size_t out_size = 0;
+        CHECK(fs_encoder_feed(encoder, NULL, 0, &out, &out_size) == FS_OK);
+        CHECK(out_size == 0);
+        fs_free(out);
+        out = NULL;
         CHECK(fs_encoder_finish(encoder, &out, &out_size) == FS_OK);
         if (stream_size + out_size > stream_cap) {
             stream_cap = stream_size + out_size;
             stream = (uint8_t*)realloc(stream, stream_cap);
         }
-        memcpy(stream + stream_size, out, out_size);
+        if (out_size > 0) memcpy(stream + stream_size, out, out_size);
         stream_size += out_size;
         fs_free(out);
         fs_encoder_destroy(encoder);

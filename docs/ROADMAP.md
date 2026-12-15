@@ -36,6 +36,19 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [x] CLI encode/decode/info/test; WAV integer PCM I/O
 - [x] Test suite + ASan/UBSan + fuzz smoke green in CI
       (Linux/Windows/Android core, both apps, gpu-linux)
+- [x] Fuzz campaign 2026-12-15 (ASan/UBSan, optimized build):
+      20,000 structured mutations (byte stomps, truncations,
+      insertions, bit flips, extreme 4/8-byte length/count fields)
+      of a tagged file with embedded picture, seeds 1001-1004, each
+      through probe/decode/decode_range/read_picture/StreamDecoder,
+      plus 5,000 garbage inputs: no crash, hang, OOM or sanitizer
+      report. Mutated conformance files: 12 files x 150 mutations x
+      CLI test/info/decode = 5,400 runs, 801 accepted (still valid),
+      4,599 cleanly rejected, 0 failures. One real UB found by
+      instrumenting the C test with UBSan (CI previously sanitized
+      C++ only): memcpy with NULL source at size 0 in the C API
+      test and fs_encoder_feed zero-count path; both fixed, CI now
+      sanitizes C too, regression check added.
 - [x] Measured comparisons vs FLAC-8/WavPack-5 on synthetic and
       real-music corpora (BENCHMARKS.md)
 - [ ] Encoder speed: pruning landed (NLMS top-1 base at effort <=5,
