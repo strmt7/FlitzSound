@@ -61,6 +61,39 @@ internal static partial class FlitzSoundNative
     [LibraryImport(Library, EntryPoint = "fs_free_tags")]
     internal static partial void FreeTags(IntPtr tags, nuint count);
 
+    [LibraryImport(Library, EntryPoint = "fs_read_picture")]
+    internal static partial int ReadPicture(
+        ReadOnlySpan<byte> data, nuint size,
+        out IntPtr picture, out nuint pictureSize, out IntPtr mime);
+
+    [LibraryImport(Library, EntryPoint = "fs_free")]
+    internal static partial void Free(IntPtr ptr);
+
+    /// <summary>
+    /// Reads the embedded picture (JPEG/PNG/WebP). Returns false when
+    /// the file has no picture or on any error; artwork must never
+    /// block playback.
+    /// </summary>
+    internal static bool TryReadPicture(byte[] data, out byte[] picture)
+    {
+        picture = Array.Empty<byte>();
+        if (ReadPicture(data, (nuint)data.Length,
+                        out IntPtr ptr, out nuint size, out IntPtr mime) != 0)
+            return false;
+        try
+        {
+            if (ptr == IntPtr.Zero || size == 0) return false;
+            picture = new byte[(int)size];
+            Marshal.Copy(ptr, picture, 0, picture.Length);
+            return true;
+        }
+        finally
+        {
+            Free(ptr);
+            Free(mime);
+        }
+    }
+
     /// <summary>Reads "NAME=value" tags; empty array on any error.</summary>
     internal static string[] ReadAllTags(byte[] data)
     {

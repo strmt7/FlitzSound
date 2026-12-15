@@ -25,6 +25,8 @@ public sealed partial class MainWindow : Window
     private static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
     private int _queueIndex = -1;
+    // Kept alive while SMTC may read the thumbnail stream.
+    private InMemoryRandomAccessStream? _thumbnailStream;
     private bool _playing;
 
     public MainWindow()
@@ -115,6 +117,7 @@ public sealed partial class MainWindow : Window
         StorageFile file = _queue[index];
         string title = Path.GetFileNameWithoutExtension(file.Name);
         string artist = "";
+        byte[]? picture = null;
         try
         {
             if (!file.Name.EndsWith(".fls", StringComparison.OrdinalIgnoreCase) &&
@@ -148,6 +151,8 @@ public sealed partial class MainWindow : Window
                     else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
                         artist = value;
                 }
+                if (FlitzSoundNative.TryReadPicture(bytes, out byte[] embedded))
+                    picture = embedded;
                 StatusText.Text =
                     $"{file.Name}: {info.SampleRate} Hz, {info.Channels} ch, " +
                     $"{info.BitsPerSample}-bit, {info.TotalSamples} samples";
@@ -189,16 +194,36 @@ public sealed partial class MainWindow : Window
             StatusText.Text = $"{file.Name}: {ex.Message}";
             _playing = false;
         }
-        UpdateSmtcMetadata(title, artist);
+        await UpdateSmtcMetadataAsync(title, artist, picture);
         UpdateTransport();
     }
 
-    private void UpdateSmtcMetadata(string title, string artist)
+    private async Task UpdateSmtcMetadataAsync(
+        string title, string artist, byte[]? picture)
     {
         SystemMediaTransportControlsDisplayUpdater updater = _smtc.DisplayUpdater;
+        // Clear first so a track without artwork never inherits the
+        // previous track's thumbnail.
+        updater.ClearAll();
         updater.Type = MediaPlaybackType.Music;
         updater.MusicProperties.Title = title;
         updater.MusicProperties.Artist = artist;
+        _thumbnailStream?.Dispose();
+        _thumbnailStream = null;
+        if (picture is { Length: > 0 })
+        {
+            var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream))
+            {
+                writer.WriteBytes(picture);
+                await writer.StoreAsync();
+                writer.DetachStream();
+            }
+            stream.Seek(0);
+            _thumbnailStream = stream;
+            updater.Thumbnail =
+                RandomAccessStreamReference.CreateFromStream(stream);
+        }
         updater.Update();
     }
 
