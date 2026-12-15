@@ -11,3 +11,10 @@ Format 0.1 is pre-release and may still change; these vectors pin the
 current bitstream so accidental format drift is caught. Regenerate
 only on a deliberate format change, and record the change in
 docs/FORMAT.md.
+
+Regenerated 2026-12-15 with the then-current encoder (effort 6)
+after format 0.1 gained the NLMS sign-sign stage flag: earlier
+0.1 vectors did not exercise NLMS leaves, and 0.1 payloads from
+before that flag are not guaranteed compatible with current
+decoders. Same 8 valid PCM cases (canonical PCM SHA-256 values
+unchanged) and same 4 invalid derivations from the sine case.

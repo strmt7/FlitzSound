@@ -21,8 +21,8 @@
    "bits": 16,
    "samples": 11025,
    "pcm_sha256": "c8486515e065c067df22e55e9722d5761357471d4dbe3d739afa995b419e7d9b",
-   "file_sha256": "4c4553379f2c93e974b096e9591db141b34d09adf0e2943429e123a318b4a54b",
-   "bytes": 3460
+   "file_sha256": "cc381ba6bd4fbaa60daaf9ea7d47c43d387b4df4342667970928f39a064e435d",
+   "bytes": 3419
   },
   {
    "file": "noise-mono-24.fls",
@@ -32,7 +32,7 @@
    "bits": 24,
    "samples": 8192,
    "pcm_sha256": "3b3bd430c685a3cbb84e02fd6cd058bab5d2a8376533db3f478184bf297a2c6e",
-   "file_sha256": "1e4831021c09164994a08055397beaafbd842b2b51d588e7589d131ad42a3ea9",
+   "file_sha256": "588537e3a59b95bc812f4d682036d51d22b60b00fc5e9ba37899df1ecc7102c8",
    "bytes": 24708
   },
   {
@@ -43,8 +43,8 @@
    "bits": 16,
    "samples": 8192,
    "pcm_sha256": "85da47ae4c69905dd8602b45f688ceff119f93b2dc2196a622049bfec285704b",
-   "file_sha256": "b80e60baba36a5dbc6498ae46bab2ac3b2ab9eec2388afccb809d0a2e49ddb9b",
-   "bytes": 1270
+   "file_sha256": "0ff68298b47cf9d32bb0d0d513d76f6efc6489aafaa480659fa3c21f5541233e",
+   "bytes": 1243
   },
   {
    "file": "padded-16-in-24.fls",
@@ -54,8 +54,8 @@
    "bits": 24,
    "samples": 8192,
    "pcm_sha256": "21bd08372180bbfcebae1fecc802e524c4210bc1b81a259a57557dba557cf032",
-   "file_sha256": "5ad9bf170a44e8693a205b4061cb04ea491a6d495c8b3f20a63ad6c9e3a0438a",
-   "bytes": 2530
+   "file_sha256": "bf555faf02eb7de817cce943229b7f41d179bdd26514d589c080f8af1dd0d25b",
+   "bytes": 2499
   },
   {
    "file": "fullscale-32.fls",
@@ -65,7 +65,7 @@
    "bits": 32,
    "samples": 2048,
    "pcm_sha256": "d662f14a047ecf58fafee670e9bb7a8409faa414418031f43e7de0a3ec2ebda4",
-   "file_sha256": "8cd27d4555422d758b5115a689fefddef0d0bdc4df81abc595658e39355905f7",
+   "file_sha256": "4798fe9c37f773c2203f30b2ad2bf35eb023b576927c3dc2f93fc5d416d4f239",
    "bytes": 256
   },
   {
@@ -94,29 +94,29 @@
    "file": "invalid-frame-crc.fls",
    "valid": false,
    "why": "frame payload byte flipped: CRC mismatch",
-   "file_sha256": "6c33e57825fa6c95643220ffdde71b8c64c96cbe225e41fc51b5ed04d05eff94",
-   "bytes": 3460
+   "file_sha256": "8acec3d5be846dd88ac68cd631edfb25694ea4ab57c098ea9f90033fb37b3cc8",
+   "bytes": 3419
   },
   {
    "file": "invalid-truncated.fls",
    "valid": false,
    "why": "truncated mid-frame",
-   "file_sha256": "ae3937d62b06cd0796b556bd6b08bd15b95e9d4746d6997b6e17f32ac5ab7e51",
-   "bytes": 1730
+   "file_sha256": "d09fb81495d359c45b4b8ea2680edcf7ca85280445c911ab9e85ebc9d6e536c8",
+   "bytes": 1709
   },
   {
    "file": "invalid-magic.fls",
    "valid": false,
    "why": "bad magic",
-   "file_sha256": "0ff84c393ca4810bb88925b38731948d6c3a839e4398e79008493fc9b6458606",
-   "bytes": 3460
+   "file_sha256": "814e73a7f1d9d6a2b69da6eec423f289737ce2e333bcaa14a0ce7f65c5ac48fe",
+   "bytes": 3419
   },
   {
    "file": "invalid-major.fls",
    "valid": false,
    "why": "unsupported format major 9",
-   "file_sha256": "aa3c9dc5c652ccf8bf663544387e4d8ecbf8090871cafb70c2da479bf9d5077a",
-   "bytes": 3460
+   "file_sha256": "1b356bb404c1eddaf3770600509c881ae33ca1fac8377df682899cf8c8cf92d4",
+   "bytes": 3419
   }
  ]
 }
