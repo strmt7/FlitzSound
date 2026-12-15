@@ -600,23 +600,36 @@ int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>&
 struct NlmsCascade {
     int order = 0;
     int mu_q14 = 0;
-    std::vector<int32_t> weights; // Q14
-    // Ring buffer of past primary residuals (order <= 256).
-    int64_t history[256] = {};
+    int32_t weights[256] = {}; // Q14
+    // Duplicated ring buffer of past primary residuals (order <= 256):
+    // each residual is written at slots k and k+256, so the last
+    // `order` residuals are always a contiguous descending span and
+    // the inner loops need no modulo or bounds branch per tap.
+    int64_t history[512] = {};
     uint64_t count = 0;
 
     NlmsCascade() = default;
-    NlmsCascade(int order_, int mu_q14_) : order(order_), mu_q14(mu_q14_), weights(order_, 0) {}
+    NlmsCascade(int order_, int mu_q14_) : order(order_), mu_q14(mu_q14_) {}
 
     int64_t past_at(int i) const {
         if (count <= static_cast<uint64_t>(i)) return 0;
-        return history[(count - 1 - static_cast<uint64_t>(i)) & 255];
+        return history[256 + ((count - 1 - static_cast<uint64_t>(i)) & 255)];
+    }
+    // Pointer to most recent residual; past[i] is base[-i] for
+    // i < min(count, order) when count >= order.
+    const int64_t* past_base() const {
+        return &history[256 + ((count - 1) & 255)];
+    }
+    void push_history(int64_t residual) {
+        history[count & 255] = residual;
+        history[256 + (count & 255)] = residual;
+        ++count;
     }
 
     int64_t predict() const {
         int64_t acc = 0;
         for (int i = 0; i < order; ++i)
-            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past_at(i);
+            acc += static_cast<int64_t>(weights[i]) * past_at(i);
         return floor_div_pow2(acc, 14);
     }
 
@@ -644,12 +657,11 @@ struct NlmsCascade {
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
         for (int i = 0; i < order; ++i) {
             const int64_t delta = (factor_q12 * xs[i]) / 4096;
-            const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
-            weights[static_cast<size_t>(i)] =
+            const int64_t w = static_cast<int64_t>(weights[i]) + delta;
+            weights[i] =
                 static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
         }
-        history[count & 255] = residual;
-        ++count;
+        push_history(residual);
     }
 
     // Fused predict+update gathering past residuals once.
@@ -658,10 +670,19 @@ struct NlmsCascade {
         int64_t past[256];
         int64_t acc = 0;
         int64_t max_mag = 1;
-        for (int i = 0; i < order; ++i) {
-            past[i] = past_at(i);
-            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
-            max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+        if (count >= static_cast<uint64_t>(order)) {
+            const int64_t* base = past_base();
+            for (int i = 0; i < order; ++i) {
+                past[i] = base[-i];
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+            }
+        } else {
+            for (int i = 0; i < order; ++i) {
+                past[i] = past_at(i);
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+            }
         }
         const int64_t error = residual - floor_div_pow2(acc, 14);
         adapt(past, max_mag, residual, error);
@@ -671,10 +692,19 @@ struct NlmsCascade {
         int64_t past[256];
         int64_t acc = 0;
         int64_t max_mag = 1;
-        for (int i = 0; i < order; ++i) {
-            past[i] = past_at(i);
-            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
-            max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+        if (count >= static_cast<uint64_t>(order)) {
+            const int64_t* base = past_base();
+            for (int i = 0; i < order; ++i) {
+                past[i] = base[-i];
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+            }
+        } else {
+            for (int i = 0; i < order; ++i) {
+                past[i] = past_at(i);
+                acc += static_cast<int64_t>(weights[i]) * past[i];
+                max_mag = std::max(max_mag, past[i] >= 0 ? past[i] : -past[i]);
+            }
         }
         const int64_t residual = error + floor_div_pow2(acc, 14);
         adapt(past, max_mag, residual, error);
@@ -697,12 +727,11 @@ struct NlmsCascade {
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
         for (int i = 0; i < order; ++i) {
             const int64_t delta = (factor_q12 * xs[i]) / 4096;
-            const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) + delta;
-            weights[static_cast<size_t>(i)] =
+            const int64_t w = static_cast<int64_t>(weights[i]) + delta;
+            weights[i] =
                 static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
         }
-        history[count & 255] = residual;
-        ++count;
+        push_history(residual);
     }
 };
 
@@ -770,8 +799,8 @@ std::vector<int64_t> nlms_stage_encode(const std::vector<int64_t>& residuals,
 // third sign-sign stage beating a third NLMS stage on proxy residuals.
 std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
                                    int step, bool encode) {
-    std::vector<int32_t> weights(static_cast<size_t>(order), 0);
-    int64_t history[256] = {};
+    int32_t weights[256] = {};
+    int64_t history[512] = {}; // duplicated ring, as in NlmsCascade
     uint64_t count = 0;
     const int64_t clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
     std::vector<int64_t> out;
@@ -783,7 +812,7 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
             past[i] = count > static_cast<uint64_t>(i)
                           ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
                           : 0;
-            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
+            acc += static_cast<int64_t>(weights[i]) * past[i];
         }
         const int64_t prediction = floor_div_pow2(acc, 14);
         const int64_t residual = encode ? v : v + prediction;
@@ -793,13 +822,14 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
             for (int i = 0; i < order; ++i) {
                 const int sign_past = (past[i] > 0) - (past[i] < 0);
                 if (sign_past == 0) continue;
-                const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) +
+                const int64_t w = static_cast<int64_t>(weights[i]) +
                                   static_cast<int64_t>(step) * sign_err * sign_past;
-                weights[static_cast<size_t>(i)] =
+                weights[i] =
                     static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
             }
         }
         history[count & 255] = residual;
+        history[256 + (count & 255)] = residual;
         ++count;
         out.push_back(encode ? error : residual);
     }
@@ -2157,16 +2187,27 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     audio.bits_per_sample = parsed.info.bits_per_sample;
     audio.channel_mask = parsed.info.channel_mask;
     const bool unknown_total = parsed.info.total_samples == 0;
-    // Grow per decoded frame: header total_samples is untrusted input
-    // and must never size an allocation (fuzz smoke ASan failure
-    // 2026-12-14: mutated total requested a 4 TB allocation).
-    audio.planar.assign(audio.channels, {});
 
+    // First pass: validate frame records without allocating from the
+    // untrusted header total (fuzz smoke ASan failure 2026-12-14: a
+    // mutated total requested a 4 TB allocation). Frames are
+    // independently decodable, so they then decode in parallel into
+    // per-frame buffers (each bounded by kMaxFrameSamples) and are
+    // assembled in order; output is identical to sequential decode.
+    struct FrameRecord {
+        size_t payload_pos;
+        uint32_t payload_len;
+        uint32_t frame_len;
+        uint32_t expected_crc;
+        uint64_t sample_pos;
+    };
+    std::vector<FrameRecord> records;
     size_t pos = parsed.frames_offset;
     uint64_t sample_pos = 0;
     while (unknown_total ? pos < file_bytes.size()
                          : sample_pos < parsed.info.total_samples) {
-        if (pos + 12 > file_bytes.size()) throw std::runtime_error("flsound: truncated frame record");
+        if (pos + 12 > file_bytes.size())
+            throw std::runtime_error("flsound: truncated frame record");
         const uint32_t frame_len = get_u32(file_bytes.data() + pos);
         const uint32_t payload_len = get_u32(file_bytes.data() + pos + 4);
         const uint32_t expected_crc = get_u32(file_bytes.data() + pos + 8);
@@ -2175,19 +2216,64 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
             throw std::runtime_error("flsound: invalid frame length");
         if (!unknown_total && sample_pos + frame_len > parsed.info.total_samples)
             throw std::runtime_error("flsound: frame overruns total samples");
-        for (auto& channel : audio.planar)
-            channel.resize(static_cast<size_t>(sample_pos + frame_len), 0);
         if (pos + payload_len > file_bytes.size())
             throw std::runtime_error("flsound: truncated frame payload");
-        const std::vector<uint8_t> payload(file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
-                                           file_bytes.begin() +
-                                               static_cast<std::ptrdiff_t>(pos + payload_len));
-        if (crc32c(payload.data(), payload.size()) != expected_crc)
-            throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
-        decode_frame(payload, audio, static_cast<size_t>(sample_pos), frame_len);
+        records.push_back({pos, payload_len, frame_len, expected_crc, sample_pos});
         pos += payload_len;
         sample_pos += frame_len;
     }
+
+    std::vector<AudioBuffer> decoded(records.size());
+    std::atomic<size_t> next_frame{0};
+    std::exception_ptr first_error;
+    std::atomic<bool> failed{false};
+    auto worker = [&] {
+        for (;;) {
+            if (failed.load()) return;
+            const size_t index = next_frame.fetch_add(1);
+            if (index >= records.size()) return;
+            const FrameRecord& rec = records[index];
+            try {
+                const std::vector<uint8_t> payload(
+                    file_bytes.begin() + static_cast<std::ptrdiff_t>(rec.payload_pos),
+                    file_bytes.begin() +
+                        static_cast<std::ptrdiff_t>(rec.payload_pos + rec.payload_len));
+                if (crc32c(payload.data(), payload.size()) != rec.expected_crc)
+                    throw std::runtime_error(
+                        "flsound: frame CRC mismatch (file is corrupted)");
+                AudioBuffer& frame = decoded[index];
+                frame.sample_rate = audio.sample_rate;
+                frame.channels = audio.channels;
+                frame.bits_per_sample = audio.bits_per_sample;
+                frame.channel_mask = audio.channel_mask;
+                frame.planar.assign(audio.channels,
+                                    std::vector<int32_t>(rec.frame_len, 0));
+                decode_frame(payload, frame, 0, rec.frame_len);
+            } catch (...) {
+                if (!failed.exchange(true)) first_error = std::current_exception();
+                return;
+            }
+        }
+    };
+    const unsigned threads = std::max(
+        1u, std::min<unsigned>(std::thread::hardware_concurrency(),
+                               static_cast<unsigned>(records.size())));
+    if (threads <= 1) {
+        worker();
+    } else {
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < threads; ++t) pool.emplace_back(worker);
+        for (auto& th : pool) th.join();
+    }
+    if (first_error) std::rethrow_exception(first_error);
+
+    audio.planar.assign(audio.channels, {});
+    for (auto& channel : audio.planar)
+        channel.reserve(static_cast<size_t>(sample_pos));
+    for (auto& frame : decoded)
+        for (size_t c = 0; c < audio.channels; ++c)
+            audio.planar[c].insert(audio.planar[c].end(), frame.planar[c].begin(),
+                                   frame.planar[c].end());
 
     if (parsed.has_pcm_hash) {
         const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
