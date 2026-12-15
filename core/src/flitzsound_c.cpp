@@ -262,4 +262,80 @@ fs_status fs_decoder_finish(fs_decoder* decoder) {
     });
 }
 
+
+struct fs_encoder {
+    flitzsound::StreamEncoder impl;
+    uint8_t channels;
+    fs_encoder(uint32_t rate, uint8_t ch, uint8_t bits, uint32_t mask,
+               const flitzsound::EncodeOptions& options)
+        : impl(rate, ch, bits, mask, options), channels(ch) {}
+};
+
+namespace {
+fs_status emit_bytes(const std::vector<uint8_t>& bytes, uint8_t** out_data,
+                     size_t* out_size) {
+    *out_data = nullptr;
+    *out_size = bytes.size();
+    if (bytes.empty()) return FS_OK;
+    *out_data = static_cast<uint8_t*>(std::malloc(bytes.size()));
+    if (!*out_data) return fail(FS_ERR_INTERNAL, "out of memory");
+    std::memcpy(*out_data, bytes.data(), bytes.size());
+    return FS_OK;
+}
+} // namespace
+
+fs_status fs_encoder_create(uint32_t sample_rate, uint8_t channels,
+                            uint8_t bits_per_sample, uint32_t channel_mask,
+                            int effort, const char* const* tags,
+                            size_t tag_count, fs_encoder** out_encoder) {
+    if (!out_encoder || (tag_count > 0 && !tags))
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_encoder = nullptr;
+    return guard([&]() -> fs_status {
+        flitzsound::EncodeOptions options;
+        options.effort = effort;
+        for (size_t i = 0; i < tag_count; ++i) {
+            if (!tags[i]) return fail(FS_ERR_INVALID_ARGUMENT, "null tag");
+            const std::string tag(tags[i]);
+            const size_t eq = tag.find('=');
+            if (eq == std::string::npos)
+                return fail(FS_ERR_INVALID_ARGUMENT, "tag must be NAME=value");
+            options.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
+        }
+        *out_encoder = new fs_encoder(sample_rate, channels, bits_per_sample,
+                                      channel_mask, options);
+        return FS_OK;
+    });
+}
+
+void fs_encoder_destroy(fs_encoder* encoder) { delete encoder; }
+
+fs_status fs_encoder_feed(fs_encoder* encoder, const int32_t* planar,
+                          uint64_t sample_count, uint8_t** out_data,
+                          size_t* out_size) {
+    if (!encoder || !out_data || !out_size || (!planar && sample_count > 0))
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        std::vector<std::vector<int32_t>> channels(
+            encoder->channels,
+            std::vector<int32_t>(static_cast<size_t>(sample_count)));
+        for (uint8_t ch = 0; ch < encoder->channels; ++ch)
+            std::memcpy(channels[ch].data(),
+                        planar + static_cast<size_t>(ch) * sample_count,
+                        static_cast<size_t>(sample_count) * sizeof(int32_t));
+        return emit_bytes(
+            encoder->impl.feed(channels, static_cast<size_t>(sample_count)),
+            out_data, out_size);
+    });
+}
+
+fs_status fs_encoder_finish(fs_encoder* encoder, uint8_t** out_data,
+                            size_t* out_size) {
+    if (!encoder || !out_data || !out_size)
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        return emit_bytes(encoder->impl.finish(), out_data, out_size);
+    });
+}
+
 } // extern "C"

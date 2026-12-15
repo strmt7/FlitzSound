@@ -99,6 +99,22 @@ fs_status fs_decoder_feed(fs_decoder* decoder, const uint8_t* data, size_t size,
 fs_status fs_decoder_info(fs_decoder* decoder, fs_stream_info* out_info);
 fs_status fs_decoder_finish(fs_decoder* decoder);
 
+/* Streaming encoder for recording/transcode pipelines: unknown total
+ * length, header total_samples=0, each frame verified by decoding
+ * before emission. feed takes planar int32 channel-major samples;
+ * output bytes are malloc-owned, free with fs_free. */
+typedef struct fs_encoder fs_encoder;
+fs_status fs_encoder_create(uint32_t sample_rate, uint8_t channels,
+                            uint8_t bits_per_sample, uint32_t channel_mask,
+                            int effort, const char* const* tags,
+                            size_t tag_count, fs_encoder** out_encoder);
+void fs_encoder_destroy(fs_encoder* encoder);
+fs_status fs_encoder_feed(fs_encoder* encoder, const int32_t* planar,
+                          uint64_t sample_count, uint8_t** out_data,
+                          size_t* out_size);
+fs_status fs_encoder_finish(fs_encoder* encoder, uint8_t** out_data,
+                            size_t* out_size);
+
 #ifdef __cplusplus
 }
 #endif

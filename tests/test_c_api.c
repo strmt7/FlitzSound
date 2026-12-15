@@ -71,6 +71,49 @@ int main(void) {
         fs_decoder_destroy(decoder);
     }
 
+    /* Streaming encoder: chunked feed, decode back bit-exact. */
+    {
+        fs_encoder* encoder = NULL;
+        CHECK(fs_encoder_create(44100, 2, 16, 0, 3, tags, 2, &encoder) == FS_OK &&
+              encoder != NULL);
+        uint8_t* stream = NULL;
+        size_t stream_size = 0, stream_cap = 0;
+        for (uint64_t at = 0; at < frames; at += 7000) {
+            uint64_t chunk = frames - at < 7000 ? frames - at : 7000;
+            int32_t* part = (int32_t*)malloc(2 * chunk * sizeof(int32_t));
+            memcpy(part, planar + at, chunk * sizeof(int32_t));
+            memcpy(part + chunk, planar + frames + at, chunk * sizeof(int32_t));
+            uint8_t* out = NULL;
+            size_t out_size = 0;
+            CHECK(fs_encoder_feed(encoder, part, chunk, &out, &out_size) == FS_OK);
+            free(part);
+            if (stream_size + out_size > stream_cap) {
+                stream_cap = (stream_size + out_size) * 2 + 1024;
+                stream = (uint8_t*)realloc(stream, stream_cap);
+            }
+            memcpy(stream + stream_size, out, out_size);
+            stream_size += out_size;
+            fs_free(out);
+        }
+        uint8_t* out = NULL;
+        size_t out_size = 0;
+        CHECK(fs_encoder_finish(encoder, &out, &out_size) == FS_OK);
+        if (stream_size + out_size > stream_cap) {
+            stream_cap = stream_size + out_size;
+            stream = (uint8_t*)realloc(stream, stream_cap);
+        }
+        memcpy(stream + stream_size, out, out_size);
+        stream_size += out_size;
+        fs_free(out);
+        fs_encoder_destroy(encoder);
+        fs_audio round;
+        CHECK(fs_decode(stream, stream_size, &round) == FS_OK);
+        CHECK(round.total_samples == frames);
+        CHECK(memcmp(round.planar, planar, 2 * frames * sizeof(int32_t)) == 0);
+        fs_free_audio(&round);
+        free(stream);
+    }
+
     /* Corruption must fail closed. */
     data[size - 1] ^= 0xFF;
     CHECK(fs_decode(data, size, &audio) != FS_OK);
