@@ -7,9 +7,10 @@ exists, not when its code exists.
 State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 20 s excerpts; methodology and receipts in BENCHMARKS.md):
 
-- 9-excerpt real-music set, effort 6: 23,092,701 bytes, **-3.80% vs
-  FLAC-8, -2.58% vs WavPack-5** (sign-sign third stage + 131072
-  frames at 24-bit effort >=6).
+- 9-excerpt real-music set, effort 6: 23,000,178 bytes, **-4.19% vs
+  FLAC-8, -2.97% vs WavPack-5** (sign-sign third stage + 131072
+  frames at 24-bit effort >=6 + trained bitplane correction table,
+  held-out -0.36% exact bits).
 - Corpus rounds 3+4, 78 tracks, effort 5: beat FLAC-8 on **78/78**,
   **-2.46% vs FLAC-8, -0.69% vs WavPack-5**.
 - Frozen performer-disjoint held-out split, 33 tracks, effort 5:
@@ -73,10 +74,12 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
       BENCHMARKS.md
 - [ ] Matched comparison vs TAK/Monkey's/OptimFROG/SAC on the frozen
       corpus (currently territory-estimated, not measured head-to-head)
-- [ ] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist and
-      adaptive mixer weights lose to fixed mix (recorded negatives);
-      online mixer is the productive direction; trained model on real
-      residuals with richer features still open
+- [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
+      standalone model and adaptive mixer weights lose to fixed mix
+      (recorded negatives); trained lookup correction on real codec
+      residuals integrated (held-out -0.36%, per-leaf exact on/off
+      flag); richer table keys measured +0.09pp, below gate, not
+      integrated
 - [ ] Decode speed on named phone/Windows hardware
 
 ## M1.5 — Library-level compression (DEPRIORITIZED 2026-12-14: held-out mechanisms showed ~zero gain vs the real codec; see docs/LIBRARY_MODEL.md verdict. Revisit only with loop/sample-based corpus evidence.)
@@ -87,7 +90,10 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
       autocorrelation/Gram kernel (lags 0-32), CPU reference for both,
       CPU verification of every GPU candidate; decode never uses GPU
 - [x] Software-Vulkan (Lavapipe) correctness in CI (gpu-linux job)
-- [ ] Wire GPU ranking into the encoder search (currently standalone)
+- [x] Wire GPU ranking into the encoder search (SearchAccelerator:
+      autocorrelation LPC candidate + candidate-energy NLMS base,
+      exact CPU selection, byte-identical without GPU; pitch/Gram/
+      batch kernels and player GPU use still open)
 - [ ] Physical-GPU measurements on Windows (AMD/NVIDIA/Intel) and
       Android (Adreno/Mali) with named-hardware receipts; no speed
       claims until then
@@ -102,10 +108,12 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [x] SMTC: media keys/flyout metadata (compile-verified in CI;
       real-machine behavior untested)
 - [x] Unsigned MSIX package built and verified present in CI
-- [ ] Streaming decode chunks instead of whole-file decode to
-      in-memory WAV; gapless queue; WASAPI shared/exclusive;
+- [x] Streaming decode chunks via MediaStreamSource + decode_range;
+      library folder, SMTC thumbnail from embedded picture
+- [ ] Gapless queue; WASAPI shared/exclusive;
       albums/artists/playlists; inspector; drag-and-drop; file
-      activation; signed/Store packaging
+      activation; signed/Store packaging; unknown-length .fls
+      playback via fs_decoder feeding
 
 ## M4 — Android player (basic end-to-end)
 
@@ -115,13 +123,57 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
       `.fls`/`.flsound`, tag metadata), MediaSessionService
       background playback
 - [x] Unsigned release AAB + debug APK built in CI
-- [ ] Streaming extractor feed instead of whole-file in memory;
-      SAF library; queue UI; USB-DAC bit-perfect path (Android 14+)
+- [x] Streaming extractor feed (bounded memory, seek-table seek,
+      tags/picture); SAF folder library with persisted permission
+- [ ] Queue UI; USB-DAC bit-perfect path (Android 14+)
       with honest output reporting; emulator/device instrumented
       playback tests; signed AAB
 
 ## M5 — Format freeze and release readiness (not started)
 
+Spec review 2026-12-15: docs/FORMAT.md cross-checked field by field
+against core/src/codec.cpp and flitzsound_c.cpp. Fixed in code:
+wasted-bits count truncated in u5 for silent/padded 32-bit stereo
+streams (now capped at 31); Exp-Golomb values narrowed to int32
+before range-checking (generalized k, pitch lag/gain, LPC/cross
+coefficients could wrap into range); stored picture MIME could be
+empty; trailing bytes after the final frame were ignored by
+full-file decode; duplicate StreamInfo/Tags/SeekTable blocks and a
+non-first StreamInfo were accepted; tags without '=' and trailing
+tag-block bytes were accepted; seek-table entries were unvalidated
+(now monotonic, frame-length bounded, verified against the record
+in decode_range); header length had no cap outside the streaming
+decoder (now 64 MiB everywhere); Rice quotient could wrap when
+shifted; coded residuals and reconstructed stream values were
+unbounded (now capped at 2^62 / effective stream width). FORMAT.md
+now documents the actual behaviour for minor-version/may-ignore
+flags (ignored), total_samples=0 (unknown vs empty ambiguity),
+frame_samples vs per-record sizes, Exp-Golomb definitions, CRC
+parameters, NLMS flag layout and mu table, bitplane context
+semantics and correction formula, and all decoder caps.
+
+Remaining freeze blockers:
+
+- [ ] Self-contained normative pseudocode for the parts still
+      specified by reference to reference code: NLMS/sign-sign
+      cascade update equations, method-1 context model, binary
+      range coder renormalization, bitplane model. An independent
+      decoder cannot be written from FORMAT.md alone today.
+- [ ] Overflow audit for crafted CRC-valid frames: residual/stream
+      caps landed 2026-12-15, but NLMS/sign-sign prediction
+      accumulation with adversarial (yet in-cap) residual sequences
+      and weight saturation has not been proven int64-safe; the
+      2026-12-15 fuzz campaign mutated bytes (breaking CRCs), so
+      CRC-valid crafted payloads are untested. Needs a crafted-frame
+      fuzz harness that recomputes CRCs, plus ASan/UBSan runs.
+- [ ] Decide decoder leniencies: minor version and may-ignore flags
+      ignored; payload padding/unconsumed bits ignored; zero-length
+      arithmetic/bitplane payloads accepted; tag UTF-8 and channel
+      mask unvalidated; picture dimensions unchecked (ARCHITECTURE.md
+      claims dimension limits the code does not enforce).
+- [ ] Decide total_samples=0 semantics (unknown vs empty) and
+      whether 1.0 distinguishes them; decide header cap value and
+      whether tags/seek table need their own caps.
 - [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
       (8 valid/4 invalid) and must be regenerated at freeze;
       independent decoder check

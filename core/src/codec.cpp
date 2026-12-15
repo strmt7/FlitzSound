@@ -191,7 +191,11 @@ int64_t read_rice_one(BitReader& r, int k) {
     uint64_t quotient = 0;
     while (r.read_bit() == 0) {
         ++quotient;
-        if (quotient > (1ull << 40)) throw std::runtime_error("flsound: Rice quotient too large");
+        // Bound the mapped value before shifting: quotient << k must
+        // not wrap, and coded residuals are capped at 2^62 (see
+        // read_residuals) so reconstruction arithmetic cannot overflow.
+        if (quotient > (1ull << 62) >> k)
+            throw std::runtime_error("flsound: Rice quotient too large");
     }
     const uint64_t mapped = (quotient << k) | (k > 0 ? r.read_bits(k) : 0);
     if (mapped % 2 == 0) return static_cast<int64_t>(mapped / 2);
@@ -554,7 +558,7 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     }
 }
 
-std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
+std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
     const int method = static_cast<int>(r.read_bits(2));
     if (method == 0) {
         const int k = static_cast<int>(r.read_bits(5));
@@ -599,6 +603,18 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
     for (uint64_t i = 0; i < len; ++i)
         payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
     return decode_residuals_arith(payload, count);
+}
+
+// Decoder limit (docs/FORMAT.md): coded residual magnitude is capped
+// at 2^62. Legitimate residuals are bounded by stream width (<= 34
+// bits) plus predictor gain, far below this; the cap keeps residual +
+// prediction arithmetic inside int64 for crafted files.
+std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
+    std::vector<int64_t> out = read_residuals_inner(r, count);
+    for (int64_t v : out)
+        if (v > (1ll << 62) || v < -(1ll << 62))
+            throw std::runtime_error("flsound: residual magnitude too large");
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1937,21 +1953,37 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         spec.order = static_cast<int>(reader.read_bits(2)) + 1;
     } else if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         if (spec.kind == 4) {
-            spec.pitch_lag = static_cast<int>(reader.read_ue()) + 16;
-            spec.pitch_gain_q10 = static_cast<int32_t>(reader.read_se());
+            // Range-check the 64-bit Exp-Golomb values before narrowing:
+            // casting first would let crafted values wrap into range.
+            const uint64_t lag_code = reader.read_ue();
+            if (lag_code > static_cast<uint64_t>(kMaxPitchLag - 16))
+                throw std::runtime_error("flsound: invalid pitch lag");
+            spec.pitch_lag = static_cast<int>(lag_code) + 16;
+            const int64_t gain = reader.read_se();
+            if (gain < -2048 || gain > 2048)
+                throw std::runtime_error("flsound: invalid pitch gain");
+            spec.pitch_gain_q10 = static_cast<int32_t>(gain);
         }
         spec.order = static_cast<int>(reader.read_bits(6));
         spec.shift = static_cast<int>(reader.read_bits(5));
         if (spec.order < 1 || spec.order > kMaxLpcOrder)
             throw std::runtime_error("flsound: invalid LPC order");
         spec.coeffs.reserve(static_cast<size_t>(spec.order));
-        for (int i = 0; i < spec.order; ++i)
-            spec.coeffs.push_back(static_cast<int32_t>(reader.read_se()));
+        for (int i = 0; i < spec.order; ++i) {
+            const int64_t q = reader.read_se();
+            if (q < -(1ll << 22) || q > (1ll << 22))
+                throw std::runtime_error("flsound: LPC coefficients out of bounds");
+            spec.coeffs.push_back(static_cast<int32_t>(q));
+        }
         if (spec.kind == 5) {
             if (!reference)
                 throw std::runtime_error("flsound: cross predictor without reference stream");
-            for (int i = 0; i < 8; ++i)
-                spec.cross_coeffs.push_back(static_cast<int32_t>(reader.read_se()));
+            for (int i = 0; i < 8; ++i) {
+                const int64_t q = reader.read_se();
+                if (q < -(1ll << 22) || q > (1ll << 22))
+                    throw std::runtime_error("flsound: LPC coefficients out of bounds");
+                spec.cross_coeffs.push_back(static_cast<int32_t>(q));
+            }
         }
     } else {
         throw std::runtime_error("flsound: invalid predictor kind");
@@ -1980,6 +2012,17 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         }
     }
     validate_spec(spec);
+    // Reconstructed values must fit the effective (post-wasted-bits)
+    // stream width. Checking per sample keeps predictor history
+    // bounded for crafted files and rejects out-of-range streams
+    // before the wasted-bits shift in decode_frame can overflow.
+    const int64_t stream_lo = -(1ll << (stream_bits - 1));
+    const int64_t stream_hi = (1ll << (stream_bits - 1)) - 1;
+    auto checked_stream_value = [&](int64_t v) {
+        if (v < stream_lo || v > stream_hi)
+            throw std::runtime_error("flsound: decoded stream value out of range");
+        return v;
+    };
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) stream[offset + i] = reader.read_signed(stream_bits);
     const std::vector<int64_t> coded = read_residuals(reader, len - warm);
@@ -1998,9 +2041,14 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         for (size_t i = 0; i < residuals.size(); ++i) {
             const size_t n = begin + i;
             e[n] = residuals[i] + lpc_predict(e, n, spec);
-            stream[n] = e[n] + floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
-                                                      stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
-                                              10);
+            // e = x - pitch prediction, with x in stream range and
+            // |gain| <= 2: |e| stays far below this bound legitimately.
+            if (e[n] > (1ll << 40) || e[n] < -(1ll << 40))
+                throw std::runtime_error("flsound: decoded stream value out of range");
+            stream[n] = checked_stream_value(
+                e[n] + floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
+                                              stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
+                                      10));
         }
         return;
     }
@@ -2010,7 +2058,7 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
         if (spec.kind == 3) pred = lpc_predict(stream, n, spec);
         if (spec.kind == 5 && reference) pred = cross_predict(stream, *reference, n, spec);
-        stream[n] = residuals[i] + pred;
+        stream[n] = checked_stream_value(residuals[i] + pred);
     }
 }
 
@@ -2210,10 +2258,15 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
             // construction; FLAC does the same per subframe.
             uint64_t or_all = 0;
             for (int64_t v : frame.streams[s]) or_all |= static_cast<uint64_t>(v);
+            // The count is stored in u5, so it caps at 31 even though
+            // 32-bit stereo streams are 33/34 bits wide: an uncapped
+            // count for a silent/padded 32-bit stream would truncate
+            // in the bitstream and corrupt the frame.
+            const int wasted_cap = std::min(frame.stream_bits[s] - 1, 31);
             int wasted = 0;
-            while (wasted < frame.stream_bits[s] - 1 && ((or_all >> wasted) & 1u) == 0)
+            while (wasted < wasted_cap && ((or_all >> wasted) & 1u) == 0)
                 ++wasted;
-            if (or_all == 0) wasted = frame.stream_bits[s] - 1;
+            if (or_all == 0) wasted = wasted_cap;
             w.write_bits(static_cast<uint64_t>(wasted), 5);
             std::vector<int64_t> shifted = frame.streams[s];
             if (wasted > 0)
@@ -2254,9 +2307,10 @@ void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_
     frame.mode = static_cast<int>(reader.read_bits(3));
     if (frame.mode > 4) throw std::runtime_error("flsound: invalid decorrelation mode");
     if (frame.mode == 4) {
-        frame.generalized_k = static_cast<int32_t>(reader.read_se());
-        if (frame.generalized_k < -2048 || frame.generalized_k > 2048)
+        const int64_t k = reader.read_se();
+        if (k < -2048 || k > 2048)
             throw std::runtime_error("flsound: generalized coefficient out of bounds");
+        frame.generalized_k = static_cast<int32_t>(k);
     }
     if (audio.channels != 2 && frame.mode != 0)
         throw std::runtime_error("flsound: stereo mode in non-stereo stream");
@@ -2327,10 +2381,15 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
         throw std::runtime_error("flsound: unsupported format major version");
     if (must_understand != 0)
         throw std::runtime_error("flsound: unknown must-understand feature flags");
-    if (header_len < 24 || header_len > bytes.size())
+    // 64 MiB header cap, matching StreamDecoder: metadata (tags,
+    // picture <= 2 MiB, seek table) never legitimately approaches it,
+    // and the cap bounds allocation before any length is trusted.
+    if (header_len < 24 || header_len > (64u << 20) || header_len > bytes.size())
         throw std::runtime_error("flsound: invalid header length");
 
     bool have_stream_info = false;
+    bool have_tags = false;
+    bool have_seek_table = false;
     size_t pos = 24;
     while (pos < header_len) {
         if (pos + 8 > header_len) throw std::runtime_error("flsound: truncated metadata block");
@@ -2339,8 +2398,14 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
         pos += 8;
         if (pos + length > header_len) throw std::runtime_error("flsound: metadata block overruns header");
         const uint8_t* payload = bytes.data() + pos;
+        // StreamInfo is required and first (docs/FORMAT.md); the
+        // known singleton blocks must not repeat. Padding may repeat.
+        if (!have_stream_info && type != kBlockStreamInfo)
+            throw std::runtime_error("flsound: stream info block must be first");
         switch (type) {
             case kBlockStreamInfo: {
+                if (have_stream_info)
+                    throw std::runtime_error("flsound: duplicate stream info block");
                 if (length != 4 + 1 + 1 + 4 + 8 + 4 + 32)
                     throw std::runtime_error("flsound: invalid stream info block");
                 parsed.info.sample_rate = get_u32(payload);
@@ -2357,6 +2422,8 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                 break;
             }
             case kBlockTags: {
+                if (have_tags) throw std::runtime_error("flsound: duplicate tags block");
+                have_tags = true;
                 if (length < 4) throw std::runtime_error("flsound: invalid tags block");
                 const uint32_t count = get_u32(payload);
                 size_t p = 4;
@@ -2368,17 +2435,20 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                     const std::string tag(reinterpret_cast<const char*>(payload + p), tag_len);
                     p += tag_len;
                     const size_t eq = tag.find('=');
-                    if (eq == std::string::npos)
-                        parsed.info.tags.emplace_back(tag, "");
-                    else
-                        parsed.info.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
+                    if (eq == std::string::npos || eq == 0)
+                        throw std::runtime_error("flsound: tag is not NAME=value");
+                    parsed.info.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
                 }
+                if (p != length) throw std::runtime_error("flsound: trailing bytes in tags block");
                 break;
             }
             case kBlockSeekTable: {
+                if (have_seek_table)
+                    throw std::runtime_error("flsound: duplicate seek table block");
+                have_seek_table = true;
                 if (length < 4) throw std::runtime_error("flsound: invalid seek table");
                 const uint32_t count = get_u32(payload);
-                if (length != 4 + count * (8 + 8 + 4))
+                if (length != 4 + static_cast<uint64_t>(count) * (8 + 8 + 4))
                     throw std::runtime_error("flsound: invalid seek table length");
                 size_t p = 4;
                 for (uint32_t i = 0; i < count; ++i) {
@@ -2387,6 +2457,21 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                     entry.byte_offset = get_u64(payload + p + 8);
                     entry.frame_len = get_u32(payload + p + 16);
                     p += 20;
+                    // Entries describe frame records in order; a lying
+                    // table must not steer decode_range to wrong audio.
+                    if (entry.frame_len == 0 || entry.frame_len > kMaxFrameSamples)
+                        throw std::runtime_error("flsound: invalid seek table frame length");
+                    if (!parsed.seek_table.empty()) {
+                        const auto& prev = parsed.seek_table.back();
+                        if (entry.sample_offset <= prev.sample_offset ||
+                            entry.byte_offset <= prev.byte_offset)
+                            throw std::runtime_error("flsound: seek table not increasing");
+                    }
+                    if (parsed.info.total_samples > 0 &&
+                        (entry.sample_offset > parsed.info.total_samples ||
+                         entry.frame_len >
+                             parsed.info.total_samples - entry.sample_offset))
+                        throw std::runtime_error("flsound: seek table overruns total samples");
                     parsed.seek_table.push_back(entry);
                 }
                 break;
@@ -2397,7 +2482,10 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                 if (length < 4)
                     throw std::runtime_error("flsound: invalid picture block");
                 const uint32_t mime_len = get_u32(payload);
-                if (mime_len > 64 || 4ull + mime_len > length)
+                // Stored mime must be present and exactly match the
+                // sniffed type (validate_picture allows empty only for
+                // the encoder API, where empty means "derive").
+                if (mime_len == 0 || mime_len > 64 || 4ull + mime_len > length)
                     throw std::runtime_error("flsound: invalid picture block");
                 const std::string mime(
                     reinterpret_cast<const char*>(payload + 4), mime_len);
@@ -2694,6 +2782,11 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
         pos += payload_len;
         sample_pos += frame_len;
     }
+    // No trailing bytes after the final frame record: the file layout
+    // is header + frame records, nothing else (StreamDecoder already
+    // rejects a partial trailing frame at finish()).
+    if (pos != file_bytes.size())
+        throw std::runtime_error("flsound: trailing bytes after final frame");
 
     std::vector<AudioBuffer> decoded(records.size());
     std::atomic<size_t> next_frame{0};
@@ -2775,12 +2868,14 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
     // at or before start_sample, else scan frame records from the start.
     size_t pos = parsed.frames_offset;
     uint64_t sample_pos = 0;
+    uint32_t seek_frame_len = 0; // Frame length the seek table promises.
     for (const auto& entry : parsed.seek_table) {
         if (entry.sample_offset > start_sample) break;
         if (entry.byte_offset > file_bytes.size() - parsed.frames_offset)
             throw std::runtime_error("flsound: seek table byte offset out of bounds");
         pos = parsed.frames_offset + static_cast<size_t>(entry.byte_offset);
         sample_pos = entry.sample_offset;
+        seek_frame_len = entry.frame_len;
     }
     while (sample_pos < end_sample) {
         if (pos + 12 > file_bytes.size())
@@ -2791,6 +2886,9 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
         pos += 12;
         if (frame_len == 0 || frame_len > kMaxFrameSamples)
             throw std::runtime_error("flsound: invalid frame length");
+        if (seek_frame_len != 0 && frame_len != seek_frame_len)
+            throw std::runtime_error("flsound: seek table frame length mismatch");
+        seek_frame_len = 0;
         if (sample_pos + frame_len > parsed.info.total_samples)
             throw std::runtime_error("flsound: frame overruns total samples");
         if (pos + payload_len > file_bytes.size())

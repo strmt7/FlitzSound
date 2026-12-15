@@ -478,6 +478,61 @@ void test_residual_dump() {
     CHECK_THROWS(flitzsound::encode(audio, options));
 }
 
+
+void test_format_strictness() {
+    // Silent and heavily padded 32-bit stereo: decorrelated streams
+    // are 33/34 bits wide, so the wasted-bits count would exceed the
+    // u5 field without the encoder cap at 31.
+    for (int pattern = 0; pattern < 2; ++pattern) {
+        AudioBuffer audio = make_audio(48000, 2, 32, 48000);
+        if (pattern == 1)
+            for (size_t i = 0; i < audio.frames(); ++i) {
+                audio.planar[0][i] = static_cast<int32_t>((i % 3) - 1) << 30;
+                audio.planar[1][i] = static_cast<int32_t>((i % 5) - 2) << 29;
+            }
+        flitzsound::EncodeOptions options;
+        options.effort = 6;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    }
+
+    AudioBuffer audio = sine_stereo(22050);
+    flitzsound::EncodeOptions options;
+    options.tags = {{"TITLE", "Strict"}};
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+
+    // Trailing bytes after the final frame record are refused.
+    std::vector<uint8_t> trailing = encoded;
+    trailing.push_back(0);
+    CHECK_THROWS(flitzsound::decode(trailing));
+
+    // A tag without '=' is not NAME=value and is refused.
+    std::vector<uint8_t> bad_tag = encoded;
+    const std::string needle = "TITLE=Strict";
+    const auto at = std::search(bad_tag.begin(), bad_tag.end(), needle.begin(),
+                                needle.end());
+    CHECK(at != bad_tag.end());
+    at[5] = 'X';
+    CHECK_THROWS(flitzsound::probe(bad_tag));
+
+    // Duplicate StreamInfo block is refused.
+    const uint32_t header_len = static_cast<uint32_t>(encoded[20]) |
+                                (static_cast<uint32_t>(encoded[21]) << 8) |
+                                (static_cast<uint32_t>(encoded[22]) << 16) |
+                                (static_cast<uint32_t>(encoded[23]) << 24);
+    const uint32_t block_len = static_cast<uint32_t>(encoded[28]) |
+                               (static_cast<uint32_t>(encoded[29]) << 8) |
+                               (static_cast<uint32_t>(encoded[30]) << 16) |
+                               (static_cast<uint32_t>(encoded[31]) << 24);
+    std::vector<uint8_t> duplicate = encoded;
+    duplicate.insert(duplicate.begin() + 24 + 8 + block_len,
+                     encoded.begin() + 24, encoded.begin() + 24 + 8 + block_len);
+    const uint32_t new_header_len = header_len + 8 + block_len;
+    for (int i = 0; i < 4; ++i)
+        duplicate[20 + i] = static_cast<uint8_t>(new_header_len >> (8 * i));
+    CHECK_THROWS(flitzsound::probe(duplicate));
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -502,6 +557,7 @@ int main() {
     test_stream_encoder();
     test_picture();
     test_residual_dump();
+    test_format_strictness();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

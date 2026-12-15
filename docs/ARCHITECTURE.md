@@ -104,5 +104,6 @@ repeatable) with a normatively defined core set: TITLE, ARTIST,
 ALBUMARTIST, ALBUM, TRACKNUMBER, TRACKTOTAL, DISCNUMBER, DISCTOTAL,
 DATE, GENRE, COMPOSER, PERFORMER, ISRC, BARCODE, LABEL, CATALOGNUMBER,
 COPYRIGHT, LICENSE, ENCODER, REPLAYGAIN_*/R128_*, LYRICS. Album art is a
-picture block with hard size/dimension limits, JPEG/PNG/WebP only, never
-URL-only, never fetched from the network.
+picture block with a hard 2 MiB size limit and magic-sniffed
+JPEG/PNG/WebP only (image dimensions are not currently checked),
+never URL-only, never fetched from the network.
