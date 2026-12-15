@@ -271,12 +271,22 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
 struct BitplaneModel {
     // [plane bucket][self_sig][prev_sig][next_sig]
     AdaptiveProb ctx[24][2][2][2];
+    // Second model: [plane bucket][prev higher-bit magnitude bucket].
+    AdaptiveProb ctx2[24][8];
     // SSE secondary model: [plane bucket][primary probability bucket].
     AdaptiveProb sse[24][16];
-    int mixed_p1(int bucket, AdaptiveProb& prob, AdaptiveProb*& sse_out) {
+    int mixed_p1(int bucket, AdaptiveProb& prob, AdaptiveProb*& sse_out,
+                 AdaptiveProb* second = nullptr) {
         const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
         sse_out = &sse[bucket][pb];
+        if (second) return (2 * prob.p1 + second->p1 + sse_out->p1) / 4;
         return (prob.p1 + sse_out->p1) / 2;
+    }
+    static int prev_mag_bucket(uint64_t prev_z, int plane) {
+        const uint64_t higher = prev_z >> (plane + 1);
+        int bits = 0;
+        while ((higher >> bits) != 0 && bits < 7) ++bits;
+        return bits;
     }
     static int context_index(int plane, int self_sig, int prev_sig, int next_sig,
                              int& bucket) {
@@ -312,8 +322,11 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
             AdaptiveProb& prob =
                 model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
             AdaptiveProb* sse_prob;
-            enc.encode_bit(bit, model.mixed_p1(bucket, prob, sse_prob));
+            AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
+                i > 0 ? z[i - 1] : 0, plane)];
+            enc.encode_bit(bit, model.mixed_p1(bucket, prob, sse_prob, &second));
             prob.update(bit);
+            second.update(bit);
             sse_prob->update(bit);
             if (bit) significant[i] = 1;
         }
@@ -338,8 +351,12 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
             AdaptiveProb& prob =
                 model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
             AdaptiveProb* sse_prob;
-            const int bit = dec.decode_bit(model.mixed_p1(bucket, prob, sse_prob));
+            AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
+                i > 0 ? z[i - 1] : 0, plane)];
+            const int bit =
+                dec.decode_bit(model.mixed_p1(bucket, prob, sse_prob, &second));
             prob.update(bit);
+            second.update(bit);
             sse_prob->update(bit);
             if (bit) {
                 z[i] |= (1ull << plane);
