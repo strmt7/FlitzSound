@@ -22,15 +22,27 @@
                     <TextBlock Text="Completely lossless. Beautifully simple."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
-                    <Button x:Name="OpenButton" Content="Open .flsound file"
+                    <Button x:Name="OpenButton" Content="Open audio files"
                             HorizontalAlignment="Center" MinWidth="160"
                             Click="OnOpenClicked" />
                     <TextBlock x:Name="StatusText" Text=""
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" TextWrapping="Wrap" />
-                    <Button x:Name="PlayPauseButton" Content="Play"
-                            HorizontalAlignment="Center" MinWidth="160"
-                            Click="OnPlayPauseClicked" />
+                    <TextBlock x:Name="QueueText" Text=""
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <Button x:Name="PreviousButton" Content="Previous"
+                                MinWidth="96" IsEnabled="False"
+                                Click="OnPreviousClicked" />
+                        <Button x:Name="PlayPauseButton" Content="Play"
+                                MinWidth="120"
+                                Click="OnPlayPauseClicked" />
+                        <Button x:Name="NextButton" Content="Next"
+                                MinWidth="96" IsEnabled="False"
+                                Click="OnNextClicked" />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </NavigationView>

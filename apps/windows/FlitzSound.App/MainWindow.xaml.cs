@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using WinRT.Interop;
@@ -13,12 +17,29 @@ namespace FlitzSound.App;
 public sealed partial class MainWindow : Window
 {
     private readonly MediaPlayer _player = new();
+    private readonly SystemMediaTransportControls _smtc;
+    private readonly List<StorageFile> _queue = new();
+    private int _queueIndex = -1;
     private bool _playing;
 
     public MainWindow()
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
+
+        // Manual SMTC integration (media keys / system flyout): the
+        // automatic CommandManager cannot know our queue or the tags
+        // inside .flsound files, so we drive buttons and metadata
+        // ourselves. Documented pattern: disable CommandManager,
+        // enable the buttons we support, handle ButtonPressed.
+        _player.CommandManager.IsEnabled = false;
+        _smtc = _player.SystemMediaTransportControls;
+        _smtc.IsEnabled = true;
+        _smtc.IsPlayEnabled = true;
+        _smtc.IsPauseEnabled = true;
+        _smtc.ButtonPressed += OnSmtcButtonPressed;
+        _player.MediaEnded += OnMediaEnded;
+        UpdateTransport();
     }
 
     private async void OnOpenClicked(object sender, RoutedEventArgs e)
@@ -28,66 +49,177 @@ public sealed partial class MainWindow : Window
         foreach (string ext in new[]
                  { ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" })
             picker.FileTypeFilter.Add(ext);
-        var file = await picker.PickSingleFileAsync();
-        if (file == null) return;
+        IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
+        if (files.Count == 0) return;
+        _queue.Clear();
+        _queue.AddRange(files);
+        await PlayQueueItemAsync(0);
+    }
+
+    private async Task PlayQueueItemAsync(int index)
+    {
+        if (index < 0 || index >= _queue.Count) return;
+        _queueIndex = index;
+        StorageFile file = _queue[index];
+        string title = Path.GetFileNameWithoutExtension(file.Name);
+        string artist = "";
         try
         {
             if (!file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
             {
                 // Common formats: OS Media Foundation decoders.
                 _player.Source = MediaSource.CreateFromUri(new Uri(file.Path));
-                _player.Play();
-                _playing = true;
-                PlayPauseButton.Content = "Pause";
                 StatusText.Text = file.Name;
-                return;
             }
-            byte[] bytes = await File.ReadAllBytesAsync(file.Path);
-            int status = FlitzSoundNative.Probe(bytes, (nuint)bytes.Length, out var info);
-            if (status != 0)
+            else
             {
-                StatusText.Text =
-                    $"{file.Name}: not a valid FlitzSound file ({FlitzSoundNative.LastError()})";
-                return;
-            }
-            StatusText.Text =
-                $"{file.Name}: {info.SampleRate} Hz, {info.Channels} ch, " +
-                $"{info.BitsPerSample}-bit, {info.TotalSamples} samples";
-            // Decode whole file via the native core and hand the OS
-            // player an in-memory WAV stream. Streaming decode_range
-            // chunks replace this once the queue lands (M3).
-            status = FlitzSoundNative.DecodeRange(
-                bytes, (nuint)bytes.Length, 0, info.TotalSamples, out var audio);
-            if (status != 0)
-            {
-                StatusText.Text += $" — decode failed ({FlitzSoundNative.LastError()})";
-                return;
-            }
-            try
-            {
-                byte[] wav = BuildWav(audio);
-                var stream = new InMemoryRandomAccessStream();
-                using (var writer = new DataWriter(stream))
+                byte[] bytes = await File.ReadAllBytesAsync(file.Path);
+                int status = FlitzSoundNative.Probe(bytes, (nuint)bytes.Length, out var info);
+                if (status != 0)
                 {
-                    writer.WriteBytes(wav);
-                    await writer.StoreAsync();
-                    writer.DetachStream();
+                    StatusText.Text =
+                        $"{file.Name}: not a valid FlitzSound file ({FlitzSoundNative.LastError()})";
+                    _playing = false;
+                    UpdateTransport();
+                    return;
                 }
-                stream.Seek(0);
-                _player.Source = MediaSource.CreateFromStream(stream, "audio/wav");
-                _player.Play();
-                _playing = true;
-                PlayPauseButton.Content = "Pause";
+                foreach (string tag in FlitzSoundNative.ReadAllTags(bytes))
+                {
+                    int eq = tag.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string name = tag[..eq];
+                    string value = tag[(eq + 1)..];
+                    if (name.Equals("TITLE", StringComparison.OrdinalIgnoreCase) &&
+                        value.Length > 0)
+                        title = value;
+                    else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
+                        artist = value;
+                }
+                StatusText.Text =
+                    $"{file.Name}: {info.SampleRate} Hz, {info.Channels} ch, " +
+                    $"{info.BitsPerSample}-bit, {info.TotalSamples} samples";
+                // Decode whole file via the native core and hand the OS
+                // player an in-memory WAV stream. Streaming decode_range
+                // chunks replace this in a later M3 step.
+                status = FlitzSoundNative.DecodeRange(
+                    bytes, (nuint)bytes.Length, 0, info.TotalSamples, out var audio);
+                if (status != 0)
+                {
+                    StatusText.Text += $" — decode failed ({FlitzSoundNative.LastError()})";
+                    _playing = false;
+                    UpdateTransport();
+                    return;
+                }
+                try
+                {
+                    byte[] wav = BuildWav(audio);
+                    var stream = new InMemoryRandomAccessStream();
+                    using (var writer = new DataWriter(stream))
+                    {
+                        writer.WriteBytes(wav);
+                        await writer.StoreAsync();
+                        writer.DetachStream();
+                    }
+                    stream.Seek(0);
+                    _player.Source = MediaSource.CreateFromStream(stream, "audio/wav");
+                }
+                finally
+                {
+                    FlitzSoundNative.FreeAudio(ref audio);
+                }
             }
-            finally
-            {
-                FlitzSoundNative.FreeAudio(ref audio);
-            }
+            _player.Play();
+            _playing = true;
         }
         catch (Exception ex)
         {
             StatusText.Text = $"{file.Name}: {ex.Message}";
+            _playing = false;
         }
+        UpdateSmtcMetadata(title, artist);
+        UpdateTransport();
+    }
+
+    private void UpdateSmtcMetadata(string title, string artist)
+    {
+        SystemMediaTransportControlsDisplayUpdater updater = _smtc.DisplayUpdater;
+        updater.Type = MediaPlaybackType.Music;
+        updater.MusicProperties.Title = title;
+        updater.MusicProperties.Artist = artist;
+        updater.Update();
+    }
+
+    // Reflects queue position and play state in both the in-window
+    // buttons and the system transport controls.
+    private void UpdateTransport()
+    {
+        PlayPauseButton.Content = _playing ? "Pause" : "Play";
+        PreviousButton.IsEnabled = _queueIndex > 0;
+        NextButton.IsEnabled = _queueIndex >= 0 && _queueIndex < _queue.Count - 1;
+        QueueText.Text = _queue.Count > 1
+            ? $"Track {_queueIndex + 1} of {_queue.Count}"
+            : "";
+        _smtc.IsPreviousEnabled = PreviousButton.IsEnabled;
+        _smtc.IsNextEnabled = NextButton.IsEnabled;
+        _smtc.PlaybackStatus = _queueIndex < 0
+            ? MediaPlaybackStatus.Stopped
+            : _playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+    }
+
+    private void SetPlaying(bool playing)
+    {
+        if (_queueIndex < 0) return;
+        if (playing) _player.Play(); else _player.Pause();
+        _playing = playing;
+        UpdateTransport();
+    }
+
+    private void OnPlayPauseClicked(object sender, RoutedEventArgs e) =>
+        SetPlaying(!_playing);
+
+    private async void OnPreviousClicked(object sender, RoutedEventArgs e) =>
+        await PlayQueueItemAsync(_queueIndex - 1);
+
+    private async void OnNextClicked(object sender, RoutedEventArgs e) =>
+        await PlayQueueItemAsync(_queueIndex + 1);
+
+    private void OnSmtcButtonPressed(
+        SystemMediaTransportControls sender,
+        SystemMediaTransportControlsButtonPressedEventArgs args)
+    {
+        // Raised off the UI thread; marshal before touching UI/player state.
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            switch (args.Button)
+            {
+                case SystemMediaTransportControlsButton.Play:
+                    SetPlaying(true);
+                    break;
+                case SystemMediaTransportControlsButton.Pause:
+                    SetPlaying(false);
+                    break;
+                case SystemMediaTransportControlsButton.Next:
+                    await PlayQueueItemAsync(_queueIndex + 1);
+                    break;
+                case SystemMediaTransportControlsButton.Previous:
+                    await PlayQueueItemAsync(_queueIndex - 1);
+                    break;
+            }
+        });
+    }
+
+    private void OnMediaEnded(MediaPlayer sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (_queueIndex < _queue.Count - 1)
+                await PlayQueueItemAsync(_queueIndex + 1);
+            else
+            {
+                _playing = false;
+                UpdateTransport();
+            }
+        });
     }
 
     private static byte[] BuildWav(FlitzSoundNative.Audio audio)
@@ -124,12 +256,5 @@ public sealed partial class MainWindow : Window
         }
         w.Flush();
         return ms.ToArray();
-    }
-
-    private void OnPlayPauseClicked(object sender, RoutedEventArgs e)
-    {
-        if (_playing) _player.Pause(); else _player.Play();
-        _playing = !_playing;
-        PlayPauseButton.Content = _playing ? "Pause" : "Play";
     }
 }
