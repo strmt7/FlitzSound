@@ -347,3 +347,35 @@ a regression on that track despite Soft & Furious being in the
 train split via other tracks; exact admission bounds each leaf
 against the other entropy methods, not against the previous
 coder version). Conformance vectors regenerated.
+
+## Richer correction-table keys (2026-12-15, negative vs gate)
+
+Same protocol as the integrated table (45 train tracks / 50.8M
+rows, 33 held-out tracks / 283 leaves / 3,085,094 residuals,
+current 9.7226 bits/residual, exact integer correction, per-leaf
+exact admission; base key reproduces -0.360%). Adding features
+to the (prob bucket x32, plane bucket x24, self_sig) key, flat
+shrinkage alpha=100 toward cell mean (alpha=500 and hierarchical
+shrinkage toward the base-corrected frequency at alpha
+100/500/2000 all within 0.01 pp of the alpha=100 number):
+
+| key addition | cells | populated | held-out gain | vs base |
+|---|---|---|---|---|
+| (base) | 1,536 | 1,091 | -0.360% | — |
+| +prev_sig | 3,072 | 1,971 | -0.376% | +0.016 pp |
+| +next_sig | 3,072 | 1,870 | -0.395% | +0.035 pp |
+| +prev+next | 6,144 | 3,377 | -0.408% | +0.048 pp |
+| +prev-magnitude x4 | 6,144 | 3,387 | -0.432% | +0.072 pp |
+| +prev-magnitude x8 | 12,288 | 5,335 | -0.435% | +0.075 pp |
+| +stream | 3,072 | 1,783 | -0.353% | -0.007 pp |
+| +decorrelation mode | 7,680 | 3,669 | -0.339% | -0.021 pp |
+| +prev+next+prev-mag x4 | 24,576 | 7,353 | -0.448% | +0.088 pp |
+| +prev+next+prev-mag x8 | 49,152 | 10,530 | -0.450% | +0.090 pp |
+| +next+prev-mag x4 | 12,288 | 5,865 | -0.450% | +0.090 pp |
+
+Best richer key improves held-out gain by 0.092 pp (hierarchical
+alpha=100 on prev+next+prev-mag x8: -0.452%), below the
+pre-committed 0.1 pp integration gate, at 32x the table size.
+Stream/decorrelation keys hurt. Not integrated; the 1,536-cell
+table stands. The neighbour/magnitude signal is real but small —
+revisit only with a much larger training corpus.
