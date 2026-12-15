@@ -275,6 +275,15 @@ struct BitplaneModel {
     AdaptiveProb ctx2[24][8];
     // SSE secondary model: [plane bucket][primary probability bucket].
     AdaptiveProb sse[24][16];
+    // Cold-start prior (decoder-known constant): SSE contexts start
+    // at their primary-probability bucket centre instead of 0.5.
+    // Measured effort 5: pop -343 B, Komiku -111 B, Haydn +173 B.
+    // Significance-context priors were tested and rejected (mixed).
+    BitplaneModel() {
+        for (int b = 0; b < 24; ++b)
+            for (int pb = 0; pb < 16; ++pb)
+                sse[b][pb].p1 = static_cast<uint32_t>(pb * 2048 + 1024);
+    }
     int mixed_p1(int bucket, AdaptiveProb& prob, AdaptiveProb*& sse_out,
                  AdaptiveProb* second = nullptr) {
         const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));

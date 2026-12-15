@@ -21,8 +21,8 @@
    "bits": 16,
    "samples": 11025,
    "pcm_sha256": "c8486515e065c067df22e55e9722d5761357471d4dbe3d739afa995b419e7d9b",
-   "file_sha256": "cc381ba6bd4fbaa60daaf9ea7d47c43d387b4df4342667970928f39a064e435d",
-   "bytes": 3419
+   "file_sha256": "3bb3f785bcd15e0fccb6e1100a94d9e401f40f3b29091a358cd5b9294c56664f",
+   "bytes": 3413
   },
   {
    "file": "noise-mono-24.fls",
@@ -43,8 +43,8 @@
    "bits": 16,
    "samples": 8192,
    "pcm_sha256": "85da47ae4c69905dd8602b45f688ceff119f93b2dc2196a622049bfec285704b",
-   "file_sha256": "0ff68298b47cf9d32bb0d0d513d76f6efc6489aafaa480659fa3c21f5541233e",
-   "bytes": 1243
+   "file_sha256": "93c84460a3ae51442e897428025f1d37d88355924bccdcf6f0ee8f8dcf6ff3f5",
+   "bytes": 1242
   },
   {
    "file": "padded-16-in-24.fls",
@@ -54,8 +54,8 @@
    "bits": 24,
    "samples": 8192,
    "pcm_sha256": "21bd08372180bbfcebae1fecc802e524c4210bc1b81a259a57557dba557cf032",
-   "file_sha256": "bf555faf02eb7de817cce943229b7f41d179bdd26514d589c080f8af1dd0d25b",
-   "bytes": 2499
+   "file_sha256": "dfd327cfd3e4131c3d86864c936ff9d60b4c1bccc20b5c37683e65539401efa3",
+   "bytes": 2496
   },
   {
    "file": "fullscale-32.fls",
@@ -94,29 +94,29 @@
    "file": "invalid-frame-crc.fls",
    "valid": false,
    "why": "frame payload byte flipped: CRC mismatch",
-   "file_sha256": "8acec3d5be846dd88ac68cd631edfb25694ea4ab57c098ea9f90033fb37b3cc8",
-   "bytes": 3419
+   "file_sha256": "732239c83949399c65e05e2b014c1379745217bef555a3ced90b485107f9065b",
+   "bytes": 3413
   },
   {
    "file": "invalid-truncated.fls",
    "valid": false,
    "why": "truncated mid-frame",
-   "file_sha256": "d09fb81495d359c45b4b8ea2680edcf7ca85280445c911ab9e85ebc9d6e536c8",
-   "bytes": 1709
+   "file_sha256": "b320eaf4ef80644c1e833a12065a9dbfd0c1fe7c06955cc970a41059e37a9375",
+   "bytes": 1706
   },
   {
    "file": "invalid-magic.fls",
    "valid": false,
    "why": "bad magic",
-   "file_sha256": "814e73a7f1d9d6a2b69da6eec423f289737ce2e333bcaa14a0ce7f65c5ac48fe",
-   "bytes": 3419
+   "file_sha256": "51e04588f697193be1346dfb79de5fb9db6330468cf52da901e5f571d037bdb4",
+   "bytes": 3413
   },
   {
    "file": "invalid-major.fls",
    "valid": false,
    "why": "unsupported format major 9",
-   "file_sha256": "1b356bb404c1eddaf3770600509c881ae33ca1fac8377df682899cf8c8cf92d4",
-   "bytes": 3419
+   "file_sha256": "2d8dee8087d52cc4528e9ee2cc1f50385412791896cc1a3ec8be871c31975b61",
+   "bytes": 3413
   }
  ]
 }

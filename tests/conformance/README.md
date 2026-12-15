@@ -18,3 +18,7 @@ after format 0.1 gained the NLMS sign-sign stage flag: earlier
 before that flag are not guaranteed compatible with current
 decoders. Same 8 valid PCM cases (canonical PCM SHA-256 values
 unchanged) and same 4 invalid derivations from the sine case.
+
+Regenerated again 2026-12-15 after bitplane SSE contexts gained a
+bucket-centre cold-start prior (decoder-known constant in
+docs/FORMAT.md); same PCM cases and invalid derivations.

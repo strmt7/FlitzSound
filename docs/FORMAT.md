@@ -166,7 +166,8 @@ the first `len/2` and remaining samples. If 0, a leaf:
   residuals are coded plane by plane MSB first; contexts key on
   plane bucket, own higher-bit significance and neighbour
   significance, with integer adaptive probabilities specified by
-  `BitplaneModel` in `core/src/codec.cpp`. Maximum plane > 62 is
+  `BitplaneModel` in `core/src/codec.cpp` (SSE contexts initialise
+  to their probability-bucket centre, not 0.5). Maximum plane > 62 is
   invalid.
 
 The encoder trials all four and keeps the smallest complete encoding.
