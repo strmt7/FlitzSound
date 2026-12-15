@@ -9,6 +9,7 @@
 
 int main() {
     using namespace flitzsound::gpu;
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const bool have_device = available();
     if (have_device) std::printf("device: %s\n", device_name().c_str());
     std::mt19937 rng(42);

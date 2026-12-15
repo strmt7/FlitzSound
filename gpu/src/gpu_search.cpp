@@ -160,7 +160,10 @@ bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
     dslci.bindingCount = binding_count;
     dslci.pBindings = bindings.data();
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-    vkCreateDescriptorSetLayout(ctx.device, &dslci, nullptr, &layout);
+    if (vkCreateDescriptorSetLayout(ctx.device, &dslci, nullptr, &layout) != VK_SUCCESS) {
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     VkPushConstantRange push{};
     push.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     push.size = push_size;
@@ -171,7 +174,12 @@ bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
     plci.pushConstantRangeCount = 1;
     plci.pPushConstantRanges = &push;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    vkCreatePipelineLayout(ctx.device, &plci, nullptr, &pipeline_layout);
+    if (vkCreatePipelineLayout(ctx.device, &plci, nullptr, &pipeline_layout) !=
+        VK_SUCCESS) {
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     VkComputePipelineCreateInfo cpci{};
     cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -180,7 +188,14 @@ bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
     cpci.stage.pName = "main";
     cpci.layout = pipeline_layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    vkCreateComputePipelines(ctx.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline);
+    if (vkCreateComputePipelines(ctx.device, VK_NULL_HANDLE, 1, &cpci, nullptr,
+                                 &pipeline) != VK_SUCCESS ||
+        pipeline == VK_NULL_HANDLE) {
+        vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
 
     VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, binding_count};
     VkDescriptorPoolCreateInfo dpci{};
@@ -189,14 +204,27 @@ bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes = &pool_size;
     VkDescriptorPool pool = VK_NULL_HANDLE;
-    vkCreateDescriptorPool(ctx.device, &dpci, nullptr, &pool);
+    if (vkCreateDescriptorPool(ctx.device, &dpci, nullptr, &pool) != VK_SUCCESS) {
+        vkDestroyPipeline(ctx.device, pipeline, nullptr);
+        vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     VkDescriptorSetAllocateInfo dsai{};
     dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool = pool;
     dsai.descriptorSetCount = 1;
     dsai.pSetLayouts = &layout;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    vkAllocateDescriptorSets(ctx.device, &dsai, &set);
+    if (vkAllocateDescriptorSets(ctx.device, &dsai, &set) != VK_SUCCESS) {
+        vkDestroyDescriptorPool(ctx.device, pool, nullptr);
+        vkDestroyPipeline(ctx.device, pipeline, nullptr);
+        vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     std::vector<VkDescriptorBufferInfo> infos(binding_count);
     std::vector<VkWriteDescriptorSet> writes(binding_count);
     for (uint32_t i = 0; i < binding_count; ++i) {
@@ -214,14 +242,30 @@ bool run_compute(Context& ctx, const uint32_t* spv, size_t spv_bytes,
     cpoolci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     cpoolci.queueFamilyIndex = ctx.queue_family;
     VkCommandPool command_pool = VK_NULL_HANDLE;
-    vkCreateCommandPool(ctx.device, &cpoolci, nullptr, &command_pool);
+    if (vkCreateCommandPool(ctx.device, &cpoolci, nullptr, &command_pool) !=
+        VK_SUCCESS) {
+        vkDestroyDescriptorPool(ctx.device, pool, nullptr);
+        vkDestroyPipeline(ctx.device, pipeline, nullptr);
+        vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     VkCommandBufferAllocateInfo cbai{};
     cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     cbai.commandPool = command_pool;
     cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cbai.commandBufferCount = 1;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
-    vkAllocateCommandBuffers(ctx.device, &cbai, &cmd);
+    if (vkAllocateCommandBuffers(ctx.device, &cbai, &cmd) != VK_SUCCESS) {
+        vkDestroyCommandPool(ctx.device, command_pool, nullptr);
+        vkDestroyDescriptorPool(ctx.device, pool, nullptr);
+        vkDestroyPipeline(ctx.device, pipeline, nullptr);
+        vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(ctx.device, layout, nullptr);
+        vkDestroyShaderModule(ctx.device, shader, nullptr);
+        return false;
+    }
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
