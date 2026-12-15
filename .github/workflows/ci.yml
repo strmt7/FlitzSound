@@ -73,6 +73,16 @@ jobs:
           cmake --build build --config Release --target flitzsound_core_shared
       - name: Build WinUI app (x64)
         run: dotnet build apps/windows/FlitzSound.App/FlitzSound.App.csproj -c Release -p:Platform=x64
+      - name: Build unsigned MSIX package (sideload/Store-ready, not signed)
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          if (-not $msbuild) { throw "MSBuild not found" }
+          & $msbuild apps/windows/FlitzSound.App/FlitzSound.App.csproj /restore /p:Configuration=Release /p:Platform=x64 /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true /p:AppxPackageDir="$PWD\AppPackages\"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $msix = Get-ChildItem -Recurse AppPackages -Filter *.msix | Select-Object -First 1
+          if (-not $msix) { throw "MSIX package was not produced" }
+          Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
 
   app-android:
     runs-on: ubuntu-24.04
