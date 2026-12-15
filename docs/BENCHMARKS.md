@@ -151,6 +151,16 @@ at effort 6 (archival-class), decode ~9x realtime. TAK/Monkey's
 territory on this corpus; OptimFROG/SAC comparison still owed
 with matched settings on frozen corpus.
 
+## Real-music update 2026-12-15 (sign-sign stage + 131072 frames)
+
+Same 9 excerpts, effort 6, `.fls` extension, verified lossless:
+total **23,092,701 bytes, -3.80% vs FLAC-8 (24,005,370) and
+-2.58% vs WavPack-5 (23,703,976)**, down 111,820 bytes (-0.48%)
+from 23,204,521. Per file: Beethoven 3,106,312; Grieg 2,704,447;
+Mendelssohn 2,551,376; Haydn 2,644,795; Borodin 2,466,744;
+Schubert 962,312; Bach 5,485,665; Cohen 2,297,066; Rosevere
+873,984. Encoder 97-436 s per 20 s excerpt on throttled VM.
+
 ## Held-out split (performer-disjoint, frozen hash buckets)
 
 Rounds 3+4 tracks in the heldout split (33 tracks, effort 5):
