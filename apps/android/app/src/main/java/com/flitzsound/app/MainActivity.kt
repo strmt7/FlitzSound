@@ -5,9 +5,12 @@ package com.flitzsound.app
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +53,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -69,6 +76,58 @@ private fun formatTime(ms: Long): String {
     if (ms == C.TIME_UNSET || ms < 0) return "--:--"
     val totalSeconds = ms / 1000
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
+
+private val audioExtensions = setOf(
+    "fls", "flsound", "flac", "mp3", "m4a", "aac", "ogg", "opus",
+    "wav", "wma", "aif", "aiff", "alac", "ape", "wv", "tta", "mpc",
+)
+
+private fun isAudioDocument(name: String, mimeType: String?): Boolean {
+    if (mimeType != null && mimeType.startsWith("audio/")) return true
+    // .fls and friends usually arrive as application/octet-stream.
+    return name.substringAfterLast('.', "").lowercase() in audioExtensions
+}
+
+/**
+ * Recursively scans a SAF document tree for audio files. Bounded
+ * (depth and file count) so a huge or pathological tree cannot hang
+ * the library; results sorted by display name.
+ */
+private fun scanDocumentTree(
+    resolver: ContentResolver,
+    treeUri: Uri,
+): List<Pair<String, Uri>> {
+    val found = mutableListOf<Pair<String, Uri>>()
+    val pending = ArrayDeque<Pair<String, Int>>()
+    pending.add(DocumentsContract.getTreeDocumentId(treeUri) to 0)
+    val columns = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+    )
+    while (pending.isNotEmpty() && found.size < 2000) {
+        val (documentId, depth) = pending.removeFirst()
+        val childrenUri =
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+        resolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(columns[0])
+            val nameCol = cursor.getColumnIndexOrThrow(columns[1])
+            val mimeCol = cursor.getColumnIndexOrThrow(columns[2])
+            while (cursor.moveToNext() && found.size < 2000) {
+                val childId = cursor.getString(idCol) ?: continue
+                val name = cursor.getString(nameCol) ?: continue
+                val mimeType = cursor.getString(mimeCol)
+                if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    if (depth < 16) pending.add(childId to depth + 1)
+                } else if (isAudioDocument(name, mimeType)) {
+                    found += name to
+                        DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                }
+            }
+        }
+    }
+    return found.sortedBy { it.first.lowercase() }
 }
 
 @UnstableApi
@@ -167,6 +226,57 @@ fun NowPlayingScreen() {
         }
     }
 
+    var folderStatus by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun loadFolder(treeUri: Uri) {
+        if (scanning) return
+        scanning = true
+        folderStatus = "Scanning folder…"
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    scanDocumentTree(context.contentResolver, treeUri)
+                }
+                library = found
+                folderStatus = if (found.isEmpty()) {
+                    "No audio files in folder"
+                } else {
+                    "${found.size} tracks from folder"
+                }
+            } catch (e: SecurityException) {
+                folderStatus = "Folder permission lost; open the folder again"
+            } catch (e: Exception) {
+                folderStatus = "Folder scan failed: ${e.message}"
+            } finally {
+                scanning = false
+            }
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (e: SecurityException) {
+                // Non-persistable grant: still usable for this session.
+            }
+            loadFolder(uri)
+        }
+    }
+
+    // Restore the persisted folder grant, if any, on first composition.
+    LaunchedEffect(Unit) {
+        context.contentResolver.persistedUriPermissions
+            .firstOrNull { it.isReadPermission }
+            ?.let { loadFolder(it.uri) }
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -256,6 +366,20 @@ fun NowPlayingScreen() {
             ) {
                 Text(text = "Load library")
             }
+            Button(
+                onClick = { folderPicker.launch(null) },
+                enabled = !scanning,
+            ) {
+                Text(text = "Open folder")
+            }
+        }
+        if (folderStatus.isNotBlank()) {
+            Text(
+                text = folderStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
         LazyColumn(modifier = Modifier.weight(1f).padding(top = 12.dp)) {
             items(library) { (name, uri) ->
