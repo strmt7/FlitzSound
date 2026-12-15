@@ -2,6 +2,7 @@ package com.flitzsound.app
 
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
@@ -12,6 +13,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -74,12 +76,20 @@ class FlitzSoundExtractor : Extractor {
             })
         }
         if (!formatSent) {
+            // Surface .flsound tags as VorbisComment metadata entries;
+            // the player maps TITLE/ARTIST/ALBUM onto MediaMetadata.
+            val entries = FlitzSoundNative.readTags(fileBytes!!).mapNotNull { tag ->
+                val eq = tag.indexOf('=')
+                if (eq <= 0) null
+                else VorbisComment(tag.substring(0, eq), tag.substring(eq + 1))
+            }
             track?.format(
                 Format.Builder()
                     .setSampleMimeType(MimeTypes.AUDIO_RAW)
                     .setChannelCount(channels)
                     .setSampleRate(sampleRate)
                     .setPcmEncoding(C.ENCODING_PCM_32BIT)
+                    .setMetadata(if (entries.isEmpty()) null else Metadata(entries))
                     .build()
             )
             output?.endTracks()
