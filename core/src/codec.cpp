@@ -83,9 +83,10 @@ int64_t floor_div_pow2(int64_t v, int shift) {
 // ---------------------------------------------------------------------------
 
 // Method 0: Rice coding with a single parameter per segment.
-size_t rice_bits_estimate(const std::vector<int64_t>& residuals, int k) {
+size_t rice_bits_estimate(const int64_t* data, size_t count, int k) {
     size_t bits = 0;
-    for (int64_t r : residuals) {
+    for (size_t i = 0; i < count; ++i) {
+        const int64_t r = data[i];
         const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
                                        : static_cast<uint64_t>(-r) * 2 - 1;
         bits += static_cast<size_t>(mapped >> k) + 1 + static_cast<size_t>(k);
@@ -93,16 +94,20 @@ size_t rice_bits_estimate(const std::vector<int64_t>& residuals, int k) {
     return bits;
 }
 
-int best_rice_k(const std::vector<int64_t>& residuals) {
-    if (residuals.empty()) return 0;
+int best_rice_k(const int64_t* data, size_t count) {
+    if (count == 0) return 0;
     double mean = 0;
-    for (int64_t r : residuals) mean += static_cast<double>(r >= 0 ? r : -r);
-    mean /= static_cast<double>(residuals.size());
+    for (size_t i = 0; i < count; ++i) {
+        const int64_t r = data[i];
+        mean += static_cast<double>(r >= 0 ? r : -r);
+    }
+    mean /= static_cast<double>(count);
     int k = mean > 0.5 ? static_cast<int>(std::floor(std::log2(mean))) : 0;
     k = std::max(0, std::min(30, k));
     // Check neighbours in one pass; the mean-based estimate can be off by one.
     size_t bits[3] = {0, 0, 0};
-    for (int64_t r : residuals) {
+    for (size_t j = 0; j < count; ++j) {
+        const int64_t r = data[j];
         const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
                                        : static_cast<uint64_t>(-r) * 2 - 1;
         for (int i = 0; i < 3; ++i) {
@@ -121,6 +126,13 @@ int best_rice_k(const std::vector<int64_t>& residuals) {
         }
     }
     return best;
+}
+
+size_t rice_bits_estimate(const std::vector<int64_t>& residuals, int k) {
+    return rice_bits_estimate(residuals.data(), residuals.size(), k);
+}
+int best_rice_k(const std::vector<int64_t>& residuals) {
+    return best_rice_k(residuals.data(), residuals.size());
 }
 
 void write_rice(BitWriter& w, const std::vector<int64_t>& residuals, int k) {
@@ -377,11 +389,9 @@ void write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool a
                 const size_t begin = part * part_len;
                 const size_t end = part + 1 == partitions ? residuals.size()
                                                           : begin + part_len;
-                std::vector<int64_t> slice(residuals.begin() + begin,
-                                           residuals.begin() + end);
-                const int pk = best_rice_k(slice);
+                const int pk = best_rice_k(residuals.data() + begin, end - begin);
                 ks.push_back(pk);
-                bits += rice_bits_estimate(slice, pk);
+                bits += rice_bits_estimate(residuals.data() + begin, end - begin, pk);
             }
             if (bits < partitioned_bits) {
                 partitioned_bits = bits;
