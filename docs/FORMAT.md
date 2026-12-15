@@ -125,9 +125,13 @@ the first `len/2` and remaining samples. If 0, a leaf:
 - For kinds 2-5: `u1` NLMS flag; if set, `u3` order code
   (8/16/32/64/128/256), `u3` step-size code, then `u1` second-stage flag; if
   set, another `u3` order code and `u3` step-size code for a second
-  cascaded stage over the first stage's errors. The backward-adaptive
-  NLMS cascade over primary residuals is specified in
-  `core/src/codec.cpp` (`NlmsCascade`) and is integer-only.
+  cascaded stage over the first stage's errors, then `u1` sign-sign
+  third-stage flag; if set, `u3` order code and `u3` step code
+  (2/4/8/16/32/64/128/256) for a sign-sign adaptive stage
+  (`w += step * sign(error) * sign(past)`, Q14 weights) over the
+  previous stage's errors. The backward-adaptive cascade over
+  primary residuals is specified in `core/src/codec.cpp`
+  (`NlmsCascade`, `signsig_stage`) and is integer-only.
 - Warm-up samples: leading segment samples whose predictor history would
   reach before the frame start are stored verbatim (signed, stream bit
   width). Count is `max(0, min(len, need - segment_offset))` where `need`

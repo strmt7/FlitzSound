@@ -531,6 +531,9 @@ struct PredictorSpec {
     bool use_nlms2 = false; // Second cascaded stage (Monkey's/WavPack-style).
     int nlms2_order = 0;
     int nlms2_mu_q14 = 0;
+    bool use_signsign = false; // Third stage: sign-sign adaptive filter.
+    int signsig_order = 0;
+    int signsig_step = 0; // Q14 weight step.
     int64_t constant_value = 0;
     // Encoder-side residual cache: estimation, NLMS variants and exact
     // encoding of the same spec share one residual computation. Copies
@@ -762,12 +765,55 @@ std::vector<int64_t> nlms_stage_encode(const std::vector<int64_t>& residuals,
     return coded;
 }
 
+// Sign-sign adaptive stage: w += step * sign(error) * sign(past).
+// Integer-only, decoder-identical. Screening (docs/CODEC.md) showed a
+// third sign-sign stage beating a third NLMS stage on proxy residuals.
+std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
+                                   int step, bool encode) {
+    std::vector<int32_t> weights(static_cast<size_t>(order), 0);
+    int64_t history[256] = {};
+    uint64_t count = 0;
+    const int64_t clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
+    std::vector<int64_t> out;
+    out.reserve(in.size());
+    for (int64_t v : in) {
+        int64_t past[256];
+        int64_t acc = 0;
+        for (int i = 0; i < order; ++i) {
+            past[i] = count > static_cast<uint64_t>(i)
+                          ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
+                          : 0;
+            acc += static_cast<int64_t>(weights[static_cast<size_t>(i)]) * past[i];
+        }
+        const int64_t prediction = floor_div_pow2(acc, 14);
+        const int64_t residual = encode ? v : v + prediction;
+        const int64_t error = encode ? v - prediction : v;
+        const int sign_err = (error > 0) - (error < 0);
+        if (sign_err != 0) {
+            for (int i = 0; i < order; ++i) {
+                const int sign_past = (past[i] > 0) - (past[i] < 0);
+                if (sign_past == 0) continue;
+                const int64_t w = static_cast<int64_t>(weights[static_cast<size_t>(i)]) +
+                                  static_cast<int64_t>(step) * sign_err * sign_past;
+                weights[static_cast<size_t>(i)] =
+                    static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
+            }
+        }
+        history[count & 255] = residual;
+        ++count;
+        out.push_back(encode ? error : residual);
+    }
+    return out;
+}
+
 std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, const PredictorSpec& spec) {
     if (!spec.use_nlms) return residuals;
     std::vector<int64_t> coded =
         nlms_stage_encode(residuals, spec.nlms_order, spec.nlms_mu_q14);
     if (spec.use_nlms2)
         coded = nlms_stage_encode(coded, spec.nlms2_order, spec.nlms2_mu_q14);
+    if (spec.use_signsign)
+        coded = signsig_stage(coded, spec.signsig_order, spec.signsig_step, true);
     return coded;
 }
 
@@ -783,6 +829,9 @@ std::vector<int64_t> nlms_stage_decode(const std::vector<int64_t>& coded, int or
 std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const PredictorSpec& spec) {
     if (!spec.use_nlms) return coded;
     std::vector<int64_t> residuals = coded;
+    if (spec.use_signsign)
+        residuals = signsig_stage(residuals, spec.signsig_order,
+                                  spec.signsig_step, false);
     if (spec.use_nlms2)
         residuals = nlms_stage_decode(residuals, spec.nlms2_order, spec.nlms2_mu_q14);
     return nlms_stage_decode(residuals, spec.nlms_order, spec.nlms_mu_q14);
@@ -942,6 +991,7 @@ bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
 
 constexpr int kNlmsOrders[6] = {8, 16, 32, 64, 128, 256};
 constexpr int kNlmsMus[8] = {512, 1024, 2048, 4096, 6144, 8192, 12288, 16384};
+constexpr int kSignsigSteps[8] = {2, 4, 8, 16, 32, 64, 128, 256};
 
 void append_writer(BitWriter& dst, const BitWriter& src) {
     if (src.bit_count() == 0) return;
@@ -998,6 +1048,17 @@ void write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset,
             while (mu2_code < 7 && kNlmsMus[mu2_code] != spec.nlms2_mu_q14) ++mu2_code;
             w.write_bits(static_cast<uint64_t>(order2_code), 3);
             w.write_bits(static_cast<uint64_t>(mu2_code), 3);
+        }
+        w.write_bit(spec.use_signsign ? 1 : 0);
+        if (spec.use_signsign) {
+            int order3_code = 0;
+            while (order3_code < 5 && kNlmsOrders[order3_code] != spec.signsig_order)
+                ++order3_code;
+            int step_code = 0;
+            while (step_code < 7 && kSignsigSteps[step_code] != spec.signsig_step)
+                ++step_code;
+            w.write_bits(static_cast<uint64_t>(order3_code), 3);
+            w.write_bits(static_cast<uint64_t>(step_code), 3);
         }
     }
     const size_t warm = warmup_count(spec, offset, len);
@@ -1080,7 +1141,7 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     }
     if (spec.kind == 4) header += 24;
     if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
-    if (spec.use_nlms) header += spec.use_nlms2 ? 11 : 6;
+    if (spec.use_nlms) header += (spec.use_nlms2 ? 12 : 7) + (spec.use_signsign ? 6 : 0);
     const std::vector<int64_t>& primary =
         compute_residuals(stream, offset, len, spec, reference);
     if (primary.empty()) return header;
@@ -1335,6 +1396,13 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                 variant.nlms2_order = o2;
                 variant.nlms2_mu_q14 = m2;
                 variants.push_back(variant);
+                if (params.nlms_max_order >= 128 && depth <= 2 && o1 == 128) {
+                    PredictorSpec ss = variant;
+                    ss.use_signsign = true;
+                    ss.signsig_order = 128;
+                    ss.signsig_step = 16;
+                    variants.push_back(ss);
+                }
             }
             ++added;
         }
@@ -1486,6 +1554,14 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
                 throw std::runtime_error("flsound: invalid NLMS order");
             spec.nlms2_order = kNlmsOrders[order2_code];
             spec.nlms2_mu_q14 = kNlmsMus[reader.read_bits(3)];
+        }
+        spec.use_signsign = reader.read_bit() != 0;
+        if (spec.use_signsign) {
+            const uint64_t order3_code = reader.read_bits(3);
+            if (order3_code >= 6)
+                throw std::runtime_error("flsound: invalid sign-sign order");
+            spec.signsig_order = kNlmsOrders[order3_code];
+            spec.signsig_step = kSignsigSteps[reader.read_bits(3)];
         }
     }
     validate_spec(spec);
