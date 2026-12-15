@@ -53,4 +53,32 @@ internal static partial class FlitzSoundNative
 
     [LibraryImport(Library, EntryPoint = "fs_last_error", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial string LastError();
+
+    [LibraryImport(Library, EntryPoint = "fs_read_tags")]
+    internal static partial int ReadTags(
+        ReadOnlySpan<byte> data, nuint size, out IntPtr tags, out nuint count);
+
+    [LibraryImport(Library, EntryPoint = "fs_free_tags")]
+    internal static partial void FreeTags(IntPtr tags, nuint count);
+
+    /// <summary>Reads "NAME=value" tags; empty array on any error.</summary>
+    internal static string[] ReadAllTags(byte[] data)
+    {
+        if (ReadTags(data, (nuint)data.Length, out IntPtr tags, out nuint count) != 0)
+            return Array.Empty<string>();
+        try
+        {
+            var result = new string[(int)count];
+            for (int i = 0; i < result.Length; i++)
+            {
+                IntPtr ptr = Marshal.ReadIntPtr(tags, i * IntPtr.Size);
+                result[i] = Marshal.PtrToStringUTF8(ptr) ?? "";
+            }
+            return result;
+        }
+        finally
+        {
+            FreeTags(tags, count);
+        }
+    }
 }
