@@ -179,6 +179,60 @@ Rounds 3+4 tracks in the heldout split (33 tracks, effort 5):
 stronger (-2.9%/-1.3% approx), as expected; the held-out number
 is the honest generalization estimate so far.
 
+## Matched competitor head-to-head, held-out split (2026-12-15)
+
+Protocol per docs/COMPETITORS.md: frozen held-out split of rounds
+3+4, 33 excerpts (20 s; 22x16-bit, 11x24-bit), tagless, complete
+bytes, decode verified by SHA-256 of canonical PCM for every file
+and codec. Receipt:
+`docs/corpus/competitors-heldout-2026-12-15.json` (per-file bytes,
+times, versions, package hashes). FlitzSound main 066faaf clean
+build; Monkey's Audio 13.61 built from official SDK source
+(BSD-3-Clause); OptimFROG 5.100 official Linux x64 binary,
+`--preset max`, local measurement only, not redistributed; Sac
+v0.7.28 (master efca0f2, MIT) `--normal`/`--high`, 16-bit slice
+only (hard scope limit); FLAC-8/WavPack-5 via FFmpeg 8.1.2.
+Times are wall seconds on the throttled VM under parallel-agent
+contention (ratios only, not named-hardware speed).
+
+All 33 excerpts, total bytes (vs FLAC-8):
+
+| codec | bytes | vs FLAC-8 | enc s | dec s |
+| --- | ---: | ---: | ---: | ---: |
+| FLAC-8 | 95,527,523 | — | 14 | 5 |
+| WavPack-5 | 93,399,004 | -2.23% | 755 | 19 |
+| FlitzSound e5 | 92,936,114 | -2.71% | 5,750 | 107 |
+| Monkey's -c3000 | 92,905,900 | -2.74% | 10 | 12 |
+| FlitzSound e6 | 91,690,025 | -4.02% | 9,378 | 112 |
+| Monkey's -c5000 | 91,320,084 | -4.40% | 28 | 29 |
+| OptimFROG max | 89,387,325 | -6.43% | 969 | 190 |
+
+16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
+Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
+41,075,846 (-12.91%), OptimFROG max 42,881,483 (-9.08%),
+Monkey's -c5000 43,995,110 (-6.72%), FlitzSound e6 44,478,353
+(-5.69%), FlitzSound e5 45,338,554 (-3.87%).
+24-bit slice (11 excerpts, FLAC-8 = 48,364,533): OptimFROG max
+46,505,842 (-3.84%), FlitzSound e6 47,211,672 (-2.38%),
+Monkey's -c5000 47,324,974 (-2.15%) — e6 beats Monkey's insane
+on 24-bit, loses on 16-bit.
+
+Per-track, FlitzSound e6 vs FLAC-8: 33/33 wins, median -3.76%.
+Vs Monkey's -c5000: 12/33 wins, median +0.17%. Vs OptimFROG
+max: 0/33, median +2.10%. Vs Sac (16-bit): 0/22 against both
+`--normal` (median +5.89%) and `--high` (median +7.06%).
+
+Honest verdict: **still lagging state of the art on ratio.**
+Ahead of FLAC-8 and WavPack-5, roughly Monkey's-High class at
+e5 and near Monkey's-Insane at e6, but OptimFROG max is ~2.5%
+smaller overall and Sac is ~8% smaller than e6 on 16-bit
+material — at decode speeds (Sac ~0.5x realtime here, OptimFROG
+~3.5x) far below FlitzSound e6 (~6x) and Monkey's (~23x), and
+Sac cannot encode 24-bit at all. Encoder speed remains the
+weakness: e6 took ~330x Monkey's -c5000 wall time here.
+TAK/ALS remain unmeasured (licence/Wine blockers in
+docs/COMPETITORS.md).
+
 ## Corpus round 4, 27 tracks (2026-12-15)
 
 Same protocol, effort 5: FlitzSound 83,283,697; FLAC-8
