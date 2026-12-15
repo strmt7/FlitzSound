@@ -154,11 +154,14 @@ semantics and correction formula, and all decoder caps.
 
 Remaining freeze blockers:
 
-- [ ] Self-contained normative pseudocode for the parts still
+- [x] Self-contained normative pseudocode for the parts previously
       specified by reference to reference code: NLMS/sign-sign
       cascade update equations, method-1 context model, binary
-      range coder renormalization, bitplane model. An independent
-      decoder cannot be written from FORMAT.md alone today.
+      range coder renormalization, bitplane model (including the
+      correction table as a FORMAT.md appendix). Done 2026-12-15;
+      verified by an independent Python transcription of the
+      pseudocode reproducing reference-codec vectors exactly
+      (range coder, methods 1/3, cascade inverses).
 - [ ] Overflow audit for crafted CRC-valid frames: residual/stream
       caps landed 2026-12-15, but NLMS/sign-sign prediction
       accumulation with adversarial (yet in-cap) residual sequences
