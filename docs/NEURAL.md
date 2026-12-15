@@ -263,3 +263,49 @@ Findings:
   (per-gate retraining could specialize and retain more);
   single held-out performer; MACs exclude feature construction
   and the existing mixer. Not integrated; no format change.
+
+## Cheaper correction model probe (2026-12-15)
+
+Follow-up to the cap-plane probe (`tools/neural_cheap_probe.py`):
+identical dumps, 6M train bit-rows, held-out Komiku leaves, bar
+9.3831 bits/residual. Variants trained on identical rows, two
+seeds (42 / 7) per MLP, evaluated all-planes and `sig & low-6`:
+
+| variant | all planes | MACs/samp | sig & low-6 | MACs/samp |
+|---|---|---|---|---|
+| hidden 8, full 26 feat (297 p) | +0.80% / +0.30% | 3,508 | -0.31% / -0.33% | 1,478 |
+| hidden 16, reduced 7 feat (417 p) | -0.51% / -0.47% | 4,812 | -0.34% / -0.34% | 2,027 |
+| hidden 8, reduced 7 feat (145 p) | -0.11% / +0.77% | 1,604 | -0.34% / -0.33% | 676 |
+| lookup table (1,536 cells) | **-0.40%** | **~0** | -0.30% | ~0 |
+
+Reduced features = mixer logit, plane, self/neighbour +-1/+-2
+significance. Findings:
+
+- **The lookup table is the winner on cost**: a learned logit
+  correction keyed by (mixer-probability bucket x32, plane bucket
+  x24, self-significance), empirical frequency shrunk toward the
+  cell's mean mixer probability (alpha=100; alpha 20/500 change
+  the result by <=0.01 pp), keeps -0.40% all-planes at ~0
+  MACs/sample (table read + add) — inside every decode budget,
+  deterministic, no seed variance. Int8 delta (step 1/64 logit)
+  is free: identical 9.3457 bits/residual. Only 591/1,536 cells
+  were populated by the 6M train rows. In effect this is one more
+  SSE-style context stage on the mixer output, learned offline
+  instead of adapted online.
+- Reduced features do not hurt: hidden 16 / reduced 7 matches
+  the full-feature hidden-16 all-planes gain (-0.51% / -0.47%
+  vs -0.33% / -0.51%) at 4,812 vs 8,621 MACs/sample, and its
+  `sig & low-6` point (-0.34% both seeds, 2,027 MACs/sample)
+  sits essentially on the Balanced budget.
+- Hidden 8 is unstable all-planes (both feature sets, one seed
+  strongly positive) but stable under `sig & low-6`; the
+  cheapest MLP point is hidden 8 / reduced 7 gated:
+  -0.34% / -0.33% at 676 MACs/sample.
+- Int8 fake-quant remains free for every MLP variant
+  (|delta| <= 0.0004 bits/residual).
+- Caveats: table and MLPs trained on only two performers
+  (Loyalty Freak + Soft & Furious); before any integration the
+  table must be retrained on the full corpus minus the frozen
+  held-out split and re-measured there, and the exact-size
+  admission / format-version question decided. Single held-out
+  performer. Not integrated; no format change.
