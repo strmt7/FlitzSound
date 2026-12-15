@@ -10,7 +10,7 @@ import androidx.media3.session.MediaSessionService
 
 /**
  * Background playback service. Media3 handles the common formats via
- * platform decoders; .flsound goes through the native core
+ * platform decoders; .fls goes through the native core
  * (FlitzSoundNative) in the custom extractor/decoder landing next.
  */
 @UnstableApi

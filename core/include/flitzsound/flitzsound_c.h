@@ -58,7 +58,7 @@ const char* fs_last_error(void);
 
 fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info);
 
-/* Decodes a complete .flsound file, verifying frame CRCs and the PCM
+/* Decodes a complete .fls file, verifying frame CRCs and the PCM
  * SHA-256. Fails closed on corruption. */
 fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio);
 
@@ -70,7 +70,7 @@ fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sampl
 void fs_free_audio(fs_audio* audio);
 
 /* Encodes planar int32 PCM (channel-major, as in fs_audio) into a
- * complete .flsound file. effort 0..9. The result is verified by
+ * complete .fls file. effort 0..9. The result is verified by
  * readback inside the core before it is returned. Free *out_data with
  * fs_free. Tags are "NAME=value" UTF-8 strings, may be NULL when
  * tag_count is 0. */

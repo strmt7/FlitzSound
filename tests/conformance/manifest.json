@@ -3,7 +3,7 @@
  "note": "Valid files must decode to PCM with the listed SHA-256 (canonical interleaved LE signed). Invalid files must be rejected.",
  "cases": [
   {
-   "file": "silence-stereo-16.flsound",
+   "file": "silence-stereo-16.fls",
    "valid": true,
    "sample_rate": 44100,
    "channels": 2,
@@ -14,7 +14,7 @@
    "bytes": 133
   },
   {
-   "file": "sine-stereo-16.flsound",
+   "file": "sine-stereo-16.fls",
    "valid": true,
    "sample_rate": 44100,
    "channels": 2,
@@ -25,7 +25,7 @@
    "bytes": 3460
   },
   {
-   "file": "noise-mono-24.flsound",
+   "file": "noise-mono-24.fls",
    "valid": true,
    "sample_rate": 48000,
    "channels": 1,
@@ -36,7 +36,7 @@
    "bytes": 24708
   },
   {
-   "file": "antiphase-16.flsound",
+   "file": "antiphase-16.fls",
    "valid": true,
    "sample_rate": 44100,
    "channels": 2,
@@ -47,7 +47,7 @@
    "bytes": 1270
   },
   {
-   "file": "padded-16-in-24.flsound",
+   "file": "padded-16-in-24.fls",
    "valid": true,
    "sample_rate": 44100,
    "channels": 2,
@@ -58,7 +58,7 @@
    "bytes": 2530
   },
   {
-   "file": "fullscale-32.flsound",
+   "file": "fullscale-32.fls",
    "valid": true,
    "sample_rate": 96000,
    "channels": 2,
@@ -69,7 +69,7 @@
    "bytes": 256
   },
   {
-   "file": "one-sample-8.flsound",
+   "file": "one-sample-8.fls",
    "valid": true,
    "sample_rate": 8000,
    "channels": 1,
@@ -80,7 +80,7 @@
    "bytes": 133
   },
   {
-   "file": "empty-stereo-16.flsound",
+   "file": "empty-stereo-16.fls",
    "valid": true,
    "sample_rate": 44100,
    "channels": 2,
@@ -91,28 +91,28 @@
    "bytes": 98
   },
   {
-   "file": "invalid-frame-crc.flsound",
+   "file": "invalid-frame-crc.fls",
    "valid": false,
    "why": "frame payload byte flipped: CRC mismatch",
    "file_sha256": "6c33e57825fa6c95643220ffdde71b8c64c96cbe225e41fc51b5ed04d05eff94",
    "bytes": 3460
   },
   {
-   "file": "invalid-truncated.flsound",
+   "file": "invalid-truncated.fls",
    "valid": false,
    "why": "truncated mid-frame",
    "file_sha256": "ae3937d62b06cd0796b556bd6b08bd15b95e9d4746d6997b6e17f32ac5ab7e51",
    "bytes": 1730
   },
   {
-   "file": "invalid-magic.flsound",
+   "file": "invalid-magic.fls",
    "valid": false,
    "why": "bad magic",
    "file_sha256": "0ff84c393ca4810bb88925b38731948d6c3a839e4398e79008493fc9b6458606",
    "bytes": 3460
   },
   {
-   "file": "invalid-major.flsound",
+   "file": "invalid-major.fls",
    "valid": false,
    "why": "unsupported format major 9",
    "file_sha256": "aa3c9dc5c652ccf8bf663544387e4d8ecbf8090871cafb70c2da479bf9d5077a",

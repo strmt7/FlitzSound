@@ -11,7 +11,7 @@ object FlitzSoundNative {
     /**
      * Returns [sampleRate, channels, bitsPerSample, channelMask,
      * totalSamples, frameSamples], or null if the data is not a valid
-     * .flsound header.
+     * .fls header.
      */
     external fun probe(data: ByteArray): LongArray?
 

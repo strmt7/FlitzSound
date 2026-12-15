@@ -1,4 +1,4 @@
-# The .flsound format, version 0.1
+# The .fls format, version 0.1
 
 Normative specification of the FlitzSound lossless audio format as
 implemented by the reference codec in `core/`. Version 0.x is pre-release:

@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Media3 extractor for .flsound: sniffs the magic, probes via the
+ * Media3 extractor for .fls: sniffs the magic, probes via the
  * native core, then emits decoded PCM in frame-sized samples using
  * sample-accurate decodeRange (seek = set the sample cursor).
  * Whole-file bytes are held in memory for now; streaming feed via
@@ -76,7 +76,7 @@ class FlitzSoundExtractor : Extractor {
             })
         }
         if (!formatSent) {
-            // Surface .flsound tags as VorbisComment metadata entries;
+            // Surface .fls tags as VorbisComment metadata entries;
             // the player maps TITLE/ARTIST/ALBUM onto MediaMetadata.
             val entries = FlitzSoundNative.readTags(fileBytes!!).mapNotNull { tag ->
                 val eq = tag.indexOf('=')

@@ -9,7 +9,7 @@ shells are what make the interface feel elegant instead of imitated.
 ```
                  ┌────────────────────────────────────────┐
                  │  Shared C++20 core (core/)             │
-                 │  .flsound codec + container            │
+                 │  .fls codec + container            │
                  │  metadata model, queue/gapless logic   │
                  │  decoder abstraction, DSP interfaces   │
                  └──────────────┬─────────────────────────┘
@@ -25,7 +25,7 @@ shells are what make the interface feel elegant instead of imitated.
 
 ## Shared core
 
-- `.flsound` encoder/decoder and container (see FORMAT.md).
+- `.fls` encoder/decoder and container (see FORMAT.md).
 - Abstract byte source: Windows files, Android SAF file descriptors and
   MediaStore URIs all feed the same codec; no POSIX-path assumption.
 - Decoder interface: probe, open, decode PCM blocks with exact sample
@@ -73,7 +73,7 @@ The same ABI is wrapped by JNI on Android and P/Invoke on Windows.
 
 Decoder preference order, both platforms:
 
-1. FlitzSound core for `.flsound`.
+1. FlitzSound core for `.fls`.
 2. OS decoder for MP3/AAC and other well-supported formats (patent
    licensing already handled by the platform vendor; best power use).
 3. Trimmed, audio-only, LGPL-configured FFmpeg as fallback for formats

@@ -1,8 +1,8 @@
 build/
-*.flsound
+*.fls
 *.wav
 !tests/fixtures/*.wav
 .gradle/
 local.properties
 build-*/
-!tests/conformance/*.flsound
+!tests/conformance/*.fls

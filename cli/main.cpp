@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Stratos (strmt7)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// flitzsound CLI: encode WAV -> .flsound, decode back, inspect, verify.
+// flitzsound CLI: encode WAV -> .fls, decode back, inspect, verify.
 // Encoding always verifies by decoding the produced file and comparing PCM
 // bit-exactly before writing output (the Flitz family readback rule); the
 // output file is written only after verification succeeds.
@@ -36,10 +36,10 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... <in.wav> <out.flsound>\n"
-        << "  flitzsound decode <in.flsound> <out.wav>\n"
-        << "  flitzsound info <in.flsound>\n"
-        << "  flitzsound test <in.flsound>   (decode + CRC + PCM hash verification)\n";
+        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... <in.wav> <out.fls>\n"
+        << "  flitzsound decode <in.fls> <out.wav>\n"
+        << "  flitzsound info <in.fls>\n"
+        << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n";
 }
 
 } // namespace

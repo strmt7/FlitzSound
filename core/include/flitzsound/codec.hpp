@@ -52,11 +52,11 @@ struct StreamInfo {
     std::vector<std::pair<std::string, std::string>> tags;
 };
 
-// Encodes planar PCM into a complete .flsound file. Throws std::exception
+// Encodes planar PCM into a complete .fls file. Throws std::exception
 // subclasses on invalid input or verification failure.
 std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& options = {});
 
-// Decodes a complete .flsound file, verifying every frame CRC and, when
+// Decodes a complete .fls file, verifying every frame CRC and, when
 // present, the SHA-256 of the canonical PCM. Throws on any corruption:
 // a lossless codec must fail closed, never emit wrong samples silently.
 AudioBuffer decode(const std::vector<uint8_t>& file_bytes);

@@ -95,7 +95,7 @@ def main():
             for name, kind, spec in codecs:
                 try:
                     if kind == "flitz":
-                        encoded = tmp / "out.flsound"
+                        encoded = tmp / "out.fls"
                         elapsed = run([args.flitzsound, "encode", "--effort", str(spec),
                                        str(wav), str(encoded)])
                         decoded = tmp / "out.wav"

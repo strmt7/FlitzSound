@@ -1,6 +1,6 @@
 # Conformance vectors (format 0.1)
 
-Small `.flsound` files for independent decoder implementations.
+Small `.fls` files for independent decoder implementations.
 `manifest.json` lists each file, its SHA-256, and for valid files the
 SHA-256 of the canonical PCM (interleaved, little-endian, signed,
 exactly bits/8 bytes per sample) a conforming decoder must produce.

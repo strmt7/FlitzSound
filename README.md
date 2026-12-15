@@ -23,7 +23,7 @@ for the methodology and current numbers.
    design and an honest account of how much headroom over FLAC exists.
 2. **A super intuitive, super elegant, simple player.** Native shells —
    WinUI 3 on Windows 11, Kotlin/Compose/Media3 on Android — over one shared
-   C++ core. Plays `.flsound` plus common formats (MP3, AAC/M4A, FLAC, ALAC,
+   C++ core. Plays `.fls` plus common formats (MP3, AAC/M4A, FLAC, ALAC,
    Opus, Vorbis, WAV, WMA and long-tail formats via OS decoders first and a
    trimmed LGPL FFmpeg fallback). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 3. **GPU acceleration** for compression (and batch decompression) on
@@ -36,10 +36,10 @@ for the methodology and current numbers.
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/flitzsound encode --effort 6 song.wav song.flsound
-./build/flitzsound test song.flsound
-./build/flitzsound decode song.flsound song-restored.wav
-./build/flitzsound info song.flsound
+./build/flitzsound encode --effort 6 song.wav song.fls
+./build/flitzsound test song.fls
+./build/flitzsound decode song.fls song-restored.wav
+./build/flitzsound info song.fls
 ```
 
 Encoding always verifies by decoding the produced file and comparing PCM

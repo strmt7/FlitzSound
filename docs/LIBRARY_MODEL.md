@@ -46,10 +46,10 @@ held-out measurement are.
 
 ## Architecture: three layers, exact-size admission
 
-1. **Standalone track (always available).** Current `.flsound`:
+1. **Standalone track (always available).** Current `.fls`:
    independently decodable, seekable, shareable. This is the fallback
    and the export format; library compression never traps the user.
-2. **Library pack (`.flsound` library profile).** Tracks encoded
+2. **Library pack (`.fls` library profile).** Tracks encoded
    against a shared, versioned **library model pack** stored once:
    - shared residual-context probability tables / small integer
      neural context model, fine-tuned locally on the library;

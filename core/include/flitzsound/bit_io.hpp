@@ -10,7 +10,7 @@
 namespace flitzsound {
 
 // MSB-first bit writer with a 64-bit accumulator. The exact bit order is
-// part of the .flsound format specification (docs/FORMAT.md) and must
+// part of the .fls format specification (docs/FORMAT.md) and must
 // never change within a format version.
 class BitWriter {
   public:

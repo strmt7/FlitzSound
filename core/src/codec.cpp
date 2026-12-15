@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Stratos (strmt7)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The .flsound format is specified in docs/FORMAT.md. This file is the
+// The .fls format is specified in docs/FORMAT.md. This file is the
 // reference encoder/decoder. Decoding is integer-only and deterministic on
 // every platform; floating point is used only inside the encoder's search,
 // never in a way the decoder must reproduce.

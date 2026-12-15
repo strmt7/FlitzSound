@@ -29,7 +29,7 @@ public sealed partial class MainWindow : Window
 
         // Manual SMTC integration (media keys / system flyout): the
         // automatic CommandManager cannot know our queue or the tags
-        // inside .flsound files, so we drive buttons and metadata
+        // inside .fls files, so we drive buttons and metadata
         // ourselves. Documented pattern: disable CommandManager,
         // enable the buttons we support, handle ButtonPressed.
         _player.CommandManager.IsEnabled = false;
@@ -47,7 +47,7 @@ public sealed partial class MainWindow : Window
         var picker = new FileOpenPicker();
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         foreach (string ext in new[]
-                 { ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" })
+                 { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" })
             picker.FileTypeFilter.Add(ext);
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
         if (files.Count == 0) return;
@@ -65,7 +65,8 @@ public sealed partial class MainWindow : Window
         string artist = "";
         try
         {
-            if (!file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
+            if (!file.Name.EndsWith(".fls", StringComparison.OrdinalIgnoreCase) &&
+                !file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
             {
                 // Common formats: OS Media Foundation decoders.
                 _player.Source = MediaSource.CreateFromUri(new Uri(file.Path));
