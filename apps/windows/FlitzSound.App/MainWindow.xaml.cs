@@ -4,11 +4,13 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.Storage.Search;
 using Windows.Storage.Streams;
 using WinRT.Interop;
 
@@ -19,6 +21,9 @@ public sealed partial class MainWindow : Window
     private readonly MediaPlayer _player = new();
     private readonly SystemMediaTransportControls _smtc;
     private readonly List<StorageFile> _queue = new();
+    private readonly List<StorageFile> _library = new();
+    private static readonly string[] AudioExtensions =
+        { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
     private int _queueIndex = -1;
     private bool _playing;
 
@@ -46,14 +51,61 @@ public sealed partial class MainWindow : Window
     {
         var picker = new FileOpenPicker();
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        foreach (string ext in new[]
-                 { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" })
+        foreach (string ext in AudioExtensions)
             picker.FileTypeFilter.Add(ext);
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
         if (files.Count == 0) return;
         _queue.Clear();
         _queue.AddRange(files);
         await PlayQueueItemAsync(0);
+    }
+
+    private async void OnOpenFolderClicked(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.SuggestedStartLocation = PickerLocationId.MusicLibrary;
+        picker.FileTypeFilter.Add("*");
+        StorageFolder? folder = await picker.PickSingleFolderAsync();
+        if (folder == null) return;
+        try
+        {
+            StatusText.Text = $"Scanning {folder.Name}…";
+            // Deep query through the Storage broker: the picked folder
+            // grants access, including in the packaged (MSIX) app where
+            // raw path access outside the container is not guaranteed.
+            var options = new QueryOptions(CommonFileQuery.OrderByName, AudioExtensions)
+            {
+                FolderDepth = FolderDepth.Deep,
+            };
+            IReadOnlyList<StorageFile> files =
+                await folder.CreateFileQueryWithOptions(options).GetFilesAsync();
+            var sorted = new List<StorageFile>(files);
+            sorted.Sort((a, b) => string.Compare(
+                a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
+            _library.Clear();
+            _library.AddRange(sorted);
+            LibraryList.ItemsSource = null;
+            LibraryList.ItemsSource = _library;
+            StatusText.Text = _library.Count == 0
+                ? $"No audio files found in {folder.Name}."
+                : $"{_library.Count} audio files in {folder.Name}. Click one to play.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not scan {folder.Name}: {ex.Message}";
+        }
+    }
+
+    private async void OnLibrarySelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        int index = LibraryList.SelectedIndex;
+        if (index < 0 || index >= _library.Count) return;
+        // The whole library becomes the queue, starting at the
+        // clicked track, so Next/Previous/auto-advance walk it.
+        _queue.Clear();
+        _queue.AddRange(_library);
+        await PlayQueueItemAsync(index);
     }
 
     private async Task PlayQueueItemAsync(int index)

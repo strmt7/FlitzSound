@@ -22,9 +22,19 @@
                     <TextBlock Text="Completely lossless. Beautifully simple."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
-                    <Button x:Name="OpenButton" Content="Open audio files"
-                            HorizontalAlignment="Center" MinWidth="160"
-                            Click="OnOpenClicked" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <Button x:Name="OpenButton" Content="Open audio files"
+                                MinWidth="160"
+                                Click="OnOpenClicked" />
+                        <Button x:Name="OpenFolderButton" Content="Open library folder"
+                                MinWidth="160"
+                                Click="OnOpenFolderClicked" />
+                    </StackPanel>
+                    <ListView x:Name="LibraryList" Width="560" Height="240"
+                              HorizontalAlignment="Center"
+                              DisplayMemberPath="Name"
+                              SelectionChanged="OnLibrarySelectionChanged" />
                     <TextBlock x:Name="StatusText" Text=""
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" TextWrapping="Wrap" />
