@@ -151,3 +151,76 @@ verified lossless. Pop (16_soft_and_furious_game_on): 64/8
 2,652,611; 256/8 **2,649,215**. Offering both 128/16 and 256/8
 crowded exact candidates and lost on pop (890,526). Encoder now
 offers only 256/8. Format unchanged (order/step codes existed).
+
+## Gap analysis vs Sac / OptimFROG (2026-12-15)
+
+Matched held-out head-to-head (`467c17c`): OptimFROG max -6.43%
+vs FLAC-8 overall vs FlitzSound e6 -4.02%; 16-bit slice Sac
+`--high` -13.33% vs e6 -5.69% (Sac ~0.5x realtime decode,
+16-bit only; OptimFROG ~3.5x). Sources are public descriptions
+only: Sac README/Hydrogenaudio/encode.su author posts (Sac is
+MIT-licensed; ideas noted clean-room, no code copied) and
+OptimFROG AES/Hydrogenaudio material (closed source, target
+only). Ranked implementable gaps, gains overlap and do not add:
+
+1. **Long frames / adaptation persistence (measured prototype
+   below, est. 0.6-2%).** Sac's default frame is 20 s; our
+   16-bit auto frame is 16,384 samples (~0.37 s), resetting
+   NLMS/sign-sign weights, bitplane contexts and OLS side
+   information ~54x more often per excerpt. Prototype, effort 5,
+   exact bytes, 3x 20 s 44.1k/16 excerpts (pop/Komiku/Loyalty):
+   frame 16384 total 4,708,491; 65536 total 4,681,298
+   (**-0.58%**, pop -1.36%, Komiku -0.20%, Loyalty -0.58%);
+   262144 total 4,677,989 (**-0.65%**). Encode time roughly
+   unchanged. Cost is seek granularity/error containment, so
+   the product answer is likely decoupling: long adaptation
+   state with periodic seek checkpoints, or larger frames only
+   at archival effort. This is the highest-value next step and
+   needs no format invention beyond frame-size policy first.
+2. **Per-frame meta-parameter optimization, DDS-style
+   (est. 0.5-2%, encoder-only).** Sac optimizes ~53 predictor
+   meta-parameters per frame with DDS (~1000 trials on 20% of
+   the frame at `--high`); the author states optimization modes
+   buy 1-2% at ~100x compute. We trial a fixed portfolio
+   ladder; Track E measured <=0.5% headroom over e6 from
+   existing knobs, so DDS must reach per-segment parameters
+   (mu/order/step/decorrelation per segment), not just effort
+   selection. Zero decode cost; GPU ranking is the enabler.
+3. **Deeper/wider adaptive cascade + stereo prediction
+   (est. 0.5-2%).** Sac/ALS-class designs cascade up to five
+   backward stages incl. an RLS stage and a sign-sign combiner,
+   with interchannel prediction inside the cascade (ALS paper:
+   interchannel worth ~3% over intra-only; OptimFROG rotation
+   preprocessing before stereo prediction averaged 0.23%, up
+   to 5.10%, on 51.6 GB CD corpus). Ours: OLS + NLMS + NLMS +
+   sign-sign, cross-FIR only as a depth<=1 leaf kind, no RLS,
+   no combiner, decorrelation fixed per frame. Patent caution
+   applies to ALS-specific structure; generic RLS/combiner and
+   per-segment decorrelation are the clean-room route.
+4. **Richer bitplane probability estimation (est. 0.5-1.5%).**
+   Sac's bitplane coder uses SSE plus multiple logistic-mixed
+   probability estimators (PAQ lineage). Ours: 192 contexts +
+   SSE + one second model + trained correction table (-0.36%
+   held-out). Richer keys on the correction table measured
+   only +0.09pp, so the remaining gain needs genuinely new
+   context signals (e.g. local scale/energy, cross-channel
+   residual state), not more cells of the same key.
+5. **Sparse rank remapping (est. ~0% general, large on sparse
+   slices).** Sac rank-maps residuals against the occupied
+   value set with a transmitted usage map; author/forum
+   evidence is it matters mainly for sparse-spectrum /
+   lossyWAV-style material and is near-zero on ordinary music.
+   Cheap to trial behind exact admission; report as its own
+   slice, never folded into headline numbers. Context-
+   dependent bias/constant removal (CDCCR in the literature)
+   is the related untested variant: our simple bias correction
+   already measured negative, so only the context-dependent
+   form is worth a probe.
+
+Realistic closure: gaps 1-4 plausibly sum (with overlap) to
+2-4% on 16-bit, closing most of the OptimFROG gap and part of
+the Sac gap; matching Sac --high on 16-bit likely also needs
+its decode-speed sacrifice (~0.5x realtime), which conflicts
+with the player-first design. 24-bit already beats Monkey's
+Insane and trails OptimFROG by ~1.5pp, so long frames +
+meta-optimization are the priority there too.
