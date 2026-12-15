@@ -1397,10 +1397,14 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                 variant.nlms2_mu_q14 = m2;
                 variants.push_back(variant);
                 if (params.nlms_max_order >= 128 && depth <= 2 && o1 == 128) {
+                    // Sweep 2026-12-15 (effort 6, single-variant):
+                    // 256/8 best on pop (890,436 vs 890,665 for 128/16)
+                    // and Haydn (2,649,215 vs 2,652,611). Offering both
+                    // crowded exact candidates and lost (pop 890,526).
                     PredictorSpec ss = variant;
                     ss.use_signsign = true;
-                    ss.signsig_order = 128;
-                    ss.signsig_step = 16;
+                    ss.signsig_order = 256;
+                    ss.signsig_step = 8;
                     variants.push_back(ss);
                 }
             }

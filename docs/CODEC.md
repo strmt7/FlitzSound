@@ -136,3 +136,14 @@ metric, no header/decode-cost accounting (order-128 third stage
 adds decode MACs). Verdict: positive screening signal worth one
 exact-size codec variant trial behind an effort gate, measured on
 real residuals; not evidence for shipping as-is.
+
+## Sign-sign variant sweep (2026-12-15, effort 6, exact bytes)
+
+Single-variant replacement of the third stage, 20 s excerpts,
+verified lossless. Pop (16_soft_and_furious_game_on): 64/8
+890,576; 64/16 890,569; 64/32 890,587; 128/8 890,848; 128/16
+890,665 (previous); 128/32 890,595; 256/8 **890,436**; 256/16
+890,686; 256/32 890,562. Haydn: 64/16 2,652,674; 128/16
+2,652,611; 256/8 **2,649,215**. Offering both 128/16 and 256/8
+crowded exact candidates and lost on pop (890,526). Encoder now
+offers only 256/8. Format unchanged (order/step codes existed).
