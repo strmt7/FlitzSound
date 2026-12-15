@@ -1458,6 +1458,22 @@ BitWriter encode_segment(const std::vector<int64_t>& stream, size_t offset, size
                     variants.push_back(ss);
                 }
             }
+            if (params.nlms_max_order < 128 && depth <= 2) {
+                // Effort 5: smaller sign-sign third stage on a single
+                // NLMS-32 first stage (no second NLMS stage).
+                // Measured 2026-12-15 effort 5: pop 894,199 -> 893,201
+                // (-0.11%), Komiku/Monplaisir unchanged, ~+10% time.
+                // 64/8 lost on pop (+163, exact-candidate crowding);
+                // 256/8 won pop (-0.38%) but lost Komiku (+35).
+                PredictorSpec ss = specs[index];
+                ss.use_nlms = true;
+                ss.nlms_order = 32;
+                ss.nlms_mu_q14 = 4096;
+                ss.use_signsign = true;
+                ss.signsig_order = 128;
+                ss.signsig_step = 8;
+                variants.push_back(ss);
+            }
             ++added;
         }
         for (const PredictorSpec& variant : variants) {
