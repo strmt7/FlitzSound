@@ -151,6 +151,14 @@ at effort 6 (archival-class), decode ~9x realtime. TAK/Monkey's
 territory on this corpus; OptimFROG/SAC comparison still owed
 with matched settings on frozen corpus.
 
+## Corpus round 4, 27 tracks (2026-12-15)
+
+Same protocol, effort 5: FlitzSound 83,283,697; FLAC-8
+85,265,821 (**-2.32%**); WavPack-5 83,853,063 (**-0.68%**).
+Beat FLAC-8 on **27/27** (median -3.21%, worst -0.27% historical
+choral 192k/24). Combined rounds 3+4: **78 tracks, beat FLAC-8
+78/78, -2.46% total vs FLAC-8, -0.69% vs WavPack-5** at effort 5.
+
 ## Corpus round 3, 51 tracks (2026-12-15)
 
 20 s excerpts (0:30; two short tracks 0:05), effort 5, verified
