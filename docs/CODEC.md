@@ -98,3 +98,6 @@ except where a profile flag in the file declares otherwise.
   Cohen and Rosevere excerpts (2026-12-14). Cross-channel FIR taps
   already cover the useful lag range.
 - Library-level shared models: see docs/LIBRARY_MODEL.md verdict.
+- Adaptive bitplane mixer weights (online gradient, several learning
+  rates): worse than fixed 2:1:1 mix on pop excerpt (894,576 vs
+  894,185 bytes, 2026-12-15). Fixed mix kept.
