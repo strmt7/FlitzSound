@@ -225,3 +225,50 @@ literal and history references could pay; revisiting requires a
 legally clean corpus of that material and a held-out measurement,
 not enthusiasm. The design above remains valid if that evidence
 ever appears.
+
+## Prototype 3: loop/sample exception retest (2026-12-15)
+
+The named exception above is now tested on the loop/sample-adjacent
+extra3 catalogues: 26 excerpts (Komiku 6 chiptune, Loyalty Freak 14
+disco/metal/hip-hop/spooky, Soft & Furious 6 pop/electronic),
+leave-one-out same-artist, with an other-artist control.
+
+**Shared context tables.** Stronger residual proxy than prototypes
+1–2: autocorrelation LPC-32 per 16,384 frame on mid/side streams
+(no NLMS cascade, cross-channel FIR, segmentation or generalized
+stereo, so still not the codec's own residuals: proxy self-adaptive
+10.306 bits/residual vs 9.222 bits/residual actually achieved by
+effort-5 `.fls` on the same excerpts). Context = stream ×
+previous-block scale bucket, symbol = zero/(sign,length), suffix
+bits raw, block-adaptive counts:
+
+- Self-adaptive from uniform: 10.306 bits/residual.
+- Initialized from same-artist other tracks: **−0.51%**
+  (pseudo-count 16,384/context; −0.50% at 1,024).
+- Initialized from *other* artists (control): **−0.56%** — the
+  control beats the same-artist tables for every artist.
+- By position: −2.98% in the first 2 s, **−0.06% thereafter**.
+  The apparent gain is cold-start against a uniform prior in the
+  proxy model, not library knowledge; within-track adaptation
+  again learns the statistics in seconds. (Whether a shipped
+  generic prior helps the real codec's per-segment context reset
+  is a per-track codec question, not a library-model result, and
+  is untested.)
+
+**Exact history references.** Fraction of held-out positions
+(stride-sampled, near-silence excluded) whose exact stereo PCM
+window occurs in other same-artist tracks: **0 of 354,754**
+(W=256 frames), **0 of 177,254** (W=1,024), **0 of 44,177**
+(W=4,096); other-artist control also 0. Within-track exact
+repeats are likewise 0 even at W=32: in rendered mixes, loops are
+not bit-exact (reverb tails, noise, dither and automation differ
+every iteration), so the literal-repeat assumption behind the
+exception is false for this material. Even 6-bit-quantized
+(>>10) within-track windows match only 0.084% at W=64.
+
+**Updated verdict:** the exception is closed for shared tables and
+exact history references on loop/sample material too. What remains
+untested is fuzzy/near-duplicate history (reference + correction
+residual) and a genuinely large neural context model; neither has
+evidence in its favour here, and library compression stays
+deprioritized.
