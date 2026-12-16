@@ -546,3 +546,48 @@ it. Revisit only with evidence from real lossyWAV-processed
 corpus material showing materially larger oracle gains, or a map
 representation much cheaper than bitmap/gap coding of the
 occupied set.
+
+## Multi-tap pitch / pitch-in-cascade probe (2026-12-16, negative)
+
+Exact-size codec trial (prototype kinds 6/7 in a scratch worktree,
+not merged; format unchanged on main). Two variants, each offered
+only where the existing pitch search fires (stream autocorrelation
+> 0.5, gate depth <= 1, effort >= 6), each with NLMS-cascade
+variants and one extra exact trial per segment so exact-slot
+crowding cannot hide a win:
+
+- **Kind 6, multi-tap LTP:** 3 pitch taps at lag-1/lag/lag+1 joint
+  OLS with LPC order 8/16 in one shifted sum (shift 14, combined
+  L1 bound as kind 5), replacing single-tap kind 4's sequential
+  pitch-then-LPC.
+- **Kind 7, pitch in cascade:** OLS-16 primary residuals pass a
+  fixed-gain pitch stage `r2[i] = r[i] - gain*r[i-lag]` (lag/gain
+  from residual autocorrelation, threshold 0.25) before the NLMS
+  cascade; decoder inverts it after cascade decode.
+
+Exact complete-file bytes, effort 6, 4 s crops of the standard
+20 s excerpts, every encode verify-by-readback + `test` OK
+(throttled VM under heavy parallel-agent contention; times
+indicative only, variant encodes were materially slower):
+
+| excerpt | base | kind 6 multi-tap | kind 7 residual pitch |
+| --- | ---: | ---: | ---: |
+| Schubert piano tonal 44.1k/24 | 194,046 | 194,173 (+127) | 194,046 (0) |
+| pop Game On 44.1k/16 | 174,004 | 174,004 (0) | 174,004 (0) |
+| Haydn quartet 48k/24 | 271,697 | 271,697 (0) | 271,697 (0) |
+| total | 639,747 | 639,874 (+0.02%) | 639,747 (0.00%) |
+
+Verdict: do not implement; neither variant reaches the 0.3%
+slice gate on any excerpt, and multi-tap's only movement is a
++127 B crowding regression on Schubert (its NLMS variants
+displace incumbent bases in ranking despite the extra exact
+trial). Reading: single-tap pitch+LPC plus the NLMS/sign-sign
+cascade (orders to 256) already capture the usable periodicity
+at these lags; joint 3-tap OLS and a fixed residual-pitch stage
+add candidate-generation cost for no exact-size gain. Caveats:
+4 s crops, one excerpt per slice, kind 7 gated on stream
+periodicity (residual-pitch search was not run ungated), no
+harmonic taps (lag/2lag/3lag) or fractional-lag interpolation
+trialled. Revisit only with a slice where single-tap pitch
+already wins leaves by a wide margin, or an ungated residual
+lag search showing correlation the cascade misses.
