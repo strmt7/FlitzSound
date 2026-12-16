@@ -817,3 +817,54 @@ Findings:
   here (composition-dependent, -0.243% stack on the earlier
   subset); a joint bias/local-max/ICM probe was in flight in
   parallel and may supersede the cross/ICM combination numbers.
+
+## Per-segment rotation preprocessing (EXTREME rank 5, 2026-12-16, negative)
+
+Developed in full as a prototype frame mode 5 in a scratch clone
+(not integrated): two-shear integer rotation per segment,
+`side = L - floor(k1*R/1024)`, `mid = R + floor(k2*side/1024)`,
+k1 in [-2048,2048], k2 in [0,1024] (Q10), jointly grid-optimized
+per segment (coarse + refinement) on first-difference log-energy
+of both streams, segment lengths 8192/16384, both concatenated
+(history crosses rotation boundaries) and independent
+(segment-tree root per rotation segment, cross-stream reference
+retained) variants. Every variant was exact-encoded through the
+full predictor/cascade/entropy portfolio and admitted per frame
+only if smaller than the existing decorrelation portfolio winner
+(independent / mid-side / left-side / right-side / generalized
+per-frame k), so the comparison is exact complete-file bytes,
+side information (segment code, independent flag, per-segment
+k1/k2 Exp-Golomb) charged. Decoder inverse implemented and
+verified: every output passed `flitzsound test` (CRC + PCM
+SHA-256). Original design from generic lifting math; no
+competitor code or behaviour copied.
+
+Exact bytes, effort 6, 6 s crops (266240 samples/channel;
+Haydn 290816 at 48 kHz/24-bit), throttled VM under heavy
+parallel-agent contention (times not comparable, sizes exact):
+
+| excerpt | base | + rotation trials | delta |
+|---|---:|---:|---:|
+| pop (Soft & Furious) 44.1k/16 | 265555 | 265555 | 0 |
+| Komiku opening 44.1k/16 | 720912 | 720875 | -37 (-0.005%) |
+| Haydn quartet 48k/24 | 878728 | 878728 | 0 |
+| Rosevere ambient 44.1k/16 | 257761 | 257510 | -251 (-0.097%) |
+| **total** | **2122956** | **2122668** | **-288 (-0.014%)** |
+
+Offline proxy (`tools/rotation_proxy_probe.py`, OLS-16 residuals
++ optimal Rice, per-segment k grid): per-segment rotation was
+worse than per-frame generalized decorrelation on pop
+(+0.80% at 16384), Komiku (+0.61%), Rosevere (+4.42%), and
+essentially tied on Haydn (-0.007%); smaller segments were
+worse everywhere (boundary discontinuity + side information).
+
+Verdict: **not implemented** — total -0.014% is an order of
+magnitude below the 0.2% gate. Per-frame generalized
+decorrelation plus cross-channel FIR and the NLMS/sign-sign
+cascade already capture the usable interchannel structure;
+rotation's published OptimFROG gain (avg 0.23%) does not
+transfer on top of that portfolio. Revisit only jointly with a
+predictor-order/coefficient-magnitude objective inside the
+EXTREME search tier (exact-size DDS over k1/k2 per segment
+rather than the difference-energy proxy), or on material with
+rapidly rotating stereo image (live/choral) not in this slice.
