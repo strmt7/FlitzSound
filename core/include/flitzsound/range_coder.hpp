@@ -107,6 +107,12 @@ class BinaryRangeDecoder {
     int decode_bit(uint32_t p1) {
         if (p1 == 0 || p1 >= BinaryRangeEncoder::kProbScale)
             throw std::invalid_argument("probability out of range");
+        return decode_bit_unchecked(p1);
+    }
+
+    // Caller guarantees 1 <= p1 <= 32767 (adaptive contexts and
+    // their mixes always satisfy this); identical arithmetic.
+    int decode_bit_unchecked(uint32_t p1) {
         const uint64_t range = static_cast<uint64_t>(high_) - low_ + 1;
         uint32_t split = static_cast<uint32_t>((range * (BinaryRangeEncoder::kProbScale - p1)) >> 15);
         if (split == 0) split = 1;
@@ -142,13 +148,30 @@ class BinaryRangeDecoder {
     }
 
   private:
+    // 64-bit MSB-first bit reservoir: refilled a byte at a time only
+    // when empty, so renormalization consumes bits with a shift and
+    // a decrement instead of a byte reload every 8 bits. Bits past
+    // the end read as zero padding, as encoded; the bit sequence is
+    // identical to the byte-at-a-time form.
     int next_bit() {
         if (bits_left_ == 0) {
-            // Zero padding past the end, as encoded.
-            bit_buffer_ = byte_pos_ < size_ ? data_[byte_pos_++] : 0;
-            bits_left_ = 8;
+            uint64_t buffer = 0;
+            int loaded = 0;
+            while (loaded < 64 && byte_pos_ < size_) {
+                buffer = (buffer << 8) | data_[byte_pos_++];
+                loaded += 8;
+            }
+            // Past the end the reservoir is all zero padding; keep
+            // returning zeros without touching memory again.
+            if (loaded == 0) {
+                bit_buffer_ = 0;
+                bits_left_ = 64;
+                return 0;
+            }
+            bit_buffer_ = buffer << (64 - loaded);
+            bits_left_ = loaded;
         }
-        const int bit = (bit_buffer_ >> 7) & 1;
+        const int bit = static_cast<int>(bit_buffer_ >> 63);
         bit_buffer_ <<= 1;
         --bits_left_;
         return bit;
@@ -157,7 +180,7 @@ class BinaryRangeDecoder {
     const uint8_t* data_;
     size_t size_;
     size_t byte_pos_ = 0;
-    uint32_t bit_buffer_ = 0;
+    uint64_t bit_buffer_ = 0;
     int bits_left_ = 0;
     uint32_t low_ = 0;
     uint32_t high_ = 0xFFFFFFFFu;
@@ -170,6 +193,15 @@ struct AdaptiveProb {
     uint32_t p1 = 16384; // Start at 0.5.
     // `rate_shift` controls adaptation speed: smaller adapts faster.
     void update(int bit, int rate_shift = 5) {
+        if (rate_shift == 5) {
+            // With p1 in [1, 32767] the step can never leave the
+            // interval, so the clamps below are redundant here.
+            const int32_t delta = bit
+                ? static_cast<int32_t>((32768 - p1) >> 5)
+                : -static_cast<int32_t>(p1 >> 5);
+            p1 = static_cast<uint32_t>(static_cast<int32_t>(p1) + delta);
+            return;
+        }
         if (bit) {
             p1 += (32768 - p1) >> rate_shift;
             if (p1 > 32767) p1 = 32767;

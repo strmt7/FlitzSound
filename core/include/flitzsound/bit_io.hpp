@@ -4,6 +4,7 @@
 #pragma once
 
 #include <bit>
+#include <cstring>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -177,6 +178,30 @@ class BitReader {
         if (bit_pos_ / 8 + count > size_)
             throw std::runtime_error("flsound: unexpected end of frame data");
         std::vector<uint8_t> out(data_ + bit_pos_ / 8, data_ + bit_pos_ / 8 + count);
+        bit_pos_ += count * 8;
+        return out;
+    }
+
+    // Reads `count` whole bytes at the current (possibly unaligned)
+    // bit position: the entropy payloads in a frame start at
+    // arbitrary bit offsets. Byte-for-byte identical to repeated
+    // read_bits(8), without the per-byte division/modulo.
+    std::vector<uint8_t> read_payload(size_t count) {
+        if (count > bits_remaining() / 8)
+            throw std::runtime_error("flsound: unexpected end of frame data");
+        std::vector<uint8_t> out(count);
+        const size_t byte_index = bit_pos_ / 8;
+        const int bit_offset = static_cast<int>(bit_pos_ % 8);
+        if (bit_offset == 0) {
+            if (count > 0)
+                std::memcpy(out.data(), data_ + byte_index, count);
+        } else {
+            const int shift = 8 - bit_offset;
+            for (size_t i = 0; i < count; ++i)
+                out[i] = static_cast<uint8_t>(
+                    (data_[byte_index + i] << bit_offset) |
+                    (data_[byte_index + i + 1] >> shift));
+        }
         bit_pos_ += count * 8;
         return out;
     }

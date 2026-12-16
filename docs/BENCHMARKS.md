@@ -150,12 +150,38 @@ Encoder speed remains the main weakness in absolute terms
 (archival-class at effort 6 on this VM); named-hardware numbers
 still owed.
 
+## Decode speed round 2026-12-16 (byte-identical output)
+
+Profile-guided (gprofng, pop + Haydn effort-6 files: NLMS cascade
+48% of CPU, bitplane + range decoder 26%, sign-sign stage 21%):
+runtime-dispatched AVX2 kernels for the cascade (dot product, NLMS
+prepare/adapt, sign-sign adapt; exact integer arithmetic, scalar
+fallback on MSVC/ARM/no-AVX2), reversed cascade weights with an
+int32 history mirror so spans are ascending and contiguous, 64-bit
+range-decoder bit reservoir, bulk entropy-payload reads, bitplane
+context registers, and elimination of per-frame payload and
+first-stream copies. Encoded output SHA-256 identical (pop effort
+5) and pre-existing effort-6 files verify bit-exactly, so the
+format is unchanged. Interleaved before/after, throttled VM,
+`flitzsound test` (full decode + CRC + PCM SHA-256), median of 11,
+20 s excerpts:
+
+| case | before | after | change | realtime |
+| --- | ---: | ---: | ---: | ---: |
+| pop effort 6 (44.1 kHz/16-bit) | 1.848 s | 0.805 s | -56% | 24.8x |
+| Haydn effort 6 (48 kHz/24-bit) | 2.523 s | 1.361 s | -46% | 14.7x |
+
+CPU time (user+sys, median) fell 2.574 s -> 1.173 s (pop) and
+3.629 s -> 1.937 s (Haydn); wall time includes parallel frame
+decode on the throttled VM. Bitplane entropy decoding is now the
+largest single cost (~52% of CPU). Named-hardware phone/Windows
+measurements still owed; the AVX2 path does not help ARM, where
+the scalar cascade remains the decode cost.
+
 Decode speed, first measurement (2026-12-14, throttled VM, single
-thread): Haydn excerpt (20 s, 48 kHz/24-bit stereo, effort-6 file)
-decodes in 0.58 s ≈ **34× realtime**, vs FFmpeg FLAC decode of the
-same excerpt ≈0.09 s. Comfortably realtime for playback, ~7× slower
-than FLAC; arithmetic-coded segments and the NLMS cascade are the
-likely costs. Named-hardware phone/Windows measurements still owed.
+thread, pre-cascade format): Haydn excerpt decodes in 0.58 s
+≈ **34× realtime**, vs FFmpeg FLAC decode ≈0.09 s. Superseded by
+the round above for current files.
 
 ## Real-music update 2026-12-14 evening
 

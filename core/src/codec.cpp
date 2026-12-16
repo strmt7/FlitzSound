@@ -386,11 +386,11 @@ struct BitplaneModel {
     }
     int mixed_p1(int bucket, int self_sig, AdaptiveProb& prob,
                  AdaptiveProb*& sse_out, AdaptiveProb* second = nullptr) {
-        const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
+        const int pb = static_cast<int>(prob.p1 >> 11); // p1 <= 32767
         sse_out = &sse[bucket][pb];
         const int p_mix = second
-            ? static_cast<int>((2 * prob.p1 + second->p1 + sse_out->p1) / 4)
-            : static_cast<int>((prob.p1 + sse_out->p1) / 2);
+            ? static_cast<int>((2 * prob.p1 + second->p1 + sse_out->p1) >> 2)
+            : static_cast<int>((prob.p1 + sse_out->p1) >> 1);
         // Learned lookup correction (decoder-known int8 table, step
         // 1/64 logit, keyed by mixer-probability bucket, plane bucket,
         // self-significance; tools/train_correction_table.py).
@@ -461,20 +461,27 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
     for (int plane = max_plane; plane >= 0; --plane) {
         if (enc.bytes_emitted() > byte_limit) return {};
         const int bucket = std::min(plane, 23);
+        // Neighbour significance / previous magnitude carried in
+        // registers; identical contexts to the indexed form.
+        int prev_sig = 0;
+        uint64_t prev_z = 0;
         for (size_t i = 0; i < z.size(); ++i) {
             const int bit = static_cast<int>((z[i] >> plane) & 1u);
             const int self_sig = significant[i];
-            AdaptiveProb& prob = model.ctx[bucket][self_sig]
-                                          [i > 0 ? significant[i - 1] : 0]
-                                          [i + 1 < z.size() ? significant[i + 1] : 0];
+            const int next_sig =
+                i + 1 < z.size() ? significant[i + 1] : 0;
+            AdaptiveProb& prob =
+                model.ctx[bucket][self_sig][prev_sig][next_sig];
             AdaptiveProb* sse_prob;
-            AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
-                i > 0 ? z[i - 1] : 0, plane)];
+            AdaptiveProb& second = model.ctx2[bucket][
+                BitplaneModel::prev_mag_bucket(prev_z, plane)];
             enc.encode_bit(bit, model.mixed_p1(bucket, self_sig, prob, sse_prob, &second));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);
             if (bit) significant[i] = 1;
+            prev_sig = significant[i];
+            prev_z = z[i];
         }
     }
     return enc.finish();
@@ -492,23 +499,33 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
     std::vector<uint8_t> significant(count, 0);
     for (int plane = max_plane; plane >= 0; --plane) {
         const int bucket = std::min(plane, 23);
+        AdaptiveProb (*ctx)[2][2] = model.ctx[bucket];
+        AdaptiveProb* ctx2 = model.ctx2[bucket];
+        int prev_sig = 0;
+        int prev_bw = 0; // bit_width of previous z (decoded so far)
+        const uint64_t plane_bit = 1ull << plane;
         for (size_t i = 0; i < count; ++i) {
             const int self_sig = significant[i];
-            AdaptiveProb& prob = model.ctx[bucket][self_sig]
-                                          [i > 0 ? significant[i - 1] : 0]
-                                          [i + 1 < count ? significant[i + 1] : 0];
+            const int next_sig =
+                i + 1 < count ? significant[i + 1] : 0;
+            AdaptiveProb& prob = ctx[self_sig][prev_sig][next_sig];
             AdaptiveProb* sse_prob;
-            AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
-                i > 0 ? z[i - 1] : 0, plane)];
-            const int bit = dec.decode_bit(model.mixed_p1(
-                bucket, self_sig, prob, sse_prob, &second));
+            // prev_mag_bucket(prev_z, plane) ==
+            // min(7, max(0, bit_width(prev_z) - plane - 1)).
+            const int mag_bucket =
+                std::min(7, std::max(0, prev_bw - plane - 1));
+            AdaptiveProb& second = ctx2[mag_bucket];
+            const int bit = dec.decode_bit_unchecked(static_cast<uint32_t>(
+                model.mixed_p1(bucket, self_sig, prob, sse_prob, &second)));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);
             if (bit) {
-                z[i] |= (1ull << plane);
+                z[i] |= plane_bit;
                 significant[i] = 1;
             }
+            prev_sig = significant[i];
+            prev_bw = std::bit_width(z[i]);
         }
     }
     std::vector<int64_t> out(count);
@@ -687,21 +704,14 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
         // the CRC-valid fuzz campaign).
         if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
-        std::vector<uint8_t> payload;
-        payload.reserve(static_cast<size_t>(len));
-        for (uint64_t i = 0; i < len; ++i)
-            payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
-        return decode_residuals_bitplane(payload, count, max_plane, use_correction);
+        return decode_residuals_bitplane(r.read_payload(static_cast<size_t>(len)),
+                                         count, max_plane, use_correction);
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();
     if (len > (1u << 28) || len > r.bits_remaining() / 8)
         throw std::runtime_error("flsound: arithmetic payload too large");
-    std::vector<uint8_t> payload;
-    payload.reserve(static_cast<size_t>(len));
-    for (uint64_t i = 0; i < len; ++i)
-        payload.push_back(static_cast<uint8_t>(r.read_bits(8)));
-    return decode_residuals_arith(payload, count);
+    return decode_residuals_arith(r.read_payload(static_cast<size_t>(len)), count);
 }
 
 // Decoder limit (docs/FORMAT.md): coded residual magnitude is capped
@@ -986,48 +996,241 @@ uint64_t cascade_max_mag(const int64_t* base, int order) {
     return max_mag;
 }
 
-int64_t cascade_prediction(const int32_t* weights, const int64_t* base,
-                           int order, uint64_t max_mag) {
-    int64_t acc = 0;
+// The cascade stages store weights reversed (weights_rev[j] is tap
+// order-1-j) so the dot product and the adaptation both walk the
+// history span and the weights in ascending, contiguous order.
+// Integer addition is exact under the bounds above, so the reversed
+// sum is bit-identical to the tap-order sum; the clamped slow path
+// below preserves the per-tap clamp order (newest tap first, j
+// descending). C++20 right shift of negative values is arithmetic,
+// i.e. exactly floor_div_pow2(acc + 2^13, 14).
+int64_t cascade_prediction_rev(const int32_t* weights_rev,
+                               const int64_t* base, int order,
+                               uint64_t max_mag) {
     if (max_mag <= (1ull << 40)) {
-        int64_t acc1 = 0, acc2 = 0, acc3 = 0;
-        int i = 0;
-        for (; i + 4 <= order; i += 4) {
-            acc += static_cast<int64_t>(weights[i]) * base[-i];
-            acc1 += static_cast<int64_t>(weights[i + 1]) * base[-i - 1];
-            acc2 += static_cast<int64_t>(weights[i + 2]) * base[-i - 2];
-            acc3 += static_cast<int64_t>(weights[i + 3]) * base[-i - 3];
+        const int64_t* past = base - (order - 1); // oldest first
+        int64_t acc = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+        int j = 0;
+        for (; j + 4 <= order; j += 4) {
+            acc += static_cast<int64_t>(weights_rev[j]) * past[j];
+            acc1 += static_cast<int64_t>(weights_rev[j + 1]) * past[j + 1];
+            acc2 += static_cast<int64_t>(weights_rev[j + 2]) * past[j + 2];
+            acc3 += static_cast<int64_t>(weights_rev[j + 3]) * past[j + 3];
         }
-        for (; i < order; ++i)
-            acc += static_cast<int64_t>(weights[i]) * base[-i];
-        acc += acc1 + acc2 + acc3;
-    } else {
-        for (int i = 0; i < order; ++i) {
-            const int64_t clamped =
-                clamp_i64(base[-i], -kCascadePastClamp, kCascadePastClamp);
-            acc = clamp_i64(acc + static_cast<int64_t>(weights[i]) * clamped,
-                            -kCascadeAccClamp, kCascadeAccClamp);
-        }
+        for (; j < order; ++j)
+            acc += static_cast<int64_t>(weights_rev[j]) * past[j];
+        return ((acc + acc1 + acc2 + acc3) + (1ll << 13)) >> 14;
     }
-    // C++20 defines right shift of negative values as arithmetic,
-    // i.e. exactly floor_div_pow2(acc + 2^13, 14).
+    int64_t acc = 0;
+    for (int j = order - 1; j >= 0; --j) {
+        const int64_t clamped = clamp_i64(base[j - (order - 1)],
+                                          -kCascadePastClamp,
+                                          kCascadePastClamp);
+        acc = clamp_i64(acc + static_cast<int64_t>(weights_rev[j]) * clamped,
+                        -kCascadeAccClamp, kCascadeAccClamp);
+    }
     return (acc + (1ll << 13)) >> 14;
+}
+
+// ---------------------------------------------------------------------------
+// AVX2 cascade kernels (x86-64 GCC/Clang, runtime-dispatched; scalar
+// fallback everywhere else, including MSVC and ARM). Every kernel is
+// exact integer arithmetic identical to the scalar form: dot-product
+// reassociation is exact under the cascade bounds, adaptation
+// reproduces the truncating division and clamp per tap. Orders are
+// powers of two >= 8, so no scalar tails are needed.
+// ---------------------------------------------------------------------------
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
+    !defined(_MSC_VER)
+#define FLITZSOUND_HAVE_AVX2_KERNELS 1
+#include <immintrin.h>
+
+bool cpu_has_avx2() {
+    static const bool has = __builtin_cpu_supports("avx2");
+    return has;
+}
+
+// Sum of weights[j] * past[j] (pre-shift accumulator).
+__attribute__((target("avx2"))) int64_t cascade_dot32_avx2(
+    const int32_t* weights_rev, const int32_t* past, int order) {
+    __m256i acc = _mm256_setzero_si256();
+    for (int j = 0; j < order; j += 8) {
+        const __m256i w = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(weights_rev + j));
+        const __m256i p = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(past + j));
+        // pmuldq multiplies the low 32 bits of each 64-bit lane;
+        // shuffle the odd elements down for the second half.
+        acc = _mm256_add_epi64(acc, _mm256_mul_epi32(w, p));
+        acc = _mm256_add_epi64(
+            acc, _mm256_mul_epi32(_mm256_shuffle_epi32(w, 0xB1),
+                                  _mm256_shuffle_epi32(p, 0xB1)));
+    }
+    const __m128i lo = _mm256_castsi256_si128(acc);
+    const __m128i hi = _mm256_extracti128_si256(acc, 1);
+    __m128i sum = _mm_add_epi64(lo, hi);
+    sum = _mm_add_epi64(sum, _mm_shuffle_epi32(sum, 0x4E));
+    return _mm_cvtsi128_si64(sum);
+}
+
+// NLMS prepare: prediction accumulator, xs[j] = past[j] >> x_shift
+// (arithmetic), energy = 4096 + sum xs[j]^2. |xs| <= 4096 by the
+// x_shift derivation, so pmaddwd on packed 16-bit xs is exact.
+__attribute__((target("avx2"))) int64_t nlms_prepare_avx2(
+    const int32_t* weights_rev, const int32_t* past, int order,
+    int x_shift, int32_t* xs, int64_t& energy) {
+    __m256i acc = _mm256_setzero_si256();
+    __m256i energy_acc = _mm256_setzero_si256();
+    const __m256i shift = _mm256_set1_epi32(x_shift);
+    for (int j = 0; j < order; j += 8) {
+        const __m256i w = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(weights_rev + j));
+        const __m256i p = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(past + j));
+        acc = _mm256_add_epi64(acc, _mm256_mul_epi32(w, p));
+        acc = _mm256_add_epi64(
+            acc, _mm256_mul_epi32(_mm256_shuffle_epi32(w, 0xB1),
+                                  _mm256_shuffle_epi32(p, 0xB1)));
+        const __m256i x = _mm256_srav_epi32(p, shift);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(xs + j), x);
+        // Pack xs to 16-bit (saturating pack is exact: |xs| <= 4096)
+        // and pmaddwd xs*xs pairwise into 32-bit lanes, then widen.
+        const __m256i packed = _mm256_packs_epi32(x, x);
+        const __m256i squares = _mm256_madd_epi16(packed, packed);
+        energy_acc = _mm256_add_epi64(
+            energy_acc,
+            _mm256_cvtepi32_epi64(_mm256_castsi256_si128(squares)));
+        energy_acc = _mm256_add_epi64(
+            energy_acc, _mm256_cvtepi32_epi64(
+                            _mm256_extracti128_si256(squares, 1)));
+    }
+    const __m128i lo = _mm256_castsi256_si128(acc);
+    const __m128i hi = _mm256_extracti128_si256(acc, 1);
+    __m128i sum = _mm_add_epi64(lo, hi);
+    sum = _mm_add_epi64(sum, _mm_shuffle_epi32(sum, 0x4E));
+    const __m128i elo = _mm256_castsi256_si128(energy_acc);
+    const __m128i ehi = _mm256_extracti128_si256(energy_acc, 1);
+    __m128i esum = _mm_add_epi64(elo, ehi);
+    esum = _mm_add_epi64(esum, _mm_shuffle_epi32(esum, 0x4E));
+    // pmaddwd counted each xs twice (packed x with itself); the
+    // duplicated half is exact, so halving restores the sum.
+    energy = 4096 + _mm_cvtsi128_si64(esum) / 2;
+    return _mm_cvtsi128_si64(sum);
+}
+
+// NLMS adaptation: weights[j] = clamp(weights[j] +
+// trunc(factor_q12 * xs[j] / 4096), +-weight_clamp).
+// |factor_q12| <= 2^30 and |xs| <= 4096, so products fit int64 and
+// pmuldq (signed 32x32) is exact.
+__attribute__((target("avx2"))) void nlms_adapt_avx2(
+    int32_t* weights_rev, const int32_t* xs, int order,
+    int64_t factor_q12, int64_t weight_clamp) {
+    const __m256i factor = _mm256_set1_epi64x(factor_q12);
+    const __m256i clamp_hi = _mm256_set1_epi64x(weight_clamp);
+    const __m256i clamp_lo = _mm256_set1_epi64x(-weight_clamp);
+    const __m256i zero = _mm256_setzero_si256();
+    const __m256i bias_mask = _mm256_set1_epi64x(4095);
+    const __m256i sign_fill =
+        _mm256_set1_epi64x(static_cast<int64_t>(0xFFFFFFFF80000000ull));
+    for (int j = 0; j < order; j += 4) {
+        const __m128i x128 = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(xs + j));
+        const __m256i x = _mm256_cvtepi32_epi64(x128);
+        const __m256i v = _mm256_mul_epi32(factor, x);
+        // delta = trunc(v / 4096): bias negatives, arithmetic shift
+        // emulated with logical shift + sign fill (AVX2 has no
+        // 64-bit arithmetic shift).
+        const __m256i negative = _mm256_cmpgt_epi64(zero, v);
+        const __m256i t =
+            _mm256_add_epi64(v, _mm256_and_si256(negative, bias_mask));
+        const __m256i delta = _mm256_or_si256(
+            _mm256_srli_epi64(t, 12),
+            _mm256_and_si256(_mm256_cmpgt_epi64(zero, t), sign_fill));
+        const __m128i w128 = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(weights_rev + j));
+        __m256i w = _mm256_add_epi64(_mm256_cvtepi32_epi64(w128), delta);
+        // clamp via compare+blend (no 64-bit min/max in AVX2)
+        w = _mm256_blendv_epi8(w, clamp_hi, _mm256_cmpgt_epi64(w, clamp_hi));
+        w = _mm256_blendv_epi8(w, clamp_lo, _mm256_cmpgt_epi64(clamp_lo, w));
+        // Pack low dwords of the four 64-bit lanes.
+        const __m256i shuffled = _mm256_shuffle_epi32(w, 0x08);
+        const __m128i packed = _mm256_castsi256_si128(
+            _mm256_permutevar8x32_epi32(
+                shuffled, _mm256_setr_epi32(0, 1, 4, 5, 0, 0, 0, 0)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(weights_rev + j), packed);
+    }
+}
+
+// Sign-sign adaptation: weights[j] = clamp(weights[j] +
+// signed_step * sign(past[j]), +-clamp).
+__attribute__((target("avx2"))) void signsig_adapt_avx2(
+    int32_t* weights_rev, const int32_t* past, int order,
+    int64_t signed_step, int64_t clamp) {
+    const __m256i step = _mm256_set1_epi32(static_cast<int32_t>(signed_step));
+    const __m256i clamp_hi = _mm256_set1_epi32(static_cast<int32_t>(clamp));
+    const __m256i clamp_lo = _mm256_set1_epi32(static_cast<int32_t>(-clamp));
+    const __m256i zero = _mm256_setzero_si256();
+    for (int j = 0; j < order; j += 8) {
+        const __m256i p = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(past + j));
+        // cmpgt yields -1/0 lanes; subtract in this order for
+        // sign(p) in {-1, 0, 1}.
+        const __m256i sign = _mm256_sub_epi32(_mm256_cmpgt_epi32(zero, p),
+                                              _mm256_cmpgt_epi32(p, zero));
+        const __m256i w = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(weights_rev + j));
+        __m256i updated =
+            _mm256_add_epi32(w, _mm256_mullo_epi32(step, sign));
+        updated = _mm256_min_epi32(_mm256_max_epi32(updated, clamp_lo),
+                                   clamp_hi);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(weights_rev + j),
+                            updated);
+    }
+}
+#endif // AVX2 kernels
+
+// Fast path when the whole window fits int32 (all legitimate
+// material: residuals are bounded by stream width plus predictor
+// gain): int32 history span, oldest first, weights reversed.
+int64_t cascade_prediction32(const int32_t* weights_rev,
+                             const int32_t* past, int order) {
+#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
+    if (cpu_has_avx2())
+        return (cascade_dot32_avx2(weights_rev, past, order) +
+                (1ll << 13)) >>
+               14;
+#endif
+    int64_t acc = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+    int j = 0;
+    for (; j + 4 <= order; j += 4) {
+        acc += static_cast<int64_t>(weights_rev[j]) * past[j];
+        acc1 += static_cast<int64_t>(weights_rev[j + 1]) * past[j + 1];
+        acc2 += static_cast<int64_t>(weights_rev[j + 2]) * past[j + 2];
+        acc3 += static_cast<int64_t>(weights_rev[j + 3]) * past[j + 3];
+    }
+    for (; j < order; ++j)
+        acc += static_cast<int64_t>(weights_rev[j]) * past[j];
+    return ((acc + acc1 + acc2 + acc3) + (1ll << 13)) >> 14;
 }
 
 // Backward-adaptive NLMS cascade over primary residuals. Integer-only and
 // exactly mirrored by the decoder; weights are clamped and prediction
-// accumulation is bounded by cascade_prediction above.
+// accumulation is bounded as described above.
 struct NlmsCascade {
     int order = 0;
     int mu_q14 = 0;
-    int32_t weights[256] = {}; // Q14
+    int32_t weights[256] = {}; // Q14, reversed: weights[j] = tap order-1-j
     // Duplicated ring buffer of past primary residuals (order <= 256):
     // each residual is written at slots k and k+256, so the last
     // `order` residuals are always the descending span base[-i].
     // Before the segment start the span reads the zero-initialized
     // slots (count < 256: base[-i] for i >= count indexes unwritten
     // slots in [count, 255]; count == 0 uses &history[255]).
+    // history32 mirrors it truncated to int32; it is read only when
+    // the window maximum fits int32, in which case every value in
+    // the window was stored exactly.
     int64_t history[512] = {};
+    int32_t history32[512] = {};
     uint64_t count = 0;
     // Monotonic deque of (index, |residual|) over the current
     // window, front = exact window maximum. Maintaining it in
@@ -1051,6 +1254,10 @@ struct NlmsCascade {
     void push_history(int64_t residual) {
         history[count & 255] = residual;
         history[256 + (count & 255)] = residual;
+        const int32_t truncated =
+            static_cast<int32_t>(static_cast<uint32_t>(residual));
+        history32[count & 255] = truncated;
+        history32[256 + (count & 255)] = truncated;
         if (order > 0) {
             const uint64_t mag = residual >= 0
                                      ? static_cast<uint64_t>(residual)
@@ -1077,8 +1284,8 @@ struct NlmsCascade {
     }
 
     int64_t predict() const {
-        const int64_t* base = past_base();
-        return cascade_prediction(weights, base, order, window_max_mag());
+        return cascade_prediction_rev(weights, past_base(), order,
+                                      window_max_mag());
     }
 
     // Fused predict+adapt: one scan for max magnitude, one fused
@@ -1115,36 +1322,53 @@ struct NlmsCascade {
     // (C++20), identical to floor_div_pow2.
     void prepare(int64_t& prediction, int32_t* xs, int64_t& energy,
                  int& x_shift) const {
-        const int64_t* base = past_base();
         const uint64_t max_mag = window_max_mag();
-        x_shift = 0;
-        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
+        // Smallest shift with (max_mag >> shift) <= 4096, capped.
+        x_shift = max_mag <= 4096
+                      ? 0
+                      : std::min(40, std::bit_width(max_mag - 1) - 12);
         energy = 4096;
-        if (max_mag <= (1ull << 40)) {
+        if (max_mag <= 0x7FFFFFFFull) {
+            // int32 window, oldest first; xs in reversed-tap order
+            // to match the reversed weights in adapt().
+            const int32_t* base32 = count == 0
+                                        ? &history32[255]
+                                        : &history32[256 + ((count - 1) & 255)];
+            const int32_t* past = base32 - (order - 1);
+#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
+            if (cpu_has_avx2()) {
+                const int64_t acc = nlms_prepare_avx2(
+                    weights, past, order, x_shift, xs, energy);
+                prediction = (acc + (1ll << 13)) >> 14;
+                return;
+            }
+#endif
             int64_t acc = 0, acc1 = 0, acc2 = 0, acc3 = 0;
-            int i = 0;
-            for (; i + 4 <= order; i += 4) {
-                acc += static_cast<int64_t>(weights[i]) * base[-i];
-                acc1 += static_cast<int64_t>(weights[i + 1]) * base[-i - 1];
-                acc2 += static_cast<int64_t>(weights[i + 2]) * base[-i - 2];
-                acc3 += static_cast<int64_t>(weights[i + 3]) * base[-i - 3];
-                for (int j = 0; j < 4; ++j) {
-                    xs[i + j] = static_cast<int32_t>(base[-i - j] >> x_shift);
-                    energy += static_cast<int64_t>(xs[i + j]) * xs[i + j];
+            int j = 0;
+            for (; j + 4 <= order; j += 4) {
+                acc += static_cast<int64_t>(weights[j]) * past[j];
+                acc1 += static_cast<int64_t>(weights[j + 1]) * past[j + 1];
+                acc2 += static_cast<int64_t>(weights[j + 2]) * past[j + 2];
+                acc3 += static_cast<int64_t>(weights[j + 3]) * past[j + 3];
+                for (int t = 0; t < 4; ++t) {
+                    xs[j + t] = past[j + t] >> x_shift;
+                    energy += static_cast<int64_t>(xs[j + t]) * xs[j + t];
                 }
             }
-            for (; i < order; ++i) {
-                acc += static_cast<int64_t>(weights[i]) * base[-i];
-                xs[i] = static_cast<int32_t>(base[-i] >> x_shift);
-                energy += static_cast<int64_t>(xs[i]) * xs[i];
+            for (; j < order; ++j) {
+                acc += static_cast<int64_t>(weights[j]) * past[j];
+                xs[j] = past[j] >> x_shift;
+                energy += static_cast<int64_t>(xs[j]) * xs[j];
             }
             prediction = ((acc + acc1 + acc2 + acc3) + (1ll << 13)) >> 14;
-        } else {
-            prediction = cascade_prediction(weights, base, order, max_mag);
-            for (int i = 0; i < order; ++i) {
-                xs[i] = static_cast<int32_t>(base[-i] >> x_shift);
-                energy += static_cast<int64_t>(xs[i]) * xs[i];
-            }
+            return;
+        }
+        const int64_t* base = past_base();
+        prediction = cascade_prediction_rev(weights, base, order, max_mag);
+        const int64_t* past = base - (order - 1);
+        for (int j = 0; j < order; ++j) {
+            xs[j] = static_cast<int32_t>(past[j] >> x_shift);
+            energy += static_cast<int64_t>(xs[j]) * xs[j];
         }
     }
 
@@ -1154,6 +1378,12 @@ struct NlmsCascade {
         // One division per sample instead of per tap: factor in Q12.
         const int64_t factor_q12 =
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
+#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
+        if (cpu_has_avx2()) {
+            nlms_adapt_avx2(weights, xs, order, factor_q12, weight_clamp);
+            return;
+        }
+#endif
         for (int i = 0; i < order; ++i) {
             // (factor_q12 * xs[i]) / 4096 truncating toward zero,
             // branchlessly: bias negative values before the shift.
@@ -1230,8 +1460,12 @@ std::vector<int64_t> nlms_stage_encode(const std::vector<int64_t>& residuals,
 // third sign-sign stage beating a third NLMS stage on proxy residuals.
 std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
                                    int step, bool encode) {
+    // Weights reversed (weights[j] = tap order-1-j) and an int32
+    // history mirror, as in NlmsCascade: prediction and adaptation
+    // walk ascending contiguous spans, bit-identical results.
     int32_t weights[256] = {};
     int64_t history[512] = {}; // duplicated ring, as in NlmsCascade
+    int32_t history32[512] = {};
     uint64_t count = 0;
     const int64_t clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
     std::vector<int64_t> out;
@@ -1248,24 +1482,55 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
         const uint64_t max_mag = max_seen <= (1ull << 40)
                                      ? max_seen
                                      : cascade_max_mag(base, order);
-        const int64_t prediction =
-            cascade_prediction(weights, base, order, max_mag);
+        const bool fast32 = max_mag <= 0x7FFFFFFFull;
+        const int32_t* past32 = nullptr;
+        int64_t prediction;
+        if (fast32) {
+            const int32_t* base32 = count == 0
+                                        ? &history32[255]
+                                        : &history32[256 + ((count - 1) & 255)];
+            past32 = base32 - (order - 1); // oldest first
+            prediction = cascade_prediction32(weights, past32, order);
+        } else {
+            prediction = cascade_prediction_rev(weights, base, order, max_mag);
+        }
         const int64_t residual = encode ? v : v + prediction;
         const int64_t error = encode ? v - prediction : v;
         const int sign_err = (error > 0) - (error < 0);
         if (sign_err != 0) {
             const int64_t signed_step = static_cast<int64_t>(step) * sign_err;
-            for (int i = 0; i < order; ++i) {
-                const int64_t past = base[-i];
-                const int sign_past = (past > 0) - (past < 0);
-                const int64_t w = static_cast<int64_t>(weights[i]) +
-                                  signed_step * sign_past;
-                weights[i] =
-                    static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
+            if (fast32) {
+#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
+                if (cpu_has_avx2()) {
+                    signsig_adapt_avx2(weights, past32, order, signed_step,
+                                       clamp);
+                } else
+#endif
+                for (int j = 0; j < order; ++j) {
+                    const int32_t past = past32[j];
+                    const int sign_past = (past > 0) - (past < 0);
+                    const int64_t w = static_cast<int64_t>(weights[j]) +
+                                      signed_step * sign_past;
+                    weights[j] =
+                        static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
+                }
+            } else {
+                const int64_t* past = base - (order - 1);
+                for (int j = 0; j < order; ++j) {
+                    const int64_t sign_past = (past[j] > 0) - (past[j] < 0);
+                    const int64_t w = static_cast<int64_t>(weights[j]) +
+                                      signed_step * sign_past;
+                    weights[j] =
+                        static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
+                }
             }
         }
         history[count & 255] = residual;
         history[256 + (count & 255)] = residual;
+        const int32_t truncated =
+            static_cast<int32_t>(static_cast<uint32_t>(residual));
+        history32[count & 255] = truncated;
+        history32[256 + (count & 255)] = truncated;
         ++count;
         const uint64_t mag = residual >= 0
                                  ? static_cast<uint64_t>(residual)
@@ -2655,8 +2920,9 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
     return best;
 }
 
-void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_t offset, size_t len) {
-    BitReader reader(payload.data(), payload.size());
+void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audio,
+                  size_t offset, size_t len) {
+    BitReader reader(payload, payload_size);
     FrameStreams frame;
     frame.mode = static_cast<int>(reader.read_bits(3));
     if (frame.mode > 4) throw std::runtime_error("flsound: invalid decorrelation mode");
@@ -2680,19 +2946,26 @@ void decode_frame(const std::vector<uint8_t>& payload, AudioBuffer& audio, size_
         frame.stream_bits = {audio.bits_per_sample, audio.bits_per_sample + 1};
     }
     frame.streams.assign(stream_count, std::vector<int64_t>(len, 0));
-    std::vector<int64_t> shifted_first;
+    // The second stream's cross predictor references the first stream
+    // in its wasted-bit-shifted domain, so the first stream's shift
+    // is deferred until both are decoded instead of copying it.
+    int wasted_first = 0;
     for (size_t s = 0; s < stream_count; ++s) {
         const int wasted = static_cast<int>(reader.read_bits(5));
         if (wasted >= frame.stream_bits[s])
             throw std::runtime_error("flsound: wasted-bits count out of range");
         const std::vector<int64_t>* reference =
-            (s == 1 && stream_count == 2) ? &shifted_first : nullptr;
+            (s == 1 && stream_count == 2) ? &frame.streams[0] : nullptr;
         decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
                        reference);
-        if (s == 0) shifted_first = frame.streams[s];
-        if (wasted > 0)
+        if (s == 0 && stream_count == 2) {
+            wasted_first = wasted;
+        } else if (wasted > 0) {
             for (int64_t& v : frame.streams[s]) v <<= wasted;
+        }
     }
+    if (wasted_first > 0)
+        for (int64_t& v : frame.streams[0]) v <<= wasted_first;
     recorrelate(frame, audio.planar, offset, len, audio.bits_per_sample);
 }
 
@@ -3139,11 +3412,8 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
             if (index >= records.size()) return;
             const FrameRecord& rec = records[index];
             try {
-                const std::vector<uint8_t> payload(
-                    file_bytes.begin() + static_cast<std::ptrdiff_t>(rec.payload_pos),
-                    file_bytes.begin() +
-                        static_cast<std::ptrdiff_t>(rec.payload_pos + rec.payload_len));
-                if (crc32c(payload.data(), payload.size()) != rec.expected_crc)
+                const uint8_t* payload = file_bytes.data() + rec.payload_pos;
+                if (crc32c(payload, rec.payload_len) != rec.expected_crc)
                     throw std::runtime_error(
                         "flsound: frame CRC mismatch (file is corrupted)");
                 AudioBuffer& frame = decoded[index];
@@ -3153,7 +3423,7 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
                 frame.channel_mask = audio.channel_mask;
                 frame.planar.assign(audio.channels,
                                     std::vector<int32_t>(rec.frame_len, 0));
-                decode_frame(payload, frame, 0, rec.frame_len);
+                decode_frame(payload, rec.payload_len, frame, 0, rec.frame_len);
             } catch (...) {
                 if (!failed.exchange(true)) first_error = std::current_exception();
                 return;
@@ -3234,10 +3504,8 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
         if (pos + payload_len > file_bytes.size())
             throw std::runtime_error("flsound: truncated frame payload");
         if (sample_pos + frame_len > start_sample) {
-            const std::vector<uint8_t> payload(
-                file_bytes.begin() + static_cast<std::ptrdiff_t>(pos),
-                file_bytes.begin() + static_cast<std::ptrdiff_t>(pos + payload_len));
-            if (crc32c(payload.data(), payload.size()) != expected_crc)
+            const uint8_t* payload = file_bytes.data() + pos;
+            if (crc32c(payload, payload_len) != expected_crc)
                 throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
             AudioBuffer frame;
             frame.sample_rate = parsed.info.sample_rate;
@@ -3245,7 +3513,7 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
             frame.bits_per_sample = parsed.info.bits_per_sample;
             frame.channel_mask = parsed.info.channel_mask;
             frame.planar.assign(frame.channels, std::vector<int32_t>(frame_len, 0));
-            decode_frame(payload, frame, 0, frame_len);
+            decode_frame(payload, payload_len, frame, 0, frame_len);
             const uint64_t copy_begin = std::max(start_sample, sample_pos);
             const uint64_t copy_end = std::min(end_sample, sample_pos + frame_len);
             for (size_t ch = 0; ch < out.planar.size(); ++ch)
@@ -3291,7 +3559,7 @@ struct StreamEncoder::Impl {
                          emitted_samples, options.accelerator.get());
         AudioBuffer check = format;
         check.planar.assign(format.channels, std::vector<int32_t>(len, 0));
-        decode_frame(payload, check, 0, len);
+        decode_frame(payload.data(), payload.size(), check, 0, len);
         if (check.planar != frame.planar)
             throw std::runtime_error("flsound: stream encoder verification failed");
         if (dump_residuals)
@@ -3435,9 +3703,8 @@ std::vector<AudioBuffer> StreamDecoder::feed(const uint8_t* data, size_t size) {
             impl_->sample_pos + frame_len > impl_->parsed.info.total_samples)
             throw std::runtime_error("flsound: frame overruns total samples");
         if (impl_->buffer.size() < 12ull + payload_len) break;
-        const std::vector<uint8_t> payload(impl_->buffer.begin() + 12,
-                                           impl_->buffer.begin() + 12 + payload_len);
-        if (crc32c(payload.data(), payload.size()) != expected_crc)
+        const uint8_t* payload = impl_->buffer.data() + 12;
+        if (crc32c(payload, payload_len) != expected_crc)
             throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
         AudioBuffer frame;
         frame.sample_rate = impl_->parsed.info.sample_rate;
@@ -3445,7 +3712,7 @@ std::vector<AudioBuffer> StreamDecoder::feed(const uint8_t* data, size_t size) {
         frame.bits_per_sample = impl_->parsed.info.bits_per_sample;
         frame.channel_mask = impl_->parsed.info.channel_mask;
         frame.planar.assign(frame.channels, std::vector<int32_t>(frame_len, 0));
-        decode_frame(payload, frame, 0, frame_len);
+        decode_frame(payload, payload_len, frame, 0, frame_len);
         const std::vector<uint8_t> pcm = canonical_pcm_bytes(frame);
         impl_->pcm_hash.update(pcm.data(), pcm.size());
         impl_->sample_pos += frame_len;
