@@ -774,3 +774,46 @@ a C++ probe or fresh dumps would close it); (3) median/trimmed
 learned tables; (4) fresh current-codec dumps (long frames +
 rounding + gate-depth) before any integration decision, since
 dumps34 residuals predate those changes.
+
+## Bias + local-max stack on fresh dumps (2026-12-16, negative)
+
+`tools/bias_localmax_stack_probe.cpp`: revisit condition (1) of
+the bias section above, on the fresh uncapped population of the
+local-max retrain (effort-5 dumps, 3 s crops, frozen split
+45 train / 33 held-out, 384 held-out leaves / 11,096,073
+residuals, current 10.1517 bits/residual). Local-max W=8
+alpha=100 subcell tables trained on the train split separately
+for original and bias-transformed (ctx-EMA prev-signed17,
+decay 2^-6, shrink 8) residuals; per-leaf exact admission
+against Rice/partitioned (exact) and arithmetic (ideal),
+flag bits charged.
+
+| variant | held-out |
+|---|---:|
+| bias ctx-EMA alone (1 flag) | +0.038% |
+| local-max W=8 alone (1 flag) | -0.193% |
+| stack bias+local-max (2 flags / 1 flag) | -0.159% / -0.159% |
+| oracle per-leaf mode choice | -0.210% |
+| stack always-on | -0.158% |
+
+Findings:
+
+- **The bias gain does not replicate on fresh long-frame
+  residuals**: -0.205% on capped small leaves from pre-long-frame
+  dumps34 becomes +0.038% admitted (+0.039% always-on) uncapped
+  on current-codec dumps. The old signal was small-leaf /
+  cold-start structure that long frames and gate-depth already
+  absorbed; it is not a stackable entropy stage.
+- **Stacking destroys part of the local-max gain**
+  (-0.159% vs -0.193% local-max alone): bias-transformed
+  residuals are worse input for the bitplane+local-max coder
+  even with the table retrained on transformed residuals.
+  Oracle mode choice (-0.210%) shows the two signals overlap
+  almost entirely where bias helps at all (a few Cullah/Jesse
+  tracks); there is no independence to harvest.
+- Not integrated; no format change. Local-max alone remains
+  below the 0.25% gate (-0.193%, every held-out track
+  improving). Cross-channel online context was not retested
+  here (composition-dependent, -0.243% stack on the earlier
+  subset); a joint bias/local-max/ICM probe was in flight in
+  parallel and may supersede the cross/ICM combination numbers.
