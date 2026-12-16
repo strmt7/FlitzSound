@@ -1,6 +1,7 @@
 # Competitor head-to-head: availability, licences, plan
 
-Researched 2026-12-15. Purpose: a matched comparison against TAK,
+Researched 2026-12-15; TAK/ALS licence follow-up 2026-12-16.
+Purpose: a matched comparison against TAK,
 Monkey's Audio, OptimFROG, Sac and MPEG-4 ALS under the rules in
 docs/BENCHMARKS.md (identical PCM, complete bytes, verified decode,
 exact versions/commands). Nothing with an unclear licence was
@@ -12,7 +13,9 @@ FFmpeg is present and **decodes** TAK, APE (Monkey's) and ALS
 (`ffmpeg -codecs`: `tak`, `ape`, `mp4als` decode-only), which gives
 an independent verification path for those three. Wine 9.0 is
 available from the Ubuntu archive (`apt-cache policy wine`:
-candidate 9.0~repack-4build3) but not installed.
+candidate 9.0~repack-4build3) but not installed; on 2026-12-16
+the VM's apt lists were empty, so that candidate was not
+re-verified locally and Wine remains uninstalled.
 
 ## Summary
 
@@ -21,8 +24,8 @@ candidate 9.0~repack-4build3) but not installed.
 | Monkey's Audio | 13.61 SDK | Build `mac` from official SDK source | 3-Clause BSD (official page) | Build effort only |
 | Sac | v0.7.18 release; master active | Build from GitHub source | MIT | 1–16-bit mono/stereo only; fp64 platform sensitivity |
 | OptimFROG | 5.100 (2016-09-02) | Official Linux x64 static binary | Free for personal/non-commercial/commercial use; redistribution restricted | Closed binary; do not redistribute/commit it |
-| TAK | 2.3.3 (2022-07-22) | Windows binary under Wine only | Freeware, closed source; terms not clearly published | No Wine installed; licence terms unverified — do not download until terms confirmed |
-| MPEG-4 ALS | RM23 (2009) | Reference source (Win/Linux/Mac) or Win32 binary under Wine | ISO reference software; patent pool historically Via Licensing; terms unverified | Licence/patent terms unclear — do not download until confirmed |
+| TAK | 2.3.3 (2022-07-22) | Windows binary under Wine only | Freeware, closed source; official page publishes **no licence terms at all** (verified 2026-12-16) | No Wine installed; terms, if any, are inside the download — do not download until terms confirmed outside it |
+| MPEG-4 ALS | RM23 (2009) | Reference source (Win/Linux/Mac) or Win32 binary under Wine | ISO reference-module copyright licence (conforming products only, patent warning); TU Berlin distribution terms unverified | Copyright scope + patent status unclear for benchmark use — do not download until confirmed |
 
 ## Per codec
 
@@ -82,35 +85,102 @@ candidate 9.0~repack-4build3) but not installed.
 - No third-party decoder exists; verify with `ofr --decode` itself
   plus PCM SHA-256.
 
-### TAK — blocked on Wine + unverified terms
+### TAK — blocked: official page publishes no terms
 
 - TAK 2.3.3 (2022-07-22), Thomas Becker, freeware closed-source,
-  Windows only; CLI/GUI known to work under Wine. FFmpeg decodes
-  TAK, so verification is independent once encoded.
-- No official licence text was found in this research (the official
-  site is German; Hydrogenaudio describes it as freeware). Per the
-  no-unclear-licence rule: **do not download yet**. Unblock steps:
-  (1) read the licence/README terms on the official site or in the
-  distribution as published by the author; (2) install Wine 9.0
-  from Ubuntu archive; (3) only then fetch the official zip, pin
-  SHA-256, run `Takc.exe` under Wine in a scratch prefix.
+  Windows only. FFmpeg decodes TAK, so verification is independent
+  once encoded.
+- Licence follow-up 2026-12-16: the official page
+  (http://thbeck.de/Tak/Tak.html, German) was read in full. It
+  offers the TAK 2.3.3 zip (1.77 MB, incl. Winamp plugin and a
+  decoding SDK) and describes features/technology/history, but
+  contains **no licence, cost, copyright or redistribution terms
+  anywhere** — searches for Lizenz/kostenlos/Copyright/free on the
+  page return nothing. The page does state a design goal of
+  avoiding possibly patented technology, which is about the format,
+  not a licence grant.
+- Secondary sources only: Hydrogenaudio calls it freeware
+  (closed-source) and notes more exhaustive instructions are in
+  `README.html` **inside the official distribution**; the WineHQ
+  AppDB entry (TAK 1.1.0, tested 2009, Platinum) lists the licence
+  as "Free to use and share", but that is a third-party database
+  field, not author-published terms, and predates 2.3.3 by 13 years.
+  No author licence text was found outside the download.
+- That makes the blocker circular under our rule: any terms live
+  inside the zip we will not fetch under unknown terms. Per the
+  no-unclear-licence rule: **do not download yet**. Unblock paths,
+  in order: (1) author publishes terms outside the zip, or grants
+  benchmark use on request (he is active on Hydrogenaudio per the
+  official page); (2) owner explicitly decides that downloading
+  solely to read `README.html` before any use is acceptable — that
+  is an owner decision, not assumed here; (3) only then install
+  Wine, fetch the official zip, pin SHA-256, run `Takc.exe` in a
+  scratch prefix. Never commit/redistribute the binary either way.
+- Wine feasibility (technical side is not the blocker):
+  Hydrogenaudio states both `Tak.exe` (GUI) and `Takc.exe` (CLI)
+  work with Wine, and caudec historically drove `Takc.exe` under
+  Wine on Linux; WineHQ's old Platinum report says CLI encode/
+  decode/file-info worked perfectly. On Ubuntu 24.04 the archive
+  Wine is 9.0 with the traditional `wine64`/`wine32` split, so if
+  `Takc.exe` is a 32-bit PE (to confirm from the file only after
+  lawful obtainment) the install needs i386 multiarch +
+  `wine32`; a 64-bit PE needs only `wine64`. Headless CLI use in a
+  scratch `WINEPREFIX` with `WINEDEBUG=-all` is the plan; TAK has
+  no Unicode support (as of 2.3.1), so scratch paths must be plain
+  ASCII. Wine overhead affects speed numbers only, never sizes;
+  report it as such.
 - Settings when unblocked: `-p0`…`-p4` presets (TAK's strength is
   Monkey's-High-class ratio at near-FLAC decode speed, so decode
   speed is part of the comparison, not just size).
 
-### MPEG-4 ALS — blocked on licence/patent clarity
+### MPEG-4 ALS — blocked on licence scope + patent status
 
 - ISO/IEC 14496-3 ALS; reference software RM23 (2009, TU Berlin /
   LG / NTT / RealNetworks portions), source compilable for
   Windows/Linux/Mac and a Win32 binary; unmaintained since 2009.
-  FFmpeg decodes a subset of ALS.
-- The standard is patent-encumbered historically (MPEG-4 Audio pool
-  administered by Via Licensing); the reference-software licence
-  terms were not verified in this research. **Do not download**
-  until the reference software terms are read and confirmed to
-  permit local benchmark use. Publishing measured numbers about a
-  codec is not implementing it, but we do not fetch code under
-  unknown terms.
+  FFmpeg decodes a subset of ALS. RM23 was also published as
+  ISO/IEC 14496-5:2001/Amd 10:2007/Cor 3:2009.
+- Licence follow-up 2026-12-16. Two different instruments must not
+  be conflated:
+  1. **ISO reference-module copyright disclaimer** (the standard
+     text in ISO/IEC 14496-5 and other MPEG reference software):
+     ISO/IEC gives users of the standard a free licence to the
+     software module or modifications **for use in hardware or
+     software products claiming conformance** to the standard;
+     users are advised use may infringe existing patents; no
+     liability; **copyright is not released for non-conforming
+     products**; the notice must be included in all copies or
+     derivative works. That is a copyright licence scoped to
+     conforming products — not a patent licence, and it does not
+     plainly cover running the reference encoder purely as a
+     benchmark oracle, nor the TU Berlin zip as distributed.
+  2. **ISO electronic inserts**: reference software obtained from
+     ISO's standards portal is under the ISO Customer Licence
+     Agreement, permitted in original unmodified format for the
+     purposes specified in the standard. Whether benchmark
+     measurement is such a purpose is not stated.
+  The TU Berlin ALS homepage (the historical RM23 source/executable
+  download) returned HTTP 403 to the research fetcher on
+  2026-12-16 and is also archived (Wayback 2019-03-21); no
+  distribution terms for that zip were verified. The RM23 binary
+  banner itself is only a copyright line (© 2003–2008 Tilman
+  Liebchen, TU Berlin / LG Electronics, portions RealNetworks/NTT).
+- Patents: MPEG-4 Audio pool was administered by Via Licensing
+  historically, but Via's current MPEG Audio program (checked
+  2026-12-16) covers AAC and MPEG-H technologies only — **ALS is
+  not in its covered-technologies list**, so there is no current
+  pool licence to point at, and no verified statement that ALS
+  essential patents are expired or royalty-free. The ISO
+  disclaimer's patent warning therefore stands unresolved.
+- Conclusion unchanged: **do not download** until either (a) the
+  TU Berlin distribution terms are read and permit local benchmark
+  use, or (b) the owner accepts the ISO-module licence reading
+  above as covering benchmark-oracle use despite the conforming-
+  product scope and patent warning. Publishing measured numbers
+  about a codec is not implementing it, but we do not fetch code
+  under unknown terms. If unblocked via source, build on Linux
+  natively (no Wine needed); the Win32 binary would need the same
+  Wine treatment as TAK.
 - Settings when unblocked: RM23 `-b -p -z3` class options (as used
   in Sac's comparison), MP4 vs raw `.als` container bytes counted
   explicitly — container overhead must not be hidden.
@@ -156,13 +226,15 @@ must never be pooled with FlitzSound measurements.
 3. Report per docs/BENCHMARKS.md: totals, median/worst per-track vs
    FLAC-8 and vs each competitor, slices, encode/decode ×realtime
    on this VM (named, throttled — speed ratios only), JSON receipt.
-4. **TAK/ALS only after** licence terms are read and recorded here
-   and Wine is installed; same protocol, Wine overhead noted for
-   speed (size unaffected).
+4. **TAK/ALS only after** the blockers above are cleared and
+   recorded here (TAK: terms outside the zip or an explicit owner
+   decision; ALS: distribution terms or an owner-accepted licence
+   reading) and, for Windows binaries, Wine is installed; same
+   protocol, Wine overhead noted for speed (size unaffected).
 5. Never commit competitor binaries/source or encoded corpus files;
    receipts and numbers only.
 
-## Sources (accessed 2026-12-15)
+## Sources (accessed 2026-12-15; TAK/ALS follow-up 2026-12-16)
 
 - Monkey's Audio developers + licence:
   https://www.monkeysaudio.com/developers.html ,
@@ -174,10 +246,23 @@ must never be pooled with FlitzSound measurements.
 - Sac: https://github.com/slmdev/sac (README benchmarks, MIT),
   release v0.7.18.
 - TAK: https://wiki.hydrogenaudio.org/index.php?title=TAK
-  (2.3.3, Windows/Wine, closed source); official site thbeck.de.
+  (2.3.3, Windows/Wine, closed source, README.html inside the
+  distribution); official site http://thbeck.de/Tak/Tak.html read
+  in full 2026-12-16 (2.3.3 zip offered, no licence terms on the
+  page); WineHQ AppDB TAK 1.1.0 entry ("Free to use and share",
+  Platinum, 2009 — third-party, not author terms).
 - ALS: https://en.wikipedia.org/wiki/MPEG-4_ALS (RM23, ISO
-  reference software); Hydrogenaudio MPEG-4 ALS page (source
-  compilable Win/Linux/Mac, unmaintained since 2009).
+  reference software, ISO/IEC 14496-5:2001/Amd 10:2007/Cor
+  3:2009); Hydrogenaudio MPEG-4 ALS page (source compilable
+  Win/Linux/Mac, unmaintained since 2009); ISO/IEC 14496-5
+  reference-module copyright disclaimer text (free licence for
+  conforming products, patent warning, copyright not released for
+  non-conforming products); ISO standards portal electronic-insert
+  licence notice; TU Berlin ALS homepage (HTTP 403 to fetcher
+  2026-12-16, Wayback-archived 2019-03-21); Via Licensing MPEG
+  Audio program page https://www.via-la.com/licensing-programs/mpeg-audio/
+  (covered technologies AAC/MPEG-H only, ALS absent, checked
+  2026-12-16).
 - Hydrogenaudio lossless comparison:
   https://wiki.hydrogenaudio.org/index.php?title=Lossless_comparison
 - van Beurden comparison revision 6: audiograaf.nl/losslesstest.
