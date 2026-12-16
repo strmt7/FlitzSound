@@ -190,9 +190,17 @@ Remaining freeze blockers:
 - [ ] Decide total_samples=0 semantics (unknown vs empty) and
       whether 1.0 distinguishes them; decide header cap value and
       whether tags/seek table need their own caps.
+- [x] Independent decoder check. Done 2026-12-16:
+      tools/pydecoder.py, written from docs/FORMAT.md alone without
+      consulting the reference codec source, decodes all 8 valid
+      conformance vectors bit-exactly, rejects all 4 invalid ones,
+      and matches reference-CLI PCM byte-for-byte on effort-6
+      real-music encodes (pop 873,839 B, Komiku 1,812,116 B, Haydn
+      2,633,940 B .fls). Spec ambiguities it exposed are now stated
+      explicitly in FORMAT.md. Pure Python, ~0.1x realtime: a
+      conformance tool, not a player.
 - [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
-      (8 valid/4 invalid) and must be regenerated at freeze;
-      independent decoder check
+      (8 valid/4 invalid) and must be regenerated at freeze
 - [ ] Held-out corpus final evaluation vs FLAC-8 and available
       TAK/Monkey's/OptimFROG/ALS; publish complete receipts
 - [ ] Licence/patent review for bundled decoders and format publication

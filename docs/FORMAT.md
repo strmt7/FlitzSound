@@ -12,7 +12,17 @@ freeze readiness, and the entropy context models, binary range coder
 and adaptive cascade are specified below by self-contained normative
 pseudocode (including the learned correction table in the appendix),
 sufficient to write an independent decoder from this document alone.
-Remaining freeze blockers are listed in docs/ROADMAP.md (M5).
+That was proven on 2026-12-16 by `tools/pydecoder.py`, a pure-Python
+decoder written from this document without consulting the reference
+codec source: it decodes all 8 valid conformance vectors bit-exactly,
+rejects all 4 invalid ones, and matches the reference CLI's PCM
+byte-for-byte on real-music effort-6 encodes (pop, Komiku, Haydn).
+Ambiguities that exercise exposed (signed-value encoding, stream
+order and decorrelation inverses, predictor reconstruction, pitch
+residual sequence, entropy-header presence, bitstream underflow,
+seek-entry bounds, correction-factor rounding) are now stated
+explicitly below. Remaining freeze blockers are listed in
+docs/ROADMAP.md (M5).
 
 Design rules, learned from FLAC (RFC 9639), Ogg/Opus (RFC 7845) and
 Matroska (RFC 9559):
@@ -43,10 +53,13 @@ final frame record (for known-total files, after the frames covering
 
 All integers are little-endian. Bitstreams inside frame payloads are
 MSB-first: the first bit written is the most significant bit of the
-first payload byte. A frame payload is zero-padded to a byte boundary
+first payload byte. A signed value stored in `w` bits in a frame
+payload (constant, verbatim and warm-up values) is two's complement
+in exactly `w` bits. A frame payload is zero-padded to a byte boundary
 at the end; decoders do not verify the padding bits and ignore any
 unconsumed bits at the end of a payload (leniency to be decided at
-freeze).
+freeze), but a payload that ends before every field, segment and
+residual it declares has been read is refused (bitstream underflow).
 
 Exp-Golomb codes used in frame payloads: unsigned `ue(v)` is
 `floor(log2(v+1))` zero bits followed by `v+1` in binary (so
@@ -101,15 +114,18 @@ not representable.
 SeekTable: the block length must be exactly `4 + 20 * count`.
 Entries describe frame records in order: `frame_samples` must be in
 1..2^20, sample and byte offsets must be strictly increasing, and
-when `total_samples` is known each entry must lie within it.
-Full-file decoding ignores the seek table entirely. Range decoding
+when `total_samples` is known each entry must lie within it
+(`sample_offset + frame_samples <= total_samples`). These rules are
+validated when the header is parsed, even though full-file decoding
+then ignores the seek table for locating audio. Range decoding
 may use an entry to locate a frame but must verify that the frame
 record found there has the promised `frame_samples`; the table is
 untrusted metadata and must never steer a decoder to wrong audio.
 
 Picture block: at most one per file. `mime_length` must be 1..64.
 The image must be JPEG, PNG or WebP, identified by magic bytes
-(`FF D8 FF`; the 8-byte PNG signature; `RIFF....WEBP`); the stored
+(`FF D8 FF`; the 8-byte PNG signature `89 50 4E 47 0D 0A 1A 0A`;
+`RIFF....WEBP`); the stored
 MIME string must be present and exactly the matching `image/jpeg`,
 `image/png` or `image/webp`, and the image must be at most 2 MiB and
 non-empty. Decoders must refuse a picture block that violates any of
@@ -181,6 +197,18 @@ size is declared in StreamInfo and per-frame offsets in the seek table.
   - 3: right/side — `right = R`, `side = L-R`
   - 4: generalized — signed Exp-Golomb coefficient `k` (Q10, -2048..2048;
     out-of-range values must be refused) follows; `side = L - floor(k*R/1024)`, `mid = R + floor(side/2)`
+
+  Streams are stored sequentially, each stream's segment tree
+  complete before the next stream begins. In mode 0 the streams are
+  the channels in channel order. In modes 1 and 4 the first stream
+  is `mid` and the second is `side`; in mode 2 the first is `left`
+  and the second is `side`; in mode 3 the first is `right` and the
+  second is `side`. After wasted-bits shift-back (below), the
+  inverse transforms are: mode 1, `R = mid - floor(side/2)`,
+  `L = R + side`; mode 2, `R = left - side`; mode 3,
+  `L = right + side`; mode 4, `R = mid - floor(side/2)`,
+  `L = side + floor(k*R/1024)`. (All divisions here are floor
+  divisions, including for negative `side`.)
 - Then, per stream (2 for stereo modes, `channels` for mode 0):
   `u5` wasted-bits count `w` (`w` < stream bit width; decoders must
   refuse `w` >= stream bit width), followed by one segment tree coding
@@ -200,8 +228,9 @@ size is declared in StreamInfo and per-frame offsets in the seek table.
 Segment tree node: `u1` split flag. If 1, two child nodes follow covering
 the first `floor(len/2)` and remaining samples. Splitting a segment
 of length < 2 is invalid, and decoders must refuse trees deeper than
-32 levels (the reference encoder splits to depth at most 6). If 0, a
-leaf:
+32 levels, counting the root segment as depth 0 (so a leaf at depth
+33 or more is refused; the reference encoder splits to depth at
+most 6). If 0, a leaf:
 
 - `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
   5 cross-channel FIR + LPC (second stream of a 2-channel frame only,
@@ -251,7 +280,32 @@ leaf:
   already-decoded samples in the same frame.
 - Residuals for the remaining samples, entropy coded (below). The
   entropy header is present even when warm-up covers the whole
-  segment and zero residuals remain.
+  segment and zero residuals remain. (Constant and verbatim leaves
+  have no entropy header; kinds 2-5 always do, coding exactly
+  `len - warm` residuals.)
+
+Reconstruction for kinds 2, 3 and 5: coefficients apply most-recent
+first (`q_0` multiplies `x[n-1]`, `q_1` multiplies `x[n-2]`, and so
+on, where `x` is this stream's already-decoded wasted-bit-shifted
+values in this frame), the primary residual recovered from the
+cascade (or the coded residual directly, when no cascade is
+present) is added to the prediction, and the result must fit the
+effective stream width. Fixed prediction is the unshifted
+coefficient sum; LPC prediction is the shifted sum given above;
+kind 5 adds `sum c_i * ref[n-i]` to that same shifted sum before
+the rounding shift, i.e.
+`floor((sum q_i*x[n-1-i] + sum c_i*ref[n-i] + 2^(shift-1)) / 2^shift)`,
+where `ref` is the first stream's wasted-bit-shifted values (before
+its shift-back) and `ref` samples before the frame start are zero.
+For kind 4, the pitch-residual sequence
+`e[n] = x[n] - floor((gain*x[n-lag] + 512) / 1024)` is what the LPC
+predictor and cascade operate on: the decoder first derives `e`
+for the `order` positions before the first coded sample from the
+already-decoded `x` (the warm-up rule guarantees those positions
+are at or after `lag`), then for each coded sample reconstructs
+`e[n]` as LPC prediction plus primary residual and
+`x[n] = floor((gain*x[n-lag] + 512) / 1024) + e[n]`, checking `x[n]`
+against the effective width as above.
 
 ### Residual entropy coding
 
@@ -527,7 +581,10 @@ for plane = max_plane down to 0:
             if delta != 0:
                 F = round(exp(delta / 64) * 65536)
                 # exact integer constant per delta in -127..127;
-                # F = 65536 when delta = 0 (not reached)
+                # F = 65536 when delta = 0 (not reached).  No value
+                # of exp(delta/64)*65536 lies within 0.001 of a .5
+                # rounding tie, so any correctly rounded exp
+                # evaluation (float64 or better) gives the same F.
                 p = (p_mix * F * 32768) //
                     (p_mix * F + (32768 - p_mix) * 65536)
                 p = clamp(p, 1, 32767)
