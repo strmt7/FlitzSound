@@ -868,3 +868,47 @@ predictor-order/coefficient-magnitude objective inside the
 EXTREME search tier (exact-size DDS over k1/k2 per segment
 rather than the difference-energy proxy), or on material with
 rapidly rotating stereo image (live/choral) not in this slice.
+
+## Per-segment decorrelation mode switching (2026-12-16, negative)
+
+Developed in full as a prototype frame mode 5 in a scratch clone
+(not integrated): the frame is divided into fixed blocks; each
+block exact-trials the top-2 (top-3 variant) decorrelation modes
+by first-difference energy pre-rank from independent / mid-side /
+left-side / right-side / generalized with k fitted per block
+(+-64 k-ladder variant), per-stream wasted bits per block, and
+segment trees per block. Predictor history crosses block
+boundaries: both sides derive it by transforming the already-known
+L/R samples before the block (last 4096) into the block's mode,
+wasted-bit shifted, so long-frame adaptation continuity is kept.
+Admitted per frame only if the complete payload beats the
+per-frame-mode portfolio; decoder inverse implemented, every
+output passed `flitzsound test` (CRC + PCM SHA-256).
+
+Exact complete-file bytes, effort 6, 20 s excerpts, throttled VM
+under heavy parallel-agent contention (times not comparable,
+sizes exact; base = mode-5 trial disabled, same binary):
+
+| excerpt | base | block 16384 | block 32768 | block 65536 |
+|---|---:|---:|---:|---:|
+| pop 44.1k/16 | 873839 | 871058 (-0.318%) | 870332 (-0.401%) | 870012 (-0.438%) |
+| Komiku 44.1k/16 | 1812157 | 1812042 (-0.006%) | — | 1812153 (~0%) |
+| Haydn 48k/24 | 2633940 | 2633940 (0%) | — | 2633940 (0%) |
+| **total (16384)** | **5319936** | **5317040 (-0.054%)** | | |
+
+Block 8192 was worse than 16384 on pop (872743) and Komiku
+(1812087); top-3 modes and the k-ladder changed nothing at
+16384/65536 (identical bytes). Even the per-file oracle block
+choice totals 5315994, -0.074%. Encoder cost roughly doubled
+(block trials on top of the frame portfolio).
+
+Verdict: **not implemented** — -0.054% total is far below the
+0.3% gate for a format change. The gain is concentrated in pop
+(electronic, locally varying stereo correlation); Komiku and
+Haydn stereo structure is already captured by per-frame
+generalized decorrelation + cross-FIR + cascade. Larger blocks
+help pop monotonically (fewer segment-tree resets), suggesting
+much of the remaining delta is segment-root re-trial rather than
+mode switching itself. Revisit only on material with rapidly
+varying stereo image, or jointly with a cheaper exact trial
+(shared candidate ranking across blocks).
