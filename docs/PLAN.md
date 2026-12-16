@@ -1,0 +1,214 @@
+# FlitzSound next-wave plan
+
+Planning/brainstorm synthesis, 2026-12-16 evening. Inputs: EXTREME.md,
+CODEC.md, NEURAL.md, LIBRARY_MODEL.md, POOL.md, BENCHMARKS.md,
+COMPETITORS.md, ROADMAP.md and the 2026-12-16 commit history.
+This plan does not replace those documents; it sequences what happens
+next and, per owner direction, gives every promising lead a full
+development path instead of a quick rejection. A negative result
+closes a *variant*, not a direction, until its recorded revisit
+conditions have actually been run.
+
+## Owner direction governing this plan
+
+- Extreme compression ratios are the goal; frequent planning and
+  brainstorming; do not quickly reject ideas, develop in full.
+- Think extremely long and hard per task/decision; super extensive
+  online research and development; copy nothing — original ideas,
+  local small AI models (possibly several), extensive training and
+  refinement.
+- Pooled many-song compression improving with pool size; delete =
+  uncompress pool, recompress remainder.
+- Component decomposition, repeated sounds, pattern library.
+- FlitzZip/FlitzFS/FlitzRAM read-only idea sources, never modified.
+- **Speed does not matter at this phase, only compression.** The VM
+  is slow now; Greg will later run on a very fast computer. Encode
+  budgets of 10-100x e8, hours per track at EXTREME tier, and slow
+  training runs are acceptable. Decode cost must still be declared
+  per lane (player product), but it no longer vetoes research.
+- **Proper real data only** for training and compression claims; no
+  purely synthetic material. Synthetic signals remain allowed for
+  correctness/conformance/fuzz, never as compression evidence.
+- Main only, verified claims, exact-size admission, held-out
+  performer-disjoint measurement, model/template bytes charged,
+  no release/tag/publication without Greg's explicit permission.
+
+## Where we stand (measured, 2026-12-16)
+
+Frozen held-out, 33 excerpts, complete bytes, SHA-verified:
+e6 -4.12%, e8 -4.50% vs FLAC-8; Monkey's `-c5000` -4.40%;
+OptimFROG max -6.43%. 16-bit slice: e8 -6.39%, OptimFROG -9.08%,
+Sac `--high` -13.33%. 24-bit: e8 -2.66% beats Monkey's -2.15%,
+OptimFROG -3.84%. Corpus now 122 licence-verified tracks
+(train 70 / validation 6 / held-out 46 after round 5; prior claims
+used the 107-track corpus — quote corpus version with every claim).
+
+Landed 2026-12-16: long frames (e5 65536, e6-7 131072, e8-9 262144),
+per-segment DDS at e>=8 (-0.68% e8, 3 excerpts), cascade
+round-to-nearest (-0.19/-0.20/-0.23% e5/e6/e8), long-frame
+gate-depth fix (76_komiku e6 -2.53%, e8 -2.83%; held-out rerun
+with the fix still owed), encoder -32..-37% and decoder -46..-56%
+wall time byte-identical (AVX2 + NEON qemu-verified), independent
+Python decoder from FORMAT.md alone (conformance 12/12, real files
+bit-exact), CRC-valid fuzz clean, Windows gapless + WASAPI probe,
+Android USB-DAC honest output, corpus round 5.
+
+In flight at plan time (uncommitted, not results): extreme-DDS
+codec work, GRU probe, template-VQ-on-real-residuals probe. Their
+outcomes feed Wave 1/2 below; do not quote them until committed
+with numbers.
+
+## What 2026-12-16 negatives actually closed — and what they did not
+
+| Lead | Measured | Closed | Still open (full path below) |
+| --- | --- | --- | --- |
+| Sparse rank remapping | <=0.04% target slices | general lane | real lossyWAV corpus slice; cheaper map |
+| RLS / combiner / interchannel add-on | best combiner -0.35% weighted, 4x decode | add-on form | replacement lane; dense long archival lane (pop ~1.5%) |
+| Sparse/strided long sign-sign | -0.08% oracle | sparse geometry | dense 512/1024 archival lane |
+| Multi-tap pitch / pitch-in-cascade | 0.00..+0.02% exact | gated form | ungated residual search, harmonic/fractional taps, pitch contexts |
+| Coefficient coding / DDS LPC refinement | best -0.062% pop e5 | standalone format change | bundle Rice coeff coding into next format change |
+| Adaptation persistence | -0.116% total, Rosevere -0.436% | epoch for general | small-leaf/ambient policy; pool epoch reuse |
+| Bitplane local/cross contexts | -0.243% held-out, train -0.030% | this protocol | full uncapped 45/33 dumps, mode-gated cross, finer local-max |
+| Richer correction keys | +0.092pp at 32x table | this corpus size | retrain on 122-track corpus, hierarchical shrinkage |
+| Mixture of experts | -0.141% vs single -0.150%, oracle -0.148% | depth/scale gating | classifier/component gating with charged signalling, more data |
+| Neural predictor (generic MLP) | far behind OLS+NLMS | generic replace/augment | online-adaptive, long-context, post-cascade exact-admission |
+| Genre/artist tables + coeff priors | negative vs generic table | narrowing | hierarchical shrinkage toward generic, larger pool |
+| Transform-domain pattern reuse | fingerprints match timbre, corr -0.17 | waveform reuse | classification/conditioning signal only |
+| Component decomposition | ~0.05% file scale upper bound | template w/o separation | stem-isolated evidence, source-separation research |
+| Pool byte-dict/concat | negative N=1..25, penalty shrinks | byte sharing | shared statistical state / AI / templates (POOL.md design ready) |
+| Cross-song template VQ | oracle -0.42% vs weak LPC+Rice baseline | nothing yet | decisive test on real coded residuals (in flight) |
+| Exact history / shared tables (earlier) | 0 hits; control-matched | exact form | fuzzy history + exact correction (sibling idea #2) |
+
+Reading: the probability-model cell space and add-on stages are
+saturating. The unspent slope is (a) search budget/objective,
+(b) new probability primitives, (c) stereo structure, (d) pooled
+statistical state, (e) trained models on much more real data.
+Speed no longer vetoes any of these.
+
+## Ranked next wave (top 10)
+
+Gains are planning estimates vs current e8, overlapping, not claims.
+Every item: exact-size admission, held-out gate, charged bytes,
+real data only, clean-room original implementation.
+
+### 1. EXTREME search tier (e9): joint search, exact objective, no speed limit
+Full path: generalize e8 DDS (coordinate descent, cascade params,
+16k prefix) to joint DDS/CMA-ES over LPC order/shift/base, NLMS
+orders/mus, sign-sign, stage on/off, decorrelation mode/k/rotation,
+segment boundaries, pitch, entropy hyperparams, bias strength.
+Warm-start from previous frame optimum and portfolio winners;
+multi-start; budget allocation by predicted gain/evaluation;
+proxy-regret measurement (prefix vs exact) published in CODEC.md;
+GPU-batched candidate evaluation, CPU exact verification.
+Gate: >=0.3% held-out at 10x e8 cost to continue, then scale
+budget 100x and re-measure the slope. Est. 0.5-2.0%, zero decode
+cost. This is the Sac lesson: asymmetry is the product, and speed
+no longer matters.
+
+### 2. Held-out rerun + corpus-version discipline
+Rerun frozen held-out e6/e8/e9 with gate-depth fix on the
+122-track corpus splits; publish per-slice (16/24-bit, genre,
+mono/stereo) with bootstrap intervals and worst tracks. Every
+future claim quotes corpus version, effort, frame policy.
+Gate: none — this is the measuring instrument for everything else.
+
+### 3. Pooled archive v1: shared statistical state, charged
+Implement POOL.md `.flpool`: manifest, shared correction/context
+tables trained on pool, exact admission per segment vs standalone,
+delete = rebuild from remaining songs, standalone export, privacy
+local-only. Evaluate leave-one-track-out and leave-one-artist-out,
+pool sizes 1/5/10/25/50, same-album/artist/genre/library slices,
+must beat other-artist control (the earlier failure mode), not
+merely standalone. Then layer assets in order: tables, priors
+(hierarchical shrinkage toward generic), template dictionary,
+model deltas. Est. 0.5-5% pooled, slice-dependent.
+
+### 4. Template/component dictionary on real residuals, full development
+Decisive test first (in flight): gain-shape VQ templates on real
+coded residuals, performer-disjoint, exact admission, charged.
+If >=0.25% held-out: format lane + pool dictionary + coherence
+catalog (FlitzFS banded fingerprints) for sublinear search as pool
+grows + fuzzy history reference (FlitzZip idea) as the within-pool
+form. If below gate: scale codebook/training data (122 tracks,
+full tracks not excerpts), index/gain entropy coding, shorter
+blocks, residual-domain templates — full path before closing.
+Est. ~0% general, 1-10% loop/electronic pooled slices.
+
+### 5. Small-AI federation, extensive training on real data
+Not one model: (a) classifier/router (genre/instrument/segment)
+selecting tables/priors/portfolio, charged signalling;
+(b) correction models (tiny GRU/SSM/MLP) distilled to tables/LUTs,
+trained on full 122-track corpus minus held-out, full tracks,
+many epochs, seed variance, int8 measured; (c) component-proposal
+models (onset/loop/sample matching, exact size decides);
+(d) online-adaptive/long-context predictor only as post-cascade
+exact-admission lane. MoE revisit with classifier gating.
+Decode MACs declared per profile; archival lane may spend more
+now that speed is deprioritized, but determinism is non-negotiable.
+Est. 0.1-0.5% standalone, more pooled.
+
+### 6. Probability-model primitives (one variable at a time)
+ICM/ISSE bit-history states on a context subset; per-class
+adaptation rates; warm-start priors per plane/class; significance/
+refinement/sign counter audit; probability quantization audit;
+full uncapped local-max/cross-channel rerun with mode-gated mixing.
+Gate 0.1% offline to continue, 0.25% exact to integrate.
+Est. 0.05-0.4% stacked.
+
+### 7. Stereo structure: per-segment rotation/decorrelation joint search
+Rotation preprocessing + joint stereo prediction (published
+OptimFROG-adjacent, generic math, clean-room), per-segment
+decorrelation jointly optimized with predictor order inside the
+EXTREME search (item 1), coefficient-magnitude penalty.
+Residual-domain cross prediction as replacement lane, not add-on.
+Est. 0.1-0.5%, slice-dependent up to more.
+
+### 8. Bias correction, original design
+Context-dependent bias (CDCCR lineage, generic) and fractional-part
+rounding bias after cascade, adapted slowly so as not to fight
+NLMS; DDS-tuned strength. Simple bias was negative; these forms
+are untested in current cascade. Est. 0.05-0.3%.
+
+### 9. Archival lanes, declared in format
+Dense long sign-sign/combiner 512-1024 taps (pop ~1.5% screening),
+tiny GRU correction, sparse-PCM lane — each exact-admission,
+decode cost printed in file info/player UI. Speed deprioritization
+makes these viable research even at high decode cost; player
+honesty rules still apply. Est. 0.1-0.35% weighted, slices higher.
+
+### 10. Corpus + training-data scale-up (real data only)
+More licence-verified real tracks/full albums (same-artist pools,
+electronic/loop/sample-heavy, speech, metal, jazz, classical,
+16/24-bit, mono/multichannel), provenance ledger, frozen splits
+versioned. Training and pool evaluation are data-bound; every
+model/table/template result above improves or dies honestly with
+more real data. No synthetic compression evidence, ever.
+
+## Wave sequencing
+
+- **Wave 1 (now):** items 1, 2, 6, 8 in parallel; finish in-flight
+  GRU/template probes and fold results in; item 10 continuously.
+- **Wave 2:** items 3, 4, 5 (pool + templates + AI federation are
+  one system: classifier proposes, templates/models provide shared
+  state, exact admission decides, pool charges bytes).
+- **Wave 3:** items 7, 9 integrated into EXTREME search space and
+  format lanes; bundle Rice coefficient coding into the same
+  deliberate format change; conformance regeneration.
+- **Continuous:** brainstorming/planning sessions like this one;
+  sibling re-mining; competitor licence checks (TAK/ALS blocked,
+  verified reasons in COMPETITORS.md); players/GPU/format-freeze
+  tracks continue but compression is the priority at this phase.
+
+## Kill/continue discipline (without quick rejection)
+
+A lead is closed only when its revisit conditions have run at
+full scale (full corpus, full tracks, exact admission, charged
+bytes) and still miss the gate. Screening negatives get a scaled
+rerun before closure. Integration gates remain: 0.1% continue,
+0.25% integrate, 1% headline. Search saturation gate: <0.3%
+held-out at 10x e8 cost moves effort to model structure.
+Success definition unchanged from EXTREME.md: standalone e9 beats
+OptimFROG max on frozen held-out and closes most of the Sac
+16-bit gap at declared decode cost; pooled profile beats
+standalone by a charged margin growing with pool size on at least
+one real slice. Anything less is reported plainly as lagging.
