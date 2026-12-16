@@ -689,3 +689,64 @@ Findings:
   composition-dependent; local-max + cross was -0.243% on the
   subset. If cross is ever integrated, local-max W=8 is the
   natural companion table (12,288 int8 cells, ~0 MACs).
+
+## ICM/ISSE bit-history contexts (2026-12-16, below gate)
+
+Original clean-room adaptation of the published ICM/ISSE idea
+(context -> bounded bit-count/history state -> shared adapted
+probability table; ISSE: state selects two logit-mixer weights
+applied to the mixed probability). No PAQ/ZPAQ code copied;
+state designs are ours (`tools/icm_isse_probe.cpp`).
+
+Protocol: fresh effort-5 residual dumps, 3 s crops, extra3+extra4
+(78 tracks; frozen performer split 45 train / 33 held-out, no
+validation tracks in these manifests), all leaves uncapped,
+exact integer replication of the current bitplane coder
+(correction-table flag min included), per-leaf exact admission
+against the current chosen method (Rice/partitioned exact,
+method-1 ideal), variant charged a 1-bit flag. Screening sweeps
+ran on a deterministic 15-track train subset (stride 3) under
+heavy parallel contention; finalists were re-measured on full
+train and full held-out. Current coder: train 9.9513
+bits/residual, held-out 10.1517.
+
+What was developed and measured (train-subset admitted gain
+unless stated):
+
+- ICM count-state replacing primary ctx (cap 16-1024, alpha
+  0.01-1): small caps lose on method-3 leaves (+0.81% cap16);
+  large caps win by slower adaptation (cap256/alpha0.05
+  -0.100%, cap512/alpha0.02 -0.127%, held-out -0.151%).
+- ICM proper (count-state -> shared adapted table, 512 states,
+  plane classes 24/8/1, warm/flat init, ctx2 too): ~0% on
+  method-3 leaves; shared-table dilution cancels the state
+  signal at our context counts.
+- Bit-history shared tables (last 4/6/8 bits in context):
+  worse on method-3 leaves (+0.04..+0.14%); as an extra mix
+  model (weight 2) -0.060% admitted.
+- ISSE table (SSE keyed also by primary-context bit history
+  2/3/4 bits): -0.045..-0.048%, all tracks win.
+- ISSE logit (count-state or 9-bit history selects 2 weights,
+  lr 0.003-0.1, plane classes 1/8/24): best single ISSE
+  -0.067% (pc1, lr0.01); lr0.1 diverges (+0.40% m3).
+- Adaptation-rate controls: rate6 (slower) -0.066% admitted /
+  held-out -0.091%; rate4/rate3 lose heavily. Much of the
+  ICM-count gain is this same slower-adaptation effect.
+- Stacks (developed in full, not quickly rejected):
+  rate6 + ISSE-logit -0.105%; + ISSE table -0.131%;
+  count256 primary + rate6 + ISSE table + ISSE logit
+  **-0.212% train subset, -0.198% full train (45/45 tracks),
+  -0.162% held-out (33/33 tracks)**. Variants (both-count,
+  pc24, alpha, cap128/512, extra history model) all within
+  0.01pp of that stack.
+
+Verdict: best stack is robust (every held-out track improves)
+but **-0.162% held-out is below the 0.25% integration gate**;
+not integrated, no format change. Decode cost if integrated:
+count-state lookup + ISSE table + 2-weight logit stage per
+coded bit (float in probe; integerization untested and would
+need its own exact measurement). Revisit as a bundle with the
+other below-gate entropy gains (local-max table -0.193%,
+bias correction -0.205% held-out) under one format change
+with joint exact measurement, since these signals overlap
+and must not be added arithmetically.
