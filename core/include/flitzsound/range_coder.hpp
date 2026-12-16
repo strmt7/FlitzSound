@@ -61,15 +61,28 @@ class BinaryRangeEncoder {
         } else {
             emit_bit_with_pending(1);
         }
-        while (bit_count_ % 8 != 0) emit_raw_bit(0);
+        if (bit_count_ != 0)
+            bytes_.push_back(static_cast<uint8_t>(bit_buffer_ << (8 - bit_count_)));
         return bytes_;
     }
 
+    // Complete bytes emitted so far. The finished stream is never
+    // shorter than this, so encoder trials can abandon a candidate
+    // whose emitted prefix already exceeds the incumbent's size.
+    size_t bytes_emitted() const { return bytes_.size(); }
+    void reserve(size_t bytes) { bytes_.reserve(bytes); }
+
   private:
+    // MSB-first bit accumulation; identical byte stream to setting
+    // bits in place, without a modulo and a bounds-checked back()
+    // per emitted bit.
     void emit_raw_bit(int bit) {
-        if (bit_count_ % 8 == 0) bytes_.push_back(0);
-        if (bit) bytes_.back() |= static_cast<uint8_t>(0x80u >> (bit_count_ % 8));
-        ++bit_count_;
+        bit_buffer_ = (bit_buffer_ << 1) | static_cast<uint32_t>(bit & 1);
+        if (++bit_count_ == 8) {
+            bytes_.push_back(static_cast<uint8_t>(bit_buffer_));
+            bit_buffer_ = 0;
+            bit_count_ = 0;
+        }
     }
 
     void emit_bit_with_pending(int bit) {
@@ -81,7 +94,8 @@ class BinaryRangeEncoder {
     uint32_t high_ = 0xFFFFFFFFu;
     uint64_t pending_ = 0;
     std::vector<uint8_t> bytes_;
-    size_t bit_count_ = 0;
+    uint32_t bit_buffer_ = 0;
+    int bit_count_ = 0; // Bits currently in bit_buffer_ (0..7).
 };
 
 class BinaryRangeDecoder {
@@ -129,15 +143,22 @@ class BinaryRangeDecoder {
 
   private:
     int next_bit() {
-        if (bit_pos_ >= size_ * 8) return 0; // Zero padding past the end, as encoded.
-        const int bit = (data_[bit_pos_ / 8] >> (7 - (bit_pos_ % 8))) & 1;
-        ++bit_pos_;
+        if (bits_left_ == 0) {
+            // Zero padding past the end, as encoded.
+            bit_buffer_ = byte_pos_ < size_ ? data_[byte_pos_++] : 0;
+            bits_left_ = 8;
+        }
+        const int bit = (bit_buffer_ >> 7) & 1;
+        bit_buffer_ <<= 1;
+        --bits_left_;
         return bit;
     }
 
     const uint8_t* data_;
     size_t size_;
-    size_t bit_pos_ = 0;
+    size_t byte_pos_ = 0;
+    uint32_t bit_buffer_ = 0;
+    int bits_left_ = 0;
     uint32_t low_ = 0;
     uint32_t high_ = 0xFFFFFFFFu;
     uint32_t value_ = 0;

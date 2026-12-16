@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <bit>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -45,8 +46,7 @@ class BitWriter {
     // Unsigned Exp-Golomb code (order 0).
     void write_ue(uint64_t value) {
         const uint64_t code_num = value + 1;
-        int leading_zeros = 0;
-        while ((code_num >> (leading_zeros + 1)) != 0) ++leading_zeros;
+        const int leading_zeros = std::bit_width(code_num) - 1;
         if (leading_zeros > 0) write_bits(0, leading_zeros);
         write_bits(code_num, leading_zeros + 1);
     }

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -157,38 +158,43 @@ int64_t floor_div_pow2(int64_t v, int shift) {
 // ---------------------------------------------------------------------------
 
 // Method 0: Rice coding with a single parameter per segment.
-size_t rice_bits_estimate(const int64_t* data, size_t count, int k) {
-    size_t bits = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const int64_t r = data[i];
-        const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
-                                       : static_cast<uint64_t>(-r) * 2 - 1;
-        bits += static_cast<size_t>(mapped >> k) + 1 + static_cast<size_t>(k);
+// Chooses the Rice parameter exactly as before (mean-based estimate,
+// neighbours checked) and also returns the exact coded bit count, so
+// callers never need a separate estimation pass over the residuals.
+size_t best_rice_bits(const int64_t* data, size_t count, int& k_out) {
+    if (count == 0) {
+        k_out = 0;
+        return 0;
     }
-    return bits;
-}
-
-int best_rice_k(const int64_t* data, size_t count) {
-    if (count == 0) return 0;
     double mean = 0;
     for (size_t i = 0; i < count; ++i) {
         const int64_t r = data[i];
-        mean += static_cast<double>(r >= 0 ? r : -r);
+        const uint64_t mag = r >= 0 ? static_cast<uint64_t>(r)
+                                    : static_cast<uint64_t>(-(r + 1)) + 1;
+        mean += static_cast<double>(mag);
     }
     mean /= static_cast<double>(count);
     int k = mean > 0.5 ? static_cast<int>(std::floor(std::log2(mean))) : 0;
     k = std::max(0, std::min(30, k));
     // Check neighbours in one pass; the mean-based estimate can be off by one.
-    size_t bits[3] = {0, 0, 0};
+    size_t quotient_bits[3] = {0, 0, 0};
+    const bool lo_valid = k >= 1;
+    const bool hi_valid = k <= 29;
     for (size_t j = 0; j < count; ++j) {
         const int64_t r = data[j];
-        const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
-                                       : static_cast<uint64_t>(-r) * 2 - 1;
-        for (int i = 0; i < 3; ++i) {
-            const int cand = k - 1 + i;
-            if (cand >= 0 && cand <= 30)
-                bits[i] += static_cast<size_t>(mapped >> cand) + 1 + static_cast<size_t>(cand);
-        }
+        const uint64_t mag = r >= 0 ? static_cast<uint64_t>(r)
+                                    : static_cast<uint64_t>(-(r + 1)) + 1;
+        const uint64_t mapped = mag * 2 - (r < 0 ? 1 : 0);
+        if (lo_valid) quotient_bits[0] += static_cast<size_t>(mapped >> (k - 1));
+        quotient_bits[1] += static_cast<size_t>(mapped >> k);
+        if (hi_valid) quotient_bits[2] += static_cast<size_t>(mapped >> (k + 1));
+    }
+    size_t bits[3];
+    for (int i = 0; i < 3; ++i) {
+        const int cand = k - 1 + i;
+        bits[i] = (cand >= 0 && cand <= 30)
+                      ? quotient_bits[i] + count * (1 + static_cast<size_t>(cand))
+                      : SIZE_MAX;
     }
     int best = k;
     size_t best_bits = bits[1];
@@ -199,18 +205,17 @@ int best_rice_k(const int64_t* data, size_t count) {
             best = cand;
         }
     }
-    return best;
+    k_out = best;
+    return best_bits;
 }
 
-size_t rice_bits_estimate(const std::vector<int64_t>& residuals, int k) {
-    return rice_bits_estimate(residuals.data(), residuals.size(), k);
-}
-int best_rice_k(const std::vector<int64_t>& residuals) {
-    return best_rice_k(residuals.data(), residuals.size());
+size_t best_rice_bits(const std::vector<int64_t>& residuals, int& k_out) {
+    return best_rice_bits(residuals.data(), residuals.size(), k_out);
 }
 
-void write_rice(BitWriter& w, const std::vector<int64_t>& residuals, int k) {
-    for (int64_t r : residuals) {
+void write_rice(BitWriter& w, const int64_t* residuals, size_t count, int k) {
+    for (size_t i = 0; i < count; ++i) {
+        const int64_t r = residuals[i];
         const uint64_t mapped = r >= 0 ? static_cast<uint64_t>(r) * 2
                                        : static_cast<uint64_t>(-r) * 2 - 1;
         uint64_t quotient = mapped >> k;
@@ -252,9 +257,7 @@ struct ResidualContextModel {
 
     int bucket() const {
         const uint64_t v = static_cast<uint64_t>(ema_q8 >> 8) + 1;
-        int b = 0;
-        while ((v >> (b + 1)) != 0 && b < kBuckets - 1) ++b;
-        return b;
+        return std::min(kBuckets - 1, std::bit_width(v) - 1);
     }
     void observe(int64_t r) {
         // Coded residuals are capped at 2^62, so |r| << 8 would
@@ -270,10 +273,18 @@ struct ResidualContextModel {
     }
 };
 
-std::vector<uint8_t> encode_residuals_arith(const std::vector<int64_t>& residuals) {
+// byte_limit: abandon (return empty) once emitted bytes exceed it;
+// the finished stream can only grow, so a trial that crosses the
+// incumbent's size can never be selected. SIZE_MAX = no limit.
+std::vector<uint8_t> encode_residuals_arith(const std::vector<int64_t>& residuals,
+                                            size_t byte_limit = SIZE_MAX) {
     BinaryRangeEncoder enc;
+    enc.reserve(residuals.size());
     ResidualContextModel model;
+    size_t index = 0;
     for (int64_t r : residuals) {
+        if ((++index & 1023) == 0 && enc.bytes_emitted() > byte_limit)
+            return {};
         const int b = model.bucket();
         const int is_zero = (r == 0) ? 1 : 0;
         enc.encode_bit(is_zero, model.zero[b].p1);
@@ -285,8 +296,7 @@ std::vector<uint8_t> encode_residuals_arith(const std::vector<int64_t>& residual
             uint64_t m = static_cast<uint64_t>(r >= 0 ? r : -r) - 1; // >= 0
             // Exp-Golomb: unary length, then suffix bits.
             const uint64_t code_num = m + 1;
-            int length = 0;
-            while ((code_num >> (length + 1)) != 0) ++length;
+            const int length = std::bit_width(code_num) - 1;
             for (int i = 0; i < length; ++i) {
                 AdaptiveProb& ctx = model.length_bit[b][std::min(i, 11)];
                 enc.encode_bit(0, ctx.p1);
@@ -388,31 +398,51 @@ struct BitplaneModel {
         // scaling; exact-size admission against other methods is
         // unchanged, so this can never make a file larger.
         if (!use_correction) return p_mix;
-        const int delta_q =
-            detail::kCorrectionDeltaQ[p_mix >> 10][bucket][self_sig];
-        if (delta_q == 0) return p_mix;
-        const uint64_t factor = detail::kCorrectionExpQ16[delta_q + 127];
-        const uint64_t num = static_cast<uint64_t>(p_mix) * factor;
-        const uint64_t p = (num * 32768) /
-            (num + static_cast<uint64_t>(32768 - p_mix) * 65536);
-        return static_cast<int>(std::max<uint64_t>(1, std::min<uint64_t>(32767, p)));
+        // The odds-scaling formula below is a pure function of
+        // (p_mix, bucket, self_sig); precompute it once into a
+        // 3 MiB table instead of a 64-bit division per coded bit.
+        // Entries are computed with the identical integer formula,
+        // so probabilities (and therefore files) are unchanged.
+        struct CorrectionLut {
+            uint16_t value[32][24][2][1024];
+            CorrectionLut() {
+                for (int prob_bucket = 0; prob_bucket < 32; ++prob_bucket)
+                    for (int plane_bucket = 0; plane_bucket < 24; ++plane_bucket)
+                        for (int sig = 0; sig < 2; ++sig) {
+                            const int delta_q = detail::kCorrectionDeltaQ
+                                [prob_bucket][plane_bucket][sig];
+                            const uint64_t factor =
+                                detail::kCorrectionExpQ16[delta_q + 127];
+                            for (int offset = 0; offset < 1024; ++offset) {
+                                const int p_mix = prob_bucket * 1024 + offset;
+                                uint64_t p = static_cast<uint64_t>(p_mix);
+                                if (delta_q != 0 && p_mix > 0) {
+                                    const uint64_t num =
+                                        static_cast<uint64_t>(p_mix) * factor;
+                                    p = (num * 32768) /
+                                        (num + static_cast<uint64_t>(
+                                                   32768 - p_mix) * 65536);
+                                    p = std::max<uint64_t>(
+                                        1, std::min<uint64_t>(32767, p));
+                                }
+                                value[prob_bucket][plane_bucket][sig][offset] =
+                                    static_cast<uint16_t>(p);
+                            }
+                        }
+            }
+        };
+        static const CorrectionLut lut;
+        return lut.value[p_mix >> 10][bucket][self_sig][p_mix & 1023];
     }
     static int prev_mag_bucket(uint64_t prev_z, int plane) {
-        const uint64_t higher = prev_z >> (plane + 1);
-        int bits = 0;
-        while ((higher >> bits) != 0 && bits < 7) ++bits;
-        return bits;
-    }
-    static int context_index(int plane, int self_sig, int prev_sig, int next_sig,
-                             int& bucket) {
-        bucket = std::min(plane, 23);
-        return self_sig * 4 + prev_sig * 2 + next_sig;
+        return std::min(7, std::bit_width(prev_z >> (plane + 1)));
     }
 };
 
 std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& residuals,
                                                int& max_plane_out,
-                                               bool use_correction) {
+                                               bool use_correction,
+                                               size_t byte_limit = SIZE_MAX) {
     std::vector<uint64_t> z(residuals.size());
     uint64_t max_z = 0;
     for (size_t i = 0; i < residuals.size(); ++i) {
@@ -421,27 +451,26 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
                       : static_cast<uint64_t>(-r) * 2 - 1;
         max_z = std::max(max_z, z[i]);
     }
-    int max_plane = 0;
-    while ((max_z >> (max_plane + 1)) != 0) ++max_plane;
+    const int max_plane = max_z == 0 ? 0 : std::bit_width(max_z) - 1;
     max_plane_out = max_plane;
     BinaryRangeEncoder enc;
+    enc.reserve(residuals.size());
     BitplaneModel model;
     model.use_correction = use_correction;
-    std::vector<char> significant(residuals.size(), 0);
+    std::vector<uint8_t> significant(residuals.size(), 0);
     for (int plane = max_plane; plane >= 0; --plane) {
+        if (enc.bytes_emitted() > byte_limit) return {};
+        const int bucket = std::min(plane, 23);
         for (size_t i = 0; i < z.size(); ++i) {
             const int bit = static_cast<int>((z[i] >> plane) & 1u);
-            int bucket;
-            const int idx = BitplaneModel::context_index(
-                plane, significant[i],
-                i > 0 ? significant[i - 1] : 0,
-                i + 1 < z.size() ? significant[i + 1] : 0, bucket);
-            AdaptiveProb& prob =
-                model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
+            const int self_sig = significant[i];
+            AdaptiveProb& prob = model.ctx[bucket][self_sig]
+                                          [i > 0 ? significant[i - 1] : 0]
+                                          [i + 1 < z.size() ? significant[i + 1] : 0];
             AdaptiveProb* sse_prob;
             AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
                 i > 0 ? z[i - 1] : 0, plane)];
-            enc.encode_bit(bit, model.mixed_p1(bucket, significant[i], prob, sse_prob, &second));
+            enc.encode_bit(bit, model.mixed_p1(bucket, self_sig, prob, sse_prob, &second));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);
@@ -460,20 +489,19 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
     BitplaneModel model;
     model.use_correction = use_correction;
     std::vector<uint64_t> z(count, 0);
-    std::vector<char> significant(count, 0);
+    std::vector<uint8_t> significant(count, 0);
     for (int plane = max_plane; plane >= 0; --plane) {
+        const int bucket = std::min(plane, 23);
         for (size_t i = 0; i < count; ++i) {
-            int bucket;
-            const int idx = BitplaneModel::context_index(
-                plane, significant[i], i > 0 ? significant[i - 1] : 0,
-                i + 1 < count ? significant[i + 1] : 0, bucket);
-            AdaptiveProb& prob =
-                model.ctx[bucket][idx / 4][(idx / 2) % 2][idx % 2];
+            const int self_sig = significant[i];
+            AdaptiveProb& prob = model.ctx[bucket][self_sig]
+                                          [i > 0 ? significant[i - 1] : 0]
+                                          [i + 1 < count ? significant[i + 1] : 0];
             AdaptiveProb* sse_prob;
             AdaptiveProb& second = model.ctx2[bucket][BitplaneModel::prev_mag_bucket(
                 i > 0 ? z[i - 1] : 0, plane)];
             const int bit = dec.decode_bit(model.mixed_p1(
-                bucket, significant[i], prob, sse_prob, &second));
+                bucket, self_sig, prob, sse_prob, &second));
             prob.update(bit);
             second.update(bit);
             sse_prob->update(bit);
@@ -499,18 +527,8 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
 // Returns the entropy method written (0 Rice, 1 arithmetic,
 // 2 partitioned Rice, 3 bitplane); used by the residual dump.
 int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
-    const int k = best_rice_k(residuals);
-    BitWriter rice_writer;
-    write_rice(rice_writer, residuals, k);
-    const size_t rice_bits = 2 + 5 + rice_writer.bit_count();
-
-    std::vector<uint8_t> arith_bytes;
-    size_t arith_bits = SIZE_MAX;
-    if (allow_arith && !residuals.empty()) {
-        arith_bytes = encode_residuals_arith(residuals);
-        // 2 method bits + Exp-Golomb length (<= 17 bits here) + payload.
-        arith_bits = 2 + 17 + arith_bytes.size() * 8;
-    }
+    int k = 0;
+    const size_t rice_bits = 2 + 5 + best_rice_bits(residuals, k);
 
     // Partitioned Rice candidate, chosen by exact estimate.
     int best_order = 0;
@@ -523,20 +541,49 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
             const size_t part_len = residuals.size() / partitions;
             size_t bits = 2 + 3 + partitions * 5;
             std::vector<int> ks;
+            ks.reserve(partitions);
             for (size_t part = 0; part < partitions; ++part) {
                 const size_t begin = part * part_len;
                 const size_t end = part + 1 == partitions ? residuals.size()
                                                           : begin + part_len;
-                const int pk = best_rice_k(residuals.data() + begin, end - begin);
+                int pk = 0;
+                bits += best_rice_bits(residuals.data() + begin, end - begin, pk);
                 ks.push_back(pk);
-                bits += rice_bits_estimate(residuals.data() + begin, end - begin, pk);
             }
             if (bits < partitioned_bits) {
                 partitioned_bits = bits;
                 best_order = order;
-                partition_ks = ks;
+                partition_ks = std::move(ks);
             }
         }
+    }
+
+    // Exact-trial abandonment: a range-coded trial whose emitted
+    // prefix already makes its charged size unable to win can stop
+    // early; the selection below is unchanged (see the limits).
+    // Largest payload byte count B with header_bits + 8*B < bound
+    // (strict) or <= bound (non-strict); SIZE_MAX when unbounded.
+    auto byte_limit = [](size_t header_bits, size_t bound, bool strict) {
+        if (bound == SIZE_MAX) return SIZE_MAX;
+        if (strict) {
+            if (bound <= header_bits) return size_t{0};
+            return (bound - header_bits - 1) / 8;
+        }
+        if (bound < header_bits) return size_t{0};
+        return (bound - header_bits) / 8;
+    };
+
+    std::vector<uint8_t> arith_bytes;
+    size_t arith_bits = SIZE_MAX;
+    if (allow_arith && !residuals.empty()) {
+        // 2 method bits + Exp-Golomb length (<= 17 bits here) + payload.
+        // Arithmetic wins only below rice_bits and at most
+        // partitioned_bits; abandon past that size.
+        const size_t limit = std::min(byte_limit(19, rice_bits, true),
+                                      byte_limit(19, partitioned_bits, false));
+        arith_bytes = encode_residuals_arith(residuals, limit);
+        if (!arith_bytes.empty())
+            arith_bits = 19 + arith_bytes.size() * 8;
     }
 
     std::vector<uint8_t> bitplane_bytes;
@@ -545,18 +592,31 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     bool bitplane_correction = true;
     if (allow_arith && residuals.size() >= 256) {
         // Trial correction table on and off; keep the smaller exact
-        // payload. The u1 flag is charged in bitplane_bits.
+        // payload. The u1 flag is charged in bitplane_bits (26 total
+        // header bits). Bitplane wins only below rice/arith and at
+        // most partitioned; both trials abandon past that size, and
+        // the plain trial also abandons once it cannot beat the
+        // corrected payload.
+        const size_t win_limit =
+            std::min({byte_limit(26, rice_bits, true),
+                      byte_limit(26, arith_bits, true),
+                      byte_limit(26, partitioned_bits, false)});
         std::vector<uint8_t> corrected =
-            encode_residuals_bitplane(residuals, bitplane_max, true);
+            encode_residuals_bitplane(residuals, bitplane_max, true, win_limit);
+        const size_t plain_limit =
+            corrected.empty() ? win_limit
+                              : std::min(win_limit, corrected.size() - 1);
         std::vector<uint8_t> plain =
-            encode_residuals_bitplane(residuals, bitplane_max, false);
-        if (plain.size() < corrected.size()) {
+            encode_residuals_bitplane(residuals, bitplane_max, false, plain_limit);
+        if (!plain.empty() &&
+            (corrected.empty() || plain.size() < corrected.size())) {
             bitplane_bytes = std::move(plain);
             bitplane_correction = false;
-        } else {
+        } else if (!corrected.empty()) {
             bitplane_bytes = std::move(corrected);
         }
-        bitplane_bits = 2 + 6 + 1 + 17 + bitplane_bytes.size() * 8;
+        if (!bitplane_bytes.empty())
+            bitplane_bits = 26 + bitplane_bytes.size() * 8;
     }
 
     if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
@@ -581,23 +641,13 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
             w.write_bits(static_cast<uint64_t>(partition_ks[part]), 5);
             const size_t begin = part * part_len;
             const size_t end = part + 1 == partitions ? residuals.size() : begin + part_len;
-            std::vector<int64_t> slice(residuals.begin() + begin, residuals.begin() + end);
-            write_rice(w, slice, partition_ks[part]);
+            write_rice(w, residuals.data() + begin, end - begin, partition_ks[part]);
         }
         return 2;
     } else {
         w.write_bits(0, 2);
         w.write_bits(static_cast<uint64_t>(k), 5);
-        // Append the Rice bitstream (it is not byte aligned).
-        BitWriter finished = rice_writer;
-        const std::vector<uint8_t> rice_bytes = finished.finish();
-        BitReader reader(rice_bytes.data(), rice_bytes.size());
-        size_t remaining = rice_writer.bit_count();
-        while (remaining > 0) {
-            const int chunk = static_cast<int>(std::min<size_t>(remaining, 64));
-            w.write_bits(reader.read_bits(chunk), chunk);
-            remaining -= static_cast<size_t>(chunk);
-        }
+        write_rice(w, residuals.data(), residuals.size(), k);
         return 0;
     }
 }
@@ -853,12 +903,23 @@ int64_t fixed_predict(const std::vector<int64_t>& x, size_t n, int order) {
 // decoder's spec validation) bound |acc| below 2^55, so int64 accumulation
 // is exact on every platform including MSVC, which has no __int128.
 int64_t lpc_predict(const std::vector<int64_t>& x, size_t n, const PredictorSpec& spec) {
-    int64_t acc = 0;
-    for (int i = 0; i < spec.order; ++i)
-        acc += static_cast<int64_t>(spec.coeffs[static_cast<size_t>(i)]) *
-               x[n - 1 - static_cast<size_t>(i)];
+    // Four accumulators break the multiply-add dependency chain;
+    // integer addition reordering is exact under the bound above.
+    int64_t acc = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+    const int32_t* coeffs = spec.coeffs.data();
+    const int64_t* hist = n > 0 ? &x[n - 1] : x.data();
+    int i = 0;
+    for (; i + 4 <= spec.order; i += 4) {
+        acc += static_cast<int64_t>(coeffs[i]) * hist[-i];
+        acc1 += static_cast<int64_t>(coeffs[i + 1]) * hist[-i - 1];
+        acc2 += static_cast<int64_t>(coeffs[i + 2]) * hist[-i - 2];
+        acc3 += static_cast<int64_t>(coeffs[i + 3]) * hist[-i - 3];
+    }
+    for (; i < spec.order; ++i)
+        acc += static_cast<int64_t>(coeffs[i]) * hist[-i];
+    acc += acc1 + acc2 + acc3;
     if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
-    return floor_div_pow2(acc, spec.shift);
+    return acc >> spec.shift; // Arithmetic shift (C++20) = floor_div_pow2.
 }
 
 // Kind 5 prediction: own LPC history plus 8 cross taps on the reference
@@ -902,16 +963,55 @@ int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>&
 constexpr int64_t kCascadePastClamp = 1ll << 44;
 constexpr int64_t kCascadeAccClamp = 1ll << 62;
 
-int64_t cascade_prediction(const int32_t* weights, const int64_t* past,
-                           int order) {
-    int64_t acc = 0;
+// Past residuals are accessed as a descending span: base[-i] is the
+// residual i steps ago (the duplicated ring buffer guarantees this
+// span, zero-filled before the segment start). max_mag is the
+// largest |base[-i]| over the span.
+//
+// Fast path: every cascade stage clamps each weight so that
+// sum |weights| <= 2^22 (per-tap clamp 2^17 at order <= 32, scaled
+// down above that). With max_mag <= 2^40 the plain dot product is
+// therefore bounded by 2^62 and neither clamp can bind, so it is
+// bit-identical to the clamped form without per-tap clamp branches.
+// Legitimate history (< 2^41, usually < 2^25) always takes it; only
+// crafted CRC-valid frames reach the clamped loop.
+uint64_t cascade_max_mag(const int64_t* base, int order) {
+    uint64_t max_mag = 1;
     for (int i = 0; i < order; ++i) {
-        const int64_t clamped =
-            clamp_i64(past[i], -kCascadePastClamp, kCascadePastClamp);
-        acc = clamp_i64(acc + static_cast<int64_t>(weights[i]) * clamped,
-                        -kCascadeAccClamp, kCascadeAccClamp);
+        const int64_t v = base[-i];
+        const uint64_t mag = v >= 0 ? static_cast<uint64_t>(v)
+                                    : static_cast<uint64_t>(-(v + 1)) + 1;
+        max_mag = std::max(max_mag, mag);
     }
-    return floor_div_pow2(acc + (1ll << 13), 14);
+    return max_mag;
+}
+
+int64_t cascade_prediction(const int32_t* weights, const int64_t* base,
+                           int order, uint64_t max_mag) {
+    int64_t acc = 0;
+    if (max_mag <= (1ull << 40)) {
+        int64_t acc1 = 0, acc2 = 0, acc3 = 0;
+        int i = 0;
+        for (; i + 4 <= order; i += 4) {
+            acc += static_cast<int64_t>(weights[i]) * base[-i];
+            acc1 += static_cast<int64_t>(weights[i + 1]) * base[-i - 1];
+            acc2 += static_cast<int64_t>(weights[i + 2]) * base[-i - 2];
+            acc3 += static_cast<int64_t>(weights[i + 3]) * base[-i - 3];
+        }
+        for (; i < order; ++i)
+            acc += static_cast<int64_t>(weights[i]) * base[-i];
+        acc += acc1 + acc2 + acc3;
+    } else {
+        for (int i = 0; i < order; ++i) {
+            const int64_t clamped =
+                clamp_i64(base[-i], -kCascadePastClamp, kCascadePastClamp);
+            acc = clamp_i64(acc + static_cast<int64_t>(weights[i]) * clamped,
+                            -kCascadeAccClamp, kCascadeAccClamp);
+        }
+    }
+    // C++20 defines right shift of negative values as arithmetic,
+    // i.e. exactly floor_div_pow2(acc + 2^13, 14).
+    return (acc + (1ll << 13)) >> 14;
 }
 
 // Backward-adaptive NLMS cascade over primary residuals. Integer-only and
@@ -923,102 +1023,146 @@ struct NlmsCascade {
     int32_t weights[256] = {}; // Q14
     // Duplicated ring buffer of past primary residuals (order <= 256):
     // each residual is written at slots k and k+256, so the last
-    // `order` residuals are always a contiguous descending span and
-    // the inner loops need no modulo or bounds branch per tap.
+    // `order` residuals are always the descending span base[-i].
+    // Before the segment start the span reads the zero-initialized
+    // slots (count < 256: base[-i] for i >= count indexes unwritten
+    // slots in [count, 255]; count == 0 uses &history[255]).
     int64_t history[512] = {};
     uint64_t count = 0;
+    // Monotonic deque of (index, |residual|) over the current
+    // window, front = exact window maximum. Maintaining it in
+    // push_history replaces a full max scan per sample; x_shift
+    // derivation from the maximum is unchanged.
+    uint64_t deque_index[256] = {};
+    uint64_t deque_mag[256] = {};
+    int deque_head = 0; // Circular position of the front entry.
+    int deque_size = 0;
 
     NlmsCascade() = default;
     NlmsCascade(int order_, int mu_q14_) : order(order_), mu_q14(mu_q14_) {}
 
-    int64_t past_at(int i) const {
-        if (count <= static_cast<uint64_t>(i)) return 0;
-        return history[256 + ((count - 1 - static_cast<uint64_t>(i)) & 255)];
-    }
-    // Pointer to most recent residual; past[i] is base[-i] for
-    // i < min(count, order) when count >= order.
     const int64_t* past_base() const {
-        return &history[256 + ((count - 1) & 255)];
+        return count == 0 ? &history[255]
+                          : &history[256 + ((count - 1) & 255)];
+    }
+    uint64_t window_max_mag() const {
+        return deque_size == 0 ? 1 : std::max<uint64_t>(1, deque_mag[deque_head]);
     }
     void push_history(int64_t residual) {
         history[count & 255] = residual;
         history[256 + (count & 255)] = residual;
+        if (order > 0) {
+            const uint64_t mag = residual >= 0
+                                     ? static_cast<uint64_t>(residual)
+                                     : static_cast<uint64_t>(-(residual + 1)) + 1;
+            // Expire entries that fall out of the next window
+            // (indices <= count - order), then keep magnitudes
+            // strictly decreasing from front to back.
+            while (deque_size > 0 &&
+                   deque_index[deque_head] + static_cast<uint64_t>(order) <= count) {
+                deque_head = (deque_head + 1) & 255;
+                --deque_size;
+            }
+            while (deque_size > 0) {
+                const int back = (deque_head + deque_size - 1) & 255;
+                if (deque_mag[back] > mag) break;
+                --deque_size;
+            }
+            const int slot = (deque_head + deque_size) & 255;
+            deque_index[slot] = count;
+            deque_mag[slot] = mag;
+            ++deque_size;
+        }
         ++count;
     }
 
     int64_t predict() const {
-        int64_t past[256];
-        (void)gather_past(past);
-        return cascade_prediction(weights, past, order);
+        const int64_t* base = past_base();
+        return cascade_prediction(weights, base, order, window_max_mag());
     }
 
-    // Called with the true primary residual and the coded error
-    // (residual - prediction). Encoder and decoder both call this with
-    // identical arguments, keeping the adaptation in lockstep.
-    void update(int64_t residual, int64_t error) {
-        int64_t past[256];
-        const uint64_t max_mag = gather_past(past);
-        adapt(past, max_mag, residual, error);
-    }
-
-    // Fused predict+update gathering past residuals once.
+    // Fused predict+adapt: one scan for max magnitude, one fused
+    // prediction/xs/energy pass, one weight-update pass.
     // Encode: returns coded error. Decode: returns residual.
     int64_t step_encode(int64_t residual) {
-        int64_t past[256];
-        const uint64_t max_mag = gather_past(past);
-        const int64_t error = residual - cascade_prediction(weights, past, order);
-        adapt(past, max_mag, residual, error);
+        int64_t prediction = 0;
+        int32_t xs[256];
+        int64_t energy = 0;
+        int x_shift = 0;
+        prepare(prediction, xs, energy, x_shift);
+        const int64_t error = residual - prediction;
+        adapt(xs, energy, x_shift, error);
+        push_history(residual);
         return error;
     }
     int64_t step_decode(int64_t error) {
-        int64_t past[256];
-        const uint64_t max_mag = gather_past(past);
-        const int64_t residual = error + cascade_prediction(weights, past, order);
-        adapt(past, max_mag, residual, error);
+        int64_t prediction = 0;
+        int32_t xs[256];
+        int64_t energy = 0;
+        int x_shift = 0;
+        prepare(prediction, xs, energy, x_shift);
+        const int64_t residual = error + prediction;
+        adapt(xs, energy, x_shift, error);
+        push_history(residual);
         return residual;
     }
 
   private:
-    // Fills past[0..order) with the most recent residuals (0 before the
-    // segment start) and returns their maximum magnitude (unsigned, so
-    // crafted near-INT64_MIN history cannot overflow a negation).
-    uint64_t gather_past(int64_t* past) const {
-        uint64_t max_mag = 1;
-        const int64_t* base =
-            count >= static_cast<uint64_t>(order) ? past_base() : nullptr;
-        for (int i = 0; i < order; ++i) {
-            past[i] = base ? base[-i] : past_at(i);
-            const uint64_t mag = past[i] >= 0
-                                     ? static_cast<uint64_t>(past[i])
-                                     : static_cast<uint64_t>(-(past[i] + 1)) + 1;
-            max_mag = std::max(max_mag, mag);
+    // Computes the prediction and the scaled past residuals xs
+    // (int32 always: x_shift caps at 40, so |xs| <= 2^23 even for
+    // crafted history, and energy stays below 2^54) plus their
+    // energy. Arithmetic right shift is floor division by 2^x_shift
+    // (C++20), identical to floor_div_pow2.
+    void prepare(int64_t& prediction, int32_t* xs, int64_t& energy,
+                 int& x_shift) const {
+        const int64_t* base = past_base();
+        const uint64_t max_mag = window_max_mag();
+        x_shift = 0;
+        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
+        energy = 4096;
+        if (max_mag <= (1ull << 40)) {
+            int64_t acc = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+            int i = 0;
+            for (; i + 4 <= order; i += 4) {
+                acc += static_cast<int64_t>(weights[i]) * base[-i];
+                acc1 += static_cast<int64_t>(weights[i + 1]) * base[-i - 1];
+                acc2 += static_cast<int64_t>(weights[i + 2]) * base[-i - 2];
+                acc3 += static_cast<int64_t>(weights[i + 3]) * base[-i - 3];
+                for (int j = 0; j < 4; ++j) {
+                    xs[i + j] = static_cast<int32_t>(base[-i - j] >> x_shift);
+                    energy += static_cast<int64_t>(xs[i + j]) * xs[i + j];
+                }
+            }
+            for (; i < order; ++i) {
+                acc += static_cast<int64_t>(weights[i]) * base[-i];
+                xs[i] = static_cast<int32_t>(base[-i] >> x_shift);
+                energy += static_cast<int64_t>(xs[i]) * xs[i];
+            }
+            prediction = ((acc + acc1 + acc2 + acc3) + (1ll << 13)) >> 14;
+        } else {
+            prediction = cascade_prediction(weights, base, order, max_mag);
+            for (int i = 0; i < order; ++i) {
+                xs[i] = static_cast<int32_t>(base[-i] >> x_shift);
+                energy += static_cast<int64_t>(xs[i]) * xs[i];
+            }
         }
-        return max_mag;
     }
 
-    void adapt(const int64_t* past, uint64_t max_mag, int64_t residual, int64_t error) {
-        int x_shift = 0;
-        while ((max_mag >> x_shift) > 4096 && x_shift < 40) ++x_shift;
-        // x_shift caps at 40, so |xs| <= 2^23 for crafted history
-        // (< 2^63) and energy stays below 2^54: no overflow.
-        int64_t energy = 4096;
-        int64_t xs[256];
-        for (int i = 0; i < order; ++i) {
-            xs[i] = floor_div_pow2(past[i], x_shift);
-            energy += xs[i] * xs[i];
-        }
-        const int64_t e_scaled = clamp_i64(floor_div_pow2(error, x_shift), -65536, 65536);
+    void adapt(const int32_t* xs, int64_t energy, int x_shift, int64_t error) {
+        const int64_t e_scaled = clamp_i64(error >> x_shift, -65536, 65536);
         const int64_t weight_clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
         // One division per sample instead of per tap: factor in Q12.
         const int64_t factor_q12 =
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
         for (int i = 0; i < order; ++i) {
-            const int64_t delta = (factor_q12 * xs[i]) / 4096;
+            // (factor_q12 * xs[i]) / 4096 truncating toward zero,
+            // branchlessly: bias negative values before the shift.
+            const int64_t v = factor_q12 * xs[i];
+            const int64_t delta = (v + ((v >> 63) & 4095)) >> 12;
             const int64_t w = static_cast<int64_t>(weights[i]) + delta;
             weights[i] =
                 static_cast<int32_t>(clamp_i64(w, -weight_clamp, weight_clamp));
         }
-        push_history(residual);
     }
 };
 
@@ -1092,27 +1236,30 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     const int64_t clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
     std::vector<int64_t> out;
     out.reserve(in.size());
+    // Upper bound on the window maximum: if every residual so far is
+    // within the fast-path bound, the window is too, and the exact
+    // scan is skipped. Only crafted history ever crosses it, after
+    // which the exact scan runs (identical results either way).
+    uint64_t max_seen = 1;
     for (int64_t v : in) {
-        int64_t past[256];
-        if (count >= static_cast<uint64_t>(order)) {
-            const int64_t* base = &history[256 + ((count - 1) & 255)];
-            for (int i = 0; i < order; ++i) past[i] = base[-i];
-        } else {
-            for (int i = 0; i < order; ++i)
-                past[i] = count > static_cast<uint64_t>(i)
-                              ? history[(count - 1 - static_cast<uint64_t>(i)) & 255]
-                              : 0;
-        }
-        const int64_t prediction = cascade_prediction(weights, past, order);
+        const int64_t* base = count == 0
+                                  ? &history[255]
+                                  : &history[256 + ((count - 1) & 255)];
+        const uint64_t max_mag = max_seen <= (1ull << 40)
+                                     ? max_seen
+                                     : cascade_max_mag(base, order);
+        const int64_t prediction =
+            cascade_prediction(weights, base, order, max_mag);
         const int64_t residual = encode ? v : v + prediction;
         const int64_t error = encode ? v - prediction : v;
         const int sign_err = (error > 0) - (error < 0);
         if (sign_err != 0) {
+            const int64_t signed_step = static_cast<int64_t>(step) * sign_err;
             for (int i = 0; i < order; ++i) {
-                const int sign_past = (past[i] > 0) - (past[i] < 0);
-                if (sign_past == 0) continue;
+                const int64_t past = base[-i];
+                const int sign_past = (past > 0) - (past < 0);
                 const int64_t w = static_cast<int64_t>(weights[i]) +
-                                  static_cast<int64_t>(step) * sign_err * sign_past;
+                                  signed_step * sign_past;
                 weights[i] =
                     static_cast<int32_t>(clamp_i64(w, -clamp, clamp));
             }
@@ -1120,6 +1267,10 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
         history[count & 255] = residual;
         history[256 + (count & 255)] = residual;
         ++count;
+        const uint64_t mag = residual >= 0
+                                 ? static_cast<uint64_t>(residual)
+                                 : static_cast<uint64_t>(-(residual + 1)) + 1;
+        max_seen = std::max(max_seen, mag);
         out.push_back(encode ? error : residual);
     }
     return out;
@@ -1201,10 +1352,11 @@ bool ols_coefficients(const std::vector<int64_t>& stream, size_t offset, size_t 
     const size_t lo = begin - static_cast<size_t>(order); // First index used.
     const size_t hi = offset + len;                       // One past last used.
     const size_t span = hi - lo;
-    std::vector<std::vector<double>> prefix(static_cast<size_t>(order),
-                                            std::vector<double>(span + 1, 0.0));
+    // Flat prefix storage: one allocation instead of `order` vectors;
+    // summation order (and therefore the coefficients) is unchanged.
+    std::vector<double> prefix(static_cast<size_t>(order) * (span + 1), 0.0);
     for (int d = 0; d < order; ++d) {
-        auto& pref = prefix[static_cast<size_t>(d)];
+        double* pref = prefix.data() + static_cast<size_t>(d) * (span + 1);
         for (size_t m = 0; m < span; ++m) {
             const size_t idx = lo + m;
             const double term = (idx + static_cast<size_t>(d) < hi)
@@ -1216,7 +1368,7 @@ bool ols_coefficients(const std::vector<int64_t>& stream, size_t offset, size_t 
     }
     auto lag_sum = [&](int d, size_t m_begin, size_t m_end) {
         // Sum of x[m]*x[m+d] for m in [m_begin, m_end), absolute indices.
-        const auto& pref = prefix[static_cast<size_t>(d)];
+        const double* pref = prefix.data() + static_cast<size_t>(d) * (span + 1);
         return pref[m_end - lo] - pref[m_begin - lo];
     };
     std::vector<std::vector<double>> matrix(static_cast<size_t>(order),
@@ -1471,9 +1623,9 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         header += 6 + 5;
         for (int32_t q : spec.coeffs) {
-            const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q) : static_cast<uint64_t>(-q);
-            int mag_bits = 0;
-            while ((mag >> mag_bits) != 0) ++mag_bits;
+            const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q)
+                                        : static_cast<uint64_t>(-(q + 1)) + 1;
+            const int mag_bits = std::bit_width(mag);
             header += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
         }
     }
@@ -1496,16 +1648,19 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
         prefix_len = std::max<size_t>(4096, std::min<size_t>(8192, prefix_len));
         if (primary.size() <= prefix_len) {
             const std::vector<int64_t> residuals = apply_nlms_encode(primary, spec);
-            return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
+            int rice_k = 0;
+            return header + 6 + best_rice_bits(residuals, rice_k);
         }
         const std::vector<int64_t> prefix(primary.begin(),
                                           primary.begin() + prefix_len);
         const std::vector<int64_t> coded = apply_nlms_encode(prefix, spec);
-        const size_t prefix_bits = rice_bits_estimate(coded, best_rice_k(coded));
+        int rice_k = 0;
+        const size_t prefix_bits = best_rice_bits(coded, rice_k);
         return header + 6 + prefix_bits * primary.size() / prefix.size();
     }
     const std::vector<int64_t> residuals = apply_nlms_encode(primary, spec);
-    return header + 6 + rice_bits_estimate(residuals, best_rice_k(residuals));
+    int rice_k = 0;
+    return header + 6 + best_rice_bits(residuals, rice_k);
 }
 
 // Pitch lag search by normalized autocorrelation. Coarse pass over a

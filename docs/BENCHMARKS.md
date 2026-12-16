@@ -123,6 +123,33 @@ real-music signal, not a frozen-corpus claim. Encoder speed remains
 the open problem (~30 s per 20 s excerpt at effort 6 on the throttled
 VM).
 
+## Encoder speed round 2026-12-16 (byte-identical output)
+
+Profile-guided (gprofng, pop effort 5: NLMS cascade 49% of CPU,
+bitplane + range coder 39%): fused NLMS predict/adapt passes over
+the descending ring span with a sliding-window maximum deque and a
+clamp-free fast path (sum |weights| <= 2^22, so the prediction
+clamps cannot bind for history <= 2^40; crafted history keeps the
+clamped loop), sign-sign scan elision under the same bound,
+correction-table odds scaling precomputed into a LUT (identical
+integer formula, no per-bit 64-bit division), range-coder bit
+buffer, single-pass Rice parameter+size, exact-trial abandonment
+for arithmetic/bitplane candidates that can no longer win, and
+`std::bit_width` replacements. Interleaved before/after wall time,
+same throttled VM, 20 s excerpts, output SHA-256 identical in all
+four cases (size delta zero):
+
+| case | before | after | change | bytes |
+| --- | ---: | ---: | ---: | ---: |
+| pop effort 5 | 41.1 s | 27.0 s | -34% | 874,356 |
+| Haydn effort 5 | 202.6 s | 137.6 s | -32% | 2,643,180 |
+| pop effort 6 | 61.3 s | 38.4 s | -37% | 873,839 |
+| Haydn effort 6 | 326.6 s | 217.1 s | -34% | 2,633,940 |
+
+Encoder speed remains the main weakness in absolute terms
+(archival-class at effort 6 on this VM); named-hardware numbers
+still owed.
+
 Decode speed, first measurement (2026-12-14, throttled VM, single
 thread): Haydn excerpt (20 s, 48 kHz/24-bit stereo, effort-6 file)
 decodes in 0.58 s ≈ **34× realtime**, vs FFmpeg FLAC decode of the
