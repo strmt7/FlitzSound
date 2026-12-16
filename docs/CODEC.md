@@ -691,3 +691,86 @@ conditions: a corpus slice where small-leaf material dominates
 and both-carry clears 0.4% on exact complete-file bytes, or a
 pool/archive format (docs/POOL.md direction) where epoch state is
 already paid for by shared-model amortization.
+
+## Context/fractional bias correction (2026-12-16, below gate)
+
+`tools/bias_correction_probe.py`: does a decoder-causal conditional
+mean remain in coded residuals after the NLMS/sign-sign cascade?
+Developed in full across families, all integer/fixed-point, state
+reset per leaf, context from past reconstructed residuals only:
+global EMA mean (Q8, decays 2^-3..2^-8), fractional hash-dithered
+EMA subtraction, sign tracker, median tracker, scale-proportional
+bias, extra FIR tap on past residuals, per-context EMA mean
+(prev signed bucket x17, prev magnitude x sign, local-scale x sign,
+prev+prev2 sign, signed x scale, leaf-config; decays 2^-4..2^-6,
+count shrinkage 0/8), learned offline context->mean tables
+(train split only, shrinkage alpha 10/100/1000, optional online
+EMA on top), and oracle per-leaf mean/median bounds (17 bits
+charged). Protocol: frozen performer split 45 train / 33 held-out,
+effort-5 dumps34 residual dumps (3 s crops; residuals predate long
+frames/rounding/gate-depth), leaf cap 8,192 residuals/file
+preferring small leaves, 70 held-out leaves / 270,801 residuals,
+current coder 10.1430 bits/residual replicated exactly (integer
+adaptation + shipped correction table + per-leaf flag). Per leaf
+exact admission: min(current, 1 flag bit + min(bitplane
+corrected/uncorrected, exact Rice, exact partitioned Rice) of
+bias-removed residuals).
+
+Exact-admission held-out results (always-on in parentheses):
+
+| variant | held-out |
+|---|---:|
+| ctx EMA prev-signed17, decay 2^-6, shrink 8 | **-0.205%** (-0.171%) |
+| ctx EMA prev2-sign, decay 2^-6, shrink 8 | -0.190% (-0.142%) |
+| ctx EMA prev-signed17, decay 2^-5, shrink 8 | -0.179% (-0.121%) |
+| extra tap 2/16 r[-1] | -0.164% (-0.099%) |
+| scale-proportional 4/64 | -0.160% (-0.143%) |
+| sign tracker step 8/256 | -0.132% (-0.126%) |
+| oracle leaf median (+17 b) | -0.118% (-0.091%) |
+| global EMA / dithered EMA, decay 2^-5 | -0.094% (-0.020% / -0.019%) |
+| learned prev-signed17 mean table a1000 | -0.029% (+3.068%) |
+
+Findings:
+
+- **Real but below the 0.25% integration gate.** Best is slow
+  per-context EMA mean (-0.205% admitted, -0.171% always-on, so
+  admission is not manufacturing the gain). Not integrated; no
+  format change. This is the strongest single below-gate entropy
+  signal measured so far (local-max table -0.171%, MoE -0.141%),
+  and it is ~17 state words + 1 lookup/sample, integer-exact.
+- **Rice screening badly misranks this stage**: best ctx EMA is
+  only -0.009% by optimal-Rice always-on but -0.171% by exact
+  bitplane bits. Bias removal reshapes the zigzag distribution
+  the bitplane contexts see; screening such stages by Rice alone
+  would have rejected the lead. (Same warning applies to other
+  residual-shaping stages.)
+- **Learned mean tables are actively harmful always-on**
+  (+3.07% exact, +15.4% Rice for prev2-sign): conditional means
+  are outlier-skewed while conditional medians sit at ~0 (prev2
+  sign contexts: mean -17..+19, median 0..1 on a 20-dump check).
+  Subtracting the mean shifts the median mass away from zero.
+  Slow online EMA works precisely because it stays a small
+  fraction of the conditional mean. Any learned variant must be
+  median/trimmed/Huber-based or heavily shrunk toward zero, not
+  mean-based; alpha up to 1000 did not shrink enough.
+- Fractional dither bought nothing over rounding (-0.094% both);
+  faster EMA decays (2^-3..2^-4) and larger sign steps lose;
+  oracle leaf mean/median bounds (-0.115% / -0.118%) sit *below*
+  the context EMA, so the gain is conditional structure, not
+  per-leaf DC.
+- Primary-residual Rice proxy: ctx EMA prev-signed17 decay 2^-5
+  -0.355% pre-cascade, suggesting part of the signal exists
+  before the cascade; cascade interaction (bias stage before
+  NLMS, or jointly tuned) is unmeasured.
+
+Revisit conditions, in order: (1) stack ctx-EMA bias with the
+local-max/cross context stack (-0.243% alone) — if the signals
+are even partly independent the stack clears 0.25%; (2) decay
+2^-7/2^-8, shrink and strength (0.5x/0.75x/1.25x) tuning and
+ctx+tap combination at exact admission (round-2 grid in the
+probe, `--round2`; not completed 2026-12-16 under VM CPU
+contention — exact Python bitplane evaluation is the bottleneck,
+a C++ probe or fresh dumps would close it); (3) median/trimmed
+learned tables; (4) fresh current-codec dumps (long frames +
+rounding + gate-depth) before any integration decision, since
+dumps34 residuals predate those changes.
