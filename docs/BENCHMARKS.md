@@ -156,7 +156,8 @@ Profile-guided (gprofng, pop + Haydn effort-6 files: NLMS cascade
 48% of CPU, bitplane + range decoder 26%, sign-sign stage 21%):
 runtime-dispatched AVX2 kernels for the cascade (dot product, NLMS
 prepare/adapt, sign-sign adapt; exact integer arithmetic, scalar
-fallback on MSVC/ARM/no-AVX2), reversed cascade weights with an
+fallback on MSVC/no-AVX2; NEON mirror for AArch64 added later the
+same day, see below), reversed cascade weights with an
 int32 history mirror so spans are ascending and contiguous, 64-bit
 range-decoder bit reservoir, bulk entropy-payload reads, bitplane
 context registers, and elimination of per-frame payload and
@@ -175,8 +176,16 @@ CPU time (user+sys, median) fell 2.574 s -> 1.173 s (pop) and
 3.629 s -> 1.937 s (Haydn); wall time includes parallel frame
 decode on the throttled VM. Bitplane entropy decoding is now the
 largest single cost (~52% of CPU). Named-hardware phone/Windows
-measurements still owed; the AVX2 path does not help ARM, where
-the scalar cascade remains the decode cost.
+measurements still owed. The four cascade kernels now also have a
+NEON mirror for AArch64 (compile-time `__ARM_NEON` gate plus a
+Linux/Android HWCAP runtime check; scalar fallback on 32-bit ARM
+and MSVC). No ARM hardware is available here, so no ARM speed
+number is claimed: correctness was verified by cross-compiling
+with aarch64-linux-gnu-g++ and running under qemu-aarch64 — the
+pop effort-5 encode is byte-identical to the x86 AVX2 encode
+(874,356 bytes, same SHA-256), cross-decodes verify, and the C API
+tests pass under emulation. Real-device ARM decode speed remains
+unmeasured.
 
 Decode speed, first measurement (2026-12-14, throttled VM, single
 thread, pre-cascade format): Haydn excerpt decodes in 0.58 s

@@ -1033,12 +1033,13 @@ int64_t cascade_prediction_rev(const int32_t* weights_rev,
 }
 
 // ---------------------------------------------------------------------------
-// AVX2 cascade kernels (x86-64 GCC/Clang, runtime-dispatched; scalar
-// fallback everywhere else, including MSVC and ARM). Every kernel is
-// exact integer arithmetic identical to the scalar form: dot-product
-// reassociation is exact under the cascade bounds, adaptation
-// reproduces the truncating division and clamp per tap. Orders are
-// powers of two >= 8, so no scalar tails are needed.
+// SIMD cascade kernels: AVX2 (x86-64 GCC/Clang) and NEON (AArch64
+// GCC/Clang), runtime-dispatched; scalar fallback everywhere else,
+// including MSVC and 32-bit ARM. Every kernel is exact integer
+// arithmetic identical to the scalar form: dot-product reassociation
+// is exact under the cascade bounds, adaptation reproduces the
+// truncating division and clamp per tap. Orders are powers of two
+// >= 8, so no scalar tails are needed.
 // ---------------------------------------------------------------------------
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
     !defined(_MSC_VER)
@@ -1189,14 +1190,201 @@ __attribute__((target("avx2"))) void signsig_adapt_avx2(
 }
 #endif // AVX2 kernels
 
+// NEON mirror of the AVX2 kernels above. AdvSIMD is mandatory in
+// ARMv8-A, so the compile-time __ARM_NEON guard is the real gate
+// (arm64-v8a Android, Linux AArch64); the Linux/Android HWCAP check
+// is a runtime belt-and-braces dispatch, and any target compiled
+// without NEON (32-bit ARM, MSVC) keeps the scalar path. Same exact
+// integer semantics: 32x32->64 widening multiplies, arithmetic
+// shifts, per-tap truncating division and clamp.
+#if defined(__aarch64__) && defined(__ARM_NEON) && \
+    (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+#define FLITZSOUND_HAVE_NEON_KERNELS 1
+#include <arm_neon.h>
+#if defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+
+bool cpu_has_neon() {
+#if defined(__linux__) && defined(HWCAP_ASIMD)
+    static const bool has =
+        (getauxval(AT_HWCAP) & static_cast<unsigned long>(HWCAP_ASIMD)) != 0;
+    return has;
+#else
+    return true; // AdvSIMD is mandatory in ARMv8-A; __ARM_NEON gated above
+#endif
+}
+
+namespace {
+// Horizontal sum of two int64 lanes (exact; reassociation is safe
+// under the cascade bounds, as in the AVX2 form).
+int64_t hsum_s64(int64x2_t a, int64x2_t b) {
+    const int64x2_t sum = vaddq_s64(a, b);
+    return vgetq_lane_s64(sum, 0) + vgetq_lane_s64(sum, 1);
+}
+} // namespace
+
+// Sum of weights[j] * past[j] (pre-shift accumulator).
+int64_t cascade_dot32_neon(const int32_t* weights_rev, const int32_t* past,
+                           int order) {
+    int64x2_t acc0 = vdupq_n_s64(0);
+    int64x2_t acc1 = vdupq_n_s64(0);
+    for (int j = 0; j < order; j += 8) {
+        const int32x4_t w0 = vld1q_s32(weights_rev + j);
+        const int32x4_t p0 = vld1q_s32(past + j);
+        const int32x4_t w1 = vld1q_s32(weights_rev + j + 4);
+        const int32x4_t p1 = vld1q_s32(past + j + 4);
+        acc0 = vmlal_s32(acc0, vget_low_s32(w0), vget_low_s32(p0));
+        acc0 = vmlal_s32(acc0, vget_high_s32(w0), vget_high_s32(p0));
+        acc1 = vmlal_s32(acc1, vget_low_s32(w1), vget_low_s32(p1));
+        acc1 = vmlal_s32(acc1, vget_high_s32(w1), vget_high_s32(p1));
+    }
+    return hsum_s64(acc0, acc1);
+}
+
+// NLMS prepare: prediction accumulator, xs[j] = past[j] >> x_shift
+// (arithmetic), energy = 4096 + sum xs[j]^2. |xs| <= 4096 by the
+// x_shift derivation, so the widening squares are exact.
+int64_t nlms_prepare_neon(const int32_t* weights_rev, const int32_t* past,
+                          int order, int x_shift, int32_t* xs,
+                          int64_t& energy) {
+    int64x2_t acc0 = vdupq_n_s64(0);
+    int64x2_t acc1 = vdupq_n_s64(0);
+    int64x2_t energy0 = vdupq_n_s64(0);
+    int64x2_t energy1 = vdupq_n_s64(0);
+    // Signed shift count: negative means arithmetic right shift.
+    const int32x4_t shift = vdupq_n_s32(-x_shift);
+    for (int j = 0; j < order; j += 8) {
+        const int32x4_t w0 = vld1q_s32(weights_rev + j);
+        const int32x4_t p0 = vld1q_s32(past + j);
+        const int32x4_t w1 = vld1q_s32(weights_rev + j + 4);
+        const int32x4_t p1 = vld1q_s32(past + j + 4);
+        acc0 = vmlal_s32(acc0, vget_low_s32(w0), vget_low_s32(p0));
+        acc0 = vmlal_s32(acc0, vget_high_s32(w0), vget_high_s32(p0));
+        acc1 = vmlal_s32(acc1, vget_low_s32(w1), vget_low_s32(p1));
+        acc1 = vmlal_s32(acc1, vget_high_s32(w1), vget_high_s32(p1));
+        const int32x4_t x0 = vshlq_s32(p0, shift);
+        const int32x4_t x1 = vshlq_s32(p1, shift);
+        vst1q_s32(xs + j, x0);
+        vst1q_s32(xs + j + 4, x1);
+        energy0 = vmlal_s32(energy0, vget_low_s32(x0), vget_low_s32(x0));
+        energy0 = vmlal_s32(energy0, vget_high_s32(x0), vget_high_s32(x0));
+        energy1 = vmlal_s32(energy1, vget_low_s32(x1), vget_low_s32(x1));
+        energy1 = vmlal_s32(energy1, vget_high_s32(x1), vget_high_s32(x1));
+    }
+    energy = 4096 + hsum_s64(energy0, energy1);
+    return hsum_s64(acc0, acc1);
+}
+
+// NLMS adaptation: weights[j] = clamp(weights[j] +
+// trunc(factor_q12 * xs[j] / 4096), +-weight_clamp).
+// |factor_q12| <= 2^30 and |xs| <= 4096, so the factor fits int32
+// and the widening 32x32 multiply is exact. NEON has no 64-bit
+// min/max, so the clamp is compare+blend, as in the AVX2 form.
+void nlms_adapt_neon(int32_t* weights_rev, const int32_t* xs, int order,
+                     int64_t factor_q12, int64_t weight_clamp) {
+    const int32x2_t factor = vdup_n_s32(static_cast<int32_t>(factor_q12));
+    const int64x2_t clamp_hi = vdupq_n_s64(weight_clamp);
+    const int64x2_t clamp_lo = vdupq_n_s64(-weight_clamp);
+    const auto adapt_pair = [&](int64x2_t w, int32x2_t x) {
+        const int64x2_t v = vmull_s32(factor, x);
+        // delta = trunc(v / 4096): bias negatives, arithmetic shift.
+        const int64x2_t bias =
+            vandq_s64(vshrq_n_s64(v, 63), vdupq_n_s64(4095));
+        const int64x2_t delta = vshrq_n_s64(vaddq_s64(v, bias), 12);
+        w = vaddq_s64(w, delta);
+        w = vbslq_s64(vcgtq_s64(w, clamp_hi), clamp_hi, w);
+        w = vbslq_s64(vcgtq_s64(clamp_lo, w), clamp_lo, w);
+        return w;
+    };
+    for (int j = 0; j < order; j += 4) {
+        const int32x4_t x = vld1q_s32(xs + j);
+        const int32x4_t w = vld1q_s32(weights_rev + j);
+        const int64x2_t w_lo =
+            adapt_pair(vmovl_s32(vget_low_s32(w)), vget_low_s32(x));
+        const int64x2_t w_hi =
+            adapt_pair(vmovl_s32(vget_high_s32(w)), vget_high_s32(x));
+        // Clamped to +-2^17, so narrowing back to int32 is exact.
+        vst1q_s32(weights_rev + j,
+                  vcombine_s32(vmovn_s64(w_lo), vmovn_s64(w_hi)));
+    }
+}
+
+// Sign-sign adaptation: weights[j] = clamp(weights[j] +
+// signed_step * sign(past[j]), +-clamp).
+void signsig_adapt_neon(int32_t* weights_rev, const int32_t* past, int order,
+                        int64_t signed_step, int64_t clamp) {
+    const int32x4_t step = vdupq_n_s32(static_cast<int32_t>(signed_step));
+    const int32x4_t clamp_hi = vdupq_n_s32(static_cast<int32_t>(clamp));
+    const int32x4_t clamp_lo = vdupq_n_s32(static_cast<int32_t>(-clamp));
+    const int32x4_t zero = vdupq_n_s32(0);
+    const auto adapt4 = [&](int j) {
+        const int32x4_t p = vld1q_s32(past + j);
+        // Compare yields -1/0 lanes; subtract in this order for
+        // sign(p) in {-1, 0, 1}.
+        const int32x4_t sign = vsubq_s32(
+            vreinterpretq_s32_u32(vcgtq_s32(zero, p)),
+            vreinterpretq_s32_u32(vcgtq_s32(p, zero)));
+        const int32x4_t w = vld1q_s32(weights_rev + j);
+        int32x4_t updated = vmlaq_s32(w, step, sign);
+        updated = vminq_s32(vmaxq_s32(updated, clamp_lo), clamp_hi);
+        vst1q_s32(weights_rev + j, updated);
+    };
+    for (int j = 0; j < order; j += 8) {
+        adapt4(j);
+        adapt4(j + 4);
+    }
+}
+#endif // NEON kernels
+
+// Unified SIMD dispatch for the four call sites below.
+#if defined(FLITZSOUND_HAVE_AVX2_KERNELS)
+#define FLITZSOUND_HAVE_SIMD_KERNELS 1
+bool cpu_has_simd_kernels() { return cpu_has_avx2(); }
+int64_t cascade_dot32_simd(const int32_t* w, const int32_t* p, int order) {
+    return cascade_dot32_avx2(w, p, order);
+}
+int64_t nlms_prepare_simd(const int32_t* w, const int32_t* p, int order,
+                          int x_shift, int32_t* xs, int64_t& energy) {
+    return nlms_prepare_avx2(w, p, order, x_shift, xs, energy);
+}
+void nlms_adapt_simd(int32_t* w, const int32_t* xs, int order,
+                     int64_t factor_q12, int64_t weight_clamp) {
+    nlms_adapt_avx2(w, xs, order, factor_q12, weight_clamp);
+}
+void signsig_adapt_simd(int32_t* w, const int32_t* p, int order,
+                        int64_t signed_step, int64_t clamp) {
+    signsig_adapt_avx2(w, p, order, signed_step, clamp);
+}
+#elif defined(FLITZSOUND_HAVE_NEON_KERNELS)
+#define FLITZSOUND_HAVE_SIMD_KERNELS 1
+bool cpu_has_simd_kernels() { return cpu_has_neon(); }
+int64_t cascade_dot32_simd(const int32_t* w, const int32_t* p, int order) {
+    return cascade_dot32_neon(w, p, order);
+}
+int64_t nlms_prepare_simd(const int32_t* w, const int32_t* p, int order,
+                          int x_shift, int32_t* xs, int64_t& energy) {
+    return nlms_prepare_neon(w, p, order, x_shift, xs, energy);
+}
+void nlms_adapt_simd(int32_t* w, const int32_t* xs, int order,
+                     int64_t factor_q12, int64_t weight_clamp) {
+    nlms_adapt_neon(w, xs, order, factor_q12, weight_clamp);
+}
+void signsig_adapt_simd(int32_t* w, const int32_t* p, int order,
+                        int64_t signed_step, int64_t clamp) {
+    signsig_adapt_neon(w, p, order, signed_step, clamp);
+}
+#endif // SIMD dispatch
+
 // Fast path when the whole window fits int32 (all legitimate
 // material: residuals are bounded by stream width plus predictor
 // gain): int32 history span, oldest first, weights reversed.
 int64_t cascade_prediction32(const int32_t* weights_rev,
                              const int32_t* past, int order) {
-#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
-    if (cpu_has_avx2())
-        return (cascade_dot32_avx2(weights_rev, past, order) +
+#ifdef FLITZSOUND_HAVE_SIMD_KERNELS
+    if (cpu_has_simd_kernels())
+        return (cascade_dot32_simd(weights_rev, past, order) +
                 (1ll << 13)) >>
                14;
 #endif
@@ -1335,9 +1523,9 @@ struct NlmsCascade {
                                         ? &history32[255]
                                         : &history32[256 + ((count - 1) & 255)];
             const int32_t* past = base32 - (order - 1);
-#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
-            if (cpu_has_avx2()) {
-                const int64_t acc = nlms_prepare_avx2(
+#ifdef FLITZSOUND_HAVE_SIMD_KERNELS
+            if (cpu_has_simd_kernels()) {
+                const int64_t acc = nlms_prepare_simd(
                     weights, past, order, x_shift, xs, energy);
                 prediction = (acc + (1ll << 13)) >> 14;
                 return;
@@ -1378,9 +1566,9 @@ struct NlmsCascade {
         // One division per sample instead of per tap: factor in Q12.
         const int64_t factor_q12 =
             (static_cast<int64_t>(mu_q14) * e_scaled * 4096) / energy;
-#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
-        if (cpu_has_avx2()) {
-            nlms_adapt_avx2(weights, xs, order, factor_q12, weight_clamp);
+#ifdef FLITZSOUND_HAVE_SIMD_KERNELS
+        if (cpu_has_simd_kernels()) {
+            nlms_adapt_simd(weights, xs, order, factor_q12, weight_clamp);
             return;
         }
 #endif
@@ -1500,9 +1688,9 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
         if (sign_err != 0) {
             const int64_t signed_step = static_cast<int64_t>(step) * sign_err;
             if (fast32) {
-#ifdef FLITZSOUND_HAVE_AVX2_KERNELS
-                if (cpu_has_avx2()) {
-                    signsig_adapt_avx2(weights, past32, order, signed_step,
+#ifdef FLITZSOUND_HAVE_SIMD_KERNELS
+                if (cpu_has_simd_kernels()) {
+                    signsig_adapt_simd(weights, past32, order, signed_step,
                                        clamp);
                 } else
 #endif
