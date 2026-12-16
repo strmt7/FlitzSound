@@ -354,3 +354,75 @@ Untested: RLS/combiner *replacing* cascade stages on primary
 residuals rather than added after them; the add-on form is the
 upper bound for an extra stage, and replacement would have to
 beat the tuned NLMS+NLMS+sign-sign cascade it displaces.
+
+## Sparse/strided long-memory sign-sign revisit (2026-12-16)
+
+Offline only, no codec/format change. This is the revisit named in
+the gap-3 verdict above: a sparse/strided sign-sign stage of ~128
+taps reaching lag 1024+ after the current cascade, at ~128 decode
+MACs/sample instead of the dense combiner's 1344. Protocol:
+`--dump-residuals` at effort 8 (the archival tier it would ship
+in, i.e. after long frames and per-segment DDS, unlike gap 3's
+effort-6 residuals) on 10 s crops of pop
+(16_soft_and_furious_game_on, 44.1k/16), Komiku
+(44_komiku_opening, 44.1k/16), Haydn (04_haydn_lark_quartet4,
+48k/24) and Rosevere (09_lee_rosevere_curiousity, 44.1k/16).
+Extra stage predicts coded residuals from their own past
+(decoder-causal), weights/history reset per leaf, metric exact
+optimal-Rice bits vs current coded residuals (pop 3.9637, Komiku
+11.1745, Haydn 11.7919, Rosevere 4.2435 bits/residual; weighted
+by base Rice bits, 28,411,830 total). "Oracle" is per-leaf
+min{base, stage + 8 flag bits}, the upper bound for exact
+per-leaf admission. Rice is a proxy for the bitplane coder, so
+percentages are screening-grade. Geometries screened: power-law
+tap spacing (dense head 0/16/32/64 + geometric tail to lag
+1024/2048/4096), uniform stride 3/4/6/8/16, dyadic blocks to lag
+4080, long-lag-only (257-4096), 32-256 taps; steps 0.25-2
+(Q14-equivalent, Q16 weights), clamp, per-lag step taper,
+prediction shrink and weight decay variants.
+
+| extra stage (128 taps unless noted) | pop | Komiku | Haydn | Rosevere | weighted always | weighted oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| stride 4 (lag<=509), step 0.5, round | -0.49% | -0.01% | -0.03% | -0.04% | **-0.079%** | -0.092% |
+| stride 8 (lag<=1017), step 0.5, round | -0.53% | -0.01% | -0.02% | +0.03% | -0.071% | -0.090% |
+| power-law d32->2048, step 0.5, round | -0.41% | -0.02% | -0.02% | +0.11% | -0.049% | -0.073% |
+| power-law d0->1024, step 0.5, round | -0.47% | -0.02% | -0.03% | +0.07% | -0.065% | -0.085% |
+| dyadic to 4080, step 0.5, round | -0.43% | -0.01% | -0.02% | +0.11% | -0.048% | -0.073% |
+| long-only 257-2048, step 1, round | -0.53% | +0.03% | -0.01% | +0.19% | -0.036% | -0.079% |
+| dense 512, step 1, round (512 MACs) | -1.08% | +0.02% | -0.12% | -0.08% | -0.183% | -0.242% |
+| dense 1024, step 1, round (1024 MACs) | -1.56% | +0.07% | -0.08% | +0.43% | -0.142% | -0.295% |
+
+Reading: sparse taps capture only about a third of the dense
+long stage's pop gain (-0.49% vs -1.56%): the loop structure
+needs dense coverage of the lag range, not a geometric sampling
+of it, and Komiku/Haydn stay at ~0.00-0.03% for every geometry.
+Best sparse variant is -0.079% always-on / -0.092% oracle
+weighted -- 4-5x below the 0.4% implementation gate, before
+charging format/header complexity. Exact per-leaf admission
+cannot rescue it. Verdict: do not implement; the gap-3 revisit
+condition (a) is now tested and closed at ~128 MACs. Revisit
+only under condition (b) (pop-weighted archival tier accepting
+512-1024 extra decode MACs, where dense 512/1024 oracle is
+-0.24/-0.30% on this set).
+
+One real discovery from the screen, recorded for follow-up: the
+prediction rounding mode dominates everything else. With the
+codec's current floor rounding (`cascade_prediction` floor-divides
+by 2^14) every sparse variant was net-negative weighted
+(+0.17..+0.28% always-on, Rosevere +1.2..+1.7%, worst leaves
++9.5%): the -0.5 LSB floor bias is large against small coded
+residuals (pop/Rosevere ~4 bits/residual). Round-to-nearest
+prediction flipped all variants negative. Replicating the
+*existing* cascade offline from the dumps' primary residuals
+(floor replication bit-identical to the dumped coded residuals,
+0 mismatches in 3,605,604) and switching only its prediction to
+round-to-nearest gives, same Rice proxy: NLMS stages only
+-0.158% weighted (pop -0.54%, Rosevere -0.70%), sign-sign stage
+only -0.008%, all stages **-0.239%** (pop -1.02%, Rosevere
+-0.86%, Komiku/Haydn ~0.00%). That is a format change (decoder
+prediction arithmetic) with zero decode-cost increase, larger
+than the sparse stage it was found through, and it overlaps the
+sparse gain on pop/Rosevere -- so any future long-memory stage
+must be re-screened on post-rounding residuals. Not implemented
+here; needs exact-codec trial (candidate re-selection, all
+efforts) and conformance regeneration before adoption.
