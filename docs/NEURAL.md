@@ -452,3 +452,70 @@ Findings:
   finer local-max windows/buckets. The local-max learned table
   (1,536 x 8 cells) is the cheapest integration candidate if
   the full-corpus number holds.
+
+## Mixture of experts: gated tiny models (2026-12-16, negative)
+
+Greg's direction: multiple small AI models deeply integrated.
+Probe (`tools/neural_moe_probe.py`): 4 tiny MLP experts (hidden 8,
+161 params each, 644 total) hard-gated per leaf by decoder-known
+features at zero signalling cost — primary gating 2x2 by bit depth
+(header bits <=16 vs >16) x residual scale ((max_plane+1) >
+0.55*stream_bits; max_plane is in the method-3 header), secondary
+(exploratory) sign-sign cascade on/off x scale. Each expert
+predicts a logit correction on the current coder's exact corrected
+probability (9 features: current logit, plane, relative plane,
+self/prev/next significance, prev magnitude, local-max +-4,
+position; last layer zero-initialised). Per-expert lookup-table
+variant (int8 delta, same 1,536 cells, ~0 MACs) and an oracle row
+(best expert per leaf + 2 bits/leaf signalling) bound the gating
+headroom. Comparisons: single hidden-8 (same active MACs), single
+hidden-16 (similar total params), single lookup table. Int8
+fake-quant per expert. Two seeds.
+
+Protocol: frozen split, train 45 tracks / held-out 33 tracks,
+effort-5 residual dumps (3 s crops; the dumps34 population the
+integrated correction table was trained on — residuals predate
+long frames/rounding/gate-depth, recorded plainly; the entropy
+coder replicated is the current one, integer adaptation + exact
+correction transform + per-leaf flag, verified row-exact against
+`train_correction_table.bitplane_rows`). Leaf cap 8,192
+residuals/file (small leaves preferred), train rows sampled to
+1,453,533, held-out 70 leaves / 270,801 residuals / 3,328,980
+rows. Exact ideal bits, per-leaf exact admission against the
+current chosen method. Current coder 10.1430 bits/residual.
+
+| variant | held-out | params | MACs/sample |
+|---|---:|---:|---:|
+| single h16 (s42/s7) | -0.162% / -0.148% | 449 | 5,114 |
+| single h8 (s42/s7) | -0.150% / -0.147% | 161 | 1,770 |
+| oracle expert +2b/leaf | -0.148% | 644 | 1,770 |
+| MoE primary 4xh8 (s42/s7) | -0.141% / -0.138% | 644 | 1,770 |
+| MoE primary 4xh8 int8 | -0.141% / -0.138% | 644 | 1,770 |
+| MoE secondary 4xh8 | -0.128% / -0.132% | 644 | 1,770 |
+| single lookup table | -0.116% | 1,536 | ~0 |
+| MoE primary 4x table | -0.081% | 6,144 | ~0 |
+| MoE secondary 4x table | -0.040% | 6,144 | ~0 |
+
+Findings:
+
+- **Mixture does not beat single.** At equal active MACs the
+  gated experts lose to the single hidden-8 by ~0.01 pp on both
+  seeds; the oracle expert choice (-0.148%) shows there is no
+  gating headroom to recover — the experts do not specialise
+  enough on depth/scale to offset their 4x smaller per-expert
+  training sets. Per-expert tables are worse still (data
+  fragmentation: -0.081% vs -0.116% single table).
+- Int8 fake-quant is free again (identical to 3 decimals).
+- Secondary gating degenerated: no held-out selected leaf had
+  the sign-sign cascade on in this dump population, so it was
+  effectively scale-only 2-expert gating.
+- The single-model correction itself (-0.15% at 1,770
+  MACs/sample, -0.16% at 5,114) remains below the 0.25%
+  integration gate on this protocol; it does not beat the
+  local-max table (-0.171%) or the cross+local-max stack
+  (-0.243%) measured earlier today.
+- Not integrated; no format change. Revisit only with a gating
+  signal that actually separates residual regimes (e.g.
+  component/genre classification from the signal itself, charged
+  signalling) or much larger per-expert training data; depth and
+  scale alone do not.
