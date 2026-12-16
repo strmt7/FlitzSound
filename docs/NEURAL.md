@@ -632,3 +632,60 @@ Findings:
   would need to replace (not stack on) the table+mixed
   contexts, or train on fresh long-frame residuals at much
   larger scale, to have a chance of clearing the gate.
+
+## Full-corpus uncapped correction/local-max retrain (2026-12-16, below gate)
+
+Revisit of the local-scale result above under its recorded
+conditions: fresh effort-5 residual dumps (3 s crops, seconds
+8-11 of the 20 s excerpts; the 6.1 s Monplaisir excerpt cropped
+at its last 3 s) for **all** 78 extra3+extra4 tracks from the
+current long-frame codec, **all leaves uncapped** — train
+45 tracks / 504 leaves / 13,169,435 residuals / 182.3M bit-rows,
+held-out 33 tracks / 384 leaves / 11,096,073 residuals /
+147.0M bit-rows, performer-disjoint frozen split. Probe:
+`tools/localmax_table_probe.cpp` (exact integer replication of
+the bitplane coder and current correction table; per-leaf exact
+admission against Rice/partitioned Rice exact bits and
+arithmetic ideal bits, method headers charged, bitplane only
+where the encoder allows it, >= 256 residuals). Local-max
+bucket: max over neighbours j != i, |j-i| <= W of
+min(7, bit_width(z_j >> (plane+1))), decoder-causal from higher
+planes; int8 subcell delta on top of the corrected probability,
+hierarchical shrinkage alpha toward the base-corrected mean.
+Also retrained: the base 1,536-cell correction table itself on
+all uncapped train rows (alpha=100; 1,138/1,536 cells populated,
+996 cells change vs the shipped table, max |delta_q| 61), and
+local-max subcells on top of that retrained base.
+
+Held-out, current 10.1517 bits/residual:
+
+| variant | held-out | train (in-sample) |
+|---|---:|---:|
+| retrained base table alone | -0.008% | -0.025% |
+| current + local-max W=2, alpha=100 | -0.145% | -0.224% |
+| current + local-max W=4, alpha=100 | -0.176% | -0.264% |
+| current + local-max W=8, alpha=100 | **-0.193%** | -0.265% |
+| current + local-max W=8, alpha=500 | -0.190% | -0.257% |
+| retrained base + local-max W=8, alpha=100 | -0.193% | -0.266% |
+
+Findings:
+
+- The full-corpus uncapped local-max number (-0.193% best,
+  W=8) confirms the subset result (-0.171% at W=4; here
+  -0.176%) and remains **below the pre-committed 0.25%
+  integration gate**. Every held-out track improves at W=4
+  (-0.086% Kimiko piano to -0.488% Komiku), so the signal is
+  robust — it is simply not large enough alone. Not
+  integrated; no format change.
+- Retraining the base correction table on uncapped
+  current-codec rows buys -0.008% held-out: the shipped table
+  (trained capped on pre-long-frame residuals) has not gone
+  stale in any material way, and swapping it would churn the
+  format/conformance vectors for nothing. Not integrated.
+- Wider windows help monotonically (W=2 < W=4 < W=8) but with
+  diminishing returns; alpha=100 beats alpha=500 everywhere.
+  The remaining candidate from the earlier stack is
+  cross-channel online context, whose held-out gain was
+  composition-dependent; local-max + cross was -0.243% on the
+  subset. If cross is ever integrated, local-max W=8 is the
+  natural companion table (12,288 int8 cells, ~0 MACs).
