@@ -519,3 +519,51 @@ Findings:
   component/genre classification from the signal itself, charged
   signalling) or much larger per-expert training data; depth and
   scale alone do not.
+
+## Neural predictor replacing/augmenting LPC (2026-12-16, negative)
+
+`tools/neural_predictor_probe.py` (NumPy only): tiny MLP, 31 past
+values -> hidden 16 GELU -> correction, 529 params, 512
+MACs/sample, int8 fake-quant variant. Trained performer-disjoint
+(Loyalty Freak 30-33 + Monplaisir 47-49, 20 s excerpts; Adam,
+1500 steps x batch 2048, MSE) and tested on 5 s crops (seconds
+8-13) of pop (Soft & Furious), Komiku opening, Haydn Lark 24-bit.
+Metric is optimal-Rice bits/residual (screening proxy); codec
+primary/coded residuals are from effort-5 `--dump-residuals` on
+the same crops (primary = OLS LPC, coded = after NLMS/sign-sign
+cascade, with decorrelation/segmentation).
+
+Replace mode (predict next sample from past 31 samples):
+
+| excerpt | neural | int8fq | codec primary | codec coded |
+|---|---:|---:|---:|---:|
+| pop | 9.982 | 9.984 | 4.254 | 3.967 |
+| Komiku | 11.921 | 11.923 | 11.242 | 11.011 |
+| Haydn 24-bit | 17.781 | 17.795 | 12.945 | 11.209 |
+
+A generic fixed predictor cannot replace per-segment OLS: it
+barely beats persistence (pop persistence 9.813) and a closed-form
+generic FIR-31 trained on the same pool is likewise far behind
+(pop 8.491, Komiku 12.248, Haydn 16.442). Spectrum adaptation is
+the whole game at the primary stage; 31 samples of context do not
+let a 529-param model infer it. Longer context / online adaptation
+would be a different (much more expensive) model class.
+
+Augment mode (predict OLS-32 primary residual, block 16384, from
+past 31 residuals normalized by block RMS; oracle block scale,
+side-info not charged):
+
+| excerpt | own OLS primary | neural-corrected | codec coded |
+|---|---:|---:|---:|
+| pop | 4.487 | 4.501 | 3.967 |
+| Komiku | 11.590 | 11.576 | 11.011 |
+| Haydn 24-bit | 11.960 | 11.948 | 11.209 |
+
+The nonlinear residual stage gains only -0.10..-0.12% where it
+gains at all (pop regresses), at 512 MACs/sample, while the
+existing backward-adaptive NLMS/sign-sign cascade is 5-13%
+ahead of the neural-corrected residuals. Int8 fake-quant is free
+(<=0.014 bits, mostly <=0.002) but irrelevant at this gap.
+Not integrated; no format change. Revisit only as an
+online-adaptive or long-context model, or trained on the codec's
+own coded residuals as a post-cascade stage with exact admission.
