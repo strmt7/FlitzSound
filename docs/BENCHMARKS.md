@@ -269,6 +269,29 @@ All 33 excerpts, total bytes (vs FLAC-8):
 | Monkey's -c5000 | 91,320,084 | -4.40% | 28 | 29 |
 | OptimFROG max | 89,387,325 | -6.43% | 969 | 190 |
 
+Re-run 2026-12-16, same frozen 33 excerpts and competitor
+totals, FlitzSound main d67291a (long frames / DDS /
+cascade rounding; no core change between d67291a and the
+head this was recorded on), tagless, decode SHA-256 verified
+66/66. Times under heavy parallel-agent contention, ratios
+only: e6 **91,589,761 (-4.12% vs FLAC-8, -100,264 vs the
+previous e6)**, e8 **91,226,693 (-4.50%)** — e8 now beats
+Monkey's -c5000 total (91,320,084) by 93,391 bytes, wins
+21/33 tracks vs it (median -0.34%); e6 wins 15/33 (median
++0.04%). Vs OptimFROG max still behind: e8 0.94% larger
+overall, 1/33 wins, median +1.58%. 16-bit slice: e6
+44,383,528 (-5.89%), e8 44,146,940 (-6.39%) vs Monkey's
+43,995,110 (-6.72%), OptimFROG 42,881,483 (-9.08%), Sac
+--high 40,877,591 (-13.33%; e8 median +5.23% vs Sac, 0/22).
+24-bit slice: e6 47,206,233 (-2.39%), e8 47,079,753
+(-2.66%) vs Monkey's 47,324,974 (-2.15%), OptimFROG
+46,505,842 (-3.84%). Honest notes: e6 regressed vs the
+previous e6 on 8/33 tracks (worst 76_komiku_we_need_a_plan
++33,539), and e8 was worse than e6 on 1/33
+(92_jesse_spillane_green_monster +3,975). Encoder wall time
+remains the weakness (e6/e8 job-seconds 17,440/35,750 under
+contention vs Monkey's 28 s in the original run).
+
 16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
 Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
 41,075,846 (-12.91%), OptimFROG max 42,881,483 (-9.08%),

@@ -1,0 +1,473 @@
+{
+ "corpus": "same frozen held-out 33 excerpts as competitors-heldout-2026-12-15.json",
+ "date": "2026-12-16",
+ "environment": "throttled VM, heavy parallel-agent contention; times wall seconds under contention, sizes exact",
+ "files": {
+  "100_andy_g_cohen_bumbler.wav": {
+   "flitz6": {
+    "bytes": 1562239,
+    "dec_secs": 5.12,
+    "enc_secs": 362.93,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1536746,
+    "dec_secs": 5.72,
+    "enc_secs": 730.63,
+    "verified": true
+   }
+  },
+  "101_musopen_brahms_symphony1_iii.wav": {
+   "flitz6": {
+    "bytes": 2598063,
+    "dec_secs": 5.99,
+    "enc_secs": 479.76,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2572576,
+    "dec_secs": 6.81,
+    "enc_secs": 961.27,
+    "verified": true
+   }
+  },
+  "102_musopen_tchaikovsky_symphony6_ii.wav": {
+   "flitz6": {
+    "bytes": 2354247,
+    "dec_secs": 3.81,
+    "enc_secs": 458.69,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2330305,
+    "dec_secs": 5.82,
+    "enc_secs": 922.5,
+    "verified": true
+   }
+  },
+  "103_musopen_mendelssohn_italian_iv.wav": {
+   "flitz6": {
+    "bytes": 2884588,
+    "dec_secs": 5.3,
+    "enc_secs": 497.9,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2870805,
+    "dec_secs": 8.91,
+    "enc_secs": 1959.68,
+    "verified": true
+   }
+  },
+  "104_musopen_smetana_vltava.wav": {
+   "flitz6": {
+    "bytes": 3003572,
+    "dec_secs": 12.37,
+    "enc_secs": 977.6,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2996372,
+    "dec_secs": 9.8,
+    "enc_secs": 1901.07,
+    "verified": true
+   }
+  },
+  "44_komiku_opening.wav": {
+   "flitz6": {
+    "bytes": 1812116,
+    "dec_secs": 3.82,
+    "enc_secs": 784.17,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1800296,
+    "dec_secs": 7.69,
+    "enc_secs": 1317.63,
+    "verified": true
+   }
+  },
+  "45_komiku_time_for_the_walk_of_the_day.wav": {
+   "flitz6": {
+    "bytes": 2200761,
+    "dec_secs": 7.21,
+    "enc_secs": 647.5,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2191586,
+    "dec_secs": 11.39,
+    "enc_secs": 1346.08,
+    "verified": true
+   }
+  },
+  "46_komiku_the_weekly_fair.wav": {
+   "flitz6": {
+    "bytes": 1131503,
+    "dec_secs": 3.32,
+    "enc_secs": 85.11,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1119536,
+    "dec_secs": 4.7,
+    "enc_secs": 149.89,
+    "verified": true
+   }
+  },
+  "53_kimiko_ishizaka_prelude_no_1_in_c_major_bwv_846.wav": {
+   "flitz6": {
+    "bytes": 4789963,
+    "dec_secs": 9.22,
+    "enc_secs": 1011.81,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 4788715,
+    "dec_secs": 12.32,
+    "enc_secs": 1927.59,
+    "verified": true
+   }
+  },
+  "54_kimiko_ishizaka_fugue_no_1_in_c_major_bwv_846.wav": {
+   "flitz6": {
+    "bytes": 5139841,
+    "dec_secs": 11.69,
+    "enc_secs": 1046.21,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5123300,
+    "dec_secs": 15.2,
+    "enc_secs": 1931.28,
+    "verified": true
+   }
+  },
+  "55_kimiko_ishizaka_prelude_no_2_in_c_minor_bwv_847.wav": {
+   "flitz6": {
+    "bytes": 5291516,
+    "dec_secs": 12.98,
+    "enc_secs": 967.19,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5287046,
+    "dec_secs": 11.32,
+    "enc_secs": 2025.2,
+    "verified": true
+   }
+  },
+  "56_kimiko_ishizaka_fugue_no_2_in_c_minor_bwv_847.wav": {
+   "flitz6": {
+    "bytes": 5131528,
+    "dec_secs": 17.92,
+    "enc_secs": 1047.9,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5119609,
+    "dec_secs": 7.61,
+    "enc_secs": 2015.09,
+    "verified": true
+   }
+  },
+  "57_kimiko_ishizaka_contrapunctus_1.wav": {
+   "flitz6": {
+    "bytes": 5280904,
+    "dec_secs": 13.53,
+    "enc_secs": 1193.79,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5276800,
+    "dec_secs": 8.1,
+    "enc_secs": 2016.09,
+    "verified": true
+   }
+  },
+  "58_kimiko_ishizaka_contrapunctus_2.wav": {
+   "flitz6": {
+    "bytes": 5364630,
+    "dec_secs": 7.42,
+    "enc_secs": 865.97,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5357901,
+    "dec_secs": 8.17,
+    "enc_secs": 1768.81,
+    "verified": true
+   }
+  },
+  "59_kimiko_ishizaka_contrapunctus_3.wav": {
+   "flitz6": {
+    "bytes": 5367381,
+    "dec_secs": 12.03,
+    "enc_secs": 975.8,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 5356324,
+    "dec_secs": 12.21,
+    "enc_secs": 1743.7,
+    "verified": true
+   }
+  },
+  "75_komiku_level_10_finally_together.wav": {
+   "flitz6": {
+    "bytes": 1963647,
+    "dec_secs": 5.87,
+    "enc_secs": 346.31,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1952046,
+    "dec_secs": 6.2,
+    "enc_secs": 754.88,
+    "verified": true
+   }
+  },
+  "76_komiku_we_need_a_plan.wav": {
+   "flitz6": {
+    "bytes": 1540670,
+    "dec_secs": 2.62,
+    "enc_secs": 254.7,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1539742,
+    "dec_secs": 3.61,
+    "enc_secs": 608.1,
+    "verified": true
+   }
+  },
+  "77_komiku_boss_6_swoop_attack.wav": {
+   "flitz6": {
+    "bytes": 2055773,
+    "dec_secs": 3.89,
+    "enc_secs": 258.49,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2049678,
+    "dec_secs": 4.78,
+    "enc_secs": 564.6,
+    "verified": true
+   }
+  },
+  "81_cullah_soul_hip_hop.wav": {
+   "flitz6": {
+    "bytes": 2131062,
+    "dec_secs": 2.75,
+    "enc_secs": 319.54,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2123309,
+    "dec_secs": 4.43,
+    "enc_secs": 754.47,
+    "verified": true
+   }
+  },
+  "82_cullah_microphone_city.wav": {
+   "flitz6": {
+    "bytes": 2366870,
+    "dec_secs": 4.62,
+    "enc_secs": 395.87,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2363001,
+    "dec_secs": 5.26,
+    "enc_secs": 907.22,
+    "verified": true
+   }
+  },
+  "83_cullah_grandmaster_blues.wav": {
+   "flitz6": {
+    "bytes": 2085469,
+    "dec_secs": 3.22,
+    "enc_secs": 313.78,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2076801,
+    "dec_secs": 6.66,
+    "enc_secs": 708.62,
+    "verified": true
+   }
+  },
+  "84_cullah_my_heart_it_aint_easy.wav": {
+   "flitz6": {
+    "bytes": 2624327,
+    "dec_secs": 3.82,
+    "enc_secs": 392.81,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2619721,
+    "dec_secs": 4.6,
+    "enc_secs": 914.69,
+    "verified": true
+   }
+  },
+  "85_cullah_the_coward_howard_lee.wav": {
+   "flitz6": {
+    "bytes": 2039155,
+    "dec_secs": 4.3,
+    "enc_secs": 316.57,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2032092,
+    "dec_secs": 4.91,
+    "enc_secs": 668.49,
+    "verified": true
+   }
+  },
+  "86_cullah_jane_the_ripper.wav": {
+   "flitz6": {
+    "bytes": 2291701,
+    "dec_secs": 2.31,
+    "enc_secs": 343.7,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2283427,
+    "dec_secs": 5.52,
+    "enc_secs": 786.04,
+    "verified": true
+   }
+  },
+  "87_cullah_reigning_fire.wav": {
+   "flitz6": {
+    "bytes": 2070420,
+    "dec_secs": 4.53,
+    "enc_secs": 372.3,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2066523,
+    "dec_secs": 4.71,
+    "enc_secs": 836.44,
+    "verified": true
+   }
+  },
+  "88_jesse_spillane_ruffling_feathers.wav": {
+   "flitz6": {
+    "bytes": 2519380,
+    "dec_secs": 4.82,
+    "enc_secs": 471.94,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2510847,
+    "dec_secs": 6.41,
+    "enc_secs": 819.38,
+    "verified": true
+   }
+  },
+  "89_jesse_spillane_torchlight_tango.wav": {
+   "flitz6": {
+    "bytes": 1741605,
+    "dec_secs": 4.51,
+    "enc_secs": 257.59,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1715548,
+    "dec_secs": 5.2,
+    "enc_secs": 557.18,
+    "verified": true
+   }
+  },
+  "90_jesse_spillane_all_humans.wav": {
+   "flitz6": {
+    "bytes": 2126613,
+    "dec_secs": 3.92,
+    "enc_secs": 330.7,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2112707,
+    "dec_secs": 2.96,
+    "enc_secs": 730.83,
+    "verified": true
+   }
+  },
+  "91_jesse_spillane_gourd_hunting.wav": {
+   "flitz6": {
+    "bytes": 2057382,
+    "dec_secs": 3.61,
+    "enc_secs": 394.37,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2043600,
+    "dec_secs": 3.98,
+    "enc_secs": 892.81,
+    "verified": true
+   }
+  },
+  "92_jesse_spillane_green_monster.wav": {
+   "flitz6": {
+    "bytes": 1852560,
+    "dec_secs": 3.9,
+    "enc_secs": 285.99,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1856535,
+    "dec_secs": 6.12,
+    "enc_secs": 711.27,
+    "verified": true
+   }
+  },
+  "93_jesse_spillane_hands_of_a_pedestrian.wav": {
+   "flitz6": {
+    "bytes": 2214582,
+    "dec_secs": 3.87,
+    "enc_secs": 397.1,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2194347,
+    "dec_secs": 5.6,
+    "enc_secs": 809.63,
+    "verified": true
+   }
+  },
+  "98_andy_g_cohen_through_the_lens.wav": {
+   "flitz6": {
+    "bytes": 2099802,
+    "dec_secs": 3.93,
+    "enc_secs": 295.57,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 2083040,
+    "dec_secs": 2.81,
+    "enc_secs": 626.4,
+    "verified": true
+   }
+  },
+  "99_andy_g_cohen_monkeybars.wav": {
+   "flitz6": {
+    "bytes": 1895891,
+    "dec_secs": 4.3,
+    "enc_secs": 289.98,
+    "verified": true
+   },
+   "flitz8": {
+    "bytes": 1875812,
+    "dec_secs": 1.18,
+    "enc_secs": 382.79,
+    "verified": true
+   }
+  }
+ },
+ "method": "tagless, complete bytes, decode verified SHA-256 of canonical PCM (receipt pcm_sha256)",
+ "versions": {
+  "flitzsound": "main d67291a clean Release build (no core diff to recording head)"
+ }
+}
