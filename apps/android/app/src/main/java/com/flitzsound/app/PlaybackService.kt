@@ -1,5 +1,11 @@
 package com.flitzsound.app
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -16,6 +22,7 @@ import androidx.media3.session.MediaSessionService
 @UnstableApi
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var usbOutput: UsbOutputMonitor? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +37,47 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
+        // USAGE_MEDIA is the only usage the API-34 preferred mixer
+        // attributes accept; keep player and AudioManager attributes
+        // in agreement (see UsbOutputMonitor).
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true,
+        )
+        val monitor = UsbOutputMonitor(this) { device ->
+            player.setPreferredAudioDevice(device)
+        }
+        usbOutput = monitor
+        player.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                monitor.updatePlayback(player)
+            }
+
+            override fun onMediaItemTransition(
+                mediaItem: MediaItem?,
+                reason: Int,
+            ) {
+                monitor.updatePlayback(player, newTrack = true)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                monitor.updatePlayback(player)
+            }
+
+            override fun onVolumeChanged(volume: Float) {
+                monitor.updatePlayback(player)
+            }
+
+            override fun onPlaybackParametersChanged(
+                playbackParameters: PlaybackParameters,
+            ) {
+                monitor.updatePlayback(player)
+            }
+        })
+        monitor.start()
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
@@ -37,6 +85,8 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        usbOutput?.stop()
+        usbOutput = null
         mediaSession?.run {
             player.release()
             release()

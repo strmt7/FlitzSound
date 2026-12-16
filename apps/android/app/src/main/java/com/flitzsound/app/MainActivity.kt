@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -142,6 +143,7 @@ fun NowPlayingScreen() {
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    val usbOutputStatus by UsbOutputState.status.collectAsState()
 
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -297,6 +299,14 @@ fun NowPlayingScreen() {
                 textAlign = TextAlign.Center,
             )
         }
+
+        Text(
+            text = usbOutputStatus.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp),
+        )
 
         val duration = if (durationMs == C.TIME_UNSET) 0L else durationMs
         val shownMs = if (scrubbing) scrubMs else positionMs
