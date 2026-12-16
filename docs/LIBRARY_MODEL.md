@@ -550,3 +550,64 @@ cannot see (docs/NEURAL.md local-scale/cross-channel probe was
 also below gate). Pooling gains, if they exist at library scale,
 must come from mechanisms other than conditioned context tables
 and coefficient priors.
+
+## Prototype 4: cross-song pattern library (2026-12-16)
+
+Owner direction: a library of most-common patterns reused across many
+songs. Tested as gain-shape vector quantization of residuals
+(`tools/pattern_library_probe.py`): autocorrelation LPC-16 residuals,
+blocks of B samples clustered by k-means (12,000 training blocks,
+6 iterations, fixed seed) into K unit-shape templates stored int8;
+a held-out block fuzzy-matches by maximum correlation, transmits
+template index + 8-bit quantized gain, and the exact correction
+residual is coded with per-block optimal Rice (5-bit k header).
+Per-block oracle admission (min of baseline/template + 1 flag bit)
+is the generous upper bound. Performer-disjoint: train 35 tracks
+(Loyalty Freak, Monplaisir, Soft & Furious, Josh Woodward, Chris
+Zabriskie), held out 13 tracks (Komiku 6, Cullah 7), 44.1 kHz/16-bit
+stereo, 6 s crops, every 4th block scored (~1.72M residuals at
+B=64). Model bytes charged amortized over N tracks of assumed
+210 s; "net" below is saving per track after that charge.
+
+| config | always-template | oracle-admit | model | net oracle N=10 | N=100 | N=1000 |
+|---|---:|---:|---:|---:|---:|---:|
+| B=64 K=256 | +0.273% | **−0.424%** | 16,384 B | +0.417% | +0.423% | +0.424% |
+| B=64 K=1024 | +0.252% | **−0.447%** | 65,536 B | +0.421% | +0.444% | +0.447% |
+| B=256 K=1024 | −0.029% | **−0.232%** | 262,144 B | +0.128% | +0.221% | +0.231% |
+
+(Baseline 10.9600 bits/residual at B=64, 10.9329 at B=256; the
+difference is Rice-header amortization and block subsampling.)
+
+Reading, plainly:
+
+- **Amortization is not the blocker.** Even at N=10 the model charge
+  costs only ~0.003–0.10 pp; at N=1000 it is negligible. If a
+  pattern library works at all, it works for a small library too —
+  pooling more songs mainly buys a better codebook, not amortization.
+- **Always-template loses** at B=64 (+0.25–0.27%): index+gain
+  overhead (0.25 bits/sample at K=256) exceeds the correction saving
+  on most blocks. The entire gain is in exact per-block admission —
+  templates help a minority of blocks a lot, the rest not at all.
+- **Codebook size saturates fast:** K=256→1024 buys only +0.023 pp
+  oracle for 4× model bytes. Longer blocks (B=256) halve the oracle
+  gain; residual patterns that repeat across songs are short.
+- **The baseline is weak, and that is the caveat that matters.**
+  10.96 bits/residual is LPC-16 + Rice; the real codec's
+  NLMS/sign-sign cascade + bitplane context model achieves roughly
+  8–9 bits/residual on this material and already exploits much of
+  the structure a template captures. The −0.42% oracle figure is a
+  screening upper bound against a weak baseline, **not** evidence of
+  −0.42% against FlitzSound. Every previous library mechanism
+  (prototypes 1–3) shrank to ~0 when moved from a proxy to stronger
+  residuals.
+
+Verdict: fuzzy pattern templates are the first library mechanism
+with a positive held-out screening result, but it is not yet
+evidence against the real codec. The decisive next test is a
+template stage on the codec's own coded residuals
+(`--dump-residuals`) with exact admission against current entropy
+bits, same performer-disjoint split, gate ≥0.25% held-out before
+any format work. Index/gain entropy coding (skewed index
+distribution, gain predictable from local scale) is untested
+headroom in the template's favour; stronger-baseline shrinkage is
+the force against it.
