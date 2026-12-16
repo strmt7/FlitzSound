@@ -449,3 +449,46 @@ conditioning/priors learned by a model (prototypes 1–2 negative
 for tables/tiny MLP; larger trained models untested) and
 within-track fuzzy references at long segment scale (0.041
 bits/sample upper bound here, before charges, on loop material).
+
+## Component decomposition prototype (2026-12-16, negative at file scale)
+
+Owner direction: decompose sounds into components; repeated sounds in
+electronic music (drum hits, synth notes) should compress by template
+reuse. Probe: `tools/component_decomp_probe.py`. Spectral-flux onset
+segmentation (also a fixed-grid control), within-track repeated-event
+clustering by normalized downsampled-waveform correlation (>0.7),
+template + exact residual with gain/alignment search, reference
+charged 32 bits/event, LPC coefficients charged both sides, exact
+admission per event against an LPC-16 + optimal-Rice baseline for
+the same window (screening proxy for the real entropy coder; the
+real codec's NLMS/sign-sign cascade + bitplane coder is stronger
+than this baseline, so savings here are an upper bound). Band-limited
+component subtraction also tried: subtract only a high-passed
+(>2 kHz) or low-passed (<500 Hz) template so accompaniment change
+outside the band is not paid for in the residual.
+
+20 s excerpts, onset windows L=4096, threshold 0.7:
+
+| excerpt | onsets | repeats | admitted | saving |
+|---|---:|---:|---:|---:|
+| Soft & Furious pop/electronic | 36 | 4 | 2 | 532 B |
+| Komiku chiptune | 91 | 25 | 22 (band) | 985 B |
+| Loyalty Freak dance/electronic | 87 | 5 | 5 (band) | 32 B |
+
+Against whole-file effort-5 `.fls` sizes (pop 874,356 B, Komiku
+1,813,095 B) that is **~0.06% and ~0.05%** — and the proxy baseline
+flatters it. Shorter windows (L=1024/2048) and L=8192 saved less;
+the fixed-grid control admitted **zero** events on every track
+(template residual always lost to LPC despite correlation >0.7).
+Band subtraction raised admissions (Komiku 3→22) but not file-scale
+saving: repeated events exist, yet each recurrence sits under
+different accompaniment/reverb/automation, and the exact residual
+must pay for every difference, while LPC+NLMS already predicts most
+of the repeated waveform's structure from local history.
+
+Verdict: whole-mix event templates do not carry a meaningful gain
+on this material. A component system would need true source
+separation (isolated stem estimation, not window templates) before
+template reuse could pay; that is a research programme with its own
+exactness problem (separation errors enter the residual), not a
+codec feature. Revisit only with stem-isolated evidence.
