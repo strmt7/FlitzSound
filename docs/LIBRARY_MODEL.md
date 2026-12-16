@@ -272,3 +272,124 @@ untested is fuzzy/near-duplicate history (reference + correction
 residual) and a genuinely large neural context model; neither has
 evidence in its favour here, and library compression stays
 deprioritized.
+
+## Sibling re-mine 2026-12-16: pool / pattern / AI transfer (ranked)
+
+Provenance: read-only review of FlitzZip (c18ce21), FlitzFS (5f55c7e)
+and FlitzRAM (deb8b51) public trees/docs on 2026-12-16, per owner
+direction to keep taking ideas from the siblings without touching
+them. No sibling code copied; adaptations below are original to
+FlitzSound. Local sibling checkouts had empty worktrees at review
+time, so the review used the public GitHub trees; nothing in the
+siblings was modified. Ranked by expected value for the pooled /
+pattern-library / small-AI direction, with the earlier negatives in
+this document kept in force (shared tables 0.00%, exact history
+0 hits, small MLP worse): each item states what is *different*
+from what already failed.
+
+1. **Packed-group pool with independent fallback (FlitzZip
+   `--cpu-packed`).** FlitzZip packs related small files into shared
+   groups while retaining independent fallback and bounded verified
+   selective recovery. Original adaptation: the song pool is a set
+   of *groups* (album/artist/genre clusters), each group sharing
+   one model/dictionary, every track retaining a standalone `.fls`
+   fallback recipe, and selective recovery = decode one track
+   without decoding the pool. This directly answers the owner's
+   delete/recompress requirement: removing a track re-packs only
+   its group, not the whole library, and the ratio loss is bounded
+   by group size. Admission stays exact-size per group, model
+   bytes charged to the group. Different from failed prototypes:
+   grouping + fallback + selective recovery were never tested;
+   only monolithic shared tables were.
+
+2. **History references with exact ordinary fallback (FlitzZip
+   `--cpu-history`).** Bounded earlier-original references, original
+   paths preserved, exact ordinary archive as fallback, plus a
+   fast lower-effort variant. Adaptation: cross-track *fuzzy*
+   history — reference a segment in an earlier pooled track plus
+   an exact correction residual, admitted only when reference +
+   correction + index share beats standalone segment bytes.
+   Different from the closed exact-history test (0 hits): fuzzy
+   reference + correction is the untested mechanism, and the
+   fallback bounds worst case at standalone size.
+
+3. **Collective background re-optimization (FlitzFS).** Fast
+   compression on write, then related files analyzed together in
+   the background for smaller representations; minimum total
+   stored size with practical access. Adaptation: import tracks
+   standalone immediately (playable at once), background pool
+   optimizer re-packs groups when idle/charging, publishes only
+   on exact total-size win with verify-by-readback, keeps the
+   previous representation until the new one is verified.
+   Transactional publish + rollback is the transferable discipline,
+   not any filesystem code.
+
+4. **Coherence catalog: banded fingerprints + posting lists
+   (FlitzFS indexed coherence).** Banded fingerprint catalog with
+   schema-versioned postings to find related extents without
+   pairwise comparison. Adaptation: audio coherence sketch —
+   per-segment banded fingerprints (spectral/onset/residual-scale
+   bands) indexed across the pool so pattern-library and fuzzy
+   history candidate search is sublinear in pool size. This is
+   the scaling mechanism that makes "better as pool grows"
+   computationally feasible; candidate generation only, exact
+   admission decides. GPU similarity search (docs/GPU.md) is the
+   batch version of the same idea.
+
+5. **Structured transforms with channel lag (FlitzZip structured
+   subtypes 2-7, 12).** Byte/bit-plane permutation, zigzag modular
+   delta, XOR predictor, palette token stream + original-order
+   residual, and a channel-lag delta frame. Adaptation candidates
+   for residual streams, exact-admission trials only: palette
+   tokens for repeated residual motifs, channel-lag delta as an
+   alternative decorrelation trial, bit-plane permutation order
+   variants. Note overlap with existing bitplane coder — trial
+   must beat it exactly, per segment, or be rejected.
+
+6. **Extent mechanism portfolio, closed composition (FlitzFS
+   extent codecs).** Raw/fill, repeated motifs, sparse motifs,
+   segmented static/adaptive prefix, dictionary segments,
+   byte-plane contexts, closed two-stage composition (no
+   recursion), missing-dictionary = explicit failure. Adaptation:
+   pool segment portfolio gains motif/sparse-motif candidates for
+   repeated drum/synth events (component decomposition output),
+   composition depth capped at two, dictionary dependency
+   explicit in the track header with fail-closed decode.
+
+7. **Dictionary lifecycle as a first-class decision (FlitzFS).**
+   Dictionary choice, versioning and recovery decided before
+   connecting mechanisms to records; generic lossless path
+   preserved for unknown data. Adaptation: pool dictionary/model
+   pack lifecycle spec — train, version, pin per track, retire,
+   rebuild on delete, export standalone — written before pool
+   format freeze, with the measurement contract above unchanged.
+
+8. **Pool admission tickets + generation invalidation (FlitzRAM
+   owned pool).** Replacement rejected before publication if the
+   pool would exceed an explicit byte limit; tickets carry
+   generation, old tickets invalidated and checked after refusal;
+   retained-byte accounting separated from resident-memory claims.
+   Adaptation: pool repack transactions — a proposed repack is
+   admitted only under a byte budget, track handles carry pool
+   generation, stale handles after delete/repack fail closed
+   instead of decoding against the wrong model, and reports
+   separate stored bytes from decode memory. Small, cheap, and
+   prevents the worst pool-format bug class.
+
+9. **Strict complete-cost admission + exact-restore harness
+   (FlitzRAM discipline, already inherited).** Net saved after
+   metadata, peak memory, CPU, median/tail restore latency,
+   environment recorded. Adaptation: pool claims must quote
+   ratio vs pool size with model/index/fallback bytes charged,
+   decode xrealtime and seek latency on named hardware, and
+   delete/repack wall time — the pool analogue of the existing
+   benchmark contract.
+
+Not transferable: HIP-only GPU paths (Vulkan boundary already
+chosen), Windows filesystem/archive surfaces, XPRESS/LZ4 baselines,
+PPMd text density (residuals are not text; context modelling is
+already covered by the bitplane/correction-table line), and any
+sibling format bytes. Next experiments in rank order: packed-group
+pool prototype with group-local delete/repack measurement;
+fuzzy history + correction on electronic/pop; coherence-sketch
+candidate recall vs brute force on the corpus.
