@@ -261,10 +261,60 @@ material can prefer short frames, as first seen 2026-12-14. An
 exact per-file frame-size trial would bound this but multiplies
 encode cost; not implemented.
 
+## Long-frame gate depth (implemented 2026-12-16)
+
+The db534b6 held-out rerun regressed vs the previous e6 on 8/33
+tracks, worst 76_komiku_we_need_a_plan +33,539 B (+2.23%). The
+24-bit regressed tracks (54/59/101, +15..+1,211 B) had the same
+131072 auto frame before and after, so those are cascade-rounding
+candidate reselection; the 16-bit regressions are the long frame.
+Root cause: segment portfolio gates are keyed on tree depth,
+calibrated when the auto frame was 16384 (depth d = segment of
+16384>>d samples). Inside a 131072 frame the same absolute segment
+sits 3 levels deeper, so gates silently withdrew candidates:
+sign-sign and NLMS orders >64 only on segments >=32768 (was
+>=4096), pitch/cross-FIR only >=65536 (was >=8192), DDS and split
+depth likewise shifted. Per-file frame-size trial measured at e6
+on the 8 regressed tracks + 4 winners (89/100/44/93): exact
+16384-frame encodes total 30,116,015 B vs auto 30,049,238 B; an
+oracle per-file min(auto, 16384) trial would save 40,437 B
+(-0.135% on this regression-biased subset) at roughly double
+encode cost. Instead the encoder now starts the segment tree at
+a negative gate depth, -floor(log2(nominal_frame_samples/16384))
+(nominal frames <=16384 unchanged; partial final frames use the
+nominal size, measured better than actual-length gating), making
+every portfolio gate a function of absolute segment length again
+while decorrelation, wasted-bits and predictor history persist
+across the long frame. GPU dispatch
+gates and residual-dump depth still use actual tree depth.
+Encoder-only, format unchanged, conformance vectors still valid.
+Same 12 tracks, e6 exact bytes: gate-depth total 29,936,836 B,
+**-112,402 B (-0.374%) vs auto**, beating the oracle frame trial
+on 11/12 tracks (44_komiku_opening +41 B vs auto is the only
+non-gain; exact-candidate crowding). Worst track recovered fully:
+76_komiku 1,540,670 -> 1,501,750 B (-2.53%, also -5,082 B below
+its 16384-frame encode); 75_komiku -17,561 B, 45_komiku
+-14,333 B, 92_jesse_spillane -11,712 B vs auto. Encode time rises
+(solo 76_komiku e6: 95 s auto -> 110 s gate-depth on the throttled
+VM; pitch-residual construction is now segment-local instead of
+whole-frame to bound the extra pitch candidates). A bounded
+per-file frame-size trial is therefore not implemented: it costs
+~2x encode for less than the gate fix already recovers. Effort 8
+spot check (auto 262144 vs 16384 vs gate-depth, exact bytes):
+76_komiku 1,539,742 / 1,500,156 / **1,496,173** (-2.83% vs auto);
+92_jesse_spillane 1,856,535 / 1,840,826 / **1,831,933** (-1.33% vs
+auto, and now below its e6 gate-depth size, fixing the e8>e6
+anomaly on that track). DDS and GPU dispatch keep actual-depth
+gating to bound expensive trials per frame. Held-out 33-track
+totals with the fix are still owed; do not quote the 12-track
+subset as a corpus result.
+
 ## Per-segment DDS meta-parameter search (gap 2, implemented 2026-12-16)
 
 Effort >= 8 only, encoder-only, format unchanged. For each segment
-at depth <= 2 with len >= 8192, coordinate descent (first
+at actual depth <= 2 with len >= 8192 (DDS deliberately keeps
+actual-depth gating after the gate-depth fix, to bound expensive
+meta-search trials per frame), coordinate descent (first
 improvement, <= 6 rounds) over the cascade meta-parameters -- NLMS
 order/mu, second-stage order/mu/on-off, sign-sign order/step/on-off
 -- starting from the best-ranked portfolio variant. Each trial is

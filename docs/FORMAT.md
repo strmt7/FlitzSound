@@ -230,7 +230,8 @@ the first `floor(len/2)` and remaining samples. Splitting a segment
 of length < 2 is invalid, and decoders must refuse trees deeper than
 32 levels, counting the root segment as depth 0 (so a leaf at depth
 33 or more is refused; the reference encoder splits to depth at
-most 6). If 0, a leaf:
+most 10, for a 2^20-sample frame split to 1024-sample leaves at
+effort >= 8). If 0, a leaf:
 
 - `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
   5 cross-channel FIR + LPC (second stream of a 2-channel frame only,

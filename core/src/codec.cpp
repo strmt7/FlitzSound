@@ -85,6 +85,35 @@ uint32_t auto_frame_samples(int effort, uint32_t sample_rate) {
     return frame;
 }
 
+// Segment-tree portfolio gates (large NLMS orders, sign-sign stage,
+// pitch/cross-FIR candidates, DDS, split depth) are keyed on segment
+// depth, which was calibrated when the auto frame was 16384 samples:
+// depth d then meant a segment of 16384 >> d samples. With long auto
+// frames the same absolute segment length sits deeper in the tree, so
+// depth-keyed gates silently withdrew candidates from exactly the
+// leaves that used them before -- measured 2026-12-16 on held-out
+// 76_komiku_we_need_a_plan at effort 6: auto 131072 frame 1,540,670 B
+// vs 1,506,832 B at frame 16384 (+2.25%), the worst of 8/33 e6
+// regressions in the db534b6 rerun. Starting the tree at a negative
+// gate depth offset by floor(log2(nominal_frame_samples / 16384))
+// makes every gate a function of absolute segment length again (a
+// segment of length L gets the portfolio a length-L segment had in
+// a 16384 frame), while decorrelation, wasted-bits and predictor
+// history still persist across the whole long frame. The nominal
+// frame size is used, not the actual length, so a partial final
+// frame gets the same portfolio as full frames (measured better
+// than actual-length gating on 76/75/92_komiku/jesse e6 final
+// frames: -2,744/-1,926/-156 B). Nominal frames of at most 16384
+// samples keep gate depth 0, so explicit small-frame behaviour is
+// unchanged. Encoder-only; the format is unchanged (actual tree
+// depth can now reach 10 for a 2^20 frame split to 1024-sample
+// leaves, still far under the decoder's 32-level refusal).
+int segment_gate_depth(size_t nominal_frame_samples) {
+    int depth = 0;
+    for (size_t ref = 16384; ref * 2 <= nominal_frame_samples; ref *= 2) --depth;
+    return depth;
+}
+
 void put_u16(std::vector<uint8_t>& out, uint16_t v) {
     out.push_back(static_cast<uint8_t>(v));
     out.push_back(static_cast<uint8_t>(v >> 8));
@@ -772,6 +801,9 @@ struct PredictorSpec {
 struct ResidualDumpContext {
     uint64_t frame_index = 0;
     uint64_t frame_offset = 0; // Samples per channel before this frame.
+    // Added to the encoder's gate depth to recover the actual segment
+    // tree depth (root = 0) for dump records; see segment_gate_depth.
+    int depth_offset = 0;
     int stream = 0;
     int decorrelation_mode = 0;
     int32_t generalized_k = 0;
@@ -2019,6 +2051,11 @@ struct EffortParams {
     bool allow_arith = true;
     int exact_candidates = 3;
     size_t min_segment = 2048;
+    // Added to gate depth to recover actual tree depth (root = 0).
+    // Only the GPU dispatch and DDS gates use actual depth: they
+    // bound expensive trials per frame, unlike the portfolio gates,
+    // which are length-based via segment_gate_depth.
+    int depth_offset = 0;
     // Optional GPU search accelerator; null = pure CPU (identical
     // output). Only widens the portfolio; see SearchAccelerator.
     const SearchAccelerator* accelerator = nullptr;
@@ -2168,7 +2205,8 @@ bool find_pitch(const std::vector<int64_t>& stream, size_t offset, size_t len, i
 
 // Joint OLS for kind 5: own history (order taps) + reference cross taps
 // (8, lags 0..7). Normal equations built directly; only trialled at
-// shallow segment depth, so the O(n * p^2) cost is bounded.
+// gate depth <= 1 (segment length >= 8192), so the O(n * p^2) cost
+// is bounded per sample.
 bool joint_ols_coefficients(const std::vector<int64_t>& stream,
                             const std::vector<int64_t>& reference, size_t offset,
                             size_t len, int order, std::vector<double>& coeffs) {
@@ -2238,7 +2276,7 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
     // candidate per LPC order. Empty result (no device / failure)
     // leaves the CPU portfolio untouched.
     std::vector<double> gpu_autocorr;
-    if (params.accelerator && depth <= 1 && len >= 4096)
+    if (params.accelerator && depth + params.depth_offset <= 1 && len >= 4096)
         gpu_autocorr = params.accelerator->autocorrelation(
             stream.data() + offset, len, 32);
     for (int order : params.lpc_orders) {
@@ -2312,16 +2350,27 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
         int lag = 0;
         int32_t gain = 0;
         if (find_pitch(stream, offset, len, lag, gain)) {
-            // Build the pitch-residual stream over the whole frame so OLS can
-            // run on it with correct history.
-            std::vector<int64_t> e(stream.size(), 0);
-            for (size_t n = static_cast<size_t>(lag); n < stream.size(); ++n)
-                e[n] = stream[n] - floor_div_pow2(static_cast<int64_t>(gain) *
-                                                          stream[n - static_cast<size_t>(lag)] + 512,
-                                                  10);
+            // Build the pitch-residual stream only over the segment
+            // plus the OLS history before it (16 taps), not the whole
+            // frame: pitch candidates are now offered at every
+            // segment of length >= 8192 inside a long frame, and a
+            // whole-frame vector per node would dominate encode time.
+            // Values and summation order are identical to building
+            // the full-frame stream, so coefficients are unchanged.
+            const size_t history = 16;
+            const size_t base = offset > history ? offset - history : 0;
+            std::vector<int64_t> e(offset + len - base, 0);
+            for (size_t n = base; n < offset + len; ++n) {
+                if (n < static_cast<size_t>(lag)) continue;
+                e[n - base] =
+                    stream[n] - floor_div_pow2(static_cast<int64_t>(gain) *
+                                                       stream[n - static_cast<size_t>(lag)] +
+                                                   512,
+                                               10);
+            }
             for (int order : {8, 16}) {
                 std::vector<double> coeffs;
-                if (!ols_coefficients(e, offset, len, order, coeffs)) continue;
+                if (!ols_coefficients(e, offset - base, len, order, coeffs)) continue;
                 PredictorSpec s;
                 s.kind = 4;
                 s.order = order;
@@ -2495,7 +2544,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         // top. It only widens the portfolio (exact trials grow by one
         // below); empty GPU result = pure CPU selection.
         size_t gpu_base = SIZE_MAX;
-        if (params.accelerator && depth == 0 && len >= 4096) {
+        if (params.accelerator && depth + params.depth_offset == 0 && len >= 4096) {
             std::vector<size_t> lpc_indices;
             std::vector<std::vector<float>> candidates;
             uint32_t max_order = 0;
@@ -2535,9 +2584,10 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                  {std::pair{8, 4096}, std::pair{16, 2048}, std::pair{16, 4096},
                   std::pair{16, 8192}, std::pair{32, 4096}, std::pair{64, 2048}, std::pair{128, 1024}, std::pair{128, 2048}, std::pair{256, 512}, std::pair{256, 1024}}) {
                 if (order > params.nlms_max_order) continue;
-                // Large orders only near segment-tree top: deep leaves
-                // are short, adaptation cannot amortize, and encoder
-                // time explodes (Beethoven effort 6 was 6.5 min/20 s).
+                // Large orders only on long segments (gate depth is
+                // length-based, see segment_gate_depth): short leaves
+                // cannot amortize adaptation, and encoder time
+                // explodes (Beethoven effort 6 was 6.5 min/20 s).
                 if (order > 64 && depth > 2) continue;
                 if (order > 32 && depth > 4) continue;
                 PredictorSpec variant = specs[index];
@@ -2617,7 +2667,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 record.context = *dump_context;
                 record.segment_offset = offset;
                 record.segment_len = len;
-                record.depth = depth;
+                record.depth = depth + dump_context->depth_offset;
                 record.spec = spec;
                 record.spec.cached_residuals.reset();
                 record.entropy_method = method;
@@ -2646,7 +2696,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
         try_exact(specs[ranked[i].second]);
     }
-    if (params.dds_search && depth <= 2 && len >= 8192) {
+    // DDS keeps actual-depth gating (like GPU dispatch): it bounds
+    // expensive meta-search trials per frame. Length-based gating
+    // would run DDS at every visited segment >= 8192 inside a long
+    // frame, an unmeasured gain at large encode cost.
+    if (params.dds_search && depth + params.depth_offset <= 2 && len >= 8192) {
         // DDS-refined cascade as one extra exact trial (see
         // dds_refine_cascade). Starting point: best-ranked NLMS variant.
         for (const auto& [estimate, index] : ranked) {
@@ -2985,9 +3039,12 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                   std::vector<ResidualDumpRecord>* dump_records = nullptr,
                                   uint64_t frame_index = 0,
                                   uint64_t dump_frame_offset = UINT64_MAX,
-                                  const SearchAccelerator* accelerator = nullptr) {
+                                  const SearchAccelerator* accelerator = nullptr,
+                                  size_t nominal_frame_samples = 0) {
     EffortParams params = effort_params(effort);
     params.accelerator = accelerator;
+    if (nominal_frame_samples == 0) nominal_frame_samples = len;
+    params.depth_offset = -segment_gate_depth(nominal_frame_samples);
     std::vector<std::pair<int, int32_t>> modes;
     modes.emplace_back(0, 0);
     if (audio.channels == 2) {
@@ -3089,9 +3146,11 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
             dump_context.generalized_k = frame.generalized_k;
             dump_context.stream_bits = frame.stream_bits[s];
             dump_context.wasted_bits = wasted;
+            const int gate_depth = segment_gate_depth(nominal_frame_samples);
+            dump_context.depth_offset = -gate_depth;
             SegmentResult segment = encode_segment(
-                shifted, 0, len, frame.stream_bits[s] - wasted, params, 0, reference,
-                dump_records ? &dump_context : nullptr);
+                shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
+                reference, dump_records ? &dump_context : nullptr);
             if (s == 0) shifted_first = shifted;
             append_writer(w, segment.writer);
             mode_records.insert(mode_records.end(),
@@ -3476,7 +3535,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 payloads[index] = encode_frame(
                     audio, static_cast<size_t>(offset), len, effort,
                     dump_residuals ? &dump_by_frame[index] : nullptr, index,
-                    UINT64_MAX, options.accelerator.get());
+                    UINT64_MAX, options.accelerator.get(), frame_samples);
             }
         };
         if (threads > 1 && frame_count > 1) {
@@ -3744,7 +3803,7 @@ struct StreamEncoder::Impl {
         const std::vector<uint8_t> payload =
             encode_frame(frame, 0, len, effort,
                          dump_residuals ? &dump_records : nullptr, emitted_frames,
-                         emitted_samples, options.accelerator.get());
+                         emitted_samples, options.accelerator.get(), frame_samples);
         AudioBuffer check = format;
         check.planar.assign(format.channels, std::vector<int32_t>(len, 0));
         decode_frame(payload.data(), payload.size(), check, 0, len);

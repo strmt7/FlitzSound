@@ -643,6 +643,34 @@ void test_auto_frame() {
     CHECK(flitzsound::probe(bytes).frame_samples == 131072);
 }
 
+void test_long_frame_gate_depth() {
+    // Segment portfolio gates are length-based via a negative gate
+    // depth offset inside long frames (docs/CODEC.md "Long-frame
+    // gate depth"); the residual dump must still report actual tree
+    // depth (root = 0, never negative), and the file must round-trip.
+    const AudioBuffer audio = sine_stereo(131072 + 8192);
+    flitzsound::EncodeOptions options;
+    options.effort = 6; // Auto frame 131072 at 44.1 kHz.
+    const std::string path = "long_frame_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::probe(encoded).frame_samples == 131072);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"depth\":-") == std::string::npos);
+    long long segment_total = 0;
+    const std::string key = "\"segment_len\":";
+    for (size_t pos = dump.find(key); pos != std::string::npos;
+         pos = dump.find(key, pos + key.size()))
+        segment_total += std::stoll(dump.substr(pos + key.size()));
+    CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -666,6 +694,7 @@ int main() {
     test_stream_decoder();
     test_stream_encoder();
     test_auto_frame();
+    test_long_frame_gate_depth();
     test_picture();
     test_residual_dump();
     test_format_strictness();
