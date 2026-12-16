@@ -296,3 +296,61 @@ gave pop 871,847 (-0.44%); 16,384 prefix with all-method scoring
 and steepest descent gave pop 870,182 (-0.63%) at higher cost.
 Remaining headroom: DDS over LPC order/shift and base predictor
 choice, deeper segments, and GPU-batched trial evaluation.
+
+## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
+
+Offline only, no codec/format change. Real codec residuals:
+`--dump-residuals` at effort 6 on 10 s crops of pop
+(16_soft_and_furious_game_on, 44.1k/16), Komiku
+(44_komiku_opening, 44.1k/16) and Haydn (04_haydn_lark_quartet4,
+48k/24). Each candidate is an extra backward-adaptive stage
+after the current cascade, predicting the coded residuals from
+their own past (decoder-causal), weights reset per leaf, metric
+exact optimal-Rice bits/residual vs the current coded residuals
+(pop 3.9867, Komiku 11.1999, Haydn 11.7840). Rice is a proxy for
+the bitplane coder, so percentages are screening-grade, not
+exact file sizes. Weighted totals below weight by base Rice bits
+across the three crops.
+
+| extra stage | pop | Komiku | Haydn | weighted | decode MACs/sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| sign-sign 512/1 | -0.90% | -0.07% | -0.14% | -0.21% | 512 |
+| sign-sign 1024/1 | -1.44% | -0.06% | -0.12% | -0.28% | 1024 |
+| NLMS 256 mu0.25 (float) | +0.40% | +0.48% | +0.02% | +0.27% | 256 |
+| RLS 16, lambda 0.9999, delta 1e4 (float) | -0.23% | +0.20% | +0.10% | +0.09% | ~272 + division |
+| RLS 32, lambda 0.99995, delta 1e4 (float) | -0.33% | +0.31% | +0.21% | +0.17% | ~1056 + division |
+| combiner SS{32,128,512}, cstep 64 | -0.98% | -0.13% | -0.16% | -0.27% | 672 |
+| combiner SS{64,256,1024}, cstep 64 | -1.49% | -0.16% | -0.16% | **-0.35%** | 1344 |
+| oracle per-leaf min{base, SS512/2, combiner x2} | -1.38% | -0.17% | -0.27% | -0.39% | up to 672 |
+| interchannel SS own0+other cur+8, step 8 | +0.73% | -0.08% | -0.02% | +0.07% | ~9 (stream 1) |
+
+Reading: the gain is real but concentrated in pop (loop/sample
+material with long-period structure the 256-tap sign-sign stage
+cannot reach); on Komiku/Haydn every variant is <=0.27%. No
+variant clears the 0.4% weighted gate, and the best combiner
+costs 1344 extra decode MACs/sample on top of the current
+cascade's ~416 -- over 4x decode predictor work for -0.35%
+screening-grade. Per-leaf exact admission (oracle row, -0.39%
+before charging any per-leaf flag/header bits) does not
+rescue it. RLS is worse: unregularized (delta 1, lambda <=
+0.9995) it diverges catastrophically on coded residuals
+(+22% to +185%), and even regularized float RLS loses on
+Komiku/Haydn -- the least-squares objective mismatches the
+heavy-tailed, near-white coded residuals, and a deterministic
+integer RLS would need covariance bounding/regularization
+machinery for a negative return. Interchannel prediction inside
+the cascade is ~zero overall: per-frame decorrelation plus
+cross-FIR already capture what the other stream's coded
+residuals offer (best single cell -0.08% on Komiku, +0.73% on
+pop). Patent caution also applies to ALS-style MCC/RLS
+structure; the generic sign-sign combiner is the clean-room
+form, but at this measured gain and decode cost it does not
+earn a format change. Verdict: do not implement. Revisit only
+if (a) a much cheaper long-memory stage appears (e.g. sparse/
+strided taps reaching lag 1024 at ~128 MACs), or (b) the
+product gains an archival tier where 4x decode predictor cost
+is acceptable and pop-like material is weighted higher.
+Untested: RLS/combiner *replacing* cascade stages on primary
+residuals rather than added after them; the add-on form is the
+upper bound for an extra stage, and replacement would have to
+beat the tuned NLMS+NLMS+sign-sign cascade it displaces.
