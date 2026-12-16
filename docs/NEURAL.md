@@ -567,3 +567,68 @@ ahead of the neural-corrected residuals. Int8 fake-quant is free
 Not integrated; no format change. Revisit only as an
 online-adaptive or long-context model, or trained on the codec's
 own coded residuals as a post-cascade stage with exact admission.
+
+## Tiny MLP/GRU correction on top of integrated table (2026-12-16, negative vs gate)
+
+Follow-up to the integrated lookup correction table and the
+local-scale/cross-channel probe: does a small trained model,
+learning a logit correction on top of the *current* corrected
+mixer probability (mixer + integrated int8 table), beat the
+table alone? Tool: `tools/neural_gru_probe.py` (38 decoder-causal
+features: corrected/mixer logits, table delta, plane geometry,
+neighbour significance/magnitude, local-max higher-bit magnitude,
+significance density, same-plane lag bits, leaf metadata,
+cross-channel previous-stream state; C-accelerated exact mixer
+replication, verified identical current bits/CE against the
+pure-Python replication on a debug leaf).
+
+Protocol: effort-5 residual dumps (3 s crops) for all 78
+extra3+extra4 tracks; train = frozen split minus held-out
+(45 tracks, 9 performers), held-out = 33 tracks, 6 performers,
+performer-disjoint. Deterministic per-track leaf subsample
+(cap 6,000 residuals/track, leaves <=8,192 preferred): train
+69 leaves / 261,920 residuals / 3,213,508 bit-rows; held-out
+39 leaves / 375,378 residuals / 4,733,254 bit-rows
+(12.61 rows/residual). Caveat: dumps predate long frames /
+gate-depth / round-to-nearest, so the leaf population is from
+the older encoder; the entropy coder replicated for evaluation
+is the current one including the correction table. Held-out
+evaluation is exact ideal bits, model probability Q15-quantized,
+per-leaf exact admission against the current coder (min of
+chosen method / corrected / uncorrected bitplane, headers
+included) with a 1-bit model flag charged per leaf. Current
+coder: 10.4114 bits/residual held-out.
+
+| model | params | all-planes | MACs/sample | sig&low-6 | MACs/sample |
+|---|---:|---:|---:|---:|---:|
+| MLP hidden 16, 2 epochs, 2M rows | 641 | **-0.065%** | 7,868 | -0.012% | 3,523 |
+| MLP int8 fake-quant | 641 | -0.065% | 7,868 | -0.013% | 3,523 |
+| GRU hidden 8, 300 steps x 16x64 | 1,161 | -0.013%* | 13,766* | -0.004%* | 6,214* |
+| GRU int8 fake-quant | 1,161 | -0.017%** | 14,456** | — | — |
+
+*GRU float evaluated on a 12-leaf held-out subset (current
+10.4661 bits/residual there) and **int8 on a 6-leaf subset
+(current 11.0288), because sequential GRU inference over
+4.73M rows was prohibitively slow on the contended VM even
+batched/C-accelerated; subsets are not directly comparable to
+the full-held-out MLP number, but the GRU is clearly not
+ahead of the MLP at ~2x its MACs. Int8 fake-quantization
+(per-output-channel symmetric weights) is again free for the
+MLP (identical held-out bits to 4 decimals).
+
+Findings:
+
+- On top of the integrated correction table, a richer-feature
+  MLP trained across 45 songs retains only **-0.065%**
+  held-out — the table already absorbed most of the
+  correction signal the earlier -0.33..-0.51% MLP found
+  against the uncorrected mixer. Far below the 0.25%
+  integration gate, at 7,868 MACs/sample all-planes
+  (3,523 gated, where the gain collapses to -0.012%).
+- The tiny GRU over same-plane sequences is worse than the
+  MLP at higher cost; sequence state adds nothing measurable
+  beyond the lag/significance features already in the MLP.
+- Not integrated; no format change. A shipped small model
+  would need to replace (not stack on) the table+mixed
+  contexts, or train on fresh long-frame residuals at much
+  larger scale, to have a chance of clearing the gate.
