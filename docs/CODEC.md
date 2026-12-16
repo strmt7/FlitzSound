@@ -446,3 +446,53 @@ Net positive at every effort, matching the proxy's shape (large on
 small-residual pop/Rosevere, ~0 on Komiku/Haydn; worst single cell
 Komiku effort 8, +103 bytes from candidate re-selection). Full test
 suite passed; every encode verified lossless by readback.
+
+## Sparse rank remapping (gap 5, offline probe 2026-12-16)
+
+Negative: not implemented. `tools/sparse_rank_probe.cpp` on real
+coded residuals (`--dump-residuals`, effort 5, 10 s stereo
+44.1 kHz/16-bit slices, ~882k residuals each). Per leaf/frame/file
+scope, zigzag residuals are rank-mapped against their occupied
+value set (full, or capped at 63..16383 with larger values shifted
+down by the unoccupied slots), charged a realistic usage map (min
+of bitmap / gap Exp-Golomb / gap Rice + header + 1 admission bit
+per leaf), and compared min-of-coders (Rice/partitioned exact,
+arithmetic/bitplane ideal bits with exact integer adaptation,
+correction on/off) with exact admission. Leaf-scope frequency-rank
+and magnitude-rank variants were also trialled. Best admitted
+result per slice (negative = smaller):
+
+| slice | best admitted | oracle (map free) |
+| --- | ---: | ---: |
+| pop (ordinary) | -0.033% | -0.093% |
+| Komiku (ordinary) | 0.000% | -0.912% leaf / -0.067% file |
+| pop/Komiku lossyWAV-like (512-block, 0-6 bits removed by level) | -0.006% / 0.000% | -0.031% / -0.269% |
+| pop/Komiku strong quant (0-10 bits removed) | -0.006% / -0.002% | -0.016% / -0.079% |
+| pop cycle-quant (0/2/4/6 bits, 512-block) | 0.000% | -0.042% |
+| pop/Komiku MP3-128k-decoded | -0.020% / 0.000% | -0.064% / -0.143% |
+| pop/Komiku AAC-128k-decoded | -0.037% / 0.000% | -0.108% / -0.149% |
+| pop wasted-64 control | -0.010% | -0.014% |
+| sparse-spectrum synthetic (6 partials) | 0.000% | +0.001% |
+| grid-512 staircase synthetic | 0.000% | +0.017% |
+| chiptune synthetic (square/triangle, 256-grid) | -0.153% (-0.232% magnitude-rank) | -0.223% |
+
+Reading: no slice gains largely, and general cost is ~0 only
+because exact admission almost never fires. The map is the wall:
+where the oracle gain is real (Komiku leaf-scope -0.912%,
+frequency-rank -1.262%), the occupied set is thousands of values
+per leaf and transmitting it costs more than the payload saving;
+sharing the map per frame/file amortizes the cost but also
+destroys the tailoring (Komiku file-scope oracle only -0.067%).
+Where residuals are genuinely sparse-valued (grid, sparse
+spectrum, wasted-bits), the existing predictor + wasted-bits +
+bitplane coder already extracts it (occupancy ratio ~0.9-1.0 over
+a tiny range, nothing left to remap). Blockwise-quantized
+(lossyWAV-like) and lossy-decoded material -- the slices rank
+remapping is supposed to win -- gain at most 0.04% admitted.
+Verdict: do not implement; a format change (new entropy variant
+plus map syntax and decoder bounds) for <=0.04% on its target
+slices and ~0.15-0.23% only on synthetic chiptune is not worth
+it. Revisit only with evidence from real lossyWAV-processed
+corpus material showing materially larger oracle gains, or a map
+representation much cheaper than bitmap/gap coding of the
+occupied set.
