@@ -393,3 +393,59 @@ sibling format bytes. Next experiments in rank order: packed-group
 pool prototype with group-local delete/repack measurement;
 fuzzy history + correction on electronic/pop; coherence-sketch
 candidate recall vs brute force on the corpus.
+
+## Prototype 4: transform-domain pattern reuse (2026-12-16, negative)
+
+Greg's pattern-library direction tested in the transform domain:
+spectral templates / drum-loop-sample fingerprints reused across
+songs, fuzzy near-duplicate search, correction residual charged.
+Tool: `tools/transform_pattern_probe.py`. Material: 13 loop/sample
+excerpts (Komiku/Loyalty Freak/Soft & Furious, every second track of
+the 26 in prototype 3), 44.1 kHz/16-bit, mono mid. Segments of
+4,096 samples (689 sampled segments) fingerprinted by 64-band
+log-magnitude spectrum (normalized); nearest neighbour by cosine
+similarity, cross-track and within-track separately; best time
+alignment by FFT cross-correlation (±2,048), optimal gain, then
+correction residual coded with a fixed order-2 predictor + optimal
+Rice, compared against the same predictor on the original segment
+(weak baseline, median 10.0–11.2 bits/sample vs the real codec's
+~9.2 on this material — generous to pattern reuse).
+
+- **Fingerprints match timbre, not waveform.** Cross-track spectral
+  similarity >0.90 for 18.0% of segments, >0.95 for 0.0%; yet the
+  median waveform correlation of the best spectral match is
+  **−0.17**. Within-track: similarity >0.95 for 20.6%, median
+  correlation 0.51. At 512-sample drum-hit scale similarity
+  saturates (>0.95 cross-track for 69%) while median correlation
+  stays −0.15: short spectra identify instrument/genre, not the
+  actual samples, and phase is unconstrained by magnitude templates.
+- **Correction does not pay.** Median correction cost 11.87
+  bits/sample cross-track vs 11.16 for coding the segment itself;
+  exact-admission saving vs the weak baseline is 0.000005
+  bits/sample cross-track (0.29% of segments win at all) and
+  0.041 bits/sample within-track (5.8% win) — before charging the
+  reference (≥32 bits/segment = 0.008 bits/sample at 4,096, and
+  0.0625 at 512), the template/index storage, or gain/shift side
+  information. Against the real codec's ~9.2 bits/sample the
+  cross-track coverage of segments whose correction beats the bar
+  is 1.45%, gross 0.16% on a weak-baseline accounting that does
+  not survive exact admission.
+- **Charging the library makes it worse.** Referencing segments of
+  other pooled songs avoids template storage but still pays the
+  per-segment reference + index; a standalone template library
+  additionally pays ~9 bits/sample × template length per template,
+  amortized only over reuses that measurement shows do not occur
+  at waveform fidelity.
+
+Conclusion: MDCT/spectral templates and fuzzy fingerprints are
+useful for *classification* (which instrument/genre/section — a
+conditioning signal for a context model) but not for waveform
+reuse: magnitude similarity does not imply a cheap correction
+residual, because phase, exact timing, reverb/noise and mix
+balance differ. This closes transform-domain pattern reuse as a
+direct compression mechanism on this corpus, alongside exact
+history (prototype 3). The surviving library mechanisms are
+conditioning/priors learned by a model (prototypes 1–2 negative
+for tables/tiny MLP; larger trained models untested) and
+within-track fuzzy references at long segment scale (0.041
+bits/sample upper bound here, before charges, on loop material).
