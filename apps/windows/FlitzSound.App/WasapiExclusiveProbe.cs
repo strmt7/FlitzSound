@@ -40,7 +40,7 @@ internal static class WasapiExclusiveProbe
     private const int RoleMultimedia = 1;     // ERole.eMultimedia
     private const uint ClsCtxAll = 0x17;      // CLSCTX_ALL
     private const ushort WaveFormatPcm = 0x0001;
-    private const ushort WaveFormatExtensible = 0xFFFE;
+    private const ushort WaveFormatExtensibleTag = 0xFFFE;
     private const int AudclntUnsupportedFormat = unchecked((int)0x88890008);
 
     private static readonly Guid ClsidMmDeviceEnumerator =
@@ -130,7 +130,7 @@ internal static class WasapiExclusiveProbe
         ushort blockAlign = (ushort)(channels * (containerBits / 8));
         return new WaveFormatExtensible
         {
-            FormatTag = extensible ? WaveFormatExtensible : WaveFormatPcm,
+            FormatTag = extensible ? WaveFormatExtensibleTag : WaveFormatPcm,
             Channels = channels,
             SamplesPerSec = sampleRate,
             AvgBytesPerSec = sampleRate * blockAlign,
@@ -217,7 +217,7 @@ internal static class WasapiExclusiveProbe
                 if (format.BitsPerSample == 32 && bitsPerSample == 32 &&
                     label.Contains("in-32"))
                     continue; // duplicate of the exact attempt
-                if (!format.FormatTag.Equals(WaveFormatExtensible) &&
+                if (!format.FormatTag.Equals(WaveFormatExtensibleTag) &&
                     channels > 2)
                     continue; // plain PCM has no channel mask
                 WaveFormatExtensible candidate = format;
