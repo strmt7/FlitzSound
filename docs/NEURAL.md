@@ -379,3 +379,76 @@ pre-committed 0.1 pp integration gate, at 32x the table size.
 Stream/decorrelation keys hurt. Not integrated; the 1,536-cell
 table stands. The neighbour/magnitude signal is real but small —
 revisit only with a much larger training corpus.
+
+## New bitplane context signals: local scale + cross-channel (2026-12-16, negative vs gate)
+
+Follow-up to the richer-keys result: the remaining candidate
+signals were ones the current model cannot see at all — local
+scale (higher-bit magnitude of neighbouring residuals, significance
+density, bit density, distance since last one, EMA bit density,
+mantissa buckets, position/relative-plane) and cross-channel
+residual state (previous stream's coded residual at the same
+sample: magnitude bucket relative to plane, its bit at this plane,
+sign, local max; stream 0 / mono / missing = unknown bucket, which
+is what a decoder retaining the first stream's residuals could
+compute). Screened two ways per signal: (1) learned int8 logit
+subcell correction on top of the current corrected probability,
+keyed by (base cell x signal bucket), hierarchical shrinkage
+alpha=100/500/2000 toward the base-corrected mean; (2) an extra
+online AdaptiveProb context model keyed by (plane bucket x signal
+bucket), mixed three ways (weight 1/5 and 2/6 into the mixer
+before correction; weight 1/4 blend after correction, +1 flag bit
+charged per leaf). Exact integer replication of the current
+coder, per-leaf exact admission against the current chosen method.
+
+Protocol deviation, recorded plainly: fresh effort-5 residual
+dumps (3 s crops, seconds 8-11, current long-frame codec) for a
+performer-stratified subset of extra3+extra4 — up to 3
+hash-selected tracks per performer, all 9 train / 6 held-out
+performers retained (21 train / 18 held-out tracks) — instead of
+all 78 tracks, because dump generation under parallel-agent
+contention was the bottleneck. Two evaluations: the previous
+1.2M bit-row cap per file, and all leaves uncapped. The cap is
+now a poor protocol: with 65,536-sample frames one leaf is ~1M
+rows, so the cap selects ~1 leaf per file and cross-channel gain
+depends on whether that leaf happens to be stream 1 (capped
+subset-2 run: cross online -0.255% held-out; capped subset-3:
+-0.05% for the same variant). The uncapped all-leaves run is the
+headline: 243 train leaves / 7,065,233 residuals, 167 held-out
+leaves / 5,812,530 residuals, current 10.2644 bits/residual
+held-out.
+
+Best held-out results, all leaves, exact admission:
+
+| variant | held-out | train |
+|---|---:|---:|
+| stack: online cross (mag x bit, weight 2/6) + learned local-max | -0.243% | -0.030% |
+| stack: learned local-max + online cross blend 1/4 | -0.224% | -0.031% |
+| oracle stream order (cross available both streams) | -0.198% | -0.072% |
+| learned local-max (alpha=100) | -0.171% | — |
+| learned dens-next / local-mean / higher-ones | -0.124 / -0.114 / -0.107% | — |
+| online cross mag x bit alone (best mixing) | ~-0.16% | ~-0.02% |
+
+Findings:
+
+- **Local scale is the robust signal**: learned local-max
+  (max higher-bit magnitude bucket in a +-4 window) gains
+  -0.171% held-out and every held-out track improves under the
+  stack; dens-next, local-mean and higher-ones are the same
+  signal in other forms (-0.11..-0.12%).
+- **Cross-channel is real but concentrated**: online cross
+  context gains up to -1.37% on one Komiku track and -0.42% on
+  one Jesse Spillane track, and exactly 0.000% (exact admission
+  rejects it leaf by leaf) on Kimiko/Musopen/Cullah material.
+  Train gain is only -0.02..-0.03%, so the held-out number is
+  composition-dependent and must not be extrapolated.
+- Best realizable stack is **-0.243% held-out, below the
+  pre-committed 0.25% integration gate**, with a train/held-out
+  gap that argues against integrating on this evidence. Not
+  integrated; no format change.
+- Revisit conditions: full 45/33-track dumps (uncapped leaves),
+  mode-gated cross mixing weight (cross hurts where it does not
+  help; exact admission currently bounds that per leaf), and
+  finer local-max windows/buckets. The local-max learned table
+  (1,536 x 8 cells) is the cheapest integration candidate if
+  the full-corpus number holds.
