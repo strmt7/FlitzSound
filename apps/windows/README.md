@@ -11,3 +11,51 @@ bounded PCM chunks on demand via the core's fs_decode_range
 (FlitzStreamSource.cs); common formats play through OS decoders.
 Unknown-length (streaming-encoded) .fls files are not yet playable
 on Windows — fs_decoder_* feeding is the follow-up.
+
+## Gapless queue advance
+
+The queue plays through a MediaPlaybackList, which Microsoft
+documents as rendering items gaplessly (encoder delay/padding
+compensation for MP3/AAC; lossless formats need none). The list is
+a rolling previous/current/next window: the next track is prepared
+(file read, probe, tags, picture, MediaStreamSource) and appended
+while the current track plays, with MaxPrefetchTime set so the
+system opens it ahead of the transition. The whole queue is not
+prepared up front because a prepared .fls track holds its
+compressed bytes for decode_range seeking. Manual navigation
+outside the window rebuilds the list and is not gapless. If
+preloading fails or a track ends before its successor is prepared,
+MediaEnded falls back to a direct play attempt that surfaces the
+error. Compile-verified in CI only; gapless transitions, seek, and
+SMTC behaviour on a real Windows 11 machine are untested.
+
+## WASAPI exclusive: research and current state
+
+Neither MediaPlayer nor AudioGraph has an exclusive-mode switch;
+MediaPlayer.AudioCategory/AudioDeviceType (set to Media/Multimedia)
+only describe the stream for shared-mode routing and policy. True
+exclusive output requires owning the render pipeline: activate
+IAudioClient on an endpoint (MMDeviceEnumerator in this full-trust
+packaged app; ActivateAudioInterfaceAsync is the sandboxed-UWP
+route), Initialize with AUDCLNT_SHAREMODE_EXCLUSIVE, and feed
+IAudioRenderClient buffers from our own decoder thread. That
+pipeline must handle exact-format negotiation (the endpoint
+accepts the format or Initialize fails — no engine conversion),
+AUDCLNT_E_DEVICE_IN_USE and AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED,
+device invalidation, MMCSS thread priority, relinquishing the
+endpoint when not actively playing (exclusive streams silence
+system sounds and other apps), format changes between queue items
+(reinitialize, so gapless only within one format), and shared-mode
+fallback. Common formats would additionally need decoding outside
+MediaPlayer (e.g. Media Foundation source reader) to feed it.
+
+Current state, plainly: playback is shared-mode. The
+"WASAPI exclusive (experimental)" toggle runs a capability probe
+(WasapiExclusiveProbe.cs) that asks the default multimedia render
+endpoint, via IAudioClient::IsFormatSupported with
+AUDCLNT_SHAREMODE_EXCLUSIVE, whether it accepts the current .fls
+track's exact PCM format (or 24-in-32 / plain-PCM variants). The
+probe never calls Initialize, so it never seizes the device. The
+toggle persists in LocalSettings. The exclusive render pipeline
+itself is not implemented and no bit-perfect/exclusive claim is
+made until it is, measured on real hardware.

@@ -53,6 +53,17 @@
                                 MinWidth="96" IsEnabled="False"
                                 Click="OnNextClicked" />
                     </StackPanel>
+                    <ToggleSwitch x:Name="ExclusiveToggle"
+                                  Header="WASAPI exclusive (experimental)"
+                                  OffContent="Shared"
+                                  OnContent="Exclusive probe"
+                                  HorizontalAlignment="Center"
+                                  Toggled="OnExclusiveToggled" />
+                    <TextBlock x:Name="OutputText"
+                               Text="Output: WASAPI shared (MediaPlayer)."
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" TextWrapping="Wrap"
+                               MaxWidth="560" />
                 </StackPanel>
             </Grid>
         </NavigationView>
