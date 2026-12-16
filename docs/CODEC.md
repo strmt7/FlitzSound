@@ -591,3 +591,52 @@ harmonic taps (lag/2lag/3lag) or fractional-lag interpolation
 trialled. Revisit only with a slice where single-tap pitch
 already wins leaves by a wide margin, or an ungated residual
 lag search showing correlation the cascade misses.
+
+## Coefficient coding / LPC refinement revisited with DDS (2026-12-16, negative)
+
+Experiment in a scratch clone (env-toggled, never on main): does
+cheaper LPC coefficient coding, a wider shift ladder, or DDS
+coefficient refinement clear a 0.2% exact-size gate?
+
+Offline bound first: signed Exp-Golomb coefficient coding costs
+23.8 bits/coefficient on the dumps34 leaves (1,820 leaves, effort
+5 era) vs 14.6 for per-leaf Rice; tap-decay Rice
+(`k_i = max(0, k - i/3)`, later taps are systematically smaller)
+reaches 362,688 vs 606,990 Exp-Golomb bits. That looks large
+until divided by file size: long frames make leaves big, so the
+coefficient header is a small share, smallest exactly where DDS
+runs. Variants trialled, all exact complete-file bytes,
+verify-by-readback + `test` OK, pop excerpt
+(16_soft_and_furious_game_on, 44.1k/16, 20 s — low
+bits/sample, so the most favourable material for header savings):
+
+| variant | effort | base | variant | delta |
+| --- | ---: | ---: | ---: | ---: |
+| Rice coeff coding (u1 mode flag, exact min vs Exp-Golomb, tap-decay k) | 5 | 874,356 | 873,813 | -543 (-0.062%) |
+| Rice coeff coding | 8 | 863,613 | 863,297 | -316 (-0.037%) |
+| Rice + shift ladder {10,12,14,16} | 6 | 873,839 | 873,589 | -250 (-0.029%) |
+| Rice + DDS coefficient refinement | 8 | 863,613 | 863,298 | -315 (-0.036%) |
+
+DDS refinement as trialled: after cascade coordinate descent,
+multi-scale (8/4/2/1 unit) coordinate descent over quantized
+coefficients plus shift +/-2 neighbours (coarser requantization
+for cheaper coding, finer for smaller refinement steps), scored
+by exact bitplane size of primary residuals on an 8,192-sample
+prefix plus coefficient header weighted by prefix/segment, winner
+getting the usual exact full-segment trial. It added +1 byte
+over Rice alone on pop: the 2026-12-14 refinement negative
+(+0.019% Haydn) stands even joint with DDS — OLS quantization at
+shift 12/14 is already fine enough that the cascade absorbs what
+little perturbation remains. The shift ladder likewise adds
+nothing over Rice alone (candidate crowding eats it).
+
+Verdict: do not implement; best variant is 3x below the 0.2%
+gate on the most favourable excerpt, and higher-bits/sample
+material (Komiku/Haydn class) dilutes header savings further.
+Revisit conditions: bundle Rice coefficient coding (a real,
+never-worse -0.04..-0.06%) into the next deliberate format
+change where its spec/pydecoder/conformance cost is already
+paid; do not spend a format change on it alone. Coefficient
+refinement is closed unless a much coarser quantization regime
+(e.g. shift <= 8 with refinement) is ever adopted for other
+reasons.
