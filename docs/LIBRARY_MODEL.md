@@ -492,3 +492,61 @@ separation (isolated stem estimation, not window templates) before
 template reuse could pay; that is a research programme with its own
 exactness problem (separation errors enter the residual), not a
 codec feature. Revisit only with stem-isolated evidence.
+
+## Genre/artist-conditioned tables + coefficient priors (2026-12-16, negative)
+
+Owner direction: combining many songs should compress better; test
+conditioning on the pool. The shipped bitplane correction table is
+already a multi-song model (trained on 45 tracks, held-out -0.360%,
+docs/NEURAL.md), so the question here is incremental: does an
+artist- or genre-conditioned table beat that generic table on a
+track it never saw, model bytes charged?
+
+Protocol (`tools/library_conditioned_probe.py`): leave-one-track-out
+over all 78 extra3+extra4 excerpts, effort-5 residual dumps (3 s
+crops), exact integer replication of the current coder, per leaf
+min(other entropy methods, uncorrected bitplane, corrected
+bitplane). Candidates trained only on other tracks: all-other
+(generic control), same performer (avg 6.6 tracks), same genre
+family other performers (avg 6.1, 50 eligible tracks), cross-genre
+control (avg 69.2). Alpha=100 shrinkage as shipped. Caveat: the
+75k bit-row cap selects roughly one leaf per track, so this is a
+screening measurement (base 8,903,772 bits over 78 tracks), not a
+corpus total.
+
+| candidate | gain vs shipped table | per track |
+|---|---:|---:|
+| all-other (generic retrain) | +0.000% | +1 bit |
+| artist-conditioned | -0.045% | -54 bits |
+| genre-conditioned | -0.121% | -215 bits |
+| cross-genre control | -0.021% | -24 bits |
+
+Conditioning loses before charging the 1,536-byte table (which
+would need a positive gain of ~12,288 bits per table to break
+even; amortized over a 7-track artist group that is still ~1,750
+bits/track). Per family, artist conditioning is positive only for
+piano (+63 bits/track, n=13) and metal (+13, n=3); genre
+conditioning is positive only for choral (+434, n=2) and strongly
+negative for piano (-715, n=13, where the other-performer genre
+pool is ambient/piano material unlike solo Bach). The generic
+table's advantage is training-set size: 45 tracks of cell statistics
+beat 6 tracks of better-matched statistics, because the correction
+cells mostly encode coder bias, not genre.
+
+Coefficient priors, same groups: median LPC coefficient vector per
+(order, shift, stream), signed Exp-Golomb delta bits vs absolute.
+Artist prior saves +12 bits/track over the screened leaves against
+~87 bytes of prior storage per artist group; genre prior loses
+13 bits/track; all-other saves +7 bits/track. Negligible and
+net-negative once storage is charged, consistent with prototype 2b.
+
+Verdict: multi-song pooling already pays through the generic
+trained table; narrowing the pool by artist/genre destroys more
+statistical strength than the match gains. If conditioning is
+revisited, it must be hierarchical shrinkage *toward* the generic
+table (a small learned delta, not a replacement table) trained on
+a much larger pool, or conditioning signals the generic table
+cannot see (docs/NEURAL.md local-scale/cross-channel probe was
+also below gate). Pooling gains, if they exist at library scale,
+must come from mechanisms other than conditioned context tables
+and coefficient priors.
