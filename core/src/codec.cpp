@@ -25,6 +25,7 @@
 
 #include "flitzsound/bit_io.hpp"
 #include "flitzsound/correction_table.hpp"
+#include "flitzsound/enhanced_tables.hpp"
 #include "flitzsound/hash.hpp"
 #include "flitzsound/range_coder.hpp"
 
@@ -392,76 +393,173 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
 // significance (known at decode time because higher planes of the whole
 // segment decode first). Integer-only adaptation, exact-size admission
 // against the other methods, so it can never make a file larger.
+// Sliding-window maximum of bit_width(z) over neighbours within
+// +-8 samples, excluding the centre; the local-max bucket is
+// clamp(window_max - plane - 1, 0, 7). Decoder-causal: at plane p
+// the partial z values carry exactly the bits above p, so their
+// bit widths give the same bucket as the full values.
+struct WindowMax {
+    int counts[64] = {};
+    int cur_max = 0;
+    void reset(const std::vector<int>& bw) {
+        std::memset(counts, 0, sizeof counts);
+        cur_max = 0;
+        const int n = static_cast<int>(bw.size());
+        for (int j = 1; j <= 8 && j < n; ++j) add(bw[j]);
+    }
+    void add(int v) {
+        ++counts[v];
+        if (v > cur_max) cur_max = v;
+    }
+    void remove(int v) {
+        if (--counts[v] == 0 && v == cur_max)
+            while (cur_max > 0 && counts[cur_max] == 0) --cur_max;
+    }
+    void advance(const std::vector<int>& bw, int i) {
+        const int n = static_cast<int>(bw.size());
+        if (i - 8 >= 0) remove(bw[i - 8]);
+        add(bw[i]);
+        if (i + 1 < n) remove(bw[i + 1]);
+        if (i + 1 + 8 < n) add(bw[i + 1 + 8]);
+    }
+    int bucket(int plane) const {
+        return std::max(0, std::min(7, cur_max - plane - 1));
+    }
+};
+
 struct BitplaneModel {
     // Per-leaf exact choice (u1 in method 3 header): encoder trials
-    // with and without the learned correction table and keeps the
-    // smaller; the table helps held-out overall but regressed some
-    // material (pop +0.16%) when always-on.
-    bool use_correction = true;
+    // the plain model (flag 0) against the enhanced model (flag 1)
+    // and keeps the smaller complete payload. Enhanced =
+    // ICM count-state primary/second probabilities + ISSE table +
+    // integer ISSE logit stage + learned correction table +
+    // local-max correction table, adaptation rate shift 6.
+    // Joint held-out measurement 2026-12-16 (tools/joint_stack_probe,
+    // fresh effort-5 dumps, frozen performer split): -0.314% exact
+    // bits vs the previous correction-flag model, 33/33 tracks.
+    // The ctx-EMA bias stage measured in the same stack hurt
+    // (-0.265% with it) and is not part of the bundle.
+    bool enhanced = false;
     // [plane bucket][self_sig][prev_sig][next_sig]
     AdaptiveProb ctx[24][2][2][2];
     // Second model: [plane bucket][prev higher-bit magnitude bucket].
     AdaptiveProb ctx2[24][8];
     // SSE secondary model: [plane bucket][primary probability bucket].
     AdaptiveProb sse[24][16];
-    // Cold-start prior (decoder-known constant): SSE contexts start
-    // at their primary-probability bucket centre instead of 0.5.
-    // Measured effort 5: pop -343 B, Komiku -111 B, Haydn +173 B.
-    // Significance-context priors were tested and rejected (mixed).
+    // Enhanced state: ICM count states, ISSE table keyed by
+    // [bucket][primary prob bucket][primary-context bit history 3],
+    // ISSE logit weights per count state (512, plane-class 1).
+    struct CountState {
+        uint16_t c0 = 0, c1 = 0;
+        int prob() const { // alpha = 0.05, exact rational
+            const uint64_t num = (20ull * c1 + 1) * 32768;
+            const uint64_t den = 20ull * (c0 + c1) + 2;
+            return static_cast<int>(
+                std::max<uint64_t>(1, std::min<uint64_t>(32767, num / den)));
+        }
+        void update(int bit) {
+            if (bit) { if (c1 < 60000) ++c1; }
+            else { if (c0 < 60000) ++c0; }
+            if (c0 + c1 > 256) { c0 >>= 1; c1 >>= 1; }
+        }
+        int state_id(int last) const {
+            return (std::min<int>(c0, 15) * 16 +
+                    std::min<int>(c1, 15)) * 2 + last;
+        }
+    };
+    CountState cs_ctx[24][8], cs_ctx2[24][8];
+    AdaptiveProb isse[24][16][8];
+    uint16_t hist_ctx[24][8] = {};
+    uint8_t last_ctx[24][8] = {};
+    int32_t iw0[512], iw1[512]; // Q16 ISSE logit weights
+    // Pending-bit state for update().
+    AdaptiveProb* pend_prob = nullptr;
+    AdaptiveProb* pend_second = nullptr;
+    AdaptiveProb* pend_sse = nullptr;
+    AdaptiveProb* pend_isse = nullptr;
+    int pend_bucket = 0, pend_cidx = 0, pend_pmb = 0, pend_sid = 0;
+    int pend_p = 0;
+    int32_t pend_ix = 0;
+    // Cold-start prior (decoder-known constant): SSE/ISSE contexts
+    // start at their primary-probability bucket centre instead of 0.5.
     BitplaneModel() {
         for (int b = 0; b < 24; ++b)
-            for (int pb = 0; pb < 16; ++pb)
+            for (int pb = 0; pb < 16; ++pb) {
                 sse[b][pb].p1 = static_cast<uint32_t>(pb * 2048 + 1024);
-    }
-    int mixed_p1(int bucket, int self_sig, AdaptiveProb& prob,
-                 AdaptiveProb*& sse_out, AdaptiveProb* second = nullptr) {
-        const int pb = static_cast<int>(prob.p1 >> 11); // p1 <= 32767
-        sse_out = &sse[bucket][pb];
-        const int p_mix = second
-            ? static_cast<int>((2 * prob.p1 + second->p1 + sse_out->p1) >> 2)
-            : static_cast<int>((prob.p1 + sse_out->p1) >> 1);
-        // Learned lookup correction (decoder-known int8 table, step
-        // 1/64 logit, keyed by mixer-probability bucket, plane bucket,
-        // self-significance; tools/train_correction_table.py).
-        // Held-out gain -0.360% exact bits (2026-12-15). Integer odds
-        // scaling; exact-size admission against other methods is
-        // unchanged, so this can never make a file larger.
-        if (!use_correction) return p_mix;
-        // The odds-scaling formula below is a pure function of
-        // (p_mix, bucket, self_sig); precompute it once into a
-        // 3 MiB table instead of a 64-bit division per coded bit.
-        // Entries are computed with the identical integer formula,
-        // so probabilities (and therefore files) are unchanged.
-        struct CorrectionLut {
-            uint16_t value[32][24][2][1024];
-            CorrectionLut() {
-                for (int prob_bucket = 0; prob_bucket < 32; ++prob_bucket)
-                    for (int plane_bucket = 0; plane_bucket < 24; ++plane_bucket)
-                        for (int sig = 0; sig < 2; ++sig) {
-                            const int delta_q = detail::kCorrectionDeltaQ
-                                [prob_bucket][plane_bucket][sig];
-                            const uint64_t factor =
-                                detail::kCorrectionExpQ16[delta_q + 127];
-                            for (int offset = 0; offset < 1024; ++offset) {
-                                const int p_mix = prob_bucket * 1024 + offset;
-                                uint64_t p = static_cast<uint64_t>(p_mix);
-                                if (delta_q != 0 && p_mix > 0) {
-                                    const uint64_t num =
-                                        static_cast<uint64_t>(p_mix) * factor;
-                                    p = (num * 32768) /
-                                        (num + static_cast<uint64_t>(
-                                                   32768 - p_mix) * 65536);
-                                    p = std::max<uint64_t>(
-                                        1, std::min<uint64_t>(32767, p));
-                                }
-                                value[prob_bucket][plane_bucket][sig][offset] =
-                                    static_cast<uint16_t>(p);
-                            }
-                        }
+                for (int h = 0; h < 8; ++h)
+                    isse[b][pb][h].p1 =
+                        static_cast<uint32_t>(pb * 2048 + 1024);
             }
-        };
-        static const CorrectionLut lut;
-        return lut.value[p_mix >> 10][bucket][self_sig][p_mix & 1023];
+        for (int i = 0; i < 512; ++i) { iw0[i] = 65536; iw1[i] = 0; }
+    }
+    static int odds_scale(int p, int delta_q) {
+        if (delta_q == 0 || p == 0) return p;
+        const uint64_t factor =
+            detail::kCorrectionExpQ16[delta_q + 127];
+        const uint64_t num = static_cast<uint64_t>(p) * factor;
+        const uint64_t out =
+            (num * 32768) /
+            (num + static_cast<uint64_t>(32768 - p) * 65536);
+        return static_cast<int>(
+            std::max<uint64_t>(1, std::min<uint64_t>(32767, out)));
+    }
+    // Probability for the next bit; call update(bit) after coding it.
+    int probability(int bucket, int self_sig, int cidx, int pmb,
+                    int lm_bucket, AdaptiveProb& prob,
+                    AdaptiveProb& second) {
+        const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
+        pend_prob = &prob;
+        pend_second = &second;
+        pend_sse = &sse[bucket][pb];
+        pend_isse = nullptr;
+        pend_bucket = bucket;
+        pend_cidx = cidx;
+        pend_pmb = pmb;
+        if (!enhanced) {
+            pend_p = static_cast<int>(
+                (2 * prob.p1 + second.p1 + pend_sse->p1) >> 2);
+            return pend_p;
+        }
+        pend_isse = &isse[bucket][pb][hist_ctx[bucket][cidx] & 7];
+        int p_mix = (2 * cs_ctx[bucket][cidx].prob() +
+                     cs_ctx2[bucket][pmb].prob() +
+                     static_cast<int>(pend_isse->p1)) >> 2;
+        p_mix = std::max(1, std::min(32767, p_mix));
+        // Integer ISSE logit stage (lr 0.005, Q16 weights, Q12
+        // logit / Q15 sigmoid tables in enhanced_tables.hpp).
+        pend_sid = cs_ctx[bucket][cidx].state_id(last_ctx[bucket][cidx]);
+        pend_ix = detail::kLogitQ12[p_mix];
+        int64_t a_q12 = (static_cast<int64_t>(iw0[pend_sid]) * pend_ix >> 16) +
+                        (iw1[pend_sid] >> 4);
+        a_q12 = std::max<int64_t>(-32768, std::min<int64_t>(32768, a_q12));
+        p_mix = detail::kSigmoidQ15[(a_q12 >> 4) + 2048];
+        pend_p = p_mix;
+        // Learned correction table, then local-max table, both
+        // int8 logit deltas applied by integer odds scaling.
+        const int p_corr = odds_scale(
+            p_mix, detail::kCorrectionDeltaQ[p_mix >> 10][bucket][self_sig]);
+        return odds_scale(
+            p_corr,
+            detail::kLocalMaxDeltaQ[p_mix >> 10][bucket][self_sig][lm_bucket]);
+    }
+    void update(int bit) {
+        const int rate = enhanced ? 6 : 5;
+        pend_prob->update(bit, rate);
+        pend_second->update(bit, rate);
+        pend_sse->update(bit, rate);
+        if (!enhanced) return;
+        pend_isse->update(bit); // rate shift 5
+        const int64_t err_q12 = (pend_p >> 3) - (bit ? 4096 : 0);
+        iw1[pend_sid] -= static_cast<int32_t>(err_q12 * 4 / 50);
+        iw0[pend_sid] -=
+            static_cast<int32_t>(err_q12 * pend_ix / 51200);
+        iw0[pend_sid] = std::max(0, std::min(262144, iw0[pend_sid]));
+        iw1[pend_sid] = std::max(-262144, std::min(262144, iw1[pend_sid]));
+        cs_ctx[pend_bucket][pend_cidx].update(bit);
+        cs_ctx2[pend_bucket][pend_pmb].update(bit);
+        last_ctx[pend_bucket][pend_cidx] = static_cast<uint8_t>(bit);
+        hist_ctx[pend_bucket][pend_cidx] = static_cast<uint16_t>(
+            ((hist_ctx[pend_bucket][pend_cidx] << 1) | bit) & 0xFFFF);
     }
     static int prev_mag_bucket(uint64_t prev_z, int plane) {
         return std::min(7, std::bit_width(prev_z >> (plane + 1)));
@@ -470,14 +568,16 @@ struct BitplaneModel {
 
 std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& residuals,
                                                int& max_plane_out,
-                                               bool use_correction,
+                                               bool enhanced,
                                                size_t byte_limit = SIZE_MAX) {
     std::vector<uint64_t> z(residuals.size());
+    std::vector<int> bw(residuals.size());
     uint64_t max_z = 0;
     for (size_t i = 0; i < residuals.size(); ++i) {
         const int64_t r = residuals[i];
         z[i] = r >= 0 ? static_cast<uint64_t>(r) * 2
                       : static_cast<uint64_t>(-r) * 2 - 1;
+        bw[i] = std::bit_width(z[i]);
         max_z = std::max(max_z, z[i]);
     }
     const int max_plane = max_z == 0 ? 0 : std::bit_width(max_z) - 1;
@@ -485,13 +585,13 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
     BinaryRangeEncoder enc;
     enc.reserve(residuals.size());
     BitplaneModel model;
-    model.use_correction = use_correction;
+    model.enhanced = enhanced;
     std::vector<uint8_t> significant(residuals.size(), 0);
+    WindowMax wm;
     for (int plane = max_plane; plane >= 0; --plane) {
         if (enc.bytes_emitted() > byte_limit) return {};
         const int bucket = std::min(plane, 23);
-        // Neighbour significance / previous magnitude carried in
-        // registers; identical contexts to the indexed form.
+        wm.reset(bw);
         int prev_sig = 0;
         uint64_t prev_z = 0;
         for (size_t i = 0; i < z.size(); ++i) {
@@ -501,16 +601,17 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
                 i + 1 < z.size() ? significant[i + 1] : 0;
             AdaptiveProb& prob =
                 model.ctx[bucket][self_sig][prev_sig][next_sig];
-            AdaptiveProb* sse_prob;
-            AdaptiveProb& second = model.ctx2[bucket][
-                BitplaneModel::prev_mag_bucket(prev_z, plane)];
-            enc.encode_bit(bit, model.mixed_p1(bucket, self_sig, prob, sse_prob, &second));
-            prob.update(bit);
-            second.update(bit);
-            sse_prob->update(bit);
+            const int pmb = BitplaneModel::prev_mag_bucket(prev_z, plane);
+            AdaptiveProb& second = model.ctx2[bucket][pmb];
+            const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
+            enc.encode_bit(bit, model.probability(bucket, self_sig, cidx,
+                                                  pmb, wm.bucket(plane),
+                                                  prob, second));
+            model.update(bit);
             if (bit) significant[i] = 1;
             prev_sig = significant[i];
             prev_z = z[i];
+            wm.advance(bw, static_cast<int>(i));
         }
     }
     return enc.finish();
@@ -518,43 +619,45 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
 
 std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
                                                size_t count, int max_plane,
-                                               bool use_correction) {
+                                               bool enhanced) {
     if (max_plane < 0 || max_plane > 62)
         throw std::runtime_error("flsound: invalid bitplane count");
     BinaryRangeDecoder dec(data.data(), data.size());
     BitplaneModel model;
-    model.use_correction = use_correction;
+    model.enhanced = enhanced;
     std::vector<uint64_t> z(count, 0);
+    std::vector<int> bw(count, 0); // bit_width of partial z
     std::vector<uint8_t> significant(count, 0);
+    WindowMax wm;
     for (int plane = max_plane; plane >= 0; --plane) {
         const int bucket = std::min(plane, 23);
+        wm.reset(bw);
         AdaptiveProb (*ctx)[2][2] = model.ctx[bucket];
         AdaptiveProb* ctx2 = model.ctx2[bucket];
         int prev_sig = 0;
-        int prev_bw = 0; // bit_width of previous z (decoded so far)
+        int prev_bw = 0;
         const uint64_t plane_bit = 1ull << plane;
         for (size_t i = 0; i < count; ++i) {
             const int self_sig = significant[i];
             const int next_sig =
                 i + 1 < count ? significant[i + 1] : 0;
             AdaptiveProb& prob = ctx[self_sig][prev_sig][next_sig];
-            AdaptiveProb* sse_prob;
-            // prev_mag_bucket(prev_z, plane) ==
-            // min(7, max(0, bit_width(prev_z) - plane - 1)).
             const int mag_bucket =
                 std::min(7, std::max(0, prev_bw - plane - 1));
             AdaptiveProb& second = ctx2[mag_bucket];
+            const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
             const int bit = dec.decode_bit_unchecked(static_cast<uint32_t>(
-                model.mixed_p1(bucket, self_sig, prob, sse_prob, &second)));
-            prob.update(bit);
-            second.update(bit);
-            sse_prob->update(bit);
+                model.probability(bucket, self_sig, cidx, mag_bucket,
+                                  wm.bucket(plane), prob, second)));
+            model.update(bit);
             if (bit) {
                 z[i] |= plane_bit;
+                if (!significant[i]) bw[i] = plane + 1;
                 significant[i] = 1;
             }
             prev_sig = significant[i];
-            prev_bw = std::bit_width(z[i]);
+            prev_bw = bw[i];
+            wm.advance(bw, static_cast<int>(i));
         }
     }
     std::vector<int64_t> out(count);
@@ -635,31 +738,31 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     std::vector<uint8_t> bitplane_bytes;
     size_t bitplane_bits = SIZE_MAX;
     int bitplane_max = 0;
-    bool bitplane_correction = true;
+    bool bitplane_enhanced = true;
     if (allow_arith && residuals.size() >= 256) {
-        // Trial correction table on and off; keep the smaller exact
-        // payload. The u1 flag is charged in bitplane_bits (26 total
-        // header bits). Bitplane wins only below rice/arith and at
-        // most partitioned; both trials abandon past that size, and
-        // the plain trial also abandons once it cannot beat the
-        // corrected payload.
+        // Trial enhanced model vs plain model; keep the smaller
+        // exact payload. The u1 flag is charged in bitplane_bits
+        // (26 total header bits). Bitplane wins only below
+        // rice/arith and at most partitioned; both trials abandon
+        // past that size, and the plain trial also abandons once it
+        // cannot beat the enhanced payload.
         const size_t win_limit =
             std::min({byte_limit(26, rice_bits, true),
                       byte_limit(26, arith_bits, true),
                       byte_limit(26, partitioned_bits, false)});
-        std::vector<uint8_t> corrected =
+        std::vector<uint8_t> enhanced_bytes =
             encode_residuals_bitplane(residuals, bitplane_max, true, win_limit);
         const size_t plain_limit =
-            corrected.empty() ? win_limit
-                              : std::min(win_limit, corrected.size() - 1);
+            enhanced_bytes.empty() ? win_limit
+                              : std::min(win_limit, enhanced_bytes.size() - 1);
         std::vector<uint8_t> plain =
             encode_residuals_bitplane(residuals, bitplane_max, false, plain_limit);
         if (!plain.empty() &&
-            (corrected.empty() || plain.size() < corrected.size())) {
+            (enhanced_bytes.empty() || plain.size() < enhanced_bytes.size())) {
             bitplane_bytes = std::move(plain);
-            bitplane_correction = false;
-        } else if (!corrected.empty()) {
-            bitplane_bytes = std::move(corrected);
+            bitplane_enhanced = false;
+        } else if (!enhanced_bytes.empty()) {
+            bitplane_bytes = std::move(enhanced_bytes);
         }
         if (!bitplane_bytes.empty())
             bitplane_bits = 26 + bitplane_bytes.size() * 8;
@@ -669,7 +772,7 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
         bitplane_bits <= partitioned_bits) {
         w.write_bits(3, 2);
         w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
-        w.write_bits(bitplane_correction ? 1 : 0, 1);
+        w.write_bits(bitplane_enhanced ? 1 : 0, 1);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
         return 3;
@@ -725,7 +828,7 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
     }
     if (method == 3) {
         const int max_plane = static_cast<int>(r.read_bits(6));
-        const bool use_correction = r.read_bits(1) != 0;
+        const bool enhanced = r.read_bits(1) != 0;
         const uint64_t len = r.read_ue();
         // Validate against bits actually present before allocating:
         // reserving the declared length first let a crafted frame
@@ -734,7 +837,7 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
         if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
         return decode_residuals_bitplane(r.read_payload(static_cast<size_t>(len)),
-                                         count, max_plane, use_correction);
+                                         count, max_plane, enhanced);
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();

@@ -750,3 +750,69 @@ other below-gate entropy gains (local-max table -0.193%,
 bias correction -0.205% held-out) under one format change
 with joint exact measurement, since these signals overlap
 and must not be added arithmetically.
+
+## Joint stack: ICM/ISSE + local-max integrated, bias dropped (2026-12-16)
+
+The bundle revisit above, measured jointly in
+`tools/joint_stack_probe.cpp` on one population: fresh effort-5
+dumps, 3 s crops, extra3+extra4, frozen performer split 45 train /
+33 held-out, all leaves uncapped (held-out 384 leaves, 11,096,073
+residuals, current coder 10.1517 bits/residual, replicating the
+local-max and ICM probes' baseline exactly). Every combination of
+local-max W=8 table (trained per pipeline on train only), ctx-EMA
+bias (prev-signed17, decay 2^-6, shrink 8) and the ICM/ISSE stack
+was evaluated with per-leaf exact admission. The ICM/ISSE stack is
+integerized in the probe (count-state alpha 0.05 as the exact
+rational (20*c1+1)/(20*(c0+c1)+2); ISSE logit Q16 weights, Q12
+logit / Q15 sigmoid LUTs, lr 0.005 integer updates): integer ICM
+alone is -0.162% held-out, matching the float probe, so
+integerization is free at this lr (lr 0.01: -0.149%, lr 0.02:
+-0.114%, lr 0.0033: -0.164% ICM / -0.314% joint).
+
+Held-out, exact admission (extra-flag semantics; flag-reuse
+semantics in parentheses, see below):
+
+| variant | held-out | tracks win/loss |
+|---|---:|---|
+| local-max | -0.194% (-0.193%) | 33/0 |
+| bias | -0.016% (+0.036%) | 19/0 |
+| bias+local-max | -0.159% (-0.159%) | 33/0 |
+| ICM/ISSE integer | -0.162% (-0.155%) | 33/0 |
+| **ICM/ISSE + local-max** | **-0.313% (-0.314%)** | **33/0** |
+| bias+ICM/ISSE | -0.124% (-0.110%) | 32/0 |
+| bias+ICM/ISSE+local-max | -0.264% (-0.265%) | 33/0 |
+
+Findings:
+
+- The three signals overlap heavily: singles sum to -0.55%, the
+  best pair is -0.314%, and adding bias to the pair *hurts*
+  (-0.265%). Bias on fresh long-frame dumps is only -0.016%
+  (vs -0.205% on the older capped dumps34 population; the
+  bias+local-max stack agent independently measured the same
+  collapse), so bias is dropped from the bundle. Its revisit
+  conditions in docs/CODEC.md stand for other populations.
+- ICM/ISSE + local-max clears the 0.25% gate robustly (every
+  held-out track improves) and is **integrated** as the method-3
+  enhanced model: the existing u1 flag now selects plain (0) vs
+  enhanced (1 = ICM count states + ISSE table + integer ISSE
+  logit + correction table + local-max table, rate shift 6).
+  Flag-reuse semantics measured -0.314% vs -0.313% for an extra
+  header bit, so no header change; correction-only leaves lose
+  that option, which the measurement shows costs nothing.
+  Flag-1 payloads from before this change do not decode with the
+  enhanced model (format 0.1, deliberate change, conformance
+  vectors regenerated).
+- Local-max table (12,288 int8 cells) trained on the train split
+  under the integer ICM pipeline, alpha=100; embedded via
+  `tools/gen_enhanced_tables.py` into
+  `core/include/flitzsound/enhanced_tables.hpp` with the logit /
+  sigmoid LUTs, reproduced normatively in docs/FORMAT.md.
+- Decode cost: count-state lookup + ISSE table + logit LUTs +
+  two odds-scaling divisions per coded bit in enhanced leaves;
+  compression-first phase, speed re-optimization deferred.
+- Exact complete-file check, effort 5, verify-by-readback + CLI
+  test each: pop 874,356 -> 866,899 (-0.85%), Komiku 1,813,095
+  -> 1,806,536 (-0.36%), Haydn 2,643,180 -> 2,636,490 (-0.25%),
+  Rosevere 882,696 -> 873,851 (-1.00%); total 6,213,327 ->
+  6,183,776 (-0.48%). Conformance regenerated (same PCM cases),
+  independent Python decoder 12/12.

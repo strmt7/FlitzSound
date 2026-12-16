@@ -35,3 +35,10 @@ Regenerated again 2026-12-16 after cascade prediction gained
 round-to-nearest Q14 rounding (decoder arithmetic in
 docs/FORMAT.md); same PCM cases and invalid derivations, sizes
 unchanged.
+
+Regenerated again 2026-12-16 after the method-3 u1 flag was
+redefined from correction-table on/off to plain vs enhanced model
+(ICM count states + ISSE table + integer ISSE logit + correction
+table + local-max table; docs/FORMAT.md, docs/NEURAL.md "Joint
+stack"); flag-1 payloads from before this change do not decode
+with the enhanced model. Same PCM cases and invalid derivations.
