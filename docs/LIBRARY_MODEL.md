@@ -611,3 +611,42 @@ any format work. Index/gain entropy coding (skewed index
 distribution, gain predictable from local scale) is untested
 headroom in the template's favour; stronger-baseline shrinkage is
 the force against it.
+
+### Prototype 4 decisive follow-up: template VQ on real coded residuals
+
+Ran the decisive test named above (`tools/template_vq_real_probe.cpp`):
+same gain-shape templates (B=64, K=256/1024, int8, k-means on training
+performers), now as an extra stage on the codec's own chosen-leaf
+coded residuals (`--dump-residuals`), performer-disjoint split
+(train 38 tracks Loyalty Freak/Monplaisir/Soft & Furious/Josh
+Woodward/Chris Zabriskie, held out 13 Komiku/Cullah, 44.1 kHz/16-bit
+stereo, 3 s crops). Current entropy bits replicated exactly
+(bitplane incl. shipped correction table, arith ideal, Rice/
+partitioned exact); per-block flag + index + 8-bit gain charged;
+per-block oracle admission by local Rice proxy (generous), leaf
+admission exact min(current, template); model bytes charged
+amortized over N tracks of assumed 210 s.
+
+| residuals | current bits/res | oracle-admit | net N=10 | N=100 | N=1000 |
+|---|---:|---:|---:|---:|---:|
+| e5, pre-long-frame dumps | 9.8395 | −0.031% (K=256 and K=1024) | +0.024% / +0.002% | +0.031% / +0.028% | +0.031% / +0.030% |
+| e5, current codec (fresh dumps) | 9.8253 | **+0.0000%** | −0.007% | −0.001% | −0.000% |
+| e6, current codec, 2-track Komiku spot check | 10.8583 | **+0.0000%** | −0.007% | −0.001% | −0.000% |
+
+Always-template also +0.0000% after exact leaf admission (never
+wins a leaf). On fresh residuals 810/53,685 blocks (1.5%) pass the
+Rice-proxy admission, yet no leaf's exact entropy bits improve —
+the correction sequence disrupts bitplane context adaptation by at
+least as much as the template saves. The e6 row is a 2-track spot
+check only (full e6 held-out dump generation was not completed
+under VM contention; codebook trained on fresh e5 train residuals,
+the shipped-model configuration); it agrees with e5.
+
+Verdict: **negative, decisively below the ≥0.25% gate.** The
+prototype-4 screening gain (−0.42% vs LPC-16+Rice) shrank to
+−0.031% on older real residuals and to exactly zero on the current
+codec's residuals — the stronger-baseline shrinkage the screening
+caveat predicted, in full. No format work. Revisit only if a
+template stage is co-designed with the entropy coder (e.g.
+templates in the probability model rather than as a residual
+transform), not as a post-cascade VQ stage.
