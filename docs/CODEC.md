@@ -260,3 +260,39 @@ bytes with auto 65536 vs 885,160 at 16384 (+0.32%); sparse/ambient
 material can prefer short frames, as first seen 2026-12-14. An
 exact per-file frame-size trial would bound this but multiplies
 encode cost; not implemented.
+
+## Per-segment DDS meta-parameter search (gap 2, implemented 2026-12-16)
+
+Effort >= 8 only, encoder-only, format unchanged. For each segment
+at depth <= 2 with len >= 8192, coordinate descent (first
+improvement, <= 6 rounds) over the cascade meta-parameters -- NLMS
+order/mu, second-stage order/mu/on-off, sign-sign order/step/on-off
+-- starting from the best-ranked portfolio variant. Each trial is
+scored by exact bitplane-coded size on a 16,384-sample segment
+prefix plus cascade header bits; the winner gets one extra exact
+full-segment trial (all entropy methods), so DDS adds a candidate
+and can never crowd one out. Decorrelation k is per-frame in the
+format, so per-segment k would need a format change; a finer
+per-frame k ladder (+-16/32/128) was tried and reverted -- the
+energy pre-rank displaced better modes from the exact top-3
+(pop +187 B, Komiku +180 B vs cascade DDS alone).
+
+Exact bytes, effort 8, 20 s excerpts, throttled VM (times under
+parallel-agent contention except where noted):
+
+| excerpt | e8 before | e8 + DDS | delta |
+| --- | ---: | ---: | ---: |
+| pop (44.1k/16) | 875,658 | 870,845 | -0.55% |
+| Komiku (44.1k/16) | 1,811,506 | 1,800,193 | -0.62% |
+| Haydn (48k/24) | 2,632,339 | 2,612,361 | -0.76% |
+| total | 5,319,503 | 5,283,399 | **-0.68%** |
+
+Encode time roughly doubles at effort 8 (pop alone: 103 s -> 204 s
+with the k ladder, similar without); effort 8-9 is the archival
+tier, and Sac's optimization modes buy their 1-2% at ~100x, so
+this is well inside the archival budget. Variants measured during
+development: 8,192-sample prefix scored by all entropy methods
+gave pop 871,847 (-0.44%); 16,384 prefix with all-method scoring
+and steepest descent gave pop 870,182 (-0.63%) at higher cost.
+Remaining headroom: DDS over LPC order/shift and base predictor
+choice, deeper segments, and GPU-batched trial evaluation.

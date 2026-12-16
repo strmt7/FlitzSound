@@ -1404,6 +1404,7 @@ struct EffortParams {
     int nlms_max_order = 32;
     int nlms_bases = 1;
     bool try_pitch = false;
+    bool dds_search = false; // Effort >= 8: per-segment cascade DDS.
     bool allow_arith = true;
     int exact_candidates = 3;
     size_t min_segment = 2048;
@@ -1446,6 +1447,7 @@ EffortParams effort_params(int effort) {
         p.nlms_max_order = 256;
         p.nlms_bases = 2;
         p.try_pitch = true;
+        p.dds_search = true;
         p.exact_candidates = 4;
         p.min_segment = 1024;
     }
@@ -1726,6 +1728,135 @@ struct SegmentResult {
     std::vector<ResidualDumpRecord> records;
 };
 
+// Per-segment DDS meta-parameter search (gap 2, effort >= 8):
+// coordinate descent over the cascade meta-parameters (NLMS order/mu,
+// second-stage order/mu/on-off, sign-sign order/step/on-off) starting
+// from the best portfolio variant. Each trial is scored by exact
+// bitplane-coded size on a segment
+// prefix, plus the cascade header bits; the winner then gets its own
+// exact full-segment trial in encode_segment, so DDS can only add a
+// candidate, never crowd one out. Encoder-only; the chosen parameters
+// are ordinary format fields, decoding is unchanged.
+PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offset,
+                                 size_t len, const PredictorSpec& start,
+                                 const std::vector<int64_t>* reference) {
+    const std::vector<int64_t>& primary =
+        compute_residuals(stream, offset, len, start, reference);
+    const size_t prefix_len = std::min<size_t>(primary.size(), 16384);
+    if (prefix_len < 4096) return start;
+    const std::vector<int64_t> prefix(primary.begin(), primary.begin() + prefix_len);
+    auto header_bits = [](const PredictorSpec& s) {
+        size_t bits = 1 + 3 + 3; // use_nlms + order + mu
+        bits += s.use_nlms2 ? 1 + 3 + 3 : 1;
+        bits += s.use_signsign ? 1 + 3 + 3 : 1;
+        return bits;
+    };
+    auto evaluate = [&](const PredictorSpec& s) {
+        // Exact bitplane-coded size on the prefix (the method that
+        // wins nearly every NLMS leaf); trialling all four entropy
+        // methods per DDS step measured ~3x slower for no ranking
+        // benefit. The full-segment exact trial still uses all methods.
+        int max_plane = 0;
+        const std::vector<uint8_t> bytes = encode_residuals_bitplane(
+            apply_nlms_encode(prefix, s), max_plane, true);
+        return bytes.size() * 8 + header_bits(s);
+    };
+    auto index_of = [](const int* table, int count, int value) {
+        for (int i = 0; i < count; ++i)
+            if (table[i] == value) return i;
+        return 0;
+    };
+    PredictorSpec best = start;
+    size_t best_bits = evaluate(best);
+    for (int round = 0; round < 6; ++round) {
+        std::vector<PredictorSpec> neighbours;
+        auto add_step = [&](auto mutate) {
+            PredictorSpec s = best;
+            if (mutate(s)) neighbours.push_back(s);
+        };
+        for (int d : {-1, 1}) {
+            add_step([&](PredictorSpec& s) {
+                const int i = index_of(kNlmsOrders, 6, s.nlms_order) + d;
+                if (i < 0 || i > 5) return false;
+                s.nlms_order = kNlmsOrders[i];
+                return true;
+            });
+            add_step([&](PredictorSpec& s) {
+                const int i = index_of(kNlmsMus, 8, s.nlms_mu_q14) + d;
+                if (i < 0 || i > 7) return false;
+                s.nlms_mu_q14 = kNlmsMus[i];
+                return true;
+            });
+            if (best.use_nlms2) {
+                add_step([&](PredictorSpec& s) {
+                    const int i = index_of(kNlmsOrders, 6, s.nlms2_order) + d;
+                    if (i < 0 || i > 5) return false;
+                    s.nlms2_order = kNlmsOrders[i];
+                    return true;
+                });
+                add_step([&](PredictorSpec& s) {
+                    const int i = index_of(kNlmsMus, 8, s.nlms2_mu_q14) + d;
+                    if (i < 0 || i > 7) return false;
+                    s.nlms2_mu_q14 = kNlmsMus[i];
+                    return true;
+                });
+            }
+            if (best.use_signsign) {
+                add_step([&](PredictorSpec& s) {
+                    const int i = index_of(kNlmsOrders, 6, s.signsig_order) + d;
+                    if (i < 0 || i > 5) return false;
+                    s.signsig_order = kNlmsOrders[i];
+                    return true;
+                });
+                add_step([&](PredictorSpec& s) {
+                    const int i = index_of(kSignsigSteps, 8, s.signsig_step) + d;
+                    if (i < 0 || i > 7) return false;
+                    s.signsig_step = kSignsigSteps[i];
+                    return true;
+                });
+            }
+        }
+        add_step([](PredictorSpec& s) {
+            s.use_nlms2 = !s.use_nlms2;
+            if (s.use_nlms2 && s.nlms2_order == 0) {
+                s.nlms2_order = 32;
+                s.nlms2_mu_q14 = 2048;
+            }
+            return true;
+        });
+        add_step([](PredictorSpec& s) {
+            s.use_signsign = !s.use_signsign;
+            if (s.use_signsign && s.signsig_order == 0) {
+                s.signsig_order = 256;
+                s.signsig_step = 8;
+            }
+            return true;
+        });
+        // First-improvement descent: a full neighbour sweep per step
+        // (steepest descent) is the main DDS cost driver.
+        bool improved = false;
+        for (const PredictorSpec& s : neighbours) {
+            const size_t bits = evaluate(s);
+            if (bits < best_bits) {
+                best_bits = bits;
+                best = s;
+                improved = true;
+                break;
+            }
+        }
+        if (!improved) break;
+    }
+    return best;
+}
+
+bool same_cascade(const PredictorSpec& a, const PredictorSpec& b) {
+    return a.kind == b.kind && a.coeffs == b.coeffs && a.use_nlms == b.use_nlms &&
+           a.nlms_order == b.nlms_order && a.nlms_mu_q14 == b.nlms_mu_q14 &&
+           a.use_nlms2 == b.use_nlms2 && a.nlms2_order == b.nlms2_order &&
+           a.nlms2_mu_q14 == b.nlms2_mu_q14 && a.use_signsign == b.use_signsign &&
+           a.signsig_order == b.signsig_order && a.signsig_step == b.signsig_step;
+}
+
 // Encodes one segment tree node, returning the smallest complete encoding.
 // When dump_context is non-null, the winning leaf/leaves are also
 // recorded for the residual dump; losing trials are discarded with
@@ -1858,14 +1989,9 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     const size_t exact_count = std::min<size_t>(
         ranked.size(),
         static_cast<size_t>(params.exact_candidates) + (gpu_extra_base ? 1 : 0));
-    for (size_t i = 0; i < exact_count; ++i) {
-        // The estimate is exact Rice size; arithmetic coding rarely beats
-        // it by more than a few percent, so a candidate estimated >8%
-        // worse than the incumbent cannot win. Skip its exact encode.
-        if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
+    auto try_exact = [&](const PredictorSpec& spec) {
         BitWriter w;
         w.write_bit(0); // Not split.
-        const PredictorSpec& spec = specs[ranked[i].second];
         const int method = write_leaf(w, stream, offset, len, stream_bits, spec,
                                       params.allow_arith, reference);
         if (w.bit_count() < best_bits) {
@@ -1897,6 +2023,28 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 }
                 best_leaf.records.push_back(std::move(record));
             }
+        }
+    };
+    for (size_t i = 0; i < exact_count; ++i) {
+        // The estimate is exact Rice size; arithmetic coding rarely beats
+        // it by more than a few percent, so a candidate estimated >8%
+        // worse than the incumbent cannot win. Skip its exact encode.
+        if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
+        try_exact(specs[ranked[i].second]);
+    }
+    if (params.dds_search && depth <= 2 && len >= 8192) {
+        // DDS-refined cascade as one extra exact trial (see
+        // dds_refine_cascade). Starting point: best-ranked NLMS variant.
+        for (const auto& [estimate, index] : ranked) {
+            (void)estimate;
+            if (!specs[index].use_nlms) continue;
+            PredictorSpec refined =
+                dds_refine_cascade(stream, offset, len, specs[index], reference);
+            bool duplicate = false;
+            for (size_t i = 0; i < exact_count; ++i)
+                if (same_cascade(refined, specs[ranked[i].second])) duplicate = true;
+            if (!duplicate) try_exact(refined);
+            break;
         }
     }
 
@@ -2248,6 +2396,11 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                     clamp_i64(std::llround(a * 1024.0), -2048, 2048));
                 modes.emplace_back(4, k);
                 if (effort >= 8) {
+                    // A finer k ladder (+-16/32/128, gap 2 experiment
+                    // 2026-12-16) measured worse on pop/Komiku (+187/
+                    // +180 B): the energy pre-rank displaced better
+                    // modes from the exact top-3. Per-segment k would
+                    // need a format change (k is per-frame).
                     modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k - 64, -2048, 2048)));
                     modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k + 64, -2048, 2048)));
                 }
