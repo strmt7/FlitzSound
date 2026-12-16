@@ -50,6 +50,40 @@ constexpr uint32_t kBlockPadding = 0x00000004;
 constexpr uint32_t kBlockPicture = 0x00000005;
 constexpr size_t kMaxPictureBytes = 2u << 20; // 2 MiB hard limit.
 
+// Auto frame-size policy (frame_samples == 0), measured 2026-12-15 on
+// pop/Komiku/Loyalty (44.1 kHz/16) + Haydn (48 kHz/24), 20 s excerpts,
+// exact bytes (docs/CODEC.md "Long frames"). Frames reset NLMS/sign-sign
+// weights, bitplane contexts and predictor side information, so longer
+// frames compress better with diminishing returns; the cost is seek
+// granularity and error containment (one frame is the smallest seekable /
+// independently decodable unit), declared in the header seek table.
+//   effort 0-4: rate-based, ~0.37 s at 44.1/48 kHz (16384) -- fast,
+//               fine-grained seek.
+//   effort 5:   65536 at 44.1/48 kHz (~1.5 s), -0.73% vs 16384 total.
+//   effort 6-7: 131072 (~3 s).
+//   effort 8-9: 262144 (~6 s, archival).
+// Tiers scale with sample rate to hold those durations roughly constant,
+// capped at kMaxFrameSamples. Explicit frame_samples always overrides.
+uint32_t auto_frame_samples(int effort, uint32_t sample_rate) {
+    if (effort < 5) {
+        uint32_t frame = 4096;
+        while (frame < 65536 && frame * 4 < sample_rate) frame *= 2;
+        return frame;
+    }
+    // Target duration in half-seconds: e5 ~1.5 s, e6-7 ~3 s, e8-9 ~6 s.
+    const uint32_t half_seconds = effort >= 8 ? 12 : effort >= 6 ? 6 : 3;
+    uint32_t frame = 16384;
+    while (frame < kMaxFrameSamples &&
+           static_cast<uint64_t>(frame) * 2 * 2 <=
+               static_cast<uint64_t>(sample_rate) * half_seconds)
+        frame *= 2;
+    while (frame > 4096 &&
+           static_cast<uint64_t>(frame) * 2 >
+               static_cast<uint64_t>(sample_rate) * half_seconds * 2)
+        frame /= 2;
+    return frame;
+}
+
 void put_u16(std::vector<uint8_t>& out, uint16_t v) {
     out.push_back(static_cast<uint8_t>(v));
     out.push_back(static_cast<uint8_t>(v >> 8));
@@ -2641,22 +2675,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     }
     const int effort = std::max(0, std::min(9, options.effort));
     uint32_t frame_samples = options.frame_samples;
-    if (frame_samples == 0) {
-        frame_samples = 4096;
-        while (frame_samples < 65536 && frame_samples * 4 < audio.sample_rate)
-            frame_samples *= 2;
-        // Measured 2026-12-14: 65536-sample frames gain ~1% on 24-bit
-        // material (Haydn -0.94% at 32768, -1.15% at 65536; Cohen
-        // -1.24% at 65536) but lose on 16-bit (Rosevere +0.54% at
-        // 32768). Larger frames amortize adaptation warm-up where
-        // residuals are deep; seek granularity coarsens to ~1.4 s at
-        // 48 kHz, declared in the header.
-        // Measured 2026-12-15: effort 6 with 131072 frames matches
-        // effort 8 size on 24-bit Haydn/Cohen (frame size was nearly
-        // all of the e8 gain). Seek granularity ~2.7 s at 48 kHz.
-        if (effort >= 6 && audio.bits_per_sample >= 24)
-            frame_samples = 131072;
-    }
+    if (frame_samples == 0)
+        frame_samples = auto_frame_samples(effort, audio.sample_rate);
     if (frame_samples > kMaxFrameSamples) throw std::invalid_argument("frame_samples too large");
 
     const uint64_t total = audio.frames();
@@ -2995,11 +3015,8 @@ StreamEncoder::StreamEncoder(uint32_t sample_rate, uint8_t channels,
     impl_->options = options;
     impl_->effort = std::max(0, std::min(9, options.effort));
     impl_->frame_samples = options.frame_samples;
-    if (impl_->frame_samples == 0) {
-        impl_->frame_samples = 4096;
-        while (impl_->frame_samples < 65536 && impl_->frame_samples * 4 < sample_rate)
-            impl_->frame_samples *= 2;
-    }
+    if (impl_->frame_samples == 0)
+        impl_->frame_samples = auto_frame_samples(impl_->effort, sample_rate);
     if (impl_->frame_samples > kMaxFrameSamples)
         throw std::invalid_argument("frame_samples too large");
     impl_->pending.assign(channels, {});

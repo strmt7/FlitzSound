@@ -613,6 +613,36 @@ void test_crafted_frames() {
     }
 }
 
+void test_auto_frame() {
+    // Auto frame policy (docs/CODEC.md "Long frames"): effort tiers at
+    // 44.1 kHz, explicit frame_samples overrides, streaming encoder agrees.
+    AudioBuffer audio = sine_stereo(5000, 16);
+    const struct {
+        int effort;
+        uint32_t frame;
+    } cases[] = {{0, 16384}, {4, 16384}, {5, 65536}, {6, 131072},
+                 {7, 131072}, {8, 262144}, {9, 262144}};
+    for (const auto& c : cases) {
+        flitzsound::EncodeOptions options;
+        options.effort = c.effort;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::probe(encoded).frame_samples == c.frame);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 8;
+    options.frame_samples = 8192;
+    CHECK(flitzsound::probe(flitzsound::encode(audio, options)).frame_samples ==
+          8192);
+    flitzsound::EncodeOptions stream_options;
+    stream_options.effort = 6;
+    flitzsound::StreamEncoder encoder(44100, 2, 16, 0, stream_options);
+    std::vector<uint8_t> bytes = encoder.feed(audio.planar, audio.frames());
+    const std::vector<uint8_t> tail = encoder.finish();
+    bytes.insert(bytes.end(), tail.begin(), tail.end());
+    CHECK(flitzsound::probe(bytes).frame_samples == 131072);
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -635,6 +665,7 @@ int main() {
     test_decode_range();
     test_stream_decoder();
     test_stream_encoder();
+    test_auto_frame();
     test_picture();
     test_residual_dump();
     test_format_strictness();

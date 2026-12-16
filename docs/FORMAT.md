@@ -162,7 +162,13 @@ covered, is refused.
 
 Frames are independently decodable: prediction history never crosses a
 frame boundary, so seeking is decode-from-frame-start and discard, and a
-damaged frame never poisons its neighbours.
+damaged frame never poisons its neighbours. Frame size is therefore the
+seek granularity and error-containment unit. The reference encoder's
+auto policy (non-normative; explicit sizes always override) targets
+~0.37 s frames at effort 0-4, ~1.5 s at effort 5, ~3 s at effort 6-7
+and ~6 s at effort 8-9, scaled with sample rate (65536 / 131072 /
+262144 samples at 44.1-48 kHz for efforts 5 / 6-7 / 8-9); the nominal
+size is declared in StreamInfo and per-frame offsets in the seek table.
 
 ### Frame payload bitstream
 

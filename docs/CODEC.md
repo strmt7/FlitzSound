@@ -224,3 +224,39 @@ its decode-speed sacrifice (~0.5x realtime), which conflicts
 with the player-first design. 24-bit already beats Monkey's
 Insane and trails OptimFROG by ~1.5pp, so long frames +
 meta-optimization are the priority there too.
+
+## Long frames (gap 1, implemented 2026-12-15)
+
+Full matrix, exact bytes, 20 s excerpts pop/Komiku/Loyalty
+(44.1 kHz/16) + Haydn (48 kHz/24), throttled VM under parallel-agent
+contention (times indicative only; larger frames were not slower):
+
+| effort | 16384 | 65536 | 131072 | 262144 |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 7,378,178 | 7,324,412 (-0.73%) | 7,315,441 (-0.85%) | 7,312,757 (-0.89%) |
+| 6 | 7,318,790 | 7,281,693 (-0.51%) | 7,276,368 (-0.58%) | 7,269,426 (-0.67%) |
+| 8 | 7,316,689 | 7,278,001 (-0.53%) | 7,272,689 (-0.60%) | 7,266,578 (-0.69%) |
+
+Per file, gains are largest on pop (e5 -1.36% at 65536) and Haydn
+(e5 -1.00%), smallest on Komiku (e5 -0.20%) and Loyalty at e6
+(-0.14%); 262144 occasionally loses to 131072 on a single file
+(pop e5, Loyalty e8). Marginal gain past 65536 is ~0.1% per
+doubling, so auto frame policy trades it against seek granularity
+(frame = smallest seekable/error-contained unit): effort 0-4 keep
+~0.37 s rate-based frames, effort 5 uses 65536 (~1.5 s), effort 6-7
+131072 (~3 s), effort 8-9 262144 (~6 s), scaled with sample rate to
+hold durations roughly constant, capped at 2^20. Explicit
+`--frame-samples` overrides; the streaming encoder uses the same
+policy (a frame must fill before it emits, so streaming latency
+scales with frame duration). Versus the previous auto policy
+(16384 at 16-bit, 131072 only for 24-bit effort >=6) this is
+-0.73% at e5, -0.22% at e6 and -0.33% at e8 on this set. Format
+unchanged: frame size was always declared in StreamInfo/seek table.
+Decoupling adaptation state from seek checkpoints remains the
+further step if the remaining ~0.1%/doubling is wanted without
+coarser seeks.
+Known regression: Rosevere ambient (44.1 kHz/16) at e5 is 888,026
+bytes with auto 65536 vs 885,160 at 16384 (+0.32%); sparse/ambient
+material can prefer short frames, as first seen 2026-12-14. An
+exact per-file frame-size trial would bound this but multiplies
+encode cost; not implemented.
