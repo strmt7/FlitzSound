@@ -640,3 +640,54 @@ paid; do not spend a format change on it alone. Coefficient
 refinement is closed unless a much coarser quantization regime
 (e.g. shift <= 8 with refinement) is ever adopted for other
 reasons.
+
+## Adaptation persistence across leaves/frames (2026-12-16, negative)
+
+Question: long frames already amortize adaptation resets; would
+carrying NLMS/sign-sign cascade state and/or the bitplane context
+model across leaves and frames (an "adaptation epoch": state per
+stream, cascade banked by config, seek points only at epoch
+boundaries, decode-forward within an epoch) buy enough to justify
+losing independent frame decodability within the epoch?
+
+Probe (`tools/persistence_probe.cpp`) on effort-6
+`--dump-residuals` JSONL, 20 s excerpts. Exact bitplane payload
+bytes per leaf (range-coder flush per leaf, correction on/off
+minimum); primary residuals and leaf specs taken from the dump
+unchanged, so no predictor re-selection — this isolates the
+adaptation-carry effect and, if anything, understates it
+(persistence could also allow deeper splits / smaller
+min_segment, unmeasured). Reset replication mismatch = 0 on all
+leaves.
+
+| excerpt | leaves | reset | bp-carry | casc-carry | both-carry | both delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haydn 48k/24 | 17 | 2,630,854 | 2,630,700 | 2,628,881 | 2,628,650 | -0.084% |
+| Komiku 44.1k/16 | 104 | 1,807,175 | 1,806,165 | 1,807,476 | 1,806,488 | -0.038% |
+| pop 44.1k/16 | 19 | 871,036 | 870,719 | 870,823 | 870,520 | -0.059% |
+| Rosevere 44.1k/16 | 142 | 864,108 | 862,720 | 861,605 | 860,338 | -0.436% |
+| **total** | 282 | **6,173,173** | | | **6,165,996** | **-0.116%** |
+
+Variants: within-frame-only carry captures most of the gain on
+Komiku/pop but only about half on Rosevere (861,387 vs 860,338);
+resetting on decorrelation-mode change costs ~nothing except
+Rosevere (861,346). Cascade carry alone can lose (Komiku
++301 B); bitplane carry alone is never worse here.
+
+Verdict: do not implement. -0.116% total is far below the 0.4%
+gate, and the costs are structural: frames inside an epoch are
+no longer independently decodable (error containment and seek
+granularity become the epoch; decode-forward seek of a 60 s epoch
+is ~2.4-4 s worst case at measured decode speeds), or serialized
+checkpoints cost ~4-6 KB/stereo (768 bitplane probs plus cascade
+weights/histories, banked by config), viable only at epoch
+>= ~60 s. Exact per-epoch admission (carry vs reset flag) would
+bound regression, but cannot manufacture gain. The one real
+signal is Rosevere-class sparse/ambient material (-0.436%),
+where many small leaves pay repeated cold starts; that is the
+same slice long frames regressed on, so the cheaper revisit is
+per-file frame-size/leaf policy there, not epoch state. Revisit
+conditions: a corpus slice where small-leaf material dominates
+and both-carry clears 0.4% on exact complete-file bytes, or a
+pool/archive format (docs/POOL.md direction) where epoch state is
+already paid for by shared-model amortization.
