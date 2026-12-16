@@ -586,8 +586,13 @@ predict(w, past, order):
     for i = 0 .. order - 1:
         acc = clamp(acc + w[i] * clamp(past[i], -2^44, 2^44),
                     -2^62, 2^62)
-    return floor_div_pow2(acc, 14)
+    return floor_div_pow2(acc + 2^13, 14)
 ```
+
+The Q14 shift rounds to nearest, ties toward positive infinity
+(the `+ 2^13` before the floor division); it is not a plain floor
+division. `acc` is clamped to ±2^62, so `acc + 2^13` cannot
+overflow int64.
 
 The weight clamp, shared by both stage types, is
 `weight_clamp = 131072` for `order <= 32`, else
@@ -658,7 +663,7 @@ reconstructing its pitch-residual sequence first.)
   coded residual magnitude at 2^62.
 - NLMS/sign-sign cascade prediction clamps each past residual to
   ±2^44 and saturates the accumulation at ±2^62 before the Q14
-  shift. Legitimate history never approaches 2^44, so this only
+  round-to-nearest shift (`floor_div_pow2(acc + 2^13, 14)`). Legitimate history never approaches 2^44, so this only
   bounds crafted CRC-valid frames, whose feedback through the
   prediction could otherwise overflow int64; such frames then fail
   the stream-width or SHA-256 check. Encoders apply the identical

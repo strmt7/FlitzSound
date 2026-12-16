@@ -892,7 +892,13 @@ int64_t cross_predict(const std::vector<int64_t>& x, const std::vector<int64_t>&
 // stream-width check or the PCM SHA-256. Bounds: |weight| <= 2^17, so
 // |term| <= 2^61 and acc + term <= 2^62 + 2^61 < 2^63 before clamping;
 // |prediction| <= 2^48, so residual = error + prediction stays inside
-// int64 for |error| <= 2^62.
+// int64 for |error| <= 2^62. The Q14 shift rounds to nearest (ties
+// toward positive infinity, as in lpc_predict): floor rounding left a
+// -0.5 LSB prediction bias that is large against small coded
+// residuals; round-to-nearest measured -0.239% on the offline cascade
+// replication (docs/CODEC.md) and is confirmed by exact-codec sizes
+// recorded there. acc is clamped to +-2^62, so acc + 2^13 cannot
+// overflow.
 constexpr int64_t kCascadePastClamp = 1ll << 44;
 constexpr int64_t kCascadeAccClamp = 1ll << 62;
 
@@ -905,7 +911,7 @@ int64_t cascade_prediction(const int32_t* weights, const int64_t* past,
         acc = clamp_i64(acc + static_cast<int64_t>(weights[i]) * clamped,
                         -kCascadeAccClamp, kCascadeAccClamp);
     }
-    return floor_div_pow2(acc, 14);
+    return floor_div_pow2(acc + (1ll << 13), 14);
 }
 
 // Backward-adaptive NLMS cascade over primary residuals. Integer-only and

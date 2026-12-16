@@ -30,3 +30,8 @@ docs/FORMAT.md); same PCM cases and invalid derivations.
 Regenerated again 2026-12-15 after method 3 gained the per-leaf
 u1 correction flag (encoder trials the learned table on/off);
 same PCM cases and invalid derivations.
+
+Regenerated again 2026-12-16 after cascade prediction gained
+round-to-nearest Q14 rounding (decoder arithmetic in
+docs/FORMAT.md); same PCM cases and invalid derivations, sizes
+unchanged.

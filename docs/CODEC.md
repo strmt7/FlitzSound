@@ -426,3 +426,23 @@ sparse gain on pop/Rosevere -- so any future long-memory stage
 must be re-screened on post-rounding residuals. Not implemented
 here; needs exact-codec trial (candidate re-selection, all
 efforts) and conformance regeneration before adoption.
+
+Exact-codec trial 2026-12-16: adopted. `cascade_prediction` now
+rounds to nearest (`floor_div_pow2(acc + 2^13, 14)`, ties toward
+positive infinity, as in `lpc_predict`), normative in
+docs/FORMAT.md; conformance vectors regenerated (same PCM cases,
+sizes unchanged). Exact complete-file bytes, 20 s excerpts, before
+-> after:
+
+| excerpt | effort 5 | effort 6 | effort 8 |
+| --- | ---: | ---: | ---: |
+| pop | 880737 -> 874356 (-0.725%) | 880171 -> 873839 (-0.719%) | 870845 -> 863621 (-0.830%) |
+| Komiku | 1813094 -> 1813095 (+0.000%) | 1812124 -> 1812116 (-0.000%) | 1800193 -> 1800296 (+0.006%) |
+| Haydn | 2643114 -> 2643180 (+0.002%) | 2633948 -> 2633940 (-0.000%) | 2612361 -> 2611974 (-0.015%) |
+| Rosevere | 888026 -> 882696 (-0.600%) | 888141 -> 881956 (-0.696%) | 886757 -> 880229 (-0.736%) |
+| total | 6224971 -> 6213327 (-0.187%) | 6214384 -> 6201851 (-0.202%) | 6170156 -> 6156120 (-0.227%) |
+
+Net positive at every effort, matching the proxy's shape (large on
+small-residual pop/Rosevere, ~0 on Komiku/Haydn; worst single cell
+Komiku effort 8, +103 bytes from candidate re-selection). Full test
+suite passed; every encode verified lossless by readback.
