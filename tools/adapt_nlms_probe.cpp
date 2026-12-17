@@ -39,7 +39,7 @@
 namespace fs = std::filesystem;
 using flitzsound::BinaryRangeEncoder;
 namespace {
-constexpr size_t kPrefix = 16384;
+size_t kPrefix = 16384;  // ADAPT_NLMS_PREFIX overrides (whole-leaf check)
 
 struct Cfg {
     int delta_round = 0, factor_q = 12, e_round = 0, e_clamp = 65536;
@@ -465,6 +465,8 @@ int64_t admission(const std::vector<int64_t>& r) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (const char* e = getenv("ADAPT_NLMS_PREFIX"))
+        kPrefix = std::max<size_t>(4096, (size_t)atoll(e));
     if (argc < 5) {
         std::fprintf(stderr, "usage: adapt_nlms_probe splits dumpdir split cfg...\n");
         return 2;
