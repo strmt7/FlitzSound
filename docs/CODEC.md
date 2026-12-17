@@ -347,6 +347,28 @@ and steepest descent gave pop 870,182 (-0.63%) at higher cost.
 Remaining headroom: DDS over LPC order/shift and base predictor
 choice, deeper segments, and GPU-batched trial evaluation.
 
+## Effort 9 extreme DDS (implemented 2026-12-16/17)
+
+Encoder-only, format unchanged; effort 9 keeps effort 8's
+portfolio and adds wider DDS trials, so it can only add
+candidates. Steepest descent (<= 24 rounds, neighbour screening
+on an 8,192-sample screen, exact bitplane scoring on a
+32,768-sample prefix), up to 4 starts on segments >= 65,536,
+searchable base-predictor dimension, DDS at terminal segments
+down to 8,192 samples, and a parent-leaf DDS trial when a split
+only narrowly beats the leaf. Compression-only tier: encode time
+is many times effort 8 on the throttled VM (not comparable under
+parallel-agent contention).
+
+Exact bytes, verified lossless. 20 s excerpts, e9 vs the e8
+baseline of the same pre-enhanced-model tree: pop 863,613 ->
+856,083 (-0.87%), Rosevere 877,520 -> 853,260 (-2.76%);
+Komiku/Haydn e9 20 s encodes were interrupted by a VM restart
+(e8 baselines 1,800,490 / 2,612,121). After rebasing onto the
+enhanced-model main, 5 s crops: pop e8 217,102 -> e9 214,540
+(-1.18%); Komiku e8 591,975 and Haydn e8 738,205 measured, e9
+crops interrupted. Do not pool the 20 s and 5 s figures.
+
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
 Offline only, no codec/format change. Real codec residuals:
