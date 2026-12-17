@@ -55,3 +55,12 @@ mode-5 wrapper lanes 0/1/3, docs/FORMAT.md), generated with the
 reference encoder at effort 5, frame_samples 8192, from
 deterministic sine-derived PCM. Existing vectors are unchanged:
 plain frames are byte-identical to the pre-wrapper format.
+
+Extended 2026-12-17: sign-sign order codes 6/7 (previously
+refused) now encode the archival dense long sign-sign /
+combiner stage (orders 512/1024, step code reinterpreted;
+docs/FORMAT.md). Existing vectors are byte-identical -- the
+extension only assigns meaning to previously refused codes,
+and the encoder emits it only at effort 9 -- so no regeneration
+was needed; decoders predating the extension refuse long-stage
+leaves instead of misdecoding them.

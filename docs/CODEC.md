@@ -1111,3 +1111,66 @@ on material where kind 5 rarely wins leaves but innovation
 correlation is demonstrably high, or if the sample lane is ever
 removed for decode-cost reasons and a cheaper cross lane is wanted
 at a measured small ratio cost.
+
+## Archival dense long sign-sign / combiner lane (implemented 2026-12-17)
+
+The gap-3 revisit condition (b) is now met: effort 9 is the
+archival tier, so the dense 512/1024-tap sign-sign stage and the
+sign-sign combiner are implemented as exact-flagged effort-9
+trials, replacing the incumbent leaf's sign-sign stage (the
+screening probes added a stage after the full cascade; the
+combiner's {order/16, order/4, order} sub-filters already span
+the classic 256-tap scale, and replacement keeps decode cost at
+512-1344 MACs/sample on winning leaves instead of stacking on
+top of the existing stage). Encoding reuses the previously
+refused sign-sign order codes 6/7 (orders 512/1024) with the
+step code reinterpreted: codes 0-3 are dense steps {1,2,4,8},
+codes 4-6 are combiner base steps {2,4,8} (sub-steps {4,2,1}s,
+combiner step 16s, combiner weights init 16384/3 clamped to
++-16384, sub-filters adapted on the combined error sign -- the
+gap-3 winning form), code 7 is refused. No header bits are
+added, every pre-existing bitstream decodes identically, and
+older decoders refuse long-stage leaves. Normative equations
+are in docs/FORMAT.md ("Adaptive cascade"); the independent
+Python decoder implements them and reproduced a long-stage
+pop file bit-exactly.
+
+Encoder admission is exact and additive, like DDS itself: after
+the DDS-refined trials at a terminal segment (len >= 8192), the
+incumbent spec's sign-sign stage is replaced by each of
+{dense 512 step 1, dense 1024 step 1, combiner 512 base 4,
+combiner 1024 base 4}, screened by exact Rice size of the coded
+residuals (admitted to the exact trial within 6.25% of the
+incumbent's exact bits, since bitplane coding beats Rice by a
+few percent on cascade leaves) and admitted only when the
+complete leaf encoding is strictly smaller. The lane therefore
+cannot enlarge a file; its costs are encode time (four extra
+screened trials per terminal segment at effort 9) and decode
+MACs on leaves where it wins, which is why it is effort-9-only.
+
+Exact complete-file bytes, effort 9, first 32768 samples of each
+excerpt (pop/Komiku/Rosevere 44.1k/16, Haydn 48k/24; short crops
+because a 20 s effort-9 encode is ~400-600 CPU-seconds and the
+VM was saturated -- do not pool these with the 20 s figures
+above; longer leaves amortize the 512/1024-tap adaptation
+better, so these are a lower bound on the lane's per-leaf
+effect, not a full-excerpt claim), verified lossless:
+
+| excerpt | base e9 | + long lane | delta |
+| --- | ---: | ---: | ---: |
+| pop | 29,340 | 29,300 | -40 (-0.136%) |
+| Komiku | 90,275 | 90,122 | -153 (-0.170%) |
+| Haydn | 106,238 | 106,083 | -155 B, -0.146% |
+| Rosevere | 25,118 | 25,118 | 0 (byte-identical) |
+| total | 250,971 | 250,623 | -348 B, -0.139% |
+
+Reading: the lane fires and wins exact size on pop and Komiku
+even on 32768-sample crops where adaptation warm-up is a large
+fraction of the leaf, and is a byte-identical no-op where it
+does not win (Rosevere). This is consistent with the screening
+oracle (-0.24/-0.30% weighted for dense 512/1024 on 10 s
+effort-8 residuals) once replacement-vs-add-on and crop length
+are accounted for. A full 20 s effort-9 confirmation on these
+four excerpts remains open (CPU-bound, not blocked on design);
+the exact-admission construction bounds the downside at zero
+bytes regardless.

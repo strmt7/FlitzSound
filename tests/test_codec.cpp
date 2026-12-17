@@ -562,7 +562,8 @@ void test_crafted_frames() {
         out.insert(out.end(), payload.begin(), payload.end());
         return out;
     };
-    auto pump_payload = [](int64_t value) {
+    auto pump_payload = [](int64_t value, int ss_order_code = 5,
+                           int ss_step_code = 7) {
         flitzsound::BitWriter w;
         w.write_bits(0, 3);  // independent channels
         w.write_bits(0, 5);  // wasted bits
@@ -578,8 +579,8 @@ void test_crafted_frames() {
         w.write_bits(5, 3);
         w.write_bits(7, 3);
         w.write_bit(1);      // sign-sign on
-        w.write_bits(5, 3);  // order 256
-        w.write_bits(7, 3);  // step 256
+        w.write_bits(static_cast<uint64_t>(ss_order_code), 3);
+        w.write_bits(static_cast<uint64_t>(ss_step_code), 3);
         w.write_bits(0, 2);  // Rice
         w.write_bits(31, 5); // k = 31
         const uint64_t mapped = value >= 0
@@ -598,6 +599,17 @@ void test_crafted_frames() {
         CHECK_THROWS(flitzsound::decode_range(crafted, 0, 64));
         flitzsound::StreamDecoder decoder;
         CHECK_THROWS(decoder.feed(crafted.data(), crafted.size()));
+    }
+    // Archival long sign-sign pumps: dense 1024 (order code 7, step
+    // code 0) and combiner 1024 (step code 5) must stay bounded and
+    // fail closed on the same adversarial residuals; step code 7
+    // with a long order code is refused at parse time.
+    for (auto [order_code, step_code] :
+         {std::pair{7, 0}, std::pair{6, 1}, std::pair{7, 5},
+          std::pair{6, 4}, std::pair{7, 7}, std::pair{6, 7}}) {
+        const std::vector<uint8_t> crafted =
+            splice(pump_payload(1ll << 40, order_code, step_code), 1024);
+        CHECK_THROWS(flitzsound::decode(crafted));
     }
     // Random CRC-valid payloads must decode or throw, never crash.
     std::mt19937 rng(777);

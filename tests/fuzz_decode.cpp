@@ -27,6 +27,7 @@
 #include <cstring>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "flitzsound/bit_io.hpp"
@@ -169,7 +170,9 @@ void exercise_crafted(const std::vector<uint8_t>& file, Outcome& outcome,
 // accumulation-overflow shape the CRC-valid campaign exists to audit.
 // Stream 1 is never reached (stream 0 rejects or overflows first).
 std::vector<uint8_t> cascade_pump_payload(int residuals, int64_t value,
-                                          int rice_k) {
+                                          int rice_k,
+                                          int ss_order_code = 5,
+                                          int ss_step_code = 7) {
     flitzsound::BitWriter w;
     w.write_bits(0, 3); // decorrelation: independent
     w.write_bits(0, 5); // stream 0 wasted bits
@@ -185,8 +188,8 @@ std::vector<uint8_t> cascade_pump_payload(int residuals, int64_t value,
     w.write_bits(5, 3);
     w.write_bits(7, 3);
     w.write_bit(1);      // sign-sign stage on
-    w.write_bits(5, 3);  // order 256
-    w.write_bits(7, 3);  // step code 7 = 256
+    w.write_bits(static_cast<uint64_t>(ss_order_code), 3);
+    w.write_bits(static_cast<uint64_t>(ss_step_code), 3);
     w.write_bits(0, 2);  // residual method 0: Rice
     w.write_bits(static_cast<uint64_t>(rice_k), 5);
     const uint64_t mapped = value >= 0
@@ -401,6 +404,17 @@ int main(int argc, char** argv) {
         for (const auto& pump : kPumps) {
             const std::vector<uint8_t> payload =
                 cascade_pump_payload(1023, pump.value, pump.k);
+            exercise_crafted(
+                splice_frame(s.file, s.records, 0, payload, 1024), outcome,
+                true);
+        }
+        // Archival long sign-sign pumps: dense 1024, combiner 1024,
+        // and the refused long step code 7.
+        for (auto [order_code, step_code] :
+             {std::pair{7, 0}, std::pair{7, 5}, std::pair{6, 4},
+              std::pair{7, 7}}) {
+            const std::vector<uint8_t> payload = cascade_pump_payload(
+                1023, 1ll << 40, 31, order_code, step_code);
             exercise_crafted(
                 splice_frame(s.file, s.records, 0, payload, 1024), outcome,
                 true);

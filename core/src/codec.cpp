@@ -961,7 +961,14 @@ struct PredictorSpec {
     int nlms2_mu_q14 = 0;
     bool use_signsign = false; // Third stage: sign-sign adaptive filter.
     int signsig_order = 0;
-    int signsig_step = 0; // Q14 weight step.
+    int signsig_step = 0; // Q14 weight step (combiner: base step s).
+    // Archival long sign-sign (orders 512/1024, effort 9 exact trials
+    // only): mode 0 = one dense filter, mode 1 = sign-sign combiner
+    // over sub-filters of orders {order/16, order/4, order}. Encoded
+    // in the previously refused sign-sign order codes 6/7, so every
+    // pre-existing bitstream decodes identically and older decoders
+    // refuse long-stage leaves instead of misdecoding them.
+    int signsig_mode = 0;
     int64_t constant_value = 0;
     // Encoder-side residual cache: estimation, NLMS variants and exact
     // encoding of the same spec share one residual computation. Copies
@@ -1077,6 +1084,7 @@ std::string residual_dump_line(const ResidualDumpRecord& r) {
     out += spec.use_signsign ? "true" : "false";
     out += ",\"signsign_order\":" + std::to_string(spec.signsig_order);
     out += ",\"signsign_step\":" + std::to_string(spec.signsig_step);
+    out += ",\"signsign_mode\":" + std::to_string(spec.signsig_mode);
     out += "}";
     out += ",\"entropy_method\":" + std::to_string(r.entropy_method);
     out += ",\"warmup\":" + std::to_string(r.warmup);
@@ -1866,9 +1874,14 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     // Weights reversed (weights[j] = tap order-1-j) and an int32
     // history mirror, as in NlmsCascade: prediction and adaptation
     // walk ascending contiguous spans, bit-identical results.
-    int32_t weights[256] = {};
-    int64_t history[512] = {}; // duplicated ring, as in NlmsCascade
-    int32_t history32[512] = {};
+    // Ring capacity is the smallest power of two >= order (256 for
+    // the classic orders, 1024 for the archival 512/1024 orders);
+    // the duplicated span invariant is the same either way.
+    const int ring = order > 256 ? 1024 : 256;
+    const int ring_mask = ring - 1;
+    int32_t weights[1024] = {};
+    int64_t history[2048] = {}; // duplicated ring, as in NlmsCascade
+    int32_t history32[2048] = {};
     uint64_t count = 0;
     const int64_t clamp = order > 32 ? (1 << 17) * 32 / order : (1 << 17);
     std::vector<int64_t> out;
@@ -1879,9 +1892,10 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     // which the exact scan runs (identical results either way).
     uint64_t max_seen = 1;
     for (int64_t v : in) {
-        const int64_t* base = count == 0
-                                  ? &history[255]
-                                  : &history[256 + ((count - 1) & 255)];
+        const int64_t* base =
+            count == 0
+                ? &history[ring - 1]
+                : &history[ring + ((count - 1) & ring_mask)];
         const uint64_t max_mag = max_seen <= (1ull << 40)
                                      ? max_seen
                                      : cascade_max_mag(base, order);
@@ -1889,9 +1903,9 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
         const int32_t* past32 = nullptr;
         int64_t prediction;
         if (fast32) {
-            const int32_t* base32 = count == 0
-                                        ? &history32[255]
-                                        : &history32[256 + ((count - 1) & 255)];
+            const int32_t* base32 =
+                count == 0 ? &history32[ring - 1]
+                           : &history32[ring + ((count - 1) & ring_mask)];
             past32 = base32 - (order - 1); // oldest first
             prediction = cascade_prediction32(weights, past32, order);
         } else {
@@ -1928,12 +1942,12 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
                 }
             }
         }
-        history[count & 255] = residual;
-        history[256 + (count & 255)] = residual;
+        history[count & ring_mask] = residual;
+        history[ring + (count & ring_mask)] = residual;
         const int32_t truncated =
             static_cast<int32_t>(static_cast<uint32_t>(residual));
-        history32[count & 255] = truncated;
-        history32[256 + (count & 255)] = truncated;
+        history32[count & ring_mask] = truncated;
+        history32[ring + (count & ring_mask)] = truncated;
         ++count;
         const uint64_t mag = residual >= 0
                                  ? static_cast<uint64_t>(residual)
@@ -1944,14 +1958,135 @@ std::vector<int64_t> signsig_stage(const std::vector<int64_t>& in, int order,
     return out;
 }
 
+// Sign-sign combiner stage (archival lane): three sign-sign
+// sub-filters of orders {order/16, order/4, order} (order 512 or
+// 1024) over the same stage input, combined by sign-sign-trained
+// Q14 weights cw[k] (init 16384/3, step 16*base_step, clamped to
+// +-16384). Sub-filter steps are {4,2,1}*base_step, adapted on the
+// sign of the combined error (the form that screened best in the
+// gap-3 probe, docs/CODEC.md). Each sub-prediction uses the shared
+// cascade predict() (round-to-nearest, past/accumulator clamps);
+// the combination clamps each sub-prediction to +-2^44 and
+// saturates its accumulator at +-2^62 before the same Q14
+// round-to-nearest shift, so |prediction| <= 2^48 and crafted
+// history cannot overflow int64. Integer-only, decoder-identical.
+std::vector<int64_t> combiner_stage(const std::vector<int64_t>& in,
+                                    int order, int base_step,
+                                    bool encode) {
+    const int orders[3] = {order / 16, order / 4, order};
+    const int steps[3] = {4 * base_step, 2 * base_step, base_step};
+    int32_t weights[3][1024] = {}; // reversed per sub-filter
+    int64_t cw[3] = {16384 / 3, 16384 / 3, 16384 / 3};
+    int64_t history[2048] = {}; // duplicated 1024 ring
+    int32_t history32[2048] = {};
+    uint64_t count = 0;
+    uint64_t max_seen = 1;
+    std::vector<int64_t> out;
+    out.reserve(in.size());
+    for (int64_t v : in) {
+        const int64_t* base = count == 0
+                                  ? &history[1023]
+                                  : &history[1024 + ((count - 1) & 1023)];
+        const uint64_t max_mag = max_seen <= (1ull << 40)
+                                     ? max_seen
+                                     : cascade_max_mag(base, order);
+        const bool fast32 = max_mag <= 0x7FFFFFFFull;
+        const int32_t* base32 = count == 0
+                                    ? &history32[1023]
+                                    : &history32[1024 + ((count - 1) & 1023)];
+        int64_t preds[3];
+        for (int k = 0; k < 3; ++k) {
+            preds[k] = fast32
+                           ? cascade_prediction32(
+                                 weights[k], base32 - (orders[k] - 1),
+                                 orders[k])
+                           : cascade_prediction_rev(weights[k], base,
+                                                    orders[k], max_mag);
+        }
+        int64_t acc = 0;
+        for (int k = 0; k < 3; ++k)
+            acc = clamp_i64(acc + cw[k] * clamp_i64(preds[k],
+                                                    -kCascadePastClamp,
+                                                    kCascadePastClamp),
+                            -kCascadeAccClamp, kCascadeAccClamp);
+        const int64_t prediction = (acc + (1ll << 13)) >> 14;
+        const int64_t residual = encode ? v : v + prediction;
+        const int64_t error = encode ? v - prediction : v;
+        const int sign_err = (error > 0) - (error < 0);
+        if (sign_err != 0) {
+            for (int k = 0; k < 3; ++k) {
+                const int sign_pred = (preds[k] > 0) - (preds[k] < 0);
+                cw[k] = clamp_i64(cw[k] + 16ll * base_step * sign_err *
+                                              sign_pred,
+                                  -16384, 16384);
+            }
+            for (int k = 0; k < 3; ++k) {
+                const int64_t signed_step =
+                    static_cast<int64_t>(steps[k]) * sign_err;
+                const int64_t clamp =
+                    (1 << 17) * 32 / orders[k]; // orders[k] >= 32
+                if (fast32) {
+                    const int32_t* past32 = base32 - (orders[k] - 1);
+#ifdef FLITZSOUND_HAVE_SIMD_KERNELS
+                    if (cpu_has_simd_kernels()) {
+                        signsig_adapt_simd(weights[k], past32, orders[k],
+                                           signed_step, clamp);
+                    } else
+#endif
+                    for (int j = 0; j < orders[k]; ++j) {
+                        const int sign_past =
+                            (past32[j] > 0) - (past32[j] < 0);
+                        weights[k][j] = static_cast<int32_t>(clamp_i64(
+                            static_cast<int64_t>(weights[k][j]) +
+                                signed_step * sign_past,
+                            -clamp, clamp));
+                    }
+                } else {
+                    const int64_t* past = base - (orders[k] - 1);
+                    for (int j = 0; j < orders[k]; ++j) {
+                        const int64_t sign_past =
+                            (past[j] > 0) - (past[j] < 0);
+                        weights[k][j] = static_cast<int32_t>(clamp_i64(
+                            static_cast<int64_t>(weights[k][j]) +
+                                signed_step * sign_past,
+                            -clamp, clamp));
+                    }
+                }
+            }
+        }
+        history[count & 1023] = residual;
+        history[1024 + (count & 1023)] = residual;
+        const int32_t truncated =
+            static_cast<int32_t>(static_cast<uint32_t>(residual));
+        history32[count & 1023] = truncated;
+        history32[1024 + (count & 1023)] = truncated;
+        ++count;
+        const uint64_t mag = residual >= 0
+                                 ? static_cast<uint64_t>(residual)
+                                 : static_cast<uint64_t>(-(residual + 1)) + 1;
+        max_seen = std::max(max_seen, mag);
+        out.push_back(encode ? error : residual);
+    }
+    return out;
+}
+
+// Third-stage dispatch: dense sign-sign or the archival combiner.
+std::vector<int64_t> signsig_apply(const std::vector<int64_t>& in,
+                                   const PredictorSpec& spec, bool encode) {
+    if (spec.signsig_mode == 1)
+        return combiner_stage(in, spec.signsig_order, spec.signsig_step,
+                              encode);
+    return signsig_stage(in, spec.signsig_order, spec.signsig_step,
+                         encode);
+}
+
 std::vector<int64_t> apply_nlms_encode(const std::vector<int64_t>& residuals, const PredictorSpec& spec) {
     if (!spec.use_nlms) return residuals;
     std::vector<int64_t> coded =
         nlms_stage_encode(residuals, spec.nlms_order, spec.nlms_mu_q14);
     if (spec.use_nlms2)
         coded = nlms_stage_encode(coded, spec.nlms2_order, spec.nlms2_mu_q14);
-    if (spec.use_signsign)
-        coded = signsig_stage(coded, spec.signsig_order, spec.signsig_step, true);
+    if (spec.use_signsign) coded = signsig_apply(coded, spec, true);
     return coded;
 }
 
@@ -1967,9 +2102,7 @@ std::vector<int64_t> nlms_stage_decode(const std::vector<int64_t>& coded, int or
 std::vector<int64_t> apply_nlms_decode(const std::vector<int64_t>& coded, const PredictorSpec& spec) {
     if (!spec.use_nlms) return coded;
     std::vector<int64_t> residuals = coded;
-    if (spec.use_signsign)
-        residuals = signsig_stage(residuals, spec.signsig_order,
-                                  spec.signsig_step, false);
+    if (spec.use_signsign) residuals = signsig_apply(residuals, spec, false);
     if (spec.use_nlms2)
         residuals = nlms_stage_decode(residuals, spec.nlms2_order, spec.nlms2_mu_q14);
     return nlms_stage_decode(residuals, spec.nlms_order, spec.nlms_mu_q14);
@@ -2144,6 +2277,14 @@ bool quantize_coefficients(const std::vector<double>& coeffs, int shift,
 constexpr int kNlmsOrders[6] = {8, 16, 32, 64, 128, 256};
 constexpr int kNlmsMus[8] = {512, 1024, 2048, 4096, 6144, 8192, 12288, 16384};
 constexpr int kSignsigSteps[8] = {2, 4, 8, 16, 32, 64, 128, 256};
+// Archival long sign-sign (sign-sign order codes 6/7 = orders
+// 512/1024): the step code is reinterpreted -- codes 0-3 are dense
+// steps {1,2,4,8} (long filters adapt at smaller steps than the
+// classic table's minimum), codes 4-6 are combiner base steps
+// {2,4,8}, code 7 is refused. Classic codes 0-5 keep the table
+// above, so the extension costs no extra header bits.
+constexpr int kLongSignsigDenseSteps[4] = {1, 2, 4, 8};
+constexpr int kLongSignsigCombinerSteps[3] = {2, 4, 8};
 
 void append_writer(BitWriter& dst, const BitWriter& src) {
     if (src.bit_count() == 0) return;
@@ -2206,11 +2347,29 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
         w.write_bit(spec.use_signsign ? 1 : 0);
         if (spec.use_signsign) {
             int order3_code = 0;
-            while (order3_code < 5 && kNlmsOrders[order3_code] != spec.signsig_order)
-                ++order3_code;
             int step_code = 0;
-            while (step_code < 7 && kSignsigSteps[step_code] != spec.signsig_step)
-                ++step_code;
+            if (spec.signsig_order <= 256) {
+                while (order3_code < 5 &&
+                       kNlmsOrders[order3_code] != spec.signsig_order)
+                    ++order3_code;
+                while (step_code < 7 &&
+                       kSignsigSteps[step_code] != spec.signsig_step)
+                    ++step_code;
+            } else {
+                order3_code = spec.signsig_order == 512 ? 6 : 7;
+                if (spec.signsig_mode == 1) {
+                    step_code = 4;
+                    while (step_code < 6 &&
+                           kLongSignsigCombinerSteps[step_code - 4] !=
+                               spec.signsig_step)
+                        ++step_code;
+                } else {
+                    while (step_code < 3 &&
+                           kLongSignsigDenseSteps[step_code] !=
+                               spec.signsig_step)
+                        ++step_code;
+                }
+            }
             w.write_bits(static_cast<uint64_t>(order3_code), 3);
             w.write_bits(static_cast<uint64_t>(step_code), 3);
         }
@@ -2332,9 +2491,16 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
         // the top candidates still decides by complete size.
         // Prefix budget inversely proportional to cascade order: large
         // orders dominate estimation time and rank reliably on less.
+        const size_t signsig_cost =
+            !spec.use_signsign
+                ? 0
+                : spec.signsig_mode == 1
+                      ? static_cast<size_t>(spec.signsig_order) +
+                            spec.signsig_order / 4 + spec.signsig_order / 16
+                      : static_cast<size_t>(spec.signsig_order);
         const size_t total_order = static_cast<size_t>(spec.nlms_order) +
                                    (spec.use_nlms2 ? spec.nlms2_order : 0) +
-                                   (spec.use_signsign ? spec.signsig_order : 0);
+                                   signsig_cost;
         size_t prefix_len = 2097152 / std::max<size_t>(total_order, 1);
         prefix_len = std::max<size_t>(4096, std::min<size_t>(8192, prefix_len));
         if (primary.size() <= prefix_len) {
@@ -2682,7 +2848,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                std::to_string(s.nlms2_mu_q14) + "/" +
                (s.use_signsign ? "1" : "0") + "/" +
                std::to_string(s.signsig_order) + "/" +
-               std::to_string(s.signsig_step);
+               std::to_string(s.signsig_step) + "/" +
+               std::to_string(s.signsig_mode);
     };
 
     // Primary residuals over the scoring prefix, cached per base:
@@ -3108,7 +3275,8 @@ bool same_spec(const PredictorSpec& a, const PredictorSpec& b) {
            a.nlms2_mu_q14 == b.nlms2_mu_q14 &&
            a.use_signsign == b.use_signsign &&
            a.signsig_order == b.signsig_order &&
-           a.signsig_step == b.signsig_step;
+           a.signsig_step == b.signsig_step &&
+           a.signsig_mode == b.signsig_mode;
 }
 
 // Encodes one segment tree node, returning the smallest complete encoding.
@@ -3240,6 +3408,9 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
 
     SegmentResult best_leaf;
     size_t best_bits = SIZE_MAX;
+    PredictorSpec best_spec; // Spec of the incumbent leaf (archival
+                             // long sign-sign trials derive from it).
+    bool have_best_spec = false;
     // A GPU-nominated extra base also gets one extra exact trial, so
     // widening the portfolio cannot crowd out a CPU-selected trial.
     const size_t exact_count = std::min<size_t>(
@@ -3252,6 +3423,9 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                                       params.allow_arith, reference, cross);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
+            best_spec = spec;
+            best_spec.cached_residuals.reset();
+            have_best_spec = true;
             best_leaf.writer = std::move(w);
             best_leaf.records.clear();
             if (dump_context) {
@@ -3340,6 +3514,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 start.use_signsign = cascade_template->use_signsign;
                 start.signsig_order = cascade_template->signsig_order;
                 start.signsig_step = cascade_template->signsig_step;
+                start.signsig_mode = cascade_template->signsig_mode;
             }
             starts.push_back(std::move(start));
         }
@@ -3355,6 +3530,48 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 if (same_spec(refined, previous)) duplicate = true;
             refined_specs.push_back(refined);
             if (!duplicate) try_exact(refined);
+        }
+        // Archival dense long sign-sign / combiner lane (effort 9
+        // only): exact-flagged trials replacing the incumbent
+        // leaf's sign-sign stage with a 512/1024-tap dense filter
+        // (step 1, the gap-3/sparse-revisit screening winner) or
+        // the {order/16, order/4, order} combiner at base step 4
+        // (sub-steps {16,8,4}, combiner step 64). Additive exact
+        // trials like DDS itself: a variant is admitted only when
+        // its complete leaf encoding is strictly smaller, so the
+        // lane can never enlarge a file; its cost is encode time
+        // here and 512-1344 decode MACs/sample on leaves where it
+        // wins, which is why it is effort-9-only. Derived from the
+        // incumbent spec so base predictor and NLMS stages are the
+        // DDS-refined winners, not a portfolio guess.
+        if (params.dds_extreme && have_best_spec && best_spec.use_nlms &&
+            best_spec.kind >= 2) {
+            const PredictorSpec incumbent = best_spec;
+            for (auto [order, mode, step] :
+                 {std::tuple{512, 0, 1}, std::tuple{1024, 0, 1},
+                  std::tuple{512, 1, 4}, std::tuple{1024, 1, 4}}) {
+                PredictorSpec variant = incumbent;
+                variant.cached_residuals.reset();
+                variant.use_signsign = true;
+                variant.signsig_order = order;
+                variant.signsig_mode = mode;
+                variant.signsig_step = step;
+                if (same_spec(variant, incumbent)) continue;
+                // Cheap screen before the full exact encode: exact
+                // Rice size of the variant's coded residuals. The
+                // incumbent's exact bits already include bitplane
+                // coding, which beats Rice by a few percent on
+                // cascade leaves, so the screen admits variants
+                // whose Rice size is within 6% of the incumbent;
+                // acceptance is still by complete exact size.
+                const std::vector<int64_t>& primary = compute_residuals(
+                    stream, offset, len, variant, reference);
+                int rice_k = 0;
+                const size_t rice_bits = best_rice_bits(
+                    apply_nlms_encode(primary, variant), rice_k);
+                if (rice_bits > best_bits + best_bits / 16) continue;
+                try_exact(variant);
+            }
         }
     };
     if (params.dds_search && !params.dds_extreme &&
@@ -3429,6 +3646,21 @@ void validate_spec(const PredictorSpec& spec) {
             throw std::runtime_error("flsound: invalid cross coefficient count");
         if (sum_abs > (64ll << spec.shift) || sum_abs > (1 << 22))
             throw std::runtime_error("flsound: LPC coefficients out of bounds");
+    }
+    if (spec.use_signsign) {
+        const bool classic_order =
+            spec.signsig_order == 8 || spec.signsig_order == 16 ||
+            spec.signsig_order == 32 || spec.signsig_order == 64 ||
+            spec.signsig_order == 128 || spec.signsig_order == 256;
+        const bool long_order =
+            spec.signsig_order == 512 || spec.signsig_order == 1024;
+        if (!classic_order && !long_order)
+            throw std::runtime_error("flsound: invalid sign-sign order");
+        if (spec.signsig_mode == 1 && !long_order)
+            throw std::runtime_error("flsound: invalid sign-sign mode");
+        if (spec.signsig_mode < 0 || spec.signsig_mode > 1 ||
+            spec.signsig_step < 1 || spec.signsig_step > 256)
+            throw std::runtime_error("flsound: invalid sign-sign step");
     }
     if (spec.kind == 4) {
         if (spec.pitch_lag < 16 || spec.pitch_lag > kMaxPitchLag)
@@ -3520,10 +3752,27 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         spec.use_signsign = reader.read_bit() != 0;
         if (spec.use_signsign) {
             const uint64_t order3_code = reader.read_bits(3);
-            if (order3_code >= 6)
-                throw std::runtime_error("flsound: invalid sign-sign order");
-            spec.signsig_order = kNlmsOrders[order3_code];
-            spec.signsig_step = kSignsigSteps[reader.read_bits(3)];
+            const uint64_t step_code = reader.read_bits(3);
+            if (order3_code < 6) {
+                spec.signsig_order = kNlmsOrders[order3_code];
+                spec.signsig_step = kSignsigSteps[step_code];
+                spec.signsig_mode = 0;
+            } else {
+                // Archival long sign-sign: order 512/1024, step code
+                // reinterpreted (see kLongSignsigDenseSteps).
+                spec.signsig_order = order3_code == 6 ? 512 : 1024;
+                if (step_code < 4) {
+                    spec.signsig_mode = 0;
+                    spec.signsig_step = kLongSignsigDenseSteps[step_code];
+                } else if (step_code < 7) {
+                    spec.signsig_mode = 1;
+                    spec.signsig_step =
+                        kLongSignsigCombinerSteps[step_code - 4];
+                } else {
+                    throw std::runtime_error(
+                        "flsound: invalid sign-sign step");
+                }
+            }
         }
     }
     validate_spec(spec);

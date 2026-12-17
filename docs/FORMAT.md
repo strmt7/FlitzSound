@@ -341,13 +341,21 @@ effort >= 8). If 0, a leaf:
   order code and `u3` step-size code for a second cascaded NLMS stage
   over the first stage's errors. Then — whether or not the second
   stage is present — `u1` sign-sign third-stage flag; if set, `u3`
-  order code and `u3` step code (2/4/8/16/32/64/128/256) for a
-  sign-sign adaptive stage (`w += step * sign(error) * sign(past)`,
-  Q14 weights, clamped to ±2^17 scaled down for orders above 32)
-  over the previous stage's errors. The backward-adaptive cascade
-  over primary residuals is integer-only and decoder-mirrored; its
-  exact update equations are the normative pseudocode in
-  "Adaptive cascade" below.
+  order code and `u3` step code for a sign-sign adaptive stage
+  (`w += step * sign(error) * sign(past)`, Q14 weights, clamped to
+  ±2^17 scaled down for orders above 32) over the previous stage's
+  errors. Order codes 0-5 are the classic orders 8/16/32/64/128/256
+  with step codes for steps 2/4/8/16/32/64/128/256. Order codes 6
+  and 7 are the archival long sign-sign stage (orders 512 and 1024;
+  encoders emit it only at the archival effort, admitted per leaf by
+  exact coded size): there the step code is reinterpreted — codes
+  0-3 are dense steps 1/2/4/8 for a single 512/1024-tap filter, and
+  codes 4-6 are combiner base steps 2/4/8 for a sign-sign combiner
+  over sub-filters of orders {order/16, order/4, order} (see
+  "Adaptive cascade" below); step code 7 with order code 6/7 must be
+  refused. The backward-adaptive cascade over primary residuals is
+  integer-only and decoder-mirrored; its exact update equations are
+  the normative pseudocode in "Adaptive cascade" below.
 - Warm-up samples: leading segment samples whose predictor history would
   reach before the frame start are stored verbatim (signed, effective
   stream bit width). Count is `max(0, min(len, need - segment_offset))` where `need`
@@ -844,8 +852,9 @@ overflow int64.
 
 The weight clamp, shared by both stage types, is
 `weight_clamp = 131072` for `order <= 32`, else
-`131072 * 32 / order` in integer arithmetic (65536, 32768 and
-16384 for orders 64, 128 and 256).
+`131072 * 32 / order` in integer arithmetic (65536, 32768, 16384,
+8192 and 4096 for orders 64, 128, 256, 512 and 1024), so
+`sum |w| <= 2^22` at every legal order.
 
 NLMS stage inverse, given coded errors `error[n]` (the stage
 output) and step size `mu` from the mu table in the leaf layout
@@ -889,6 +898,45 @@ for n = 0 .. count - 1:
                              -weight_clamp, weight_clamp)
     # residual[n] now becomes history for position n + 1
 ```
+
+Combiner stage inverse (archival long sign-sign, step codes 4-6
+with order 512 or 1024 and base step `s` in {2, 4, 8}): three
+sign-sign sub-filters of orders `{order/16, order/4, order}` and
+steps `{4s, 2s, s}` run over the same stage input history, each
+with its own zero-initialized Q14 weights and the weight clamp for
+its order. Their predictions are combined by Q14 weights `cw[k]`,
+initialized to `16384 // 3` (5461) each, adapted by sign-sign with
+step `16s` and clamped to ±16384:
+
+```
+for n = 0 .. count - 1:
+    past[i] = residual[n-1-i] or 0     # shared stage history
+    for k in 0 .. 2:
+        pred[k] = predict(w[k], past, orders[k])
+    acc = 0
+    for k in 0 .. 2:
+        acc = clamp(acc + cw[k] * clamp(pred[k], -2^44, 2^44),
+                    -2^62, 2^62)
+    residual[n] = error[n] + floor_div_pow2(acc + 2^13, 14)
+
+    sign_err = sign(error[n])
+    if sign_err != 0:
+        for k in 0 .. 2:
+            cw[k] = clamp(cw[k] + 16*s*sign_err*sign(pred[k]),
+                          -16384, 16384)
+        for k in 0 .. 2:
+            for i = 0 .. orders[k] - 1:
+                if sign(past[i]) != 0:
+                    w[k][i] = clamp(w[k][i] + steps[k]*sign_err*sign(past[i]),
+                                    -weight_clamp(orders[k]),
+                                    weight_clamp(orders[k]))
+    # residual[n] now becomes history for position n + 1
+```
+
+Sub-filter adaptation uses the sign of the combined error, not each
+sub-filter's own error. The combination clamps keep
+`|prediction| <= 2^48`, so reconstruction stays inside int64 for
+any legal coded residual.
 
 (Encoder direction, informative: each stage computes
 `error[n] = residual[n] - predict(w, past, order)` with the same

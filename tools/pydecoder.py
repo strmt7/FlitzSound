@@ -49,6 +49,10 @@ RESIDUAL_CAP = 1 << 62
 NLMS_ORDERS = (8, 16, 32, 64, 128, 256)
 NLMS_MUS = (512, 1024, 2048, 4096, 6144, 8192, 12288, 16384)
 SIGN_SIGN_STEPS = (2, 4, 8, 16, 32, 64, 128, 256)
+# Archival long sign-sign (order codes 6/7 = orders 512/1024):
+# step codes 0-3 dense steps, 4-6 combiner base steps, 7 refused.
+LONG_SIGN_SIGN_DENSE_STEPS = (1, 2, 4, 8)
+LONG_SIGN_SIGN_COMBINER_STEPS = (2, 4, 8)
 FIXED_COEFFS = ((1,), (2, -1), (3, -3, 1), (4, -6, 4, -1))
 
 # G.711 decode level tables (docs/FORMAT.md "Sparse-PCM
@@ -2382,13 +2386,77 @@ def _sign_sign_inverse(errors: list[int], order: int,
     return out[pad:]
 
 
+def _combiner_inverse(errors: list[int], order: int,
+                      base_step: int) -> list[int]:
+    """Archival sign-sign combiner inverse (docs/FORMAT.md)."""
+    orders = (order // 16, order // 4, order)
+    steps = (4 * base_step, 2 * base_step, base_step)
+    count = len(errors)
+    pad = order + 1
+    out = [0] * (pad + count)
+    weights = [[0] * o for o in orders]
+    clamps = [_weight_clamp(o) for o in orders]
+    cw = [16384 // 3] * 3
+    for n in range(count):
+        base = pad + n
+        preds = []
+        for k, o in enumerate(orders):
+            past = out[base - 1:base - o - 1:-1]
+            max_mag = max(map(abs, past)) if past else 0
+            preds.append(_predict(weights[k], past, max_mag))
+        acc = 0
+        for k in range(3):
+            pred = preds[k]
+            if pred > (1 << 44):
+                pred = 1 << 44
+            elif pred < -(1 << 44):
+                pred = -(1 << 44)
+            acc += cw[k] * pred
+            if acc > (1 << 62):
+                acc = 1 << 62
+            elif acc < -(1 << 62):
+                acc = -(1 << 62)
+        prediction = (acc + (1 << 13)) >> 14
+        error = errors[n]
+        out[base] = error + prediction
+        if error > 0:
+            sign_err = 1
+        elif error < 0:
+            sign_err = -1
+        else:
+            continue
+        for k in range(3):
+            sign_pred = (preds[k] > 0) - (preds[k] < 0)
+            cw[k] += 16 * base_step * sign_err * sign_pred
+            if cw[k] > 16384:
+                cw[k] = 16384
+            elif cw[k] < -16384:
+                cw[k] = -16384
+        for k, o in enumerate(orders):
+            past = out[base - 1:base - o - 1:-1]
+            signed_step = steps[k] * sign_err
+            weights[k] = _clamp_weights(
+                [w + signed_step if value > 0
+                 else w - signed_step if value < 0 else w
+                 for w, value in zip(weights[k], past)],
+                clamps[k],
+            )
+    return out[pad:]
+
+
 def cascade_inverse(errors: list[int],
-                    stages: list[tuple[str, int, int]]) -> list[int]:
-    """Stages are listed in encoder order; invert in reverse."""
+                    stages: list[tuple[str, int, int, int]]) -> list[int]:
+    """Stages are listed in encoder order; invert in reverse.
+
+    The fourth element is the sign-sign mode (0 dense, 1 combiner;
+    always 0 for NLMS stages).
+    """
     residuals = errors
-    for kind, order, param in reversed(stages):
+    for kind, order, param, mode in reversed(stages):
         if kind == "nlms":
             residuals = _nlms_inverse(residuals, order, param)
+        elif mode == 1:
+            residuals = _combiner_inverse(residuals, order, param)
         else:
             residuals = _sign_sign_inverse(residuals, order, param)
     return residuals
@@ -2491,25 +2559,36 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         _check_l1(coeffs + cross_coeffs, shift)
         need = order
 
-    stages: list[tuple[str, int, int]] = []
+    stages: list[tuple[str, int, int, int]] = []
     if reader.read(1):  # NLMS flag
         order_code = reader.read(3)
         if order_code > 5:
             raise FlsError("invalid NLMS order code")
         stages.append(("nlms", NLMS_ORDERS[order_code],
-                       NLMS_MUS[reader.read(3)]))
+                       NLMS_MUS[reader.read(3)], 0))
         if reader.read(1):  # second stage
             order_code = reader.read(3)
             if order_code > 5:
                 raise FlsError("invalid NLMS order code")
             stages.append(("nlms", NLMS_ORDERS[order_code],
-                           NLMS_MUS[reader.read(3)]))
+                           NLMS_MUS[reader.read(3)], 0))
         if reader.read(1):  # sign-sign third stage
             order_code = reader.read(3)
-            if order_code > 5:
-                raise FlsError("invalid sign-sign order code")
-            stages.append(("sign-sign", NLMS_ORDERS[order_code],
-                           SIGN_SIGN_STEPS[reader.read(3)]))
+            step_code = reader.read(3)
+            if order_code < 6:
+                stages.append(("sign-sign", NLMS_ORDERS[order_code],
+                               SIGN_SIGN_STEPS[step_code], 0))
+            elif step_code < 4:
+                stages.append(("sign-sign",
+                               512 if order_code == 6 else 1024,
+                               LONG_SIGN_SIGN_DENSE_STEPS[step_code], 0))
+            elif step_code < 7:
+                stages.append(("sign-sign",
+                               512 if order_code == 6 else 1024,
+                               LONG_SIGN_SIGN_COMBINER_STEPS[step_code - 4],
+                               1))
+            else:
+                raise FlsError("invalid sign-sign step code")
 
     warm = need - offset
     if warm < 0:
