@@ -650,3 +650,46 @@ trained model on causal features with the oracle labels as targets,
 which is the named deeper variant and the next B1 step. Interp (B7)
 won zero blocks in this form; its deeper variant is cascade-internal
 interpolation, not standalone replacement.
+
+### B2 prototype result (2026-12-17)
+Real data, 5 s crops at 5 s offset, mid channel, 4096-blocks, optimal-Rice
+screening (`tools/mdl_synth_probe.py`): free partials (<=12, quadratic
+envelope), 1-3 harmonic oscillators (bitmap harmonics, linear envelope,
+phase not locked -- conservative), hybrid, and the deeper variant
+program+LPC-8/16/32 on the exact residual. Frequencies phase-refined,
+snapped and charged (18 bits), coefficients quantized to 12 bits and
+charged, bitmaps/counts/variant/admission flag charged; baseline LPC-32
+coefficients unquantized (generous). Slices: Komiku 6 tracks/312 blocks,
+electronic 7/364, pop 6/312.
+
+- Program as replacement FAILS: forced free/harmonic/hybrid
+  +22.6/+34.0/+37.2% (Komiku), +35.7/+56.2/+60.2% (electronic),
+  +38.1/+54.7/+58.4% (pop) vs LPC-32; standalone wins 0/0/4 blocks
+  (best 5.6%). The residual of a good parametric fit is small but
+  smooth/correlated, and Rice coding wastes exactly that structure.
+- Program as predictor input (deeper variant) PASSES the >=5% segment
+  gate: mdl+lpc forced -0.33/-1.38/-4.99%, admitted (flag charged)
+  -1.24/-2.40/-5.52% vs LPC-32; coverage 34/39/64% of blocks
+  (29/33/58% of base bits); winning-segment saving mean 4.6/8.6/11.2%,
+  median 3.7/5.3/6.0%, max 22/31/45%; blocks saving >=5%: 43/74/109,
+  >=20%: 1/18/47. Every admitted win is mdl+lpc. LPC-64 context:
+  +0.53/+0.40/+0.38% vs LPC-32 (order is not the missing ingredient).
+- Slice reading: wins concentrate where the generator is sustained
+  synth/ambient (Rosevere -22.3% admitted, Cohen -15.6%, Soft and
+  Furious game_on -16.3%, Komiku weekly_fair -5.3%, we_need_a_plan
+  -4.0%) and vanish on dense/percussive material (most Komiku and
+  Loyalty Freak blocks ~0%). Screening caveat: Rice+LPC-32 is far
+  weaker than the shipped cascade+bitplane coder, so these are
+  upper-bound headroom numbers against a weak baseline, not codec
+  claims; the transferable claim is the mechanism (parametric model
+  removes tonal energy LPC order cannot, LPC then codes the smooth
+  model error) and its segment class.
+- Next step if pursued: exact trial as a cascade input lane at
+  archival effort (model residual into NLMS/bitplane instead of
+  Rice+LPC), integer decoder synthesis (oscillator recurrence, no
+  float in decode path), shared stereo parameters; kill if the
+  exact admitted saving on electronic/pop/Komiku slices is <0.3%.
+- Block-size sensitivity (2048, Komiku/electronic, same crops):
+  admitted -1.77/-3.02%, coverage 36/44% of blocks, win median
+  4.3/5.4% -- shorter segments help (stationarity beats parameter
+  amortization); a real lane should trial 1024-4096 segment lengths.
