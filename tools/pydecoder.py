@@ -51,6 +51,41 @@ NLMS_MUS = (512, 1024, 2048, 4096, 6144, 8192, 12288, 16384)
 SIGN_SIGN_STEPS = (2, 4, 8, 16, 32, 64, 128, 256)
 FIXED_COEFFS = ((1,), (2, -1), (3, -3, 1), (4, -6, 4, -1))
 
+# G.711 decode level tables (docs/FORMAT.md "Sparse-PCM
+# pre-transform"): sorted unique levels generated from the spec
+# formulas; 255 mu-law (zero has two codes), 256 A-law.
+def _mulaw_levels() -> tuple[int, ...]:
+    levels = []
+    for code in range(256):
+        u = ~code & 0xFF
+        sign = -1 if u & 0x80 else 1
+        exp = (u >> 4) & 7
+        mant = u & 0x0F
+        levels.append(sign * ((((mant << 3) + 0x84) << exp) - 0x84))
+    return tuple(sorted(set(levels)))
+
+
+def _alaw_levels() -> tuple[int, ...]:
+    levels = []
+    for code in range(256):
+        u = code ^ 0x55
+        sign = -1 if u & 0x80 else 1
+        exp = (u >> 4) & 7
+        mant = u & 0x0F
+        if exp == 0:
+            v = (mant << 4) + 8
+        elif exp == 1:
+            v = (mant << 4) + 0x108
+        else:
+            v = ((mant << 4) + 0x108) << (exp - 1)
+        levels.append(sign * v)
+    return tuple(sorted(set(levels)))
+
+
+MULAW_LEVELS = _mulaw_levels()
+ALAW_LEVELS = _alaw_levels()
+SPARSE_GRID_BLOCK = 512
+
 # CORRECTION[prob_bucket][plane_bucket][self_sig]: the normative
 # appendix table from docs/FORMAT.md, transcribed programmatically
 # from that document (32 rows x 24 plane buckets x (sig0, sig1)).
@@ -2542,8 +2577,8 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         stream[n] = value
 
 
-def _decode_frame(payload: bytes, frame_samples: int, channels: int,
-                  bits: int) -> list[list[int]]:
+def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
+                        bits: int) -> list[list[int]]:
     reader = BitReader(payload)
     mode = reader.read(3)
     if mode > 4:
@@ -2609,6 +2644,82 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
     for channel in planar:
         if channel and (min(channel) < lo or max(channel) > hi):
             raise FlsError("decoded sample outside declared bit depth")
+    return planar
+
+
+
+def _decode_frame(payload: bytes, frame_samples: int, channels: int,
+                  bits: int) -> list[list[int]]:
+    """Frame payload dispatch (docs/FORMAT.md): u3 mode 5 is the
+    sparse-PCM pre-transform wrapper around a plain frame payload
+    (modes 0-4); modes 6-7 are refused."""
+    if not payload:
+        raise FlsError("empty frame payload")
+    mode = payload[0] >> 5
+    if mode < 5:
+        return _decode_frame_plain(payload, frame_samples, channels, bits)
+    if mode > 5:
+        raise FlsError("invalid decorrelation mode")
+    reader = BitReader(payload)
+    reader.read(3)
+    lane = reader.read(3)
+    if lane > 3:
+        raise FlsError("invalid sparse-PCM lane")
+    grid_w: list[int] = []
+    decim_mode = 0
+    tlen = frame_samples
+    if lane == 0:
+        blocks = (frame_samples + SPARSE_GRID_BLOCK - 1) // SPARSE_GRID_BLOCK
+        grid_w = [reader.read(4) for _ in range(blocks)]
+    elif lane in (1, 2):
+        if bits != 16:
+            raise FlsError("companding lane in non-16-bit stream")
+    else:
+        decim_mode = reader.read(2)
+        factor = 4 if decim_mode == 1 else 2
+        if frame_samples % factor:
+            raise FlsError("decimation lane frame length not divisible")
+        tlen = frame_samples // factor + (1 if decim_mode == 3 else 0)
+    # Byte-align: discard the buffered bits of the current byte; the
+    # inner plain payload follows verbatim. A nested mode 5 is
+    # refused by _decode_frame_plain (mode > 4).
+    if reader.bit_cnt:
+        reader.read(reader.bit_cnt)
+    inner = payload[reader.byte_pos:]
+    if not inner:
+        raise FlsError("empty sparse-PCM inner payload")
+    transformed = _decode_frame_plain(inner, tlen, channels, bits)
+
+    lo = -(1 << (bits - 1))
+    hi = (1 << (bits - 1)) - 1
+    planar: list[list[int]] = []
+    for q in transformed:
+        channel: list[int] = []
+        for i in range(frame_samples):
+            if lane == 0:
+                value = q[i] << grid_w[i // SPARSE_GRID_BLOCK]
+            elif lane in (1, 2):
+                levels = MULAW_LEVELS if lane == 1 else ALAW_LEVELS
+                index = q[i] + len(levels) // 2
+                if index < 0 or index >= len(levels):
+                    raise FlsError("companding index out of range")
+                value = levels[index]
+            elif decim_mode == 0:
+                value = q[i // 2]
+            elif decim_mode == 1:
+                value = q[i // 4]
+            elif decim_mode == 2:
+                value = q[i // 2] if i % 2 == 0 else 0
+            elif i % 2 == 0:
+                value = q[i // 2]
+            elif i + 1 == frame_samples:
+                value = q[tlen - 1]
+            else:
+                value = (q[i // 2] + q[i // 2 + 1]) // 2
+            if value < lo or value > hi:
+                raise FlsError("decoded sample outside declared bit depth")
+            channel.append(value)
+        planar.append(channel)
     return planar
 
 

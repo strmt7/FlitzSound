@@ -48,3 +48,10 @@ became a u2 mode (0 plain, 1 enhanced, 2 enhanced + cross-channel
 context in the second stereo stream, 3 refused; cross-trained
 local-max table in docs/FORMAT.md); same PCM cases and invalid
 derivations, sizes unchanged.
+
+Added 2026-12-17: three sparse-PCM pre-transform vectors
+(`sparse-grid512-16`, `sparse-mulaw-16`, `sparse-decim-repeat2-16`,
+mode-5 wrapper lanes 0/1/3, docs/FORMAT.md), generated with the
+reference encoder at effort 5, frame_samples 8192, from
+deterministic sine-derived PCM. Existing vectors are unchanged:
+plain frames are byte-identical to the pre-wrapper format.

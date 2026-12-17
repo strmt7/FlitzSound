@@ -1033,6 +1033,29 @@ w-sequence entropy coding, per-frame vs per-file flag granularity,
 24-bit / mono / >2-channel coverage, real lossyWAV-processed corpus
 slice to replace the simulated derivation.
 
+Integrated 2026-12-17 into the core format as the mode-5 sparse-PCM
+pre-transform wrapper (docs/FORMAT.md): per-frame exact admission
+(wrapped payload strictly smaller than plain, else plain bytes
+unchanged), lanes grid512 (u4 w per 512-block, trial gated on w
+varying with mean >= 0.5 so uniform grids stay with frame
+wasted-bits), mu-law/A-law index (16-bit only), and decimation
+(repeat2/repeat4/zero-stuffed2/interp2). The inner payload is a
+complete plain frame; nested mode 5 is refused. Pydecoder and
+conformance vectors cover lanes 0/1/3; fuzz seeds include mode-5
+frames. Integrated exact bytes (Komiku 5 s stereo 44.1k/16 slices
+derived as in the probe, effort 1, complete .fls vs the pre-lane
+encoder, round-trip asserted): clean 611347 -> 611347 (+0.00%,
+byte-identical), lossyWAV-like 440769 -> 391706 (-11.13%, grid),
+strong-quant 237338 -> 191307 (-19.39%, grid), mu-law 460543 ->
+314006 (-31.82%, index), A-law 446325 -> 312992 (-29.87%, index),
+repeat-x2 1019773 -> 611361 (-40.05%, decimation), interp-x2
+719920 -> 611377 (-15.08%, decimation; the frame-final odd sample
+is stored explicitly, without which per-frame interp admission
+fails at frame boundaries), MP3-decoded control 587170 -> 587170
+(+0.00%, byte-identical). Effort-1 wins
+are smaller than the effort-5 probe headline above because the
+plain baseline is also weaker; admission is exact at every effort.
+
 ## Stereo residual cross-prediction as replacement lane (2026-12-17, negative)
 
 Exact-size codec trial (prototype in a scratch clone at `083f255`,

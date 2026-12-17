@@ -671,6 +671,185 @@ void test_long_frame_gate_depth() {
     CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
 }
 
+// Sparse-PCM pre-transform lane (docs/FORMAT.md): grid512,
+// companding index and decimation frames must round-trip bit-exact,
+// be admitted (mode 5) on their target material, never appear on
+// clean material, and refuse crafted invalid wrappers.
+int first_frame_mode(const std::vector<uint8_t>& encoded) {
+    const uint32_t header_len = static_cast<uint32_t>(encoded[20]) |
+                                (static_cast<uint32_t>(encoded[21]) << 8) |
+                                (static_cast<uint32_t>(encoded[22]) << 16) |
+                                (static_cast<uint32_t>(encoded[23]) << 24);
+    // Frame record: samples u32, payload_len u32, crc u32, payload.
+    return encoded[header_len + 12] >> 5;
+}
+
+void test_sparse_pcm() {
+    const size_t frames = 65536;
+    // Grid: smooth signal + noise, block-quantized with w varying
+    // per 512-block (lossyWAV-style). Must admit mode 5 and shrink
+    // well below the clean encode of the same signal.
+    AudioBuffer grid = sine_stereo(frames);
+    {
+        std::mt19937 rng(99);
+        std::uniform_int_distribution<int> noise(-3000, 3000);
+        for (size_t i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c)
+                grid.planar[c][i] = clamp_sample(
+                    grid.planar[c][i] * 0.7 + noise(rng), 16);
+        for (size_t b = 0; b < frames / 512; ++b) {
+            const int w = static_cast<int>(b % 7); // 0..6 varying.
+            if (w == 0) continue;
+            for (size_t i = b * 512; i < (b + 1) * 512; ++i)
+                for (int c = 0; c < 2; ++c)
+                    grid.planar[c][i] =
+                        (grid.planar[c][i] >> w) << w;
+        }
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 5;
+    const std::vector<uint8_t> grid_encoded = flitzsound::encode(grid, options);
+    CHECK(flitzsound::decode(grid_encoded).planar == grid.planar);
+    CHECK(first_frame_mode(grid_encoded) == 5);
+    CHECK(grid_encoded.size() < frames * 2); // < 8 bits/sample/channel.
+
+    // Companding: every sample a G.711 level (index-smooth signal).
+    for (int law = 0; law < 2; ++law) {
+        std::vector<int32_t> levels;
+        for (int code = 0; code < 256; ++code) {
+            int v;
+            if (law == 0) {
+                const int u = ~code & 0xFF;
+                const int magnitude =
+                    ((((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
+                v = (u & 0x80) ? -magnitude : magnitude;
+            } else {
+                const int u = code ^ 0x55;
+                const int exp = (u >> 4) & 7;
+                const int mant = u & 0x0F;
+                v = exp == 0 ? (mant << 4) + 8
+                    : exp == 1 ? (mant << 4) + 0x108
+                               : ((mant << 4) + 0x108) << (exp - 1);
+                if (u & 0x80) v = -v;
+            }
+            levels.push_back(v);
+        }
+        std::sort(levels.begin(), levels.end());
+        levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+        AudioBuffer audio = make_audio(8000, 2, 16, frames);
+        const int center = static_cast<int>(levels.size()) / 2;
+        for (size_t i = 0; i < frames; ++i) {
+            const double t = static_cast<double>(i) / 8000.0;
+            const int idx = center + static_cast<int>(std::llround(
+                100.0 * std::sin(2 * kPi * 440 * t)));
+            audio.planar[0][i] = levels[static_cast<size_t>(idx)];
+            audio.planar[1][i] = levels[static_cast<size_t>(
+                center + static_cast<int>(std::llround(
+                    90.0 * std::sin(2 * kPi * 440 * t + 0.3))))];
+        }
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(first_frame_mode(encoded) == 5);
+    }
+
+    // Decimation: repeat2 / repeat4 / zero-stuffed / interp upsampling.
+    const AudioBuffer base = sine_stereo(frames / 4);
+    for (int mode = 0; mode < 4; ++mode) {
+        AudioBuffer audio = make_audio(88200, 2, 16, frames);
+        for (size_t i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c) {
+                int32_t v = 0;
+                if (mode == 0) v = base.planar[c][i / 2 % (frames / 4)];
+                if (mode == 1) v = base.planar[c][i / 4];
+                if (mode == 2) v = (i % 2 == 0) ? base.planar[c][i / 2 % (frames / 4)] : 0;
+                audio.planar[c][i] = v;
+            }
+        if (mode == 3) {
+            for (int c = 0; c < 2; ++c) {
+                for (size_t j = 0; j < frames / 2; ++j)
+                    audio.planar[c][2 * j] = base.planar[c][j % (frames / 4)];
+                for (size_t j = 0; j + 1 < frames / 2; ++j)
+                    audio.planar[c][2 * j + 1] = static_cast<int32_t>(
+                        (static_cast<int64_t>(audio.planar[c][2 * j]) +
+                         audio.planar[c][2 * j + 2]) >> 1);
+                // Frame-final odd is stored explicitly: arbitrary
+                // value, as in globally interpolated material.
+                audio.planar[c][frames - 1] = c == 0 ? 12345 : -23456;
+            }
+        }
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(first_frame_mode(encoded) == 5);
+    }
+
+    // Clean control: dense PCM must stay plain (mode 0-4), so its
+    // bytes are exactly the pre-lane format's.
+    {
+        AudioBuffer clean = sine_stereo(frames);
+        std::mt19937 rng(7);
+        std::uniform_int_distribution<int> noise(-2000, 2000);
+        for (size_t i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c)
+                clean.planar[c][i] = clamp_sample(
+                    clean.planar[c][i] * 0.7 + noise(rng), 16);
+        const std::vector<uint8_t> encoded = flitzsound::encode(clean, options);
+        CHECK(flitzsound::decode(encoded).planar == clean.planar);
+        CHECK(first_frame_mode(encoded) < 5);
+    }
+
+    // Crafted invalid wrappers must fail closed.
+    {
+        const AudioBuffer audio = sine_stereo(8192);
+        flitzsound::EncodeOptions opt;
+        opt.frame_samples = 8192;
+        const std::vector<uint8_t> encoded = flitzsound::encode(audio, opt);
+        const uint32_t header_len = static_cast<uint32_t>(encoded[20]) |
+                                    (static_cast<uint32_t>(encoded[21]) << 8) |
+                                    (static_cast<uint32_t>(encoded[22]) << 16) |
+                                    (static_cast<uint32_t>(encoded[23]) << 24);
+        auto splice = [&](const std::vector<uint8_t>& payload) {
+            std::vector<uint8_t> out(encoded.begin(),
+                                     encoded.begin() + header_len);
+            auto put32 = [&](uint32_t v) {
+                for (int i = 0; i < 4; ++i)
+                    out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+            };
+            put32(8192);
+            put32(static_cast<uint32_t>(payload.size()));
+            put32(flitzsound::crc32c(payload.data(), payload.size()));
+            out.insert(out.end(), payload.begin(), payload.end());
+            return out;
+        };
+        auto payload_of = [](auto fill) {
+            flitzsound::BitWriter w;
+            fill(w);
+            return w.finish();
+        };
+        // Mode 6, invalid lane, truncated grid parameters, nested
+        // mode 5, empty inner payload.
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) { w.write_bits(6, 3); }))));
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) {
+                w.write_bits(5, 3); w.write_bits(7, 3);
+            }))));
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) {
+                w.write_bits(5, 3); w.write_bits(0, 3);
+            }))));
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) {
+                w.write_bits(5, 3); w.write_bits(3, 3); w.write_bits(0, 2);
+                w.align_to_byte();
+                w.write_bytes({0xA0}); // Inner mode 5: nested wrapper.
+            }))));
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) {
+                w.write_bits(5, 3); w.write_bits(1, 3);
+            }))));
+    }
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -699,6 +878,7 @@ int main() {
     test_residual_dump();
     test_format_strictness();
     test_crafted_frames();
+    test_sparse_pcm();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

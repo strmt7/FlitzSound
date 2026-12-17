@@ -18,6 +18,7 @@
 //     cascade, entropy coders) with adversarial-but-CRC-valid data.
 //     This is the campaign that audits overflow safety of the cascade
 //     accumulation under in-cap residual sequences.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -330,6 +331,54 @@ int main(int argc, char** argv) {
             seed_options);
         s.records = frame_records(s.file);
         seeds.push_back(std::move(s));
+    }
+    // Sparse-PCM lane seeds (mode-5 wrappers: grid / mu-law index /
+    // decimation), so CRC-valid mutations reach the wrapper inverse
+    // paths, not only plain frames.
+    {
+        flitzsound::EncodeOptions seed_options;
+        seed_options.effort = 5;
+        seed_options.frame_samples = 8192;
+        // Block-grid: per-512-block quantization, w varying 1..6.
+        flitzsound::AudioBuffer grid = tonal_seed(2, 16, 8192, seed_value + 7);
+        for (size_t b = 0; b < 8192 / 512; ++b) {
+            const int w = 1 + static_cast<int>(b % 6);
+            for (size_t i = b * 512; i < (b + 1) * 512; ++i)
+                for (int c = 0; c < 2; ++c)
+                    grid.planar[c][i] = (grid.planar[c][i] >> w) << w;
+        }
+        // Mu-law levels: snap tonal samples to the G.711 table.
+        flitzsound::AudioBuffer mulaw = tonal_seed(2, 16, 8192, seed_value + 8);
+        {
+            std::vector<int32_t> levels;
+            for (int code = 0; code < 256; ++code) {
+                const int u = ~code & 0xFF;
+                const int magnitude =
+                    ((((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
+                levels.push_back((u & 0x80) ? -magnitude : magnitude);
+            }
+            std::sort(levels.begin(), levels.end());
+            levels.erase(std::unique(levels.begin(), levels.end()),
+                         levels.end());
+            for (int c = 0; c < 2; ++c)
+                for (int32_t& v : mulaw.planar[c]) {
+                    const auto it =
+                        std::lower_bound(levels.begin(), levels.end(), v);
+                    v = it == levels.end() ? levels.back() : *it;
+                }
+        }
+        // Repeat-by-2 upsampling.
+        flitzsound::AudioBuffer repeat = tonal_seed(2, 16, 8192, seed_value + 9);
+        for (int c = 0; c < 2; ++c)
+            for (size_t i = 0; i < 8192; i += 2)
+                repeat.planar[c][i + 1] = repeat.planar[c][i];
+        for (const flitzsound::AudioBuffer* seed_audio :
+             {&grid, &mulaw, &repeat}) {
+            SeedFile s;
+            s.file = flitzsound::encode(*seed_audio, seed_options);
+            s.records = frame_records(s.file);
+            seeds.push_back(std::move(s));
+        }
     }
     // Payload pool for splicing across seeds/frames.
     std::vector<std::vector<uint8_t>> payload_pool;
