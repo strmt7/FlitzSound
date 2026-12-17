@@ -934,3 +934,101 @@ much of the remaining delta is segment-root re-trial rather than
 mode switching itself. Revisit only on material with rapidly
 varying stereo image, or jointly with a cheaper exact trial
 (shared candidate ranking across blocks).
+
+## Sparse-PCM lane: block grid / companding index / decimation (2026-12-17, slice win, exact-flagged prototype)
+
+Positive on its target slices, by large margins. This is EXTREME
+rank 12 / B13 (quantization-history forensics), and it is *not* the
+sparse-rank remapping closed above: rank remapping recodes residuals,
+whose occupied set is dense; this lane recodes the PCM in the
+coordinates its quantization history left it in, so the predictor
+stops wasting bits on grid noise. Frame-level wasted-bits cannot see
+it: block-quantized material has a different grid per block, so the
+frame common trailing-zero count collapses to the minimum (usually
+0), and the per-block wasted-bits in the decorrelation-switching
+prototype above used blocks >= 8192, far above the 512-sample grid
+period of lossyWAV-style processing.
+
+Method (`tools/sparse_pcm_probe.py`): real corpus excerpts, slices
+derived by documented processing only (lossyWAV-style 512-block bit
+removal by level, stronger block quantization, 8-bit reduction,
+ffmpeg mu-law/A-law/MP3-128/AAC-128/Opus-64/ADPCM round-trips,
+sample-repeat / linear-interpolation / zero-stuffed x2 upsampling,
+noise gate; plus natural sparse slices as-is). No synthetic audio.
+Whole-file exact trial: encode the slice with the current codec,
+encode each exactly-invertible transform (inverse asserted
+sample-for-sample) with the same codec/effort, charge every side bit
+(admission+lane header, per-block parameters / dictionary / gap
+codes, rounded up to bytes). Admitted = min(baseline, best lane).
+
+Lanes: `grid{B}` divide all channels by 2^w per B-block, w = common
+trailing-zero count (per-channel and general-gcd variants also
+trialled); `mulaw`/`alaw` code the G.711 level index when every
+sample is a companding level (known table, no dictionary charge;
+generic occupied-value `dict` also trialled); `decim` exact
+decimation of repeat/interp/zero-stuffed upsampling; `zeropack`
+nonzero-frame packing with Exp-Golomb gaps; `dc{B}` per-block DC
+removal; `mono` dual-mono/silent-channel collapse.
+
+Exact vs current (binary built from 083f255, effort 5, 5 s stereo
+44.1k/16 excerpts, complete bytes + charged side bytes):
+
+| slice | base | best lane | total | delta |
+|---|---:|---|---:|---:|
+| Komiku 76 lossyWAV-like | 265962 | grid512 | 214274 | -19.43% |
+| Komiku 76 strong-quant | 148315 | grid512 | 95617 | -35.53% |
+| Josh Woodward 61 lossyWAV-like | 360434 | grid512 | 293428 | -18.59% |
+| Josh Woodward 61 strong-quant | 193699 | grid512 | 128142 | -33.84% |
+| Komiku 76 mu-law-decoded | 380324 | mulaw index | 161160 | -57.63% |
+| Komiku 76 clean (control) | 386904 | none applicable | 386904 | 0% |
+| Komiku 76 MP3-128-decoded | 322293 | none applicable | 322293 | 0% |
+
+Screening (effort 3, 3 s, earlier binary, same-binary baseline;
+direction and slice coverage, not the headline claim): grid512
+lossyWAV-like -12.89% Komiku / -14.68% Josh / -22.07% Rosevere,
+strong-quant -19.74% / -28.65% / -51.83%; grid256 within 0.1pp of
+grid512, grid1024/2048 monotonically worse (w = block minimum),
+per-channel grid and gcd512 no better than common grid512 (extra
+side bits, decorrelation damage); mu-law index -54.64% / -47.58% /
+-53.39%, A-law index -48.36%, generic dict within 0.25pp of the
+known-table index; decim repeat-x2 -38.71%, interp-x2 -30.84%,
+zero-stuffed-x2 -9.73%. Negatives, not admitted anywhere: 8-bit
+reduction (grid/dict +0.1..+1.9% -- frame wasted-bits already
+extracts a constant grid), MP3/AAC/Opus/ADPCM-decoded (dense PCM, no
+grid; AAC grid +0.05%, ADPCM gcd +0.04%), noise-gated and natural
+sparse slices (vox stem zeropack +26.98%, gated/Rosevere/speech/
+Monplaisir no lane -- predictor + constant leaves already extract
+exact zeros; packing destroys predictor continuity), dc2048
+(+0.1..+5.4% except interp-x2 -0.70%, dominated by decim).
+
+Why it wins: in grid coordinates the residual LSBs that were
+deterministic functions of the prediction (x on a 2^w grid, pred not)
+disappear; in companding-index coordinates the nonuniform step noise
+that made mu-law PCM near-incompressible for LPC (380324 bytes for
+5 s, worse than the clean original's 386904 at far lower fidelity)
+becomes a smooth signal. Side cost is negligible (grid512: 217
+bytes per 5 s; index/decim: 1 byte).
+
+Implemented exact-flagged as a prototype container outside the
+normative format (`tools/sparse_pcm_lane.py`, disjoint from core):
+encoder trials plain + applicable lanes, emits the smallest complete
+container (flag + lane + params + transformed .fls payload; JSON
+header deliberately wasteful, so container wins are conservative),
+decoder inverts exactly. Verified round-trip byte-exact WAV on
+mu-law (admitted mulaw, -39.90% vs plain container at effort 1),
+lossyWAV-like (grid512, -18.71%), repeat-x2 (decim, -41.01%) and
+clean (plain, +0.00%) 2 s Komiku slices.
+
+Verdict: **adopt into the next format revision** as a per-frame (or
+per-file) flagged pre-transform with compact side syntax (grid512
+w-sequence at 4 bits/block, companding table id, decimation mode),
+exact admission against the plain portfolio; zero regression on
+clean/lossy-decoded material by construction. Expected general-music
+gain ~0; slice gain 10-58% on block-quantized, companded and
+upsampled material, which is common in real libraries (lossyWAV
+archives, G.711/telecom WAVs, sample-rate-converted files). Open
+refinements, in order: grid-snap prediction (history in original
+domain, should beat quotient-domain LPC at block boundaries),
+w-sequence entropy coding, per-frame vs per-file flag granularity,
+24-bit / mono / >2-channel coverage, real lossyWAV-processed corpus
+slice to replace the simulated derivation.
