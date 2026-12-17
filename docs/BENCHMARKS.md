@@ -292,6 +292,30 @@ previous e6 on 8/33 tracks (worst 76_komiku_we_need_a_plan
 remains the weakness (e6/e8 job-seconds 17,440/35,750 under
 contention vs Monkey's 28 s in the original run).
 
+Re-run with the long-frame gate-depth fix (main c48c5c2),
+same frozen 33 excerpts and competitor totals, tagless,
+decode SHA-256 verified 66/66: e6 **91,437,095 (-4.28% vs
+FLAC-8, -152,666 vs the previous e6)**, e8 **91,086,225
+(-4.65%, -140,468 vs the previous e8)**. E8 beats Monkey's
+-c5000 total (91,320,084) by 233,859 bytes, wins 23/33
+tracks vs it (median -0.37%); e6 is 117,011 bytes larger
+than Monkey's total, wins 16/33 (median +0.02%). Vs
+OptimFROG max (89,387,325) still behind: e8 is 1,698,900
+bytes (1.90%) larger overall, 1/33 wins, median +1.42%.
+16-bit slice: e6 44,252,235 (-6.17%), e8 44,007,749
+(-6.68%) vs Monkey's 43,995,110 (-6.72%, e8 within 12,639
+bytes), OptimFROG 42,881,483 (-9.08%), Sac --high
+40,877,591 (-13.33%; e8 median +5.20% vs Sac, 0/22).
+24-bit slice: e6 47,184,860 (-2.44%), e8 47,078,476
+(-2.66%) vs Monkey's 47,324,974 (-2.15%), OptimFROG
+46,505,842 (-3.84%). Vs the previous run the gate fix
+improved 27/33 tracks at e6 (4 same, 2 worse, worst +110
+bytes; 76_komiku_we_need_a_plan -38,920) and 20/33 at e8
+(7 same, 6 worse, worst +3,123; 76_komiku -43,569).
+Encoder job-seconds 25,745/56,279 under heavy
+parallel-agent contention and repeated runtime restarts
+(ratios only, not named-hardware speed).
+
 16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
 Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
 41,075,846 (-12.91%), OptimFROG max 42,881,483 (-9.08%),
