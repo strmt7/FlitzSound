@@ -122,3 +122,61 @@ there), 72_soft_and_furious_so_what -3.93%,
 Reproduce: `python3 tools/beat_grid_probe.py --corpus <corpus>
 --slice primary` (add `--shard i/n --json rows_i.json` to
 parallelize, then `--aggregate rows_*.json`).
+
+## In-codec exact trial (2026-12-17): kind 7 shipped, exact-flagged
+
+Implemented as predictor kind 7 (docs/FORMAT.md): long-lag template
+(lag 4097..2^20, Q10 gain) + LPC-16 on the correction, optional
+inherited NLMS/sign-sign cascade, offered at effort >= 8 on segments
+of >= 32768 samples whose offset admits the lag inside the same
+frame (frames stay independently decodable; no warm-up stored).
+Lag search is encoder-only: box-decimate by 4, FFT cross-correlation
+of the segment against its own history, correlation-normalized peak,
+full-rate refinement over +-12 samples, least-squares gain. The
+template leaf is an extra exact trial after the portfolio/DDS
+incumbent and before the split decision, admitted only by complete
+coded size (header charged); it can never crowd out a stack
+candidate or make a segment larger. At effort 9 a winning template
+leaf also gets DDS refinement. Warp anchors were not implemented:
+the probe showed shift+gain captures nearly all of it.
+
+Exact trial vs the full stack (base = f2c934b, mod = base + kind 7;
+one 262144-sample frame per crop, samples 262144..524288 of the 20 s
+excerpt; effort 8):
+
+| crop | slice | base B | mod B | delta | kind-7 leaves |
+|---|---|---:|---:|---:|---:|
+| 69 rumbling_roof | electronic/pop | 648,726 | 648,726 | 0 | 0 |
+| 72 so_what | electronic/pop | 568,387 | 568,387 | 0 | 0 |
+| 16 game_on | electronic/pop | 243,921 | 243,921 | 0 | 0 |
+| 76 komiku we_need_a_plan | Komiku/chiptune | 441,141 | 440,248 | **-893 (-0.202%)** | 1 |
+| 04 haydn_lark | classical control | 710,881 | 710,881 | 0 | 0 |
+
+Total 2,613,056 -> 2,612,163 (-0.034%); excluding the Haydn
+control, -0.047%. The winning leaf is segment 32768@196608,
+stream 0, lag 162830 (3.69 s), gain 820/1024. Half-frame
+131072-sample crops of 69/76 admitted nothing (the winning segment
+is not in the first half; coverage is frame-boundary limited).
+
+Reading: positive but concentrated, exactly as the probe's
+per-track distribution suggested. The probe's -1.361% against
+LPC16+Rice mostly does not survive the full stack: on 69 the
+template correlation is 0.78-0.86 at bar lags, yet the exact
+template leaf still loses to LPC+NLMS/sign-sign+bitplane, which
+already price the periodicity. What survives is a real, exact,
+never-negative win on loop material where a long-lag repeat aligns
+inside one frame. That is enough to ship exact-flagged at
+effort >= 8 (decoder cost is one history read per sample in
+admitted leaves; older decoders refuse kind 7), and not enough to
+claim a slice-level ratio: no held-out claim is made from these
+five crops.
+
+Effort 9: exact admission is per-node against the e9 incumbent
+(portfolio + DDS both still run), so kind 7 cannot make an e9 file
+larger; quantification on these crops is pending because a single
+262144-sample e9 crop encode exceeded 1000 CPU-seconds under
+parallel-agent contention and was repeatedly lost to VM restarts.
+Revisit: multi-candidate lags (top-k peaks, half/double bar),
+smaller template segments (16384), gain/LPC-order variants screened
+by exact size, and a held-out e8/e9 rerun to price the mode on the
+frozen corpus before any ratio claim.

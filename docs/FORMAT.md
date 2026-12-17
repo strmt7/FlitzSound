@@ -312,7 +312,7 @@ effort >= 8). If 0, a leaf:
   5 cross-channel FIR + LPC (second stream of a 2-channel frame only,
   including mode 0; kind 5 anywhere else is invalid and must be
   refused), 6 MDL synth program + LPC/cascade on the model residual
-  (below). Kind 7 is invalid.
+  (below), 7 bar template + LPC (below).
 - Constant: one signed value in effective stream bit width.
 - Verbatim: `len` signed values in effective stream bit width.
 - Fixed: `u2` order-1 (orders 1-4; coefficients are the binomial
@@ -329,6 +329,16 @@ effort >= 8). If 0, a leaf:
   must be refused), signed Exp-Golomb gain (Q10, -2048..2048), then
   LPC fields as above. The pitch residual
   `e[n] = x[n] - floor((gain * x[n-lag] + 512) / 1024)` is LPC-predicted.
+- Bar template + LPC (kind 7): unsigned Exp-Golomb `lag-4097` (lag
+  4097-1048576; larger lags must be refused), signed Exp-Golomb gain
+  (Q10, -2048..2048), then LPC fields as above. Identical
+  reconstruction to kind 4 with the longer lag: the template sample
+  `x[n-lag]` is already-decoded history in the same frame (the
+  warm-up rule below covers segments whose history would reach
+  before the frame start), so frames remain independently decodable.
+  Encoders emit kind 7 only at effort >= 8, admitted per leaf by
+  exact coded size; decoders must accept it at any position the
+  warm-up rule makes well-defined.
 - Cross-channel FIR + LPC (kind 5): LPC fields as above, then 8 signed
   Exp-Golomb cross coefficients. Prediction adds
   `sum c_i * ref[n-i]` (i = 0..7) inside the same shifted sum, where
@@ -352,7 +362,7 @@ effort >= 8). If 0, a leaf:
   are defined under "Synth model" below; the coded sequence is
   `e[n] = x[n] - model[n]`, LPC-predicted when order > 0 and fed
   to the cascade directly when order = 0.
-- For kinds 2-6: `u1` NLMS flag. If set: `u3` order code
+- For kinds 2-7: `u1` NLMS flag. If set: `u3` order code
   (orders 8/16/32/64/128/256; codes 6-7 must be refused), `u3`
   step-size code (mu Q14 values 512/1024/2048/4096/6144/8192/12288/
   16384), then `u1` second-stage flag; if that is set, another `u3`
@@ -377,13 +387,13 @@ effort >= 8). If 0, a leaf:
 - Warm-up samples: leading segment samples whose predictor history would
   reach before the frame start are stored verbatim (signed, effective
   stream bit width). Count is `max(0, min(len, need - segment_offset))` where `need`
-  is the predictor order (kinds 2/3/5/6) or `lag + order` (kind 4). Segments
+  is the predictor order (kinds 2/3/5/6) or `lag + order` (kinds 4/7). Segments
   not at the frame start normally store no warm-up: history comes from
   already-decoded samples in the same frame.
 - Residuals for the remaining samples, entropy coded (below). The
   entropy header is present even when warm-up covers the whole
   segment and zero residuals remain. (Constant and verbatim leaves
-  have no entropy header; kinds 2-6 always do, coding exactly
+  have no entropy header; kinds 2-7 always do, coding exactly
   `len - warm` residuals.)
 
 Reconstruction for kinds 2, 3 and 5: coefficients apply most-recent
@@ -399,7 +409,7 @@ the rounding shift, i.e.
 `floor((sum q_i*x[n-1-i] + sum c_i*ref[n-i] + 2^(shift-1)) / 2^shift)`,
 where `ref` is the first stream's wasted-bit-shifted values (before
 its shift-back) and `ref` samples before the frame start are zero.
-For kind 4, the pitch-residual sequence
+For kinds 4 and 7, the pitch/template-residual sequence
 `e[n] = x[n] - floor((gain*x[n-lag] + 512) / 1024)` is what the LPC
 predictor and cascade operate on: the decoder first derives `e`
 for the `order` positions before the first coded sample from the

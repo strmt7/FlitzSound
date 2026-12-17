@@ -2577,7 +2577,7 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         return
 
     kind = reader.read(3)
-    if kind > 6:
+    if kind > 7:
         raise FlsError("invalid predictor kind")
     if kind == 0:
         value = reader.read_signed(eff_width)
@@ -2606,10 +2606,14 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         order, shift, coeffs = _read_lpc(reader)
         _check_l1(coeffs, shift)
         need = order
-    elif kind == 4:
-        lag = reader.read_ue() + 16
-        if lag > 4096:
-            raise FlsError("pitch lag above 4096")
+    elif kind in (4, 7):
+        # Kind 4 pitch lag 16..4096; kind 7 bar-template lag
+        # 4097..2^20 (template is decoded history in the same frame).
+        lag_base = 16 if kind == 4 else 4097
+        lag_max = 4096 if kind == 4 else 1 << 20
+        lag = reader.read_ue() + lag_base
+        if lag > lag_max:
+            raise FlsError("pitch/template lag out of range")
         gain = reader.read_se()
         if gain > 2048 or gain < -2048:
             raise FlsError("pitch gain outside -2048..2048")
@@ -2714,11 +2718,15 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
     hi = (1 << (eff_width - 1)) - 1
     rounding = (1 << (shift - 1)) if shift else 0
 
-    if kind == 4:
-        # Pitch residuals e[n] = x[n] - floor((gain*x[n-lag]+512)/1024)
+    if kind in (4, 7):
+        # Pitch/template residuals e[n] = x[n] - floor((gain*x[n-lag]+512)/1024)
         # are LPC-predicted.  Seed the e history from the `order`
         # positions before the first coded sample (all >= lag, by
         # the warm-up rule).
+        if not residuals:
+            # Warm-up covered the whole segment; no e history to seed
+            # (seeding would index stream[m - lag] for m < lag).
+            return
         first = offset + warm
         e_history = [
             stream[m] - ((gain * stream[m - lag] + 512) // 1024)

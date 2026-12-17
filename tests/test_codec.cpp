@@ -438,7 +438,6 @@ void test_picture() {
     }
 }
 
-
 void test_residual_dump() {
     // AI round 0: dump describes chosen leaves, counts cover every
     // sample exactly once per stream, and enabling it must not
@@ -477,7 +476,6 @@ void test_residual_dump() {
     options.residual_dump_path = "/nonexistent-dir-xyz/dump.jsonl";
     CHECK_THROWS(flitzsound::encode(audio, options));
 }
-
 
 void test_format_strictness() {
     // Silent and heavily padded 32-bit stereo: decorrelated streams
@@ -903,6 +901,47 @@ void test_synth_program() {
     CHECK(dump.find("\"predictor_kind\":6") != std::string::npos);
 }
 
+void test_bar_template() {
+    // Kind 7 bar template (docs/BEAT_GRID.md): a 44100-sample bar
+    // repeated with per-repeat gain inside one 262144-sample frame
+    // must be found by the lag search, admitted by exact size at
+    // effort 8, and round-trip bit-exactly. The residual dump proves
+    // a kind-7 leaf was actually chosen, not merely offered.
+    const size_t bar = 44100;
+    const size_t frames = 262144;
+    AudioBuffer audio = make_audio(44100, 1, 16, frames);
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> noise(-3000, 3000);
+    std::vector<double> pattern(bar);
+    for (size_t i = 0; i < bar; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        const double env = std::exp(-2.0 * std::fmod(t, 0.25));
+        pattern[i] = 9000 * env * std::sin(2 * kPi * 220.0 * t) +
+                     5000 * env * std::sin(2 * kPi * 554.37 * t) +
+                     noise(rng);
+    }
+    const double gains[] = {1.0, 0.92, 1.05, 0.97, 1.0, 0.9};
+    for (size_t i = 0; i < frames; ++i)
+        audio.planar[0][i] =
+            clamp_sample(pattern[i % bar] * gains[(i / bar) % 6], 16);
+    flitzsound::EncodeOptions options;
+    options.effort = 8;
+    options.frame_samples = 262144;
+    const std::string path = "bar_template_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"predictor_kind\":7") != std::string::npos);
+    // Repeated bars must compress far below the PCM size.
+    CHECK(encoded.size() < frames * 2 * 0.45);
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -933,6 +972,7 @@ int main() {
     test_crafted_frames();
     test_sparse_pcm();
     test_synth_program();
+    test_bar_template();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

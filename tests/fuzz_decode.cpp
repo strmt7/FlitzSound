@@ -204,6 +204,44 @@ std::vector<uint8_t> cascade_pump_payload(int residuals, int64_t value,
     return w.finish();
 }
 
+// Crafted payload: kind 7 bar template with extreme lag/gain. With
+// lag 2^20 the warm-up rule covers the whole segment (verbatim
+// samples, zero residuals); with lag 4097 in an 8192-sample frame the
+// gain-2 template feedback reconstructs from huge Rice residuals and
+// must fail closed on the stream-width / e-magnitude checks, never
+// overflow. Stream 1 is never reached.
+std::vector<uint8_t> template_pump_payload(uint32_t samples, int lag,
+                                           int64_t value, int rice_k) {
+    flitzsound::BitWriter w;
+    w.write_bits(0, 3); // decorrelation: independent
+    w.write_bits(0, 5); // stream 0 wasted bits
+    w.write_bit(0);     // segment leaf
+    w.write_bits(7, 3); // kind: bar template + LPC
+    w.write_ue(static_cast<uint64_t>(lag - 4097));
+    w.write_se(2048);   // gain Q10 = 2.0 (maximum)
+    w.write_bits(1, 6); // LPC order 1
+    w.write_bits(12, 5); // shift 12
+    w.write_se(4096);    // coefficient 1.0
+    w.write_bit(0);      // no NLMS cascade
+    const uint32_t warm =
+        std::min<uint32_t>(samples, static_cast<uint32_t>(lag) + 1);
+    for (uint32_t i = 0; i < warm; ++i)
+        w.write_signed(32767, 16); // warm-up verbatim, full scale
+    w.write_bits(0, 2); // residual method 0: Rice
+    w.write_bits(static_cast<uint64_t>(rice_k), 5);
+    const uint64_t mapped = value >= 0
+                                ? static_cast<uint64_t>(value) * 2
+                                : static_cast<uint64_t>(-value) * 2 - 1;
+    for (uint32_t i = warm; i < samples; ++i) {
+        const uint64_t quotient = mapped >> rice_k;
+        for (uint64_t q = 0; q < quotient; ++q) w.write_bit(0);
+        w.write_bit(1);
+        if (rice_k > 0)
+            w.write_bits(mapped & ((1ull << rice_k) - 1), rice_k);
+    }
+    return w.finish();
+}
+
 flitzsound::AudioBuffer tonal_seed(int channels, int bits, size_t frames,
                                    uint32_t seed_value) {
     flitzsound::AudioBuffer audio;
@@ -419,6 +457,23 @@ int main(int argc, char** argv) {
                 splice_frame(s.file, s.records, 0, payload, 1024), outcome,
                 true);
         }
+        // Kind 7 template pumps: max-lag warm-up path and gain-2
+        // feedback from huge residuals.
+        exercise_crafted(
+            splice_frame(s.file, s.records, 0,
+                         template_pump_payload(1024, 1 << 20, 0, 0), 1024),
+            outcome, true);
+        exercise_crafted(
+            splice_frame(s.file, s.records, 0,
+                         template_pump_payload(8192, 4097, 1ll << 36, 31),
+                         8192),
+            outcome, true);
+        exercise_crafted(
+            splice_frame(s.file, s.records, 0,
+                         template_pump_payload(8192, 4097, -(1ll << 36),
+                                               31),
+                         8192),
+            outcome, true);
     }
     for (int i = 0; i < crc_iterations; ++i) {
         const SeedFile& s = seeds[rng() % seeds.size()];

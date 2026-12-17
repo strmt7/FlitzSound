@@ -47,6 +47,12 @@ constexpr uint32_t kMaxChannels = 8;
 constexpr uint32_t kMaxFrameSamples = 1u << 20;
 constexpr int kMaxLpcOrder = 32;
 constexpr int kMaxPitchLag = 4096;
+// Kind 7 (bar template): long-lag template + LPC on the correction,
+// lag above the pitch range up to the largest frame. The template is
+// decoded history in the same frame, so frames stay independently
+// decodable and seekable exactly as before.
+constexpr int kMinTemplateLag = 4097;
+constexpr int kMaxTemplateLag = 1 << 20;
 
 // Metadata block types (TLV). Types with the high bit set are critical:
 // a decoder that does not understand one must refuse the file.
@@ -947,7 +953,9 @@ struct SynthBlock;
 struct PredictorSpec {
     int kind = 1; // 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
                   // 5 cross-channel FIR + LPC (second stereo stream only),
-                  // 6 MDL synth program + LPC/cascade on model residual
+                  // 6 MDL synth program + LPC/cascade on model residual,
+                  // 7 bar template (long lag + gain) + LPC on correction.
+                  // Kind 7 reuses pitch_lag/pitch_gain_q10 for its lag/gain.
     int synth_block = 0; // Kind 6: sub-block size (1024/2048/4096).
     std::shared_ptr<const std::vector<SynthBlock>> synth_blocks;
     std::vector<int32_t> cross_coeffs; // Kind 5: 8 taps on reference stream.
@@ -1252,7 +1260,8 @@ size_t warmup_count(const PredictorSpec& spec, size_t segment_offset, size_t seg
     size_t need = 0;
     if (spec.kind == 2 || spec.kind == 3 || spec.kind == 5 || spec.kind == 6)
         need = static_cast<size_t>(spec.order);
-    if (spec.kind == 4) need = static_cast<size_t>(spec.pitch_lag + spec.order);
+    if (spec.kind == 4 || spec.kind == 7)
+        need = static_cast<size_t>(spec.pitch_lag + spec.order);
     if (segment_offset >= need) return 0;
     return std::min(segment_len, need - segment_offset);
 }
@@ -1953,8 +1962,8 @@ const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream
     const size_t warm = warmup_count(spec, offset, len);
     std::vector<int64_t> residuals;
     residuals.reserve(len - warm);
-    if (spec.kind == 4) {
-        // Pitch residual sequence e[n] = x[n] - gain*x[n-lag], then LPC on e.
+    if ((spec.kind == 4 || spec.kind == 7) && warm < len) {
+        // Pitch/template residual e[n] = x[n] - gain*x[n-lag], then LPC on e.
         // e history before the segment is recomputed from stream history,
         // exactly as the decoder recomputes it from decoded history.
         const size_t begin = offset + warm;
@@ -2492,8 +2501,9 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
             for (int32_t q : spec.coeffs) w.write_se(q);
         }
     } else {
-        if (spec.kind == 4) {
-            w.write_ue(static_cast<uint64_t>(spec.pitch_lag - 16));
+        if (spec.kind == 4 || spec.kind == 7) {
+            const int lag_base = spec.kind == 4 ? 16 : kMinTemplateLag;
+            w.write_ue(static_cast<uint64_t>(spec.pitch_lag - lag_base));
             w.write_se(spec.pitch_gain_q10);
         }
         w.write_bits(static_cast<uint64_t>(spec.order), 6);
@@ -2571,6 +2581,7 @@ struct EffortParams {
     int synth_block = 4096;
     double synth_margin = 0.015;
     uint32_t sample_rate = 44100;
+    bool try_template = false; // Effort >= 8: kind 7 bar-template trials.
     bool dds_search = false; // Effort >= 8: per-segment cascade DDS.
     // Effort 9 extreme DDS: steepest descent over cascade + base
     // predictor dimensions, several distinct starts, terminal
@@ -2627,6 +2638,7 @@ EffortParams effort_params(int effort) {
         p.nlms_bases = 2;
         p.try_pitch = true;
         p.try_synth = true;
+        p.try_template = true;
         p.dds_search = true;
         p.exact_candidates = 4;
         p.min_segment = 1024;
@@ -2663,7 +2675,8 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
             }
         }
     }
-    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
+    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5 ||
+        spec.kind == 7) {
         header += 6 + 5;
         for (int32_t q : spec.coeffs) {
             const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q)
@@ -2672,7 +2685,7 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
             header += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
         }
     }
-    if (spec.kind == 4) header += 24;
+    if (spec.kind == 4 || spec.kind == 7) header += 24;
     if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
     if (spec.use_nlms) header += (spec.use_nlms2 ? 12 : 7) + (spec.use_signsign ? 6 : 0);
     const std::vector<int64_t>& primary =
@@ -3441,8 +3454,10 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         if (s.kind == 2) {
             bits += 2;
         } else if (s.kind >= 3) {
-            if (s.kind == 4) {
-                bits += ue_bits(static_cast<uint64_t>(s.pitch_lag - 16));
+            if (s.kind == 4 || s.kind == 7) {
+                const int lag_base = s.kind == 4 ? 16 : kMinTemplateLag;
+                bits += ue_bits(
+                    static_cast<uint64_t>(s.pitch_lag - lag_base));
                 bits += se_bits(s.pitch_gain_q10);
             }
             bits += 6 + 5; // Order + shift.
@@ -3497,7 +3512,7 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         const size_t begin = offset + warm;
         std::vector<int64_t> residuals;
         residuals.reserve(samples - warm);
-        if (s.kind == 4) {
+        if (s.kind == 4 || s.kind == 7) {
             const size_t e_begin = begin - static_cast<size_t>(s.order);
             std::vector<int64_t> e(offset + samples - e_begin, 0);
             for (size_t n = e_begin; n < offset + samples; ++n) {
@@ -3619,7 +3634,7 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         } else if (kind == 5 && reference) {
             ok = joint_ols_coefficients(stream, *reference, offset, len,
                                         order, coeffs);
-        } else if (kind == 4) {
+        } else if (kind == 4 || kind == 7) {
             const size_t history =
                 static_cast<size_t>(std::max(16, order));
             const size_t base = offset > history ? offset - history : 0;
@@ -3649,8 +3664,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         out.order = order;
         out.shift = shift;
         out.lpc_source = source;
-        out.pitch_lag = kind == 4 ? lag : 0;
-        out.pitch_gain_q10 = kind == 4 ? gain : 0;
+        out.pitch_lag = (kind == 4 || kind == 7) ? lag : 0;
+        out.pitch_gain_q10 = (kind == 4 || kind == 7) ? gain : 0;
         out.coeffs.clear();
         out.cross_coeffs.clear();
         if (kind == 2) {
@@ -3813,18 +3828,22 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                         add_base(3, order, shift, 1, 0, 0);
                         add_base(3, order, shift, 2, 0, 0);
                     }
-                    if (kind == 4) {
+                    if (kind == 4 || kind == 7) {
+                        const int lag_lo =
+                            kind == 4 ? 16 : kMinTemplateLag;
+                        const int lag_hi =
+                            kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
                         for (int d : {-1, 1, -4, 4}) {
                             const int lag = best.pitch_lag + d;
-                            if (lag < 16 || lag > kMaxPitchLag) continue;
-                            add_base(4, order, shift, source, lag,
+                            if (lag < lag_lo || lag > lag_hi) continue;
+                            add_base(kind, order, shift, source, lag,
                                      best.pitch_gain_q10);
                         }
                         for (int d : {-64, -16, 16, 64}) {
                             const int32_t gain = static_cast<int32_t>(
                                 best.pitch_gain_q10 + d);
                             if (gain < -2048 || gain > 2048) continue;
-                            add_base(4, order, shift, source,
+                            add_base(kind, order, shift, source,
                                      best.pitch_lag, gain);
                         }
                     }
@@ -3910,6 +3929,154 @@ bool same_spec(const PredictorSpec& a, const PredictorSpec& b) {
            a.signsig_order == b.signsig_order &&
            a.signsig_step == b.signsig_step &&
            a.signsig_mode == b.signsig_mode;
+}
+
+// Bar-template lag search (kind 7, encoder only). Repeated bars/beats
+// in electronic/pop material recur at lags of roughly 0.1-4 s, far
+// beyond the pitch lag cap; the probe in docs/BEAT_GRID.md measured
+// -1.361% (shift+gain) against a weak LPC+Rice baseline on that
+// slice, with warp adding only -0.035pp, so the in-codec mode is
+// shift+gain: one integer lag (the shift absorbed into it) and one
+// Q10 gain per segment leaf, LPC on the correction, optional cascade,
+// admitted only by exact coded size against the full stack.
+//
+// Search: box-decimate the frame stream by 4 (anti-aliasing enough
+// for a coarse peak; plain slicing aliases), cross-correlate the
+// segment against its own history by FFT, normalize by template
+// energy from prefix sums, then refine the coarse lag at full rate
+// over +-12 samples with exact correlation and least-squares gain.
+// Only lags <= segment offset are offered, so the template is fully
+// decoded history and no warm-up samples are stored. Floating point
+// is encoder-only; the chosen lag/gain are ordinary format fields.
+void fft_inplace(std::vector<double>& re, std::vector<double>& im,
+                 bool inverse) {
+    const size_t n = re.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+    }
+    for (size_t span = 2; span <= n; span <<= 1) {
+        const double angle =
+            (inverse ? 2.0 : -2.0) * 3.14159265358979323846 /
+            static_cast<double>(span);
+        const double wr = std::cos(angle), wi = std::sin(angle);
+        for (size_t base = 0; base < n; base += span) {
+            double cwr = 1.0, cwi = 0.0;
+            for (size_t k = 0; k < span / 2; ++k) {
+                const size_t a = base + k, b = base + k + span / 2;
+                const double tr = re[b] * cwr - im[b] * cwi;
+                const double ti = re[b] * cwi + im[b] * cwr;
+                re[b] = re[a] - tr;
+                im[b] = im[a] - ti;
+                re[a] += tr;
+                im[a] += ti;
+                const double next_wr = cwr * wr - cwi * wi;
+                cwi = cwr * wi + cwi * wr;
+                cwr = next_wr;
+            }
+        }
+    }
+    if (inverse)
+        for (size_t i = 0; i < n; ++i) {
+            re[i] /= static_cast<double>(n);
+            im[i] /= static_cast<double>(n);
+        }
+}
+
+bool find_template(const std::vector<int64_t>& stream, size_t offset,
+                   size_t len, int& lag_out, int32_t& gain_q10_out) {
+    constexpr size_t kDecim = 4;
+    const size_t off_d = offset / kDecim;
+    const size_t len_d = len / kDecim;
+    if (len_d < 4096 || off_d <= kMinTemplateLag / kDecim) return false;
+    const size_t hist_d = off_d + len_d;
+    std::vector<double> xd(hist_d, 0.0);
+    for (size_t i = 0; i < hist_d; ++i) {
+        double sum = 0;
+        for (size_t k = 0; k < kDecim; ++k)
+            sum += static_cast<double>(stream[i * kDecim + k]);
+        xd[i] = sum;
+    }
+    size_t fft_n = 1;
+    while (fft_n < hist_d + len_d) fft_n <<= 1;
+    std::vector<double> re(fft_n, 0.0), im(fft_n, 0.0);
+    std::vector<double> re2(fft_n, 0.0), im2(fft_n, 0.0);
+    for (size_t i = 0; i < hist_d; ++i) re[i] = xd[i];
+    for (size_t i = 0; i < len_d; ++i) re2[i] = xd[off_d + len_d - 1 - i];
+    fft_inplace(re, im, false);
+    fft_inplace(re2, im2, false);
+    for (size_t i = 0; i < fft_n; ++i) {
+        const double tr = re[i] * re2[i] - im[i] * im2[i];
+        im[i] = re[i] * im2[i] + im[i] * re2[i];
+        re[i] = tr;
+    }
+    fft_inplace(re, im, true);
+    std::vector<double> prefix(hist_d + 1, 0.0);
+    for (size_t i = 0; i < hist_d; ++i)
+        prefix[i + 1] = prefix[i] + xd[i] * xd[i];
+    const double seg_energy = prefix[off_d + len_d] - prefix[off_d];
+    if (seg_energy <= 0) return false;
+    const size_t lag_d_lo = kMinTemplateLag / kDecim + 1;
+    double best_corr = 0.25; // Below this an exact trial cannot pay.
+    size_t best_lag_d = 0;
+    for (size_t lag_d = lag_d_lo; lag_d <= off_d; ++lag_d) {
+        const double tpl_energy =
+            prefix[off_d + len_d - lag_d] - prefix[off_d - lag_d];
+        if (tpl_energy <= 0) continue;
+        const double num = re[off_d - lag_d + len_d - 1];
+        const double corr =
+            num / std::sqrt(seg_energy * tpl_energy);
+        if (corr > best_corr) {
+            best_corr = corr;
+            best_lag_d = lag_d;
+        }
+    }
+    if (best_lag_d == 0) return false;
+    // Full-rate refinement around the coarse lag.
+    const int coarse = static_cast<int>(best_lag_d * kDecim);
+    const int lag_lo = std::max(kMinTemplateLag, coarse - 12);
+    const int lag_hi =
+        std::min<int>(static_cast<int>(offset), coarse + 12);
+    double seg_energy_full = 0;
+    for (size_t n = offset; n < offset + len; ++n) {
+        const double v = static_cast<double>(stream[n]);
+        seg_energy_full += v * v;
+    }
+    if (seg_energy_full <= 0) return false;
+    double best_full_corr = 0.25;
+    int best_lag = 0;
+    double best_gain = 0;
+    for (int lag = lag_lo; lag <= lag_hi; ++lag) {
+        double num = 0, tpl_energy = 0;
+        for (size_t n = offset; n < offset + len; ++n) {
+            const double a = static_cast<double>(stream[n]);
+            const double b =
+                static_cast<double>(stream[n - static_cast<size_t>(lag)]);
+            num += a * b;
+            tpl_energy += b * b;
+        }
+        if (tpl_energy <= 0) continue;
+        const double corr =
+            num / std::sqrt(seg_energy_full * tpl_energy);
+        if (corr > best_full_corr) {
+            best_full_corr = corr;
+            best_lag = lag;
+            best_gain = num / tpl_energy;
+        }
+    }
+    if (best_lag == 0) return false;
+    const double gain = std::max(-2.0, std::min(2.0, best_gain));
+    const int32_t gain_q10 =
+        static_cast<int32_t>(std::llround(gain * 1024.0));
+    if (gain_q10 < 128 && gain_q10 > -128) return false;
+    lag_out = best_lag;
+    gain_q10_out = gain_q10;
+    return true;
 }
 
 // Encodes one segment tree node, returning the smallest complete encoding.
@@ -4217,6 +4384,92 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         depth + params.depth_offset <= 2 && len >= 8192)
         run_dds();
 
+    // Bar-template exact trials (kind 7, effort >= 8): extra trials
+    // after the portfolio/DDS incumbent is known and before the split
+    // decision, so the template leaf competes with both the full
+    // stack leaf and the split, and can never crowd out a stack
+    // candidate. Admission is by complete coded size, header (lag,
+    // gain, LPC coefficients, cascade flags) charged. A Rice-estimate
+    // pre-screen with the same 8% margin as the exact-trial loop
+    // above keeps hopeless segments (the Haydn control) from paying
+    // full exact encodes.
+    if (params.try_template && len >= 32768 && offset >= 8192) {
+        int template_lag = 0;
+        int32_t template_gain = 0;
+        if (find_template(stream, offset, len, template_lag,
+                          template_gain)) {
+            const size_t history = 16;
+            const size_t base = offset > history ? offset - history : 0;
+            std::vector<int64_t> e(offset + len - base, 0);
+            for (size_t n = base; n < offset + len; ++n) {
+                if (n < static_cast<size_t>(template_lag)) continue;
+                e[n - base] =
+                    stream[n] -
+                    floor_div_pow2(static_cast<int64_t>(template_gain) *
+                                           stream[n - static_cast<size_t>(
+                                                          template_lag)] +
+                                       512,
+                                   10);
+            }
+            std::vector<double> coeffs;
+            if (ols_coefficients(e, offset - base, len, 16, coeffs)) {
+                PredictorSpec plain;
+                plain.kind = 7;
+                plain.order = 16;
+                plain.shift = 13;
+                plain.lpc_source = 1;
+                plain.pitch_lag = template_lag;
+                plain.pitch_gain_q10 = template_gain;
+                if (quantize_coefficients(coeffs, plain.shift,
+                                          plain.coeffs)) {
+                    std::vector<PredictorSpec> template_specs;
+                    template_specs.push_back(plain);
+                    // Inherit the best-ranked cascade configuration:
+                    // the correction residual gets the same adaptive
+                    // stack the incumbent leaf uses.
+                    for (const auto& [estimate, index] : ranked) {
+                        (void)estimate;
+                        if (!specs[index].use_nlms) continue;
+                        PredictorSpec cascaded = plain;
+                        cascaded.use_nlms = true;
+                        cascaded.nlms_order = specs[index].nlms_order;
+                        cascaded.nlms_mu_q14 = specs[index].nlms_mu_q14;
+                        cascaded.use_nlms2 = specs[index].use_nlms2;
+                        cascaded.nlms2_order = specs[index].nlms2_order;
+                        cascaded.nlms2_mu_q14 =
+                            specs[index].nlms2_mu_q14;
+                        cascaded.use_signsign = specs[index].use_signsign;
+                        cascaded.signsig_order =
+                            specs[index].signsig_order;
+                        cascaded.signsig_step = specs[index].signsig_step;
+                        cascaded.signsig_mode = specs[index].signsig_mode;
+                        template_specs.push_back(cascaded);
+                        break;
+                    }
+                    const size_t bits_before = best_bits;
+                    for (const PredictorSpec& spec : template_specs) {
+                        const size_t estimate = estimate_leaf_bits(
+                            stream, offset, len, stream_bits, spec,
+                            reference);
+                        if (estimate > best_bits + best_bits / 12)
+                            continue;
+                        try_exact(spec);
+                    }
+                    // Effort 9: a template leaf that actually wins
+                    // gets the same DDS meta-search as stack leaves.
+                    if (params.dds_extreme && best_bits < bits_before &&
+                        template_specs.size() > 1) {
+                        PredictorSpec refined = dds_refine_cascade(
+                            stream, offset, len, template_specs.back(),
+                            reference, params, stream_bits);
+                        if (!same_spec(refined, template_specs.back()))
+                            try_exact(refined);
+                    }
+                }
+            }
+        }
+    }
+
     bool explore_split = false;
     if (len >= 2 * params.min_segment && depth < 6) {
         // Gate the recursion: splitting only pays when the halves differ
@@ -4270,7 +4523,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
 }
 
 void validate_spec(const PredictorSpec& spec) {
-    if (spec.kind < 0 || spec.kind > 6) throw std::runtime_error("flsound: invalid predictor kind");
+    if (spec.kind < 0 || spec.kind > 7) throw std::runtime_error("flsound: invalid predictor kind");
     if (spec.kind == 6) {
         if (spec.synth_block != 1024 && spec.synth_block != 2048 &&
             spec.synth_block != 4096)
@@ -4288,7 +4541,8 @@ void validate_spec(const PredictorSpec& spec) {
     }
     if (spec.kind == 2 && (spec.order < 1 || spec.order > 4))
         throw std::runtime_error("flsound: invalid fixed predictor order");
-    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
+    if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5 ||
+        spec.kind == 7) {
         if (spec.order < 1 || spec.order > kMaxLpcOrder)
             throw std::runtime_error("flsound: invalid LPC order");
         if (spec.shift < 8 || spec.shift > 20)
@@ -4316,8 +4570,11 @@ void validate_spec(const PredictorSpec& spec) {
             spec.signsig_step < 1 || spec.signsig_step > 256)
             throw std::runtime_error("flsound: invalid sign-sign step");
     }
-    if (spec.kind == 4) {
-        if (spec.pitch_lag < 16 || spec.pitch_lag > kMaxPitchLag)
+    if (spec.kind == 4 || spec.kind == 7) {
+        const int lag_lo = spec.kind == 4 ? 16 : kMinTemplateLag;
+        const int lag_hi =
+            spec.kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
+        if (spec.pitch_lag < lag_lo || spec.pitch_lag > lag_hi)
             throw std::runtime_error("flsound: invalid pitch lag");
         if (spec.pitch_gain_q10 < -2048 || spec.pitch_gain_q10 > 2048)
             throw std::runtime_error("flsound: invalid pitch gain");
@@ -4396,14 +4653,18 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
                 spec.coeffs.push_back(static_cast<int32_t>(q));
             }
         }
-    } else if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
-        if (spec.kind == 4) {
+    } else if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5 ||
+               spec.kind == 7) {
+        if (spec.kind == 4 || spec.kind == 7) {
             // Range-check the 64-bit Exp-Golomb values before narrowing:
             // casting first would let crafted values wrap into range.
+            const int lag_base = spec.kind == 4 ? 16 : kMinTemplateLag;
+            const int lag_max =
+                spec.kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
             const uint64_t lag_code = reader.read_ue();
-            if (lag_code > static_cast<uint64_t>(kMaxPitchLag - 16))
+            if (lag_code > static_cast<uint64_t>(lag_max - lag_base))
                 throw std::runtime_error("flsound: invalid pitch lag");
-            spec.pitch_lag = static_cast<int>(lag_code) + 16;
+            spec.pitch_lag = static_cast<int>(lag_code) + lag_base;
             const int64_t gain = reader.read_se();
             if (gain < -2048 || gain > 2048)
                 throw std::runtime_error("flsound: invalid pitch gain");
@@ -4494,11 +4755,13 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
             capture->store(offset + warm + i, coded[i]);
     const std::vector<int64_t> residuals = apply_nlms_decode(coded, spec);
     const size_t begin = offset + warm;
-    if (spec.kind == 4) {
+    if (spec.kind == 4 || spec.kind == 7) {
+        // Warm-up can cover the whole segment (crafted lag far beyond
+        // the segment): then there is no e history to seed, and
+        // seeding it would read stream[n - lag] for n < lag.
+        if (residuals.empty()) return;
         std::vector<int64_t> e(stream.size(), 0);
-        const size_t e_begin = begin > static_cast<size_t>(spec.order)
-                                   ? begin - static_cast<size_t>(spec.order)
-                                   : 0;
+        const size_t e_begin = begin - static_cast<size_t>(spec.order);
         for (size_t n = e_begin; n < begin; ++n) {
             e[n] = stream[n] - floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
                                                       stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
