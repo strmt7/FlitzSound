@@ -1032,3 +1032,59 @@ domain, should beat quotient-domain LPC at block boundaries),
 w-sequence entropy coding, per-frame vs per-file flag granularity,
 24-bit / mono / >2-channel coverage, real lossyWAV-processed corpus
 slice to replace the simulated derivation.
+
+## Stereo residual cross-prediction as replacement lane (2026-12-17, negative)
+
+Exact-size codec trial (prototype in a scratch clone at `083f255`,
+env-toggled, not merged; format unchanged on main). Question: can
+cross-prediction from the other stream's *residuals* replace the
+existing sample-domain cross-channel FIR lane (kind 5), rather than
+being added on top of the cascade (the add-on form measured
+~zero in the gap-3 prototype above)? The lane was replaced
+like-for-like so candidate count and exact-trial slots are
+unchanged: stream 1 keeps the same two kind-5 candidates (own LPC
+order 12/16, shift 14, 8 cross taps at lags 0..7, joint OLS fit,
+same NLMS-variant generation), but the cross taps read stream 0's
+primary residuals (post-predictor, pre-cascade, in stream 0's
+wasted-bit-shifted domain; zero at warm-up samples and
+constant/verbatim leaves, exactly as the decoder captures them)
+instead of stream 0's samples. This is forward-adaptive OLS on an
+innovation basis, not the backward sign-sign interchannel stage
+screened before. Original design from generic joint least squares;
+no competitor code or behaviour copied.
+
+Exact complete-file bytes, effort 6 (the lowest effort offering
+the cross lane), standard excerpts, every encode
+verify-by-readback plus `flitzsound test` OK in both modes
+(throttled VM under heavy parallel-agent contention; times not
+comparable, sizes exact):
+
+| excerpt | base (sample cross-FIR) | residual cross lane | delta |
+| --- | ---: | ---: | ---: |
+| pop 44.1k/16, 882000 samples | 866582 | 866580 | -2 (-0.000%) |
+| Komiku 44.1k/16, 670320 samples | 1805060 | 1806338 | +1278 (+0.071%) |
+| Haydn 48k/24, 960000 samples | 2627510 | 2628317 | +807 (+0.031%) |
+| Rosevere 44.1k/16, 882000 samples | 864178 | 868166 | +3988 (+0.462%) |
+| **total** | **6163330** | **6169401** | **+6071 (+0.099%)** |
+
+Verdict: **not implemented** — as a replacement lane it loses on
+3 of 4 excerpts and ties on pop, so it would spend a format
+change (new predictor kind, or redefining kind 5's reference)
+for +0.099% total. Reading: stream 0's samples carry the
+predictable, long-memory component that is correlated across
+channels, and the sample-domain FIR exploits it jointly with
+stream 1's own LPC; primary residuals have already whitened most
+of that component away, leaving contemporaneous innovation
+correlation that the entropy coder's cross-channel context
+(method 3 mode 2) already partly extracts. The loss is largest
+exactly where kind 5 earns its keep (Rosevere ambient, +0.462%).
+Caveats: effort 6 only (effort >= 8 DDS refits cross bases and
+was not trialled with the residual reference); 8 taps only, matching
+the replaced lane; the add-on form (both lanes offered, exact
+admission per leaf) was deliberately not trialled in this track —
+it would need its own exact trial against candidate-crowding, and
+the prior interchannel add-on evidence is negative. Revisit only
+on material where kind 5 rarely wins leaves but innovation
+correlation is demonstrably high, or if the sample lane is ever
+removed for decode-cost reasons and a cheaper cross lane is wanted
+at a measured small ratio cost.
