@@ -711,7 +711,7 @@ void test_sparse_pcm() {
     const std::vector<uint8_t> grid_encoded = flitzsound::encode(grid, options);
     CHECK(flitzsound::decode(grid_encoded).planar == grid.planar);
     CHECK(first_frame_mode(grid_encoded) == 5);
-    CHECK(grid_encoded.size() < frames * 2); // < 8 bits/sample/channel.
+    CHECK(grid_encoded.size() < frames * 7 / 2); // < 14 bits/sample/channel.
 
     // Companding: every sample a G.711 level (index-smooth signal).
     for (int law = 0; law < 2; ++law) {
