@@ -816,3 +816,29 @@ Findings:
   Rosevere 882,696 -> 873,851 (-1.00%); total 6,213,327 ->
   6,183,776 (-0.48%). Conformance regenerated (same PCM cases),
   independent Python decoder 12/12.
+
+## Cross-channel stack on enhanced model integrated (2026-12-16)
+
+Follow-up to the local-max/cross evaluation: local-max W8 alone
+-0.193% held-out, cross+local-max -0.269% vs the previous
+correction model (full-corpus uncapped, exact admission; cross
+alone -0.077%). Local-max then landed inside the enhanced
+ICM/ISSE model (-0.314%). Cross was therefore re-measured on top
+of enhanced (`tools/joint_cross_probe.cpp`, same dumps/split,
+local-max retrained per pipeline, cross charged +1 header bit):
+enhanced -0.314% held-out, **enhanced+cross -0.467%** (-0.154%
+vs enhanced, 27/33 tracks; train -0.505% / -0.084% vs enhanced).
+Cross context: AdaptiveProb[24][17] keyed by plane bucket x
+(cross magnitude bucket x cross bit, 16 = unknown), mixed
+`(2*primary + second + ISSE + 2*cross) / 6` before the ISSE
+logit stage; stream 1 only, stream-0 coded residuals retained by
+sample index. Integrated as method-3 `u2` mode 2 (0 plain,
+1 enhanced, 2 enhanced+cross, 3 refused), encoder exact-trials
+every applicable mode per leaf; cross-trained local-max table in
+`core/include/flitzsound/cross_localmax_table.hpp`, normative in
+docs/FORMAT.md. Conformance vectors regenerated.
+Exact effort-6 bytes vs enhanced-only origin (c355d5f): pop
+866,630 -> 866,582; Komiku opening 1,805,546 -> 1,805,060;
+Haydn 2,627,508 -> 2,627,510 (+2 B mode-field cost, no cross
+win); total -532 B, all verified lossless. Conformance 12/12
+(CLI + pydecoder).

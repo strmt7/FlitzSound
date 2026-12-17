@@ -1,122 +1,122 @@
 {
- "format": "0.1",
- "note": "Valid files must decode to PCM with the listed SHA-256 (canonical interleaved LE signed). Invalid files must be rejected.",
- "cases": [
-  {
-   "file": "silence-stereo-16.fls",
-   "valid": true,
-   "sample_rate": 44100,
-   "channels": 2,
-   "bits": 16,
-   "samples": 4096,
-   "pcm_sha256": "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe",
-   "file_sha256": "d8a6fefa0d18625a383204164bd12db240b66f8a632ce213c4af8a81cbb00563",
-   "bytes": 133
-  },
-  {
-   "file": "sine-stereo-16.fls",
-   "valid": true,
-   "sample_rate": 44100,
-   "channels": 2,
-   "bits": 16,
-   "samples": 11025,
-   "pcm_sha256": "c8486515e065c067df22e55e9722d5761357471d4dbe3d739afa995b419e7d9b",
-   "file_sha256": "31861e52a05166ba97916dd400781d7db565185d445e480b061f1be3b0ec032a",
-   "bytes": 3319
-  },
-  {
-   "file": "noise-mono-24.fls",
-   "valid": true,
-   "sample_rate": 48000,
-   "channels": 1,
-   "bits": 24,
-   "samples": 8192,
-   "pcm_sha256": "3b3bd430c685a3cbb84e02fd6cd058bab5d2a8376533db3f478184bf297a2c6e",
-   "file_sha256": "588537e3a59b95bc812f4d682036d51d22b60b00fc5e9ba37899df1ecc7102c8",
-   "bytes": 24708
-  },
-  {
-   "file": "antiphase-16.fls",
-   "valid": true,
-   "sample_rate": 44100,
-   "channels": 2,
-   "bits": 16,
-   "samples": 8192,
-   "pcm_sha256": "85da47ae4c69905dd8602b45f688ceff119f93b2dc2196a622049bfec285704b",
-   "file_sha256": "7e3ce9d6b8fa8990f72bd4c9a8e5dc6ebf618c31e41e5dfec08d2aa4845d8688",
-   "bytes": 1180
-  },
-  {
-   "file": "padded-16-in-24.fls",
-   "valid": true,
-   "sample_rate": 44100,
-   "channels": 2,
-   "bits": 24,
-   "samples": 8192,
-   "pcm_sha256": "21bd08372180bbfcebae1fecc802e524c4210bc1b81a259a57557dba557cf032",
-   "file_sha256": "611fa2c0cee9e559b92aaef35f2addb4a03aae903862a867b000ae98cd019bfe",
-   "bytes": 2413
-  },
-  {
-   "file": "fullscale-32.fls",
-   "valid": true,
-   "sample_rate": 96000,
-   "channels": 2,
-   "bits": 32,
-   "samples": 2048,
-   "pcm_sha256": "d662f14a047ecf58fafee670e9bb7a8409faa414418031f43e7de0a3ec2ebda4",
-   "file_sha256": "502dced7659fd64ce3448bd5889e55c7bf681707e96aaf0f9b3a6f3176a89edf",
-   "bytes": 255
-  },
-  {
-   "file": "one-sample-8.fls",
-   "valid": true,
-   "sample_rate": 8000,
-   "channels": 1,
-   "bits": 8,
-   "samples": 1,
-   "pcm_sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
-   "file_sha256": "a33d43fb012715c9b2f5f92ba7e2936ad7012b96c854ca4d6ad3d99fbead07ce",
-   "bytes": 133
-  },
-  {
-   "file": "empty-stereo-16.fls",
-   "valid": true,
-   "sample_rate": 44100,
-   "channels": 2,
-   "bits": 16,
-   "samples": 0,
-   "pcm_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "file_sha256": "d2af6d8624a8feb0925e12d0ccc4b7d981452983cccae1ea0c5f9e59116bb1e3",
-   "bytes": 98
-  },
-  {
-   "file": "invalid-frame-crc.fls",
-   "valid": false,
-   "why": "frame payload byte flipped: CRC mismatch",
-   "file_sha256": "6e4ef27c12d81f281aa50ca0c4a9be9356759a10327929bb156b678ec20c907e",
-   "bytes": 3319
-  },
-  {
-   "file": "invalid-truncated.fls",
-   "valid": false,
-   "why": "truncated mid-frame",
-   "file_sha256": "b295b8434def87b45b9bf65eb8be0e649c3e006119211c9022ee9db6c832b477",
-   "bytes": 1659
-  },
-  {
-   "file": "invalid-magic.fls",
-   "valid": false,
-   "why": "bad magic",
-   "file_sha256": "fcd11785fff73ab0eaed2e66e1dc866af64cd63a7fb28a62a3780a5887dad5aa",
-   "bytes": 3319
-  },
-  {
-   "file": "invalid-major.fls",
-   "valid": false,
-   "why": "unsupported format major 9",
-   "file_sha256": "2cf7c121bc87f7aefd277391f9ecdfcabe218675db8406db9d4fd1694ae59a2a",
-   "bytes": 3319
-  }
- ]
+  "format": "0.1",
+  "note": "Valid files must decode to PCM with the listed SHA-256 (canonical interleaved LE signed). Invalid files must be rejected.",
+  "cases": [
+    {
+      "file": "silence-stereo-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 4096,
+      "pcm_sha256": "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe",
+      "file_sha256": "d8a6fefa0d18625a383204164bd12db240b66f8a632ce213c4af8a81cbb00563",
+      "bytes": 133
+    },
+    {
+      "file": "sine-stereo-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 11025,
+      "pcm_sha256": "c8486515e065c067df22e55e9722d5761357471d4dbe3d739afa995b419e7d9b",
+      "file_sha256": "dc891c4390d8512e525ba671bff2ce3f15aff8b12273c809d5ffc98e0675a3d3",
+      "bytes": 3319
+    },
+    {
+      "file": "noise-mono-24.fls",
+      "valid": true,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bits": 24,
+      "samples": 8192,
+      "pcm_sha256": "3b3bd430c685a3cbb84e02fd6cd058bab5d2a8376533db3f478184bf297a2c6e",
+      "file_sha256": "588537e3a59b95bc812f4d682036d51d22b60b00fc5e9ba37899df1ecc7102c8",
+      "bytes": 24708
+    },
+    {
+      "file": "antiphase-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 8192,
+      "pcm_sha256": "85da47ae4c69905dd8602b45f688ceff119f93b2dc2196a622049bfec285704b",
+      "file_sha256": "bf13d242acbbc31fc45dadb1c7844f3bace21ab0977c1c2148381b8488b8e55e",
+      "bytes": 1180
+    },
+    {
+      "file": "padded-16-in-24.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 24,
+      "samples": 8192,
+      "pcm_sha256": "21bd08372180bbfcebae1fecc802e524c4210bc1b81a259a57557dba557cf032",
+      "file_sha256": "7a2874cb2fa29ae564b595a06df90c3620118bad30df576f7213f0bbf8ddd359",
+      "bytes": 2413
+    },
+    {
+      "file": "fullscale-32.fls",
+      "valid": true,
+      "sample_rate": 96000,
+      "channels": 2,
+      "bits": 32,
+      "samples": 2048,
+      "pcm_sha256": "d662f14a047ecf58fafee670e9bb7a8409faa414418031f43e7de0a3ec2ebda4",
+      "file_sha256": "3ac2bad80861c7fdc59179613201ade57c52893397c99443dd4222ed52bf5ba1",
+      "bytes": 255
+    },
+    {
+      "file": "one-sample-8.fls",
+      "valid": true,
+      "sample_rate": 8000,
+      "channels": 1,
+      "bits": 8,
+      "samples": 1,
+      "pcm_sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+      "file_sha256": "a33d43fb012715c9b2f5f92ba7e2936ad7012b96c854ca4d6ad3d99fbead07ce",
+      "bytes": 133
+    },
+    {
+      "file": "empty-stereo-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 0,
+      "pcm_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "file_sha256": "d2af6d8624a8feb0925e12d0ccc4b7d981452983cccae1ea0c5f9e59116bb1e3",
+      "bytes": 98
+    },
+    {
+      "file": "invalid-frame-crc.fls",
+      "valid": false,
+      "why": "frame payload byte flipped: CRC mismatch",
+      "file_sha256": "d870a83558f6d94a50e1e18072a3e6c19de82252996ba07c6dd9137c5bd31588",
+      "bytes": 3319
+    },
+    {
+      "file": "invalid-truncated.fls",
+      "valid": false,
+      "why": "truncated mid-frame",
+      "file_sha256": "d5c692c001949d4c96a3f54cdbde68f01c406b9f6addcc16d4c7b5074e5b51b1",
+      "bytes": 1659
+    },
+    {
+      "file": "invalid-magic.fls",
+      "valid": false,
+      "why": "bad magic",
+      "file_sha256": "62fa70681bacd7d867f76f30491df491bf66a72a3c3a3db912dfe100625f163f",
+      "bytes": 3319
+    },
+    {
+      "file": "invalid-major.fls",
+      "valid": false,
+      "why": "unsupported format major 9",
+      "file_sha256": "836cd959fe37a72834d2068c476a4be37a4b1d82fb4aa5a98d2c5aa64caca91f",
+      "bytes": 3319
+    }
+  ]
 }

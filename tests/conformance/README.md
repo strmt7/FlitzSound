@@ -42,3 +42,9 @@ redefined from correction-table on/off to plain vs enhanced model
 table + local-max table; docs/FORMAT.md, docs/NEURAL.md "Joint
 stack"); flag-1 payloads from before this change do not decode
 with the enhanced model. Same PCM cases and invalid derivations.
+
+Regenerated again 2026-12-16 after the method-3 u1 enhanced flag
+became a u2 mode (0 plain, 1 enhanced, 2 enhanced + cross-channel
+context in the second stereo stream, 3 refused; cross-trained
+local-max table in docs/FORMAT.md); same PCM cases and invalid
+derivations, sizes unchanged.

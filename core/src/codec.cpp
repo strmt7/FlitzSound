@@ -25,6 +25,7 @@
 
 #include "flitzsound/bit_io.hpp"
 #include "flitzsound/correction_table.hpp"
+#include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
 #include "flitzsound/hash.hpp"
 #include "flitzsound/range_coder.hpp"
@@ -398,6 +399,29 @@ std::vector<int64_t> decode_residuals_arith(const std::vector<uint8_t>& data, si
 // clamp(window_max - plane - 1, 0, 7). Decoder-causal: at plane p
 // the partial z values carry exactly the bits above p, so their
 // bit widths give the same bucket as the full values.
+// Cross-channel coded residuals of stream 0, retained by sample
+// index within the frame so stream 1's bitplane coder (mode 2) can
+// condition on them. `known` is false for warm-up samples and
+// constant/verbatim leaves; those use the unknown cross bucket.
+struct CrossResiduals {
+    std::vector<uint64_t> z;
+    std::vector<char> known;
+    void resize(size_t n) { z.assign(n, 0); known.assign(n, 0); }
+    void store(size_t index, int64_t residual) {
+        if (index >= z.size()) return;
+        z[index] = residual >= 0
+                       ? static_cast<uint64_t>(residual) * 2
+                       : static_cast<uint64_t>(-residual) * 2 - 1;
+        known[index] = 1;
+    }
+    int bucket(size_t index, int plane) const {
+        if (index >= z.size() || !known[index]) return 16;
+        const uint64_t cz = z[index];
+        const int mag = std::min(7, std::bit_width(cz >> (plane + 1)));
+        return mag * 2 + static_cast<int>((cz >> plane) & 1u);
+    }
+};
+
 struct WindowMax {
     int counts[64] = {};
     int cur_max = 0;
@@ -440,6 +464,13 @@ struct BitplaneModel {
     // The ctx-EMA bias stage measured in the same stack hurt
     // (-0.265% with it) and is not part of the bundle.
     bool enhanced = false;
+    // Mode 2 (enhanced + cross-channel online context, second
+    // stereo stream only): cross contexts mixed in before the ISSE
+    // logit stage, cross-trained local-max table. Held-out
+    // 2026-12-16: -0.467% vs previous model, -0.154% vs enhanced
+    // alone, 27/33 tracks (tools/joint_cross_probe.cpp).
+    bool cross_enabled = false;
+    AdaptiveProb cross[24][17];
     // [plane bucket][self_sig][prev_sig][next_sig]
     AdaptiveProb ctx[24][2][2][2];
     // Second model: [plane bucket][prev higher-bit magnitude bucket].
@@ -477,6 +508,7 @@ struct BitplaneModel {
     AdaptiveProb* pend_second = nullptr;
     AdaptiveProb* pend_sse = nullptr;
     AdaptiveProb* pend_isse = nullptr;
+    AdaptiveProb* pend_cross = nullptr;
     int pend_bucket = 0, pend_cidx = 0, pend_pmb = 0, pend_sid = 0;
     int pend_p = 0;
     int32_t pend_ix = 0;
@@ -506,12 +538,13 @@ struct BitplaneModel {
     // Probability for the next bit; call update(bit) after coding it.
     int probability(int bucket, int self_sig, int cidx, int pmb,
                     int lm_bucket, AdaptiveProb& prob,
-                    AdaptiveProb& second) {
+                    AdaptiveProb& second, int cross_bucket = 16) {
         const int pb = std::min(15, static_cast<int>(prob.p1 >> 11));
         pend_prob = &prob;
         pend_second = &second;
         pend_sse = &sse[bucket][pb];
         pend_isse = nullptr;
+        pend_cross = nullptr;
         pend_bucket = bucket;
         pend_cidx = cidx;
         pend_pmb = pmb;
@@ -521,9 +554,19 @@ struct BitplaneModel {
             return pend_p;
         }
         pend_isse = &isse[bucket][pb][hist_ctx[bucket][cidx] & 7];
-        int p_mix = (2 * cs_ctx[bucket][cidx].prob() +
+        int p_mix;
+        if (cross_enabled) {
+            pend_cross = &cross[bucket][cross_bucket];
+            p_mix = (2 * cs_ctx[bucket][cidx].prob() +
+                     cs_ctx2[bucket][pmb].prob() +
+                     static_cast<int>(pend_isse->p1) +
+                     2 * static_cast<int>(pend_cross->p1)) /
+                    6;
+        } else {
+            p_mix = (2 * cs_ctx[bucket][cidx].prob() +
                      cs_ctx2[bucket][pmb].prob() +
                      static_cast<int>(pend_isse->p1)) >> 2;
+        }
         p_mix = std::max(1, std::min(32767, p_mix));
         // Integer ISSE logit stage (lr 0.005, Q16 weights, Q12
         // logit / Q15 sigmoid tables in enhanced_tables.hpp).
@@ -540,7 +583,11 @@ struct BitplaneModel {
             p_mix, detail::kCorrectionDeltaQ[p_mix >> 10][bucket][self_sig]);
         return odds_scale(
             p_corr,
-            detail::kLocalMaxDeltaQ[p_mix >> 10][bucket][self_sig][lm_bucket]);
+            cross_enabled
+                ? detail::kCrossLocalMaxDeltaQ[p_mix >> 10][bucket]
+                                              [self_sig][lm_bucket]
+                : detail::kLocalMaxDeltaQ[p_mix >> 10][bucket][self_sig]
+                                         [lm_bucket]);
     }
     void update(int bit) {
         const int rate = enhanced ? 6 : 5;
@@ -549,6 +596,7 @@ struct BitplaneModel {
         pend_sse->update(bit, rate);
         if (!enhanced) return;
         pend_isse->update(bit); // rate shift 5
+        if (pend_cross) pend_cross->update(bit);
         const int64_t err_q12 = (pend_p >> 3) - (bit ? 4096 : 0);
         iw1[pend_sid] -= static_cast<int32_t>(err_q12 * 4 / 50);
         iw0[pend_sid] -=
@@ -566,10 +614,10 @@ struct BitplaneModel {
     }
 };
 
-std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& residuals,
-                                               int& max_plane_out,
-                                               bool enhanced,
-                                               size_t byte_limit = SIZE_MAX) {
+std::vector<uint8_t> encode_residuals_bitplane(
+    const std::vector<int64_t>& residuals, int& max_plane_out,
+    bool enhanced, size_t byte_limit = SIZE_MAX,
+    const CrossResiduals* cross = nullptr, size_t cross_offset = 0) {
     std::vector<uint64_t> z(residuals.size());
     std::vector<int> bw(residuals.size());
     uint64_t max_z = 0;
@@ -586,6 +634,7 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
     enc.reserve(residuals.size());
     BitplaneModel model;
     model.enhanced = enhanced;
+    model.cross_enabled = enhanced && cross != nullptr;
     std::vector<uint8_t> significant(residuals.size(), 0);
     WindowMax wm;
     for (int plane = max_plane; plane >= 0; --plane) {
@@ -604,9 +653,12 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
             const int pmb = BitplaneModel::prev_mag_bucket(prev_z, plane);
             AdaptiveProb& second = model.ctx2[bucket][pmb];
             const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
-            enc.encode_bit(bit, model.probability(bucket, self_sig, cidx,
-                                                  pmb, wm.bucket(plane),
-                                                  prob, second));
+            enc.encode_bit(bit, model.probability(
+                                    bucket, self_sig, cidx, pmb,
+                                    wm.bucket(plane), prob, second,
+                                    cross ? cross->bucket(cross_offset + i,
+                                                          plane)
+                                          : 16));
             model.update(bit);
             if (bit) significant[i] = 1;
             prev_sig = significant[i];
@@ -617,14 +669,16 @@ std::vector<uint8_t> encode_residuals_bitplane(const std::vector<int64_t>& resid
     return enc.finish();
 }
 
-std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
-                                               size_t count, int max_plane,
-                                               bool enhanced) {
+std::vector<int64_t> decode_residuals_bitplane(
+    const std::vector<uint8_t>& data, size_t count, int max_plane,
+    bool enhanced, const CrossResiduals* cross = nullptr,
+    size_t cross_offset = 0) {
     if (max_plane < 0 || max_plane > 62)
         throw std::runtime_error("flsound: invalid bitplane count");
     BinaryRangeDecoder dec(data.data(), data.size());
     BitplaneModel model;
     model.enhanced = enhanced;
+    model.cross_enabled = enhanced && cross != nullptr;
     std::vector<uint64_t> z(count, 0);
     std::vector<int> bw(count, 0); // bit_width of partial z
     std::vector<uint8_t> significant(count, 0);
@@ -648,7 +702,10 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
             const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
             const int bit = dec.decode_bit_unchecked(static_cast<uint32_t>(
                 model.probability(bucket, self_sig, cidx, mag_bucket,
-                                  wm.bucket(plane), prob, second)));
+                                  wm.bucket(plane), prob, second,
+                                  cross ? cross->bucket(cross_offset + i,
+                                                        plane)
+                                        : 16)));
             model.update(bit);
             if (bit) {
                 z[i] |= plane_bit;
@@ -675,7 +732,9 @@ std::vector<int64_t> decode_residuals_bitplane(const std::vector<uint8_t>& data,
 // rely on byte alignment.
 // Returns the entropy method written (0 Rice, 1 arithmetic,
 // 2 partitioned Rice, 3 bitplane); used by the residual dump.
-int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool allow_arith) {
+int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
+                    bool allow_arith, const CrossResiduals* cross = nullptr,
+                    size_t cross_offset = 0) {
     int k = 0;
     const size_t rice_bits = 2 + 5 + best_rice_bits(residuals, k);
 
@@ -738,41 +797,44 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     std::vector<uint8_t> bitplane_bytes;
     size_t bitplane_bits = SIZE_MAX;
     int bitplane_max = 0;
-    bool bitplane_enhanced = true;
+    int bitplane_mode = 1; // 0 plain, 1 enhanced, 2 enhanced+cross
     if (allow_arith && residuals.size() >= 256) {
-        // Trial enhanced model vs plain model; keep the smaller
-        // exact payload. The u1 flag is charged in bitplane_bits
-        // (26 total header bits). Bitplane wins only below
-        // rice/arith and at most partitioned; both trials abandon
-        // past that size, and the plain trial also abandons once it
-        // cannot beat the enhanced payload.
+        // Trial every applicable mode exact per leaf (2 enhanced +
+        // cross when stream-0 residuals are available, 1 enhanced,
+        // 0 plain); keep the smallest complete payload. The u2 mode
+        // is charged in bitplane_bits (27 total header bits), and
+        // each trial abandons once it cannot beat the incumbent or
+        // win against the other methods.
         const size_t win_limit =
-            std::min({byte_limit(26, rice_bits, true),
-                      byte_limit(26, arith_bits, true),
-                      byte_limit(26, partitioned_bits, false)});
-        std::vector<uint8_t> enhanced_bytes =
-            encode_residuals_bitplane(residuals, bitplane_max, true, win_limit);
-        const size_t plain_limit =
-            enhanced_bytes.empty() ? win_limit
-                              : std::min(win_limit, enhanced_bytes.size() - 1);
-        std::vector<uint8_t> plain =
-            encode_residuals_bitplane(residuals, bitplane_max, false, plain_limit);
-        if (!plain.empty() &&
-            (enhanced_bytes.empty() || plain.size() < enhanced_bytes.size())) {
-            bitplane_bytes = std::move(plain);
-            bitplane_enhanced = false;
-        } else if (!enhanced_bytes.empty()) {
-            bitplane_bytes = std::move(enhanced_bytes);
+            std::min({byte_limit(27, rice_bits, true),
+                      byte_limit(27, arith_bits, true),
+                      byte_limit(27, partitioned_bits, false)});
+        const int modes[3] = {2, 1, 0};
+        for (int mode : modes) {
+            if (mode == 2 && !cross) continue;
+            const size_t limit =
+                bitplane_bytes.empty()
+                    ? win_limit
+                    : std::min(win_limit, bitplane_bytes.size() - 1);
+            std::vector<uint8_t> trial = encode_residuals_bitplane(
+                residuals, bitplane_max, mode >= 1, limit,
+                mode == 2 ? cross : nullptr, cross_offset);
+            if (!trial.empty() &&
+                (bitplane_bytes.empty() ||
+                 trial.size() < bitplane_bytes.size())) {
+                bitplane_bytes = std::move(trial);
+                bitplane_mode = mode;
+            }
         }
         if (!bitplane_bytes.empty())
-            bitplane_bits = 26 + bitplane_bytes.size() * 8;
+            bitplane_bits = 27 + bitplane_bytes.size() * 8;
     }
 
     if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
         bitplane_bits <= partitioned_bits) {
         w.write_bits(3, 2);
         w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
-        w.write_bits(bitplane_enhanced ? 1 : 0, 1);
+        w.write_bits(static_cast<uint64_t>(bitplane_mode), 2);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
         return 3;
@@ -801,7 +863,9 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals, bool al
     }
 }
 
-std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
+std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
+                                          const CrossResiduals* cross = nullptr,
+                                          size_t cross_offset = 0) {
     const int method = static_cast<int>(r.read_bits(2));
     if (method == 0) {
         const int k = static_cast<int>(r.read_bits(5));
@@ -828,7 +892,12 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
     }
     if (method == 3) {
         const int max_plane = static_cast<int>(r.read_bits(6));
-        const bool enhanced = r.read_bits(1) != 0;
+        const int mode = static_cast<int>(r.read_bits(2));
+        if (mode == 3)
+            throw std::runtime_error("flsound: invalid bitplane mode");
+        if (mode == 2 && !cross)
+            throw std::runtime_error(
+                "flsound: cross mode without reference stream");
         const uint64_t len = r.read_ue();
         // Validate against bits actually present before allocating:
         // reserving the declared length first let a crafted frame
@@ -837,7 +906,9 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
         if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
         return decode_residuals_bitplane(r.read_payload(static_cast<size_t>(len)),
-                                         count, max_plane, enhanced);
+                                         count, max_plane, mode >= 1,
+                                         mode == 2 ? cross : nullptr,
+                                         cross_offset);
     }
     if (method != 1) throw std::runtime_error("flsound: invalid residual method");
     const uint64_t len = r.read_ue();
@@ -850,8 +921,11 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count) {
 // at 2^62. Legitimate residuals are bounded by stream width (<= 34
 // bits) plus predictor gain, far below this; the cap keeps residual +
 // prediction arithmetic inside int64 for crafted files.
-std::vector<int64_t> read_residuals(BitReader& r, size_t count) {
-    std::vector<int64_t> out = read_residuals_inner(r, count);
+std::vector<int64_t> read_residuals(BitReader& r, size_t count,
+                                    const CrossResiduals* cross = nullptr,
+                                    size_t cross_offset = 0) {
+    std::vector<int64_t> out =
+        read_residuals_inner(r, count, cross, cross_offset);
     for (int64_t v : out)
         if (v > (1ll << 62) || v < -(1ll << 62))
             throw std::runtime_error("flsound: residual magnitude too large");
@@ -2081,7 +2155,8 @@ void append_writer(BitWriter& dst, const BitWriter& src) {
 // Returns the entropy method, or -1 for constant/verbatim leaves.
 int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
                 int stream_bits, const PredictorSpec& spec, bool allow_arith,
-                const std::vector<int64_t>* reference = nullptr) {
+                const std::vector<int64_t>* reference = nullptr,
+                const CrossResiduals* cross = nullptr) {
     w.write_bits(static_cast<uint64_t>(spec.kind), 3);
     if (spec.kind == 0) {
         w.write_signed(spec.constant_value, stream_bits);
@@ -2138,7 +2213,8 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
     const std::vector<int64_t>& residuals =
         compute_residuals(stream, offset, len, spec, reference);
-    return write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith);
+    return write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith,
+                           cross, offset + warm);
 }
 
 struct EffortParams {
@@ -2630,7 +2706,8 @@ bool same_cascade(const PredictorSpec& a, const PredictorSpec& b) {
 SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
                              int stream_bits, const EffortParams& params, int depth,
                              const std::vector<int64_t>* reference = nullptr,
-                             const ResidualDumpContext* dump_context = nullptr) {
+                             const ResidualDumpContext* dump_context = nullptr,
+                             const CrossResiduals* cross = nullptr) {
     std::vector<PredictorSpec> specs =
         candidate_specs(stream, offset, len, params, depth, reference);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
@@ -2760,7 +2837,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         BitWriter w;
         w.write_bit(0); // Not split.
         const int method = write_leaf(w, stream, offset, len, stream_bits, spec,
-                                      params.allow_arith, reference);
+                                      params.allow_arith, reference, cross);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
             best_leaf.writer = std::move(w);
@@ -2841,10 +2918,10 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     if (explore_split) {
         const size_t half = len / 2;
         SegmentResult left = encode_segment(stream, offset, half, stream_bits, params,
-                                            depth + 1, reference, dump_context);
+                                            depth + 1, reference, dump_context, cross);
         SegmentResult right =
             encode_segment(stream, offset + half, len - half, stream_bits, params,
-                           depth + 1, reference, dump_context);
+                           depth + 1, reference, dump_context, cross);
         if (1 + left.writer.bit_count() + right.writer.bit_count() < best_bits) {
             SegmentResult split;
             split.writer.write_bit(1);
@@ -2887,14 +2964,17 @@ void validate_spec(const PredictorSpec& spec) {
 
 void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offset, size_t len,
                     int stream_bits, int depth,
-                    const std::vector<int64_t>* reference = nullptr) {
+                    const std::vector<int64_t>* reference = nullptr,
+                    const CrossResiduals* cross = nullptr,
+                    CrossResiduals* capture = nullptr) {
     if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
     if (reader.read_bit() == 1) {
         if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
         const size_t half = len / 2;
-        decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference);
+        decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference,
+                       cross, capture);
         decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1,
-                       reference);
+                       reference, cross, capture);
         return;
     }
     PredictorSpec spec;
@@ -2984,7 +3064,11 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     };
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) stream[offset + i] = reader.read_signed(stream_bits);
-    const std::vector<int64_t> coded = read_residuals(reader, len - warm);
+    const std::vector<int64_t> coded =
+        read_residuals(reader, len - warm, cross, offset + warm);
+    if (capture)
+        for (size_t i = 0; i < coded.size(); ++i)
+            capture->store(offset + warm + i, coded[i]);
     const std::vector<int64_t> residuals = apply_nlms_decode(coded, spec);
     const size_t begin = offset + warm;
     if (spec.kind == 4) {
@@ -3217,6 +3301,8 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
         if (frame.mode == 4) w.write_se(frame.generalized_k);
         std::vector<int64_t> shifted_first;
+        CrossResiduals cross;
+        cross.resize(len);
         std::vector<ResidualDumpRecord> mode_records;
         for (size_t s = 0; s < frame.streams.size(); ++s) {
             // Wasted bits: common trailing zero bits of the whole stream
@@ -3251,10 +3337,24 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
             dump_context.wasted_bits = wasted;
             const int gate_depth = segment_gate_depth(nominal_frame_samples);
             dump_context.depth_offset = -gate_depth;
+            // Records are also collected for stereo without a dump:
+            // stream 0's chosen coded residuals feed stream 1's
+            // cross mode (exact-trialled per leaf).
+            const bool collect_records =
+                dump_records || frame.streams.size() == 2;
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
-                reference, dump_records ? &dump_context : nullptr);
-            if (s == 0) shifted_first = shifted;
+                reference, collect_records ? &dump_context : nullptr,
+                s == 1 && frame.streams.size() == 2 ? &cross : nullptr);
+            if (s == 0) {
+                shifted_first = shifted;
+                for (const ResidualDumpRecord& record : segment.records) {
+                    if (record.entropy_method < 0) continue;
+                    for (size_t i = 0; i < record.coded_residuals.size(); ++i)
+                        cross.store(record.segment_offset + record.warmup + i,
+                                    record.coded_residuals[i]);
+                }
+            }
             append_writer(w, segment.writer);
             mode_records.insert(mode_records.end(),
                                 std::make_move_iterator(segment.records.begin()),
@@ -3300,6 +3400,8 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
     // in its wasted-bit-shifted domain, so the first stream's shift
     // is deferred until both are decoded instead of copying it.
     int wasted_first = 0;
+    CrossResiduals cross;
+    cross.resize(len);
     for (size_t s = 0; s < stream_count; ++s) {
         const int wasted = static_cast<int>(reader.read_bits(5));
         if (wasted >= frame.stream_bits[s])
@@ -3307,7 +3409,9 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
         const std::vector<int64_t>* reference =
             (s == 1 && stream_count == 2) ? &frame.streams[0] : nullptr;
         decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
-                       reference);
+                       reference,
+                       s == 1 && stream_count == 2 ? &cross : nullptr,
+                       s == 0 && stream_count == 2 ? &cross : nullptr);
         if (s == 0 && stream_count == 2) {
             wasted_first = wasted;
         } else if (wasted > 0) {
