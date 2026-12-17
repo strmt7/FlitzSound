@@ -928,3 +928,101 @@ both alphas. Findings:
   current), arithmetic-method comparison is ideal bits, and
   payload byte-rounding is not modelled (same accounting as
   the joint-stack/cross probes).
+
+## B11 charged per-track / pool AI adapter (2026-12-17, negative)
+
+Greg's pooled/per-track small-model direction, measured as a
+final-stage logit adapter on top of the current enhanced+cross
+probability (`tools/adapter_probe.cpp`): the adapter delta is
+applied by the same integer odds scaling as the shipped
+correction tables, after mode 1 (stream 0) / mode 2 (stream 1).
+Adaptation updates depend only on the pre-adapter probability
+and the coded bit, so per-track training on the track's own rows
+with the quantized weights charged in full is the realizable
+encoder protocol, not leakage. Charge: 8 bits/parameter + 19-bit
+header/variant id + 1 bit/leaf flag (a mode-3 signalling design
+would make the flag free; charged anyway) + 1 bit/track presence
+and 4-bit variant selection for best-of. Per-leaf exact
+admission against the current coder (min of other methods exact/
+ideal, plain, enhanced, enhanced+cross, 27-bit header).
+
+Protocol: fresh effort-5 dumps, 3 s crops, extra3+extra4, frozen
+performer split (45 train / 33 held-out, 384 held-out leaves,
+11,096,073 residuals, all leaves uncapped). Replication check:
+old-current 10.1517 bits/residual, enhanced+cross 10.1043
+(-0.467%), reproducing the joint-cross probe exactly. Adapter
+families: lookup tables t128/t256/t512/t1536 (prob-bucket x
+plane-bucket x self-sig), tlm256 (prob x local-max x sig),
+tplm512, win-only training variants, factorized additive
+fact58 (P[32]+L[24]+S[2], SGD), tiny MLP h4/h8 (37/73 params,
+7 decoder-causal features, int8 fake-quant, SGD on 150k-row
+subsample). Table shrinkage alpha in {10,30,100,300,1000}
+chosen per track by exact net (pools: alpha >= 30).
+
+Per-track (train = test track, weights charged per track):
+
+| variant | gross | net | tracks win |
+|---|---:|---:|---:|
+| t128 | -0.019% | +0.011% | 4/33 |
+| t256 | -0.026% | +0.035% | 1/33 |
+| t512 | -0.032% | +0.090% | 0/33 |
+| t1536 | -0.049% | +0.313% | 0/33 |
+| tlm256 | -0.037% | +0.024% | 4/33 |
+| tplm512 | -0.029% | +0.092% | 0/33 |
+| fact58 | -0.001% | +0.013% | 0/33 |
+| mlp4 | -0.001% | +0.009% | 0/33 |
+| mlp8 | -0.001% | +0.019% | 0/33 |
+| best-of (incl. none) | — | **-0.003%** | 6/33 |
+
+Entropy-coded weights (order-0 entropy of the delta array +
+64-bit model allowance, estimate) flip the small tables
+marginally negative: tlm256-ent -0.007%, t128-ent -0.005%,
+t256-ent -0.004%. Split-half within-track (train first half of
+leaves, test second, and reverse; alpha chosen on train half):
+gross t128 -0.010%, t256 -0.012%, t512 -0.013%, tlm256
+-0.021% — about half the in-sample gain generalizes within a
+track; net at 3 s is still positive for every family. Length
+scaling (gross per-bit held constant, charge fixed): at 180 s
+the tlm256 charge is ~0.001 pp, so split-half gross implies
+~-0.02% net on full-length tracks — real but an order of
+magnitude below the 0.25% integration gate.
+
+Pool adapters (one adapter trained on the pool, charged once):
+all-heldout pool best tlm256 gross -0.013% / net -0.011%
+(t1536 gross -0.016% / net -0.005%); per-performer pools best
+net Komiku tlm256 -0.027% (gross -0.041%), Cullah -0.014%,
+Kimiko -0.012%, Jesse Spillane -0.010%, Musopen t128 -0.005%,
+Andy G. Cohen +0.006% (no variant pays). Generic control
+(train split -> held-out, charged once): best net -0.002%
+(t128/t256/tlm256) — the shipped tables already absorbed the
+generic correction; what remains is per-track/pool
+miscalibration of ~0.01-0.04% gross.
+
+Findings:
+
+- **The adapter does not pay at 3 s and barely pays at any
+  length.** Best realizable per-track policy (exact best-of
+  including shipping nothing) is -0.003% on 3 s crops, winning
+  on only 6/33 tracks (tlm256 x4, t128 x2; best single track
+  Komiku level-10 tlm256 -0.073% net). Even with free weights
+  the gross ceiling is -0.049% (t1536 in-sample), and
+  split-half/pool/generic gross gains are -0.002..-0.041%.
+- **SGD tiny models extract nothing** (fact58/mlp4/mlp8 gross
+  -0.001..-0.002% everywhere, per-track and pool): the residual
+  miscalibration signal is ~1e-4 bits/row, below SGD subsample
+  noise; exact-count table aggregation is the only estimator
+  that sees it. A trained adapter would need full-batch/
+  aggregate fitting (distillation of the table), at which point
+  it is the table with extra steps.
+- Local-max keying (tlm256) is consistently the best
+  charge-adjusted family, echoing the local-max table result;
+  win-only training changes nothing (identical nets).
+- Not integrated; no format change. Revisit only as a free
+  rider on a pool container that already stores per-pool
+  metadata (tlm256, entropy-coded, exact admission: expected
+  -0.01..-0.03% on pool material), never as a headline feature.
+  Caveats: 3 s crops (charge amortization on full tracks is
+  projected, not measured), ideal-bits accounting as in the
+  joint probes, leaf population predates mode-2 portfolio
+  choices, MLP training is one SGD recipe (150k rows/track,
+  3 epochs, Adam lr 0.01).
