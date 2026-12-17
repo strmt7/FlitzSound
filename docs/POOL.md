@@ -156,13 +156,186 @@ against standalone `.fls`. Until then, exact-size admission would
 store every track standalone inside the pool, and no pool ratio
 claim is made.
 
+## Pooled archive v1 prototype: shared statistical state (2026-12-17)
+
+Implemented and measured, per docs/PLAN.md item 3. Two shared-state
+families, a container, and the full workflow contract:
+
+- `tools/pool_archive_v1.cpp` — measurement engine. Shared state =
+  one int8 logit-delta table applied as an extra odds-scaling stage
+  after the shipped method-3 enhanced (+cross-channel on stream 1)
+  probabilities, trained on the pool itself with shrinkage toward
+  zero delta (hierarchical shrinkage toward the shipped generic
+  tables, which stay underneath). Pool signalling design: method-3
+  u2 mode 3 (refused standalone) means "enhanced(+cross) + pool
+  delta" inside a pool archive, so exact per-leaf admission against
+  every standalone method costs zero extra header bits.
+- `tools/pool_warmstart.cpp` — second family: pool-trained initial
+  adaptive state (context probabilities, ICM count-state counts,
+  ISSE weights; 13,360 B charged), screened against a generic warm
+  state that could ship decoder-known at zero marginal bytes.
+- `tools/pool_container.py` — `.flpool` v1 container: 64 B header,
+  shared-state block (96 B header + table, SHA-256 + CRC-32C,
+  training-manifest SHA-256), payloads, index (80 B + name per
+  track, payload SHA-256/CRC-32C, shared-state pin, profile flag),
+  64 B footer with whole-archive SHA-256. Write = build, verify by
+  readback, atomic replace. Standalone payloads export
+  byte-identically; pool-profile (mode 3) payloads are stored
+  opaquely and standalone export is refused until the core decodes
+  mode 3 — no pretend export. Removal refuses the old shared state
+  and requires a table retrained on exactly the remaining tracks
+  (manifest hash checked) or no shared state: delete = rebuild,
+  no tombstones. Self-test on real `.fls` payloads passes
+  (5 tracks + 12,288 B table: archive 1,919,673 B, overhead
+  13,084 B; corruption and wrong-pin refusal exercised).
+
+Population and accounting: effort-5 residual dumps, all leaves
+uncapped, 3 s crops of the 78 licence-verified extra3+extra4
+excerpts — the same population as the enhanced+cross integration.
+The standalone baseline is the current shipped model replicated
+exactly; replication check on the frozen split reproduces the
+published numbers (held-out 33 tracks, 11,096,073 residuals,
+previous model 10.1517 bits/residual, enhanced −0.314%,
+enhanced+cross −0.467%, cross vs enhanced −0.154%). Entropy
+accounting: ideal arithmetic bits + exact method headers;
+predictor/frame/tag bytes are identical pool vs standalone and
+excluded. Table bytes and full container overhead are charged
+once, with no credit for per-file standalone headers the pool
+replaces (conservative against pooling). Percentages below are
+saving vs standalone entropy bits; positive = smaller. 3 s crops
+overstate the charge vs full tracks by the duration ratio, so
+20 s / 210 s projections (gross % held constant, overhead fixed)
+are given where they matter and labelled projections. Same-artist
+pool = Loyalty Freak Music (14 excerpts in these dumps, nested
+prefixes; same performer, not same album). Cross pool =
+performer round-robin over all 15 performers, nested prefixes
+(25 = 2 tracks × 10 performers + 1 × 5). Pre-committed grid, all
+cells reported: keys K1 (p32×plane24×self2, 1,536 cells), K2
+(K1×local-max8, 12,288, headline), K3 (K2×stream2, 24,576), K5
+(p64×plane24×self2×lm8, 24,576); K2 alpha sweep 10/100/1000/
+10000, other keys alpha=100; hierarchical K1-parent/K2-child
+stored as one K2 table. Gate: LOO must beat the other-artist
+control at equal training size and survive charging; 0.1% to
+continue, 0.25% to integrate (docs/PLAN.md).
+
+### Pool-size curve, in-pool (archive accounting)
+
+Trained on the pool itself, exact per-leaf admission, table +
+container charged. Gross = before charging.
+
+| pool | N | standalone (B) | K1 gross | K1 charged | K2 gross | K2 charged |
+|---|---:|---:|---:|---:|---:|---:|
+| same-artist | 1 | 310,976 | +0.0474% | −0.5569% | +0.0681% | −3.9936% |
+| same-artist | 5 | 1,520,138 | +0.0238% | −0.1316% | +0.0450% | −0.8177% |
+| same-artist | 10 | 3,086,200 | +0.0186% | −0.0807% | +0.0345% | −0.4131% |
+| same-artist | 14 (max) | 4,256,262 | +0.0145% | −0.0690% | +0.0260% | −0.3101% |
+| cross-artist | 1 | 217,135 | +0.0349% | −0.8254% | +0.0519% | −5.7602% |
+| cross-artist | 5 | 1,619,775 | +0.0254% | −0.1197% | +0.0394% | −0.7695% |
+| cross-artist | 10 | 5,270,188 | +0.0162% | −0.0397% | +0.0265% | −0.2334% |
+| cross-artist | 25 | 12,253,650 | +0.0121% | −0.0264% | +0.0212% | −0.1051% |
+
+The amortization curve Greg predicted is visible in the *penalty*
+shrinking with N, but gross saving also shrinks with N
+(memorization dilutes, the pooled distribution broadens), so the
+charged total never crosses zero at 3 s. Exact-size admission
+therefore stores every track standalone inside the pool at every
+measured size — the fallback working as designed, and no pool
+ratio claim. Duration projection at cross25 K2: +0.0022% at 20 s
+excerpts, +0.0194% at 210 s tracks, in-pool gross held constant.
+Variant detail at the largest pools (gross/charged, 3 s):
+same14 K2 alpha 10/100/1000/10000 = +0.0308/+0.0260/+0.0204/
++0.0148% gross; K3 +0.0344%, K5 +0.0312%, hierarchical +0.0221%
+— finer keys memorize more in-pool, hierarchical shrinkage does
+not beat plain K2 alpha=100. cross25: K2 alpha sweep +0.0247/
++0.0212/+0.0168/+0.0118%, K3 +0.0283%, K5 +0.0249%,
+hierarchical +0.0187%. Leaf wins at cross25 K2: 232/260 leaves
+admit the pool mode; the gain is broad and tiny, not concentrated.
+
+### Leave-one-track-out vs other-artist control
+
+Headline K2 alpha=100, gross saving on the held track. Control =
+equal-size training set from other performers (deterministic
+stride); generic = all 77 other tracks (maximum training size).
+
+| pool | LOO | control | generic | LOO > control tracks |
+|---|---:|---:|---:|---:|
+| same10 | +0.0014% | +0.0033% | +0.0099% | 1/10 |
+| same14 | +0.0024% | +0.0061% | +0.0088% | 6/14 |
+| cross10 | +0.0056% | +0.0062% | +0.0067% | 6/10 |
+| cross25 | +0.0090% | +0.0056% | +0.0073% | 17/25 |
+
+Same-artist pooling does not beat the other-artist control at
+either size; training-set size (generic) dominates specificity.
+Only cross25 LOO beats both control and generic, by +0.0034 pp
+over control — an order of magnitude below the 0.1% continue
+gate. Charged at 3 s every LOO cell is negative (cross25 K2
+−0.1173%); projected to 210 s tracks cross25 LOO charged saving
+is +0.0072%. Other variants do not change the reading: K3 LOO
+same14/cross25 +0.0027/+0.0081% vs control +0.0050/+0.0055%;
+K2 alpha=10000 (strongest shrinkage) same14 +0.0033% vs control
++0.0025%, cross25 +0.0054% vs +0.0047%. The generic column is
+itself a small finding: a delta table trained on 77 tracks saves
++0.005–0.011% LOO over the shipped tables, i.e. the shipped
+tables are slightly stale relative to this corpus — a generic
+retrain lane as the corpus grows, not a pool result.
+
+### Warm-start shared state (screen, gate not met)
+
+Generic warm (train-split initial state) gross: same14 +0.0113%,
+cross25 +0.0068%. Pool warm alpha=10000 toward generic: same14
++0.0114% (increment +0.0001 pp), cross25 +0.0060% (increment
+−0.0008 pp). Charged (13,360 B state + container) both pools are
+negative at 3 s (−0.35%/−0.13%). The pre-committed screen gate
+(pool increment ≥0.02% or generic ≥0.05%) is not met, so LOO was
+not run; `pool_warmstart loo` remains for revisit. Warm-start is
+not the missing pool mechanism either, and generic warm alone is
+below any integration gate.
+
+### Delete = rebuild
+
+Cross25 → delete 5 → recompress remaining 20 from scratch:
+K2 table SHA-256 changes (c9b2649e… → 75b8a14d…; retrained on
+the remaining 20 only), in-pool gross +0.0212% → +0.0220% per
+remaining track, charged −0.1051% → −0.1263% (shared state
+amortizes over fewer tracks, as specified), LOO gross +0.0090%
+→ +0.0071% vs control +0.0057%. Same14 → delete 4 → 10 is the
+curve point above. Container-level deletion additionally refuses
+the old table by manifest hash (self-test), so no deleted-song
+material survives in the model.
+
+### Verdict and revisit
+
+Pooled archive v1 exists as a working prototype — container,
+exact admission with standalone fallback, delete=rebuild with
+privacy-correct retraining, shared tables charged — and its
+measured verdict is negative for integration: shared delta
+tables and warm-start state each save ~0.01–0.03% gross in-pool
+and ≤0.009% leave-one-out, control-matched same-artist, charged
+negative at excerpt scale and ~+0.007% projected at full-track
+scale for the best cell. That is below the 0.1% continue gate;
+mode 3 is not integrated into the core, no pool ratio is claimed,
+and exact admission correctly keeps tracks standalone. This
+closes delta-table and warm-start shared state *at this corpus
+scale*, not pooling: revisit when (a) pools reach N=50–100 full
+tracks (corpus round 6 already adds 22 performers; full-track
+dumps, not 3 s crops), (b) a same-album pool exists in the corpus
+(current same-artist pool mixes albums/genres), (c) delta+warm
+combined is measured exactly rather than assumed additive, or
+(d) a template/component/classifier asset passes its own gate
+and needs the pool container as its carrier. The container and
+admission machinery stand ready for whichever asset first shows
+a charged, control-beating win.
+
 ## What would make this real
 
-1. Shared state that helps the *real* codec's residuals: pool-trained
-   correction/context tables and template/component references with
-   exact admission per leaf, measured against standalone `.fls`
-   totals — not against the proxy.
-2. Scaling evidence at N = 100+ (corpus round 5) before claiming
-   the amortization curve.
-3. Decode-cost measurement: shared-state decode must stay realtime
-   on phone-class hardware or the pool is labelled archival-only.
+1. A shared-state asset that beats the other-artist control
+   leave-one-out by ≥0.1% charged — delta tables and warm-start
+   measured above do not; template/component/classifier assets
+   remain candidates if they pass their own gates
+   (docs/LIBRARY_MODEL.md).
+2. Scaling evidence at N = 50–100 full tracks before claiming
+   the amortization curve; 3 s crops overstate charging and
+   understate per-track adaptation.
+3. Core mode-3 decode + standalone export (decode + re-encode)
+   only after (1); decode-cost measurement on phone-class
+   hardware, or the pool is labelled archival-only.
