@@ -842,3 +842,89 @@ Exact effort-6 bytes vs enhanced-only origin (c355d5f): pop
 Haydn 2,627,508 -> 2,627,510 (+2 B mode-field cost, no cross
 win); total -532 B, all verified lossless. Conformance 12/12
 (CLI + pydecoder).
+
+## Classifier/federation router over expert tables (2026-12-17, negative)
+
+Greg's direction: multiple small AI models, a tiny classifier
+routing real segments to experts. Probe
+(`tools/classifier_federation_probe.cpp`): because the encoder
+already exact-trials every existing entropy mode/predictor per
+segment, routing among existing experts cannot beat the portfolio
+minimum, so the experts are new models — K=4 class-conditional
+int8 logit-correction tables (12,288 cells each, same key as the
+shipped local-max table: prob bucket x plane bucket x
+self-significance x local-max bucket) applied on top of the
+current mode-2 (enhanced+cross) probability, each trained only
+on train-split segments of its class. Routers: oracle (encoder
+exact-trials all K, class signalled +2 bits/leaf — the upper
+bound for any classifier with this expert set); centroid
+(nearest of 4 k-means centroids over 8 encoder-side segment
+features, +2 bits/leaf); tiny multinomial logistic regression
+(8 features x 4 classes = 36 params, trained on
+performer-fold-excluded oracle labels, +2 bits/leaf);
+decoder-known quadrant router (previous same-stream segment
+scale/zero-fraction, 0 signalling) and a decoder-feature
+logistic variant (0 signalling). A global K=1 table is the
+no-federation control isolating "one more retrained table" from
+routing. Proposed format had it won: method-3 mode 3 = mode-2
+pipeline + u2 class + expert table (27-bit header accounting,
+the codec's own, +2 class bits where signalled).
+
+Protocol: fresh effort-5 residual dumps, 3 s crops, extra3+extra4,
+frozen performer split (45 train / 33 held-out, verified against
+`tools/corpus_splits.py`), all leaves uncapped (504 train / 384
+held-out leaves >= 256 residuals; 13.17M / 11.10M residuals).
+Exact integer replication of the shipped bitplane coder (ICM
+count states, ISSE + integer logit stage, correction and
+enhanced/cross local-max tables from core headers, LUTs taken
+from the headers, not recomputed). Current = per-leaf exact
+admission min(Rice/partitioned exact, arithmetic ideal, plain,
+enhanced, enhanced+cross on stream 1); every router admitted
+per leaf against current with signalling charged. Expert-table
+shrinkage alpha picked by performer-fold CV inside train only
+(alpha=1000 picked; alpha=100 identical to 3 decimals held-out,
+reported as sensitivity). Pre-committed gate: integrate only if
+a realizable router gains >= 0.25% held-out with a majority of
+held-out tracks winning. Current held-out: 10.1043
+bits/residual.
+
+| variant | held-out | wins |
+|---|---:|---:|
+| global table (K=1 control) | -0.009% | — |
+| centroid router +2b/leaf | -0.010% | 28/33 |
+| logistic router +2b/leaf | -0.010% | 21/33 |
+| oracle expert +2b/leaf | -0.013% | 29/33 |
+| decoder quadrant router +0b | -0.010% | 29/33 |
+| decoder logistic router +0b | -0.008% | 26/33 |
+| oracle decoder expert +0b | -0.013% | — |
+
+Train CV (performer-fold-excluded tables) agrees: global
+-0.008%, centroid -0.008%, oracle -0.011%, decoder -0.008% at
+both alphas. Findings:
+
+- **No federation headroom.** The oracle router — the ceiling
+  for any classifier over this expert set — gains only -0.013%
+  held-out, and routing adds ~0.001 pp over the single global
+  retrained table (-0.009%). The gate is missed by ~25x. The
+  shipped correction + cross local-max tables already absorb
+  the class-conditional miscalibration these experts could
+  express with the same key; what remains is ~0.01%, whoever
+  routes it.
+- **The classifier itself does not transfer.** Encoder-feature
+  logistic oracle-label accuracy is 63.1% on train but 31.8%
+  held-out (decoder variant 34.8% / 29.4%, near the 25% chance
+  rate); encoder k-means classes are badly shifted held-out
+  (largest class 44.4% of train residuals, 76.5% of held-out).
+  It does not matter: even perfect routing is worth -0.013%.
+- Consistent with the MoE probe (-0.141% gated vs -0.150%
+  single, oracle -0.148%): segment-class specialization of the
+  entropy correction is exhausted at this key/architecture.
+  A federation revisit needs experts that see something the
+  current model cannot (new conditioning signal), not a better
+  router over same-key tables.
+- Not integrated; no format change (mode 3 stays refused).
+  Caveats: leaf population is the Dec-16 fresh effort-5 dumps
+  (pre-mode-2 portfolio choices; entropy replication is
+  current), arithmetic-method comparison is ideal bits, and
+  payload byte-rounding is not modelled (same accounting as
+  the joint-stack/cross probes).
