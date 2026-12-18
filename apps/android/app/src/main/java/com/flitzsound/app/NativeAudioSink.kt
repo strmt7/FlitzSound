@@ -145,7 +145,7 @@ class NativeAudioSink(
             ) &&
             outputChannels == null &&
             !skipSilenceEnabled &&
-            !tunneling &&
+            !tunneling
         return if (direct) format else null
     }
 
