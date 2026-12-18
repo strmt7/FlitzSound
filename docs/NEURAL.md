@@ -1231,3 +1231,109 @@ Findings:
   >= -0.0061% except the candidates), ideal-bits accounting as
   in the joint probes, leaf population is the Dec-16 fresh
   effort-5 dumps, 3 s crops.
+
+## B10 context-tree weighting over bitplane states (2026-12-18, below gate)
+
+Original clean-room implementation of the published CTW idea
+(Willems/Shtarkov/Tjalkens): Bayesian averaging over all prunings
+of a context tree instead of committing to one context depth or
+one state partition. Probe `tools/ctw_probe.cpp`; no third-party
+code. Three families, all final-stage on the shipped
+enhanced(+cross) probability, rows from the adapter-probe cache
+(exact shipped mode-1/mode-2 probabilities in coding order,
+effort-5 dumps, 3 s crops, extra3+extra4, frozen performer split
+45 train / 33 held-out, all leaves uncapped; held-out baseline
+10.1043 bits/residual, replicating the adapter/classifier
+probes). Per-leaf exact admission min(current, 28 + variant CE)
+vs current min(other, 27+plain, 27+enhanced, 27+cross), variant
+charged +1 header bit/leaf. Hyperparameters screened on a
+15-track train subset (stride 3, baseline 10.0696); held-out
+evaluated for finalists. Pre-committed gate: >= 0.25% held-out.
+
+Families: (H) online history CTW — per stream key (plane,
+plane x primary-context, plane x sig, plane x prob-bucket,
+plane x local-max, spatial lags within a plane vs previous bits
+of the same context subsequence), binary tree over previous
+coded bits, KT node estimators, exact CTW weight-ratio recursion
+maintained in log2 domain; (S/T) online state-tree CTW — multiway
+tree over decoder-causal state (S: plane > sig > local-max >
+prob-bucket > prev/next-sig; T: prob-bucket earlier), same
+weighting recursion; (O) offline state-tree CTW — per-node int8
+logit-delta experts fitted on train only, BIC marginal
+likelihoods, CTW recursion giving static per-node mixture
+weights, deepest-only expert as no-weighting control. Online
+predictions blend with the shipped probability by weight w
+(probability or logit blend); optional count cap with halving
+(forgetting). Composite C blends two CTWs at w/2 each.
+Verification: `ctw_probe selftest` checks the online recursion
+against the brute-force weighted marginal likelihood from final
+counts (diff 0.004 bits over 4,000 synthetic bits; synthetic
+data used for verification only, all compression numbers are
+real corpus).
+
+Train-subset screening (admitted %): history keys beat spatial
+lags (plane x context subsequence D6 w1/2 -0.066%, spatial/plane
+-0.028%); depth 8 > 6 > 4; KT alpha 0.5 > 0.05; beta 0.5 ~
+beta 0.25; logit blend ~ probability blend; pure CTW (w=1) is
+far worse in row CE (+0.88..+1.32%) and only admission saves it.
+Count-cap forgetting helps everywhere (cap 1024: history
+-0.066% -> -0.079% at D8, state tree -0.046% -> -0.055%);
+cap 256/512/2048 all worse than 1024 for the composite.
+Best train-subset variant: composite history(D8) + state tree,
+cap 1024, w=3/4 total, -0.093%. Note several history variants
+have positive row CE but negative admitted gain: the encoder
+trials CTW per leaf and keeps only leaves where history helps.
+
+Held-out, exact admission (33 tracks, 11,096,073 residuals):
+
+| variant | held-out | wins | row CE |
+|---|---:|---:|---:|
+| state tree S, cap1024, w3/8 | **-0.048%** | 33/33 | -0.051% |
+| state tree S, integerized | **-0.048%** | 33/33 | -0.052% |
+| composite H(D8)+S, cap1024, w3/4 | -0.034% | 25/33 | +0.030% |
+| composite, integerized | -0.035% | 25/33 | +0.029% |
+| composite H(D6)+S, cap1024, w3/4 | -0.034% | 24/33 | +0.033% |
+| history H(D8), cap1024, w1/2 | -0.028% | 22/33 | +0.084% |
+| history H(D6), no forgetting, w1/2 | -0.020% | 19/33 | +0.150% |
+| offline O S-tree CTW, shrink100 | -0.004% | 32/33 | -0.005% |
+| offline O S-tree, integerized | -0.004% | 32/33 | -0.005% |
+| offline O deepest-only control | -0.005% | 33/33 | -0.006% |
+| offline O T-tree CTW | -0.005% | 32/33 | -0.006% |
+| offline O S-tree depth 3 | -0.000% | 21/33 | +0.000% |
+
+Findings:
+
+- **Below gate, not integrated.** Best held-out is the online
+  state tree at -0.048% (every track wins, per-track
+  -0.009..-0.242%), ~5x below the 0.25% gate. The train-subset
+  winner (composite) does not transfer as the best variant
+  (-0.034% held-out): its history component is the
+  selection-driven, track-variable part, while the state tree
+  is the robust part. Consistent with ICM/ISSE bit-history
+  (-0.162% for the whole stack pre-integration) and the
+  classifier/adapter results: the shipped enhanced+cross model
+  already absorbs most of what context weighting over these
+  states can express.
+- **Offline CTW weighting adds nothing**: -0.004% vs -0.005%
+  for the deepest-only table at the same key. Whatever
+  miscalibration remains in the shipped tables is ~0.005% at
+  this state partition, however it is averaged.
+- **Integerization is free** (state tree -0.048% float and
+  integer; composite -0.034% / -0.035%; offline identical):
+  Q23 node probabilities with Q24 reciprocal-table KT updates,
+  Q12 log2 weight ratios, Q15 sigmoid-LUT mixture weights,
+  integer mixture. One measured trap: Q15 node probabilities
+  freeze once counts grow (the incremental KT update truncates
+  to zero), which cost almost the entire gain (-0.001% instead
+  of -0.021% on the check track); Q23 fixes it and the
+  selftest integer-vs-float gap drops to 1e-6 bits/bit.
+- Decode cost if ever integrated: state tree is 6 node visits
+  per coded bit (31,177 nodes, epoch-stamped reset, ~0.5 MB
+  state) in admitted leaves only; composite adds a
+  192-stream x 512-node history tree. That is heavy for
+  -0.05%; revisit only as a rider in a bundle with other
+  below-gate entropy gains under one format change, with joint
+  exact measurement (signals overlap; do not add percentages).
+  Caveats: 3 s crops, ideal-bits accounting as in the joint
+  probes, leaf population predates mode-2 portfolio choices,
+  screening subset is 15 of 45 train tracks.
