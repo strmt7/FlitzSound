@@ -2676,6 +2676,16 @@ struct EffortParams {
     // bit0 ungated split exploration, bit1 additive decorrelation
     // modes, bit2 second deeper joint DDS pass, bit3 segment
     // warm-start starts. See docs/CODEC.md "Effort 9 joint DDS".
+    // Wave 3 (third, still additive, DDS pass and friends; the
+    // baseline and joint passes are untouched, so the search stays
+    // a strict superset): bit4 diagonal-CMA population phase +
+    // extended neighbourhood in the wave-3 pass, bit5 entropy-aware
+    // LPC coefficient coordinate descent, bit6 decorrelation
+    // coordinate search (next pre-ranked modes + generalized-k
+    // steps around the winner, warm-started), bit7 split
+    // exploration ungated down to 8192-sample nodes + entropy-joint
+    // (bitplane vs partitioned-Rice) scoring in the wave-3 pass.
+    // See docs/CODEC.md "Effort 9 wave-3 joint search".
     int joint_flags = 0;
     int dds_rounds = 6;
     size_t dds_prefix = 16384;
@@ -2740,7 +2750,7 @@ EffortParams effort_params(int effort) {
             p.dds_rounds = 24;
             p.dds_prefix = 32768;
             p.dds_starts = 4;
-            p.joint_flags = 15;
+            p.joint_flags = 255;
         }
     }
     return p;
@@ -3533,15 +3543,24 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                                  const std::vector<int64_t>* reference,
                                  const EffortParams& params, int stream_bits,
                                  const CrossResiduals* cross_residuals = nullptr,
-                                 bool joint = false) {
+                                 bool joint = false, bool wave3 = false) {
     const bool extreme = params.dds_extreme;
+    // The wave-3 pass is a third pass after the baseline and joint
+    // passes, starting from their incumbent; it inherits the joint
+    // settings and adds its own neighbourhood/scoring/population
+    // phase, so it can only add exact-trialled candidates.
+    joint = joint || wave3;
     // Effort 8 scored the first dds_prefix residuals; adding the
     // start spec's warm-up keeps that prefix (and therefore effort
     // 8's choices) unchanged. Effort 9 scores a fixed sample window
-    // so base moves with different warm-ups stay comparable.
+    // so base moves with different warm-ups stay comparable. The
+    // wave-3 pass scores up to 131072 samples: on long archival
+    // leaves the 65536 prefix is half the leaf, and prefix-scaled
+    // acceptance can reject moves that win on the full segment.
     const size_t prefix_samples = std::min(
-        len, (joint ? std::max<size_t>(params.dds_prefix, 65536)
-                    : params.dds_prefix) +
+        len, (wave3 ? std::max<size_t>(params.dds_prefix, 131072)
+                    : joint ? std::max<size_t>(params.dds_prefix, 65536)
+                            : params.dds_prefix) +
                  (extreme ? 0 : warmup_count(start, offset, len)));
     if (prefix_samples < 4096) return start;
 
@@ -3670,6 +3689,37 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         return *primary_cache.emplace(key, std::move(stored)).first->second;
     };
 
+    // Exact partitioned-Rice payload bits (method + partition ks
+    // charged), the cheapest of the non-bitplane entropy methods
+    // the final exact trial may emit. Wave-3 entropy-joint scoring
+    // prices a neighbour by the smaller of bitplane and this, so
+    // nonstationary leaves where partitioned Rice wins are not
+    // ranked by a method they will never use.
+    auto partitioned_rice_bits = [](const std::vector<int64_t>& coded) {
+        int k = 0;
+        size_t best = 2 + 5 + best_rice_bits(coded, k);
+        if (coded.size() >= 256) {
+            for (int order = 1; order <= 6; ++order) {
+                const size_t partitions = size_t{1} << order;
+                if (coded.size() / partitions < 32) break;
+                const size_t part_len = coded.size() / partitions;
+                size_t bits = 2 + 3 + partitions * 5;
+                for (size_t part = 0; part < partitions; ++part) {
+                    const size_t begin = part * part_len;
+                    const size_t end = part + 1 == partitions
+                                           ? coded.size()
+                                           : begin + part_len;
+                    int pk = 0;
+                    bits += best_rice_bits(coded.data() + begin,
+                                           end - begin, pk);
+                }
+                best = std::min(best, bits);
+            }
+        }
+        return best;
+    };
+    const bool entropy_joint = wave3 && (params.joint_flags & 128);
+
     std::map<std::string, size_t> eval_cache;
     // Exact bitplane-coded size on the prefix (the method that wins
     // nearly every NLMS leaf); trialling all four entropy methods per
@@ -3715,6 +3765,28 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                 (bytes.empty() || cross_bytes.size() < bytes.size()))
                 bytes = std::move(cross_bytes);
         }
+        if (entropy_joint) {
+            // Payload bits including each method's own header
+            // (bitplane 27, Rice forms charged inside
+            // partitioned_rice_bits). When the bitplane trial
+            // abandoned past the limit, the Rice score is an exact
+            // upper bound on the true minimum: accepting on it is
+            // safe, but it is not cached as an exact score.
+            const size_t rice_payload = partitioned_rice_bits(coded);
+            if (bytes.empty()) {
+                const size_t score =
+                    header + (rice_payload * len + prefix_samples / 2) /
+                                 prefix_samples;
+                return score < limit_bits ? score : SIZE_MAX / 4;
+            }
+            const size_t payload_bits =
+                std::min(bytes.size() * 8 + 27, rice_payload);
+            const size_t score =
+                header + (payload_bits * len + prefix_samples / 2) /
+                             prefix_samples;
+            eval_cache.emplace(key, score);
+            return score;
+        }
         if (bytes.empty()) return SIZE_MAX / 4;
         const size_t payload_bits = bytes.size() * 8;
         const size_t score =
@@ -3739,9 +3811,12 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         const std::string key = spec_key(s);
         auto it = screen_cache.find(key);
         if (it != screen_cache.end()) return it->second;
+        const std::vector<int64_t> coded =
+            apply_nlms_encode(primary_prefix(s, screen_samples), s);
         int rice_k = 0;
-        const size_t rice_bits = best_rice_bits(
-            apply_nlms_encode(primary_prefix(s, screen_samples), s), rice_k);
+        size_t rice_bits = best_rice_bits(coded, rice_k);
+        if (entropy_joint)
+            rice_bits = std::min(rice_bits, partitioned_rice_bits(coded));
         const size_t score = header_bits(s) +
                              (rice_bits * len + screen_samples / 2) /
                                  screen_samples;
@@ -3911,6 +3986,35 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                     }
                     break;
             }
+            if (wave3 && which == 4) {
+                // The wave-3 neighbourhood steps through the long
+                // sign-sign lane (512/1024) and across the 256
+                // boundary, mapping the step into the target
+                // table (combiner mode only exists above 256).
+                // The baseline/joint passes keep the upstream
+                // within-lane stepping above.
+                static constexpr int kSsOrders[] = {8, 16, 32, 64,
+                                                    128, 256, 512, 1024};
+                const int found = index_of(kSsOrders, 8, *field);
+                if (found < 0) return false;
+                const int i = found + d;
+                if (i < 0 || i >= 8) return false;
+                *field = kSsOrders[i];
+                if (*field > 256) {
+                    const int* steps = s.signsig_mode == 1
+                                           ? kLongSignsigCombinerSteps
+                                           : kLongSignsigDenseSteps;
+                    const int nsteps = s.signsig_mode == 1 ? 3 : 4;
+                    int chosen = steps[0];
+                    for (int j = 0; j < nsteps; ++j)
+                        if (steps[j] <= s.signsig_step) chosen = steps[j];
+                    s.signsig_step = chosen;
+                } else {
+                    s.signsig_mode = 0;
+                    if (s.signsig_step < 2) s.signsig_step = 2;
+                }
+                return true;
+            }
             const int found = index_of(table, count, *field);
             if (found < 0) return false;
             const int i = found + d;
@@ -3940,6 +4044,39 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                 }
                 return true;
             });
+            if (wave3) {
+                // Wider coordinate steps and long-lane entries:
+                // +-2 grid steps cross shallow ridges the +-1
+                // descent stalls on, and the dense/combiner long
+                // stages enter as neighbours (not only as fixed
+                // exact trials) so later rounds refine around them.
+                for (int which = 0; which < 6; ++which)
+                    for (int d : {-2, 2})
+                        add_step([&](PredictorSpec& s) {
+                            return cascade_step(s, which, d);
+                        });
+                add_step([](PredictorSpec& s) {
+                    s.use_signsign = true;
+                    s.signsig_order = 512;
+                    s.signsig_mode = 0;
+                    s.signsig_step = 1;
+                    return true;
+                });
+                add_step([](PredictorSpec& s) {
+                    s.use_signsign = true;
+                    s.signsig_order = 1024;
+                    s.signsig_mode = 1;
+                    s.signsig_step = 4;
+                    return true;
+                });
+                add_step([](PredictorSpec& s) {
+                    if (!s.use_signsign || s.signsig_order <= 256)
+                        return false;
+                    s.signsig_mode = s.signsig_mode == 1 ? 0 : 1;
+                    s.signsig_step = s.signsig_mode == 1 ? 4 : 1;
+                    return true;
+                });
+            }
             if (extreme) {
                 // Base-predictor dimensions.
                 auto add_base = [&](int kind, int order, int shift,
@@ -3993,10 +4130,31 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                                          best.pitch_gain_q10);
                         }
                     }
+                    if (wave3 && refit_base) {
+                        for (int d : {-3, 3}) {
+                            const int ni = oi + d;
+                            if (ni >= 0 && ni <= 10)
+                                add_base(kind, kOrders[ni], shift, source,
+                                         best.pitch_lag,
+                                         best.pitch_gain_q10);
+                            const int ns = shift + d;
+                            if (ns >= 10 && ns <= 16)
+                                add_base(kind, order, ns, source,
+                                         best.pitch_lag,
+                                         best.pitch_gain_q10);
+                        }
+                    }
                     if (kind == 3) {
                         add_base(3, order, shift, source == 1 ? 2 : 1, 0,
                                  0);
                         for (int fo : {2, 3, 4}) add_base(2, fo, 0, 0, 0, 0);
+                        // Plain LPC -> cross-channel FIR at the same
+                        // order (the reverse conversion already
+                        // existed; stream 1's incumbent often sits
+                        // on plain LPC because the portfolio only
+                        // offers cross at orders 12/16).
+                        if (wave3 && reference && len <= 65536)
+                            add_base(5, order, shift, 1, 0, 0);
                     } else {
                         // Pitch/cross -> plain LPC at the same order.
                         add_base(3, order, shift, 1, 0, 0);
@@ -4007,26 +4165,36 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                             kind == 4 ? 16 : kMinTemplateLag;
                         const int lag_hi =
                             kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
+                        static constexpr int kLagStepsWave3[] = {
+                            -32, -16, -12, -8, -6, -3, -2, -1,
+                            1,   2,   3,   6,  8,  12, 16, 32};
                         static constexpr int kLagStepsJoint[] = {
                             -16, -8, -2, -1, 1, 2, 8, 16};
                         static constexpr int kLagSteps[] = {-1, 1, -4, 4};
-                        for (int d : joint ? std::span<const int>(
-                                                 kLagStepsJoint)
-                                           : std::span<const int>(
-                                                 kLagSteps)) {
+                        for (int d : wave3 ? std::span<const int>(
+                                                 kLagStepsWave3)
+                                           : joint ? std::span<const int>(
+                                                         kLagStepsJoint)
+                                                   : std::span<const int>(
+                                                         kLagSteps)) {
                             const int lag = best.pitch_lag + d;
                             if (lag < lag_lo || lag > lag_hi) continue;
                             add_base(kind, order, shift, source, lag,
                                      best.pitch_gain_q10);
                         }
+                        static constexpr int kGainStepsWave3[] = {
+                            -128, -64, -32, -8, -4, -2, -1,
+                            1,    2,   4,   8,  32, 64, 128};
                         static constexpr int kGainStepsJoint[] = {
                             -64, -32, -8, 8, 32, 64};
                         static constexpr int kGainSteps[] = {-64, -16, 16,
                                                              64};
-                        for (int d : joint ? std::span<const int>(
-                                                 kGainStepsJoint)
-                                           : std::span<const int>(
-                                                 kGainSteps)) {
+                        for (int d : wave3 ? std::span<const int>(
+                                                 kGainStepsWave3)
+                                           : joint ? std::span<const int>(
+                                                         kGainStepsJoint)
+                                                   : std::span<const int>(
+                                                         kGainSteps)) {
                             const int32_t gain = static_cast<int32_t>(
                                 best.pitch_gain_q10 + d);
                             if (gain < -2048 || gain > 2048) continue;
@@ -4104,8 +4272,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
             std::sort(screened.begin(), screened.end());
             PredictorSpec winner;
             size_t winner_bits = best_bits;
-            const size_t exact_trials =
-                std::min<size_t>(screened.size(), joint ? 10 : 6);
+            const size_t exact_trials = std::min<size_t>(
+                screened.size(), wave3 ? 14 : joint ? 10 : 6);
             for (size_t t = 0; t < exact_trials; ++t) {
                 const PredictorSpec& s = neighbours[screened[t].second];
                 const size_t bits = evaluate(s, winner_bits);
@@ -4141,6 +4309,204 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
             continue;
         }
         break;
+    }
+    // Wave-3 population phase: diagonal (sep) CMA-ES over a
+    // continuous embedding of the joint dimensions -- cascade
+    // order/rate indices, sign-sign order/step (including the long
+    // lane), base LPC order/shift, pitch gain -- warm-started at
+    // the coordinate-descent optimum. Coordinate and paired moves
+    // cannot cross ridges that need three or more dimensions to
+    // move together; a population with per-dimension step-size
+    // adaptation can. Samples are ranked by the same Rice screen,
+    // the best few are exact-scored, and acceptance is by exact
+    // prefix score only, so the phase can only add a candidate.
+    // The RNG is seeded from the segment identity: encoding stays
+    // deterministic and frame-parallel.
+    if (wave3 && (params.joint_flags & 16) && best.use_nlms &&
+        best.kind >= 2 && best.kind != 6) {
+        static constexpr int kSsOrders[] = {8, 16, 32, 64,
+                                            128, 256, 512, 1024};
+        static constexpr int kBaseOrders[] = {4, 6, 8, 10, 12, 14,
+                                              16, 20, 24, 28, 32};
+        auto nearest_index = [](const int* table, int count, int value) {
+            int best_i = 0;
+            for (int i = 1; i < count; ++i)
+                if (std::abs(table[i] - value) <
+                    std::abs(table[best_i] - value))
+                    best_i = i;
+            return best_i;
+        };
+        const bool base_searchable =
+            best.kind >= 3 && (best.kind != 5 || len <= 65536);
+        const bool gain_searchable =
+            (best.kind == 4 || best.kind == 7) && len <= 65536;
+        // Dimensions: nlms order, mu, stage2 order, mu, sign-sign
+        // order, step, base order, shift, pitch gain / 8.
+        constexpr int kDims = 9;
+        std::vector<double> mean(kDims), sigma(kDims);
+        mean[0] = nearest_index(kNlmsOrders, 6, best.nlms_order);
+        mean[1] = nearest_index(kNlmsAllMus, 17, best.nlms_mu_q14);
+        mean[2] = nearest_index(kNlmsOrders, 6,
+                                best.nlms2_order ? best.nlms2_order : 32);
+        mean[3] = nearest_index(kNlmsAllMus, 17,
+                                best.nlms2_mu_q14 ? best.nlms2_mu_q14
+                                                   : 2048);
+        mean[4] = nearest_index(kSsOrders, 8,
+                                best.signsig_order ? best.signsig_order
+                                                   : 256);
+        mean[5] = best.signsig_order > 256
+                      ? nearest_index(best.signsig_mode == 1
+                                          ? kLongSignsigCombinerSteps
+                                          : kLongSignsigDenseSteps,
+                                      best.signsig_mode == 1 ? 3 : 4,
+                                      best.signsig_step)
+                      : nearest_index(kSignsigSteps, 8,
+                                      best.signsig_step ? best.signsig_step
+                                                        : 8);
+        mean[6] = nearest_index(kBaseOrders, 11, best.order);
+        mean[7] = best.shift;
+        mean[8] = best.pitch_gain_q10 / 8.0;
+        sigma = {0.6, 1.0, 0.6, 1.0, 0.6, 0.8, 0.6, 0.5, 1.5};
+        if (!base_searchable) sigma[6] = sigma[7] = 0.0;
+        if (!gain_searchable) sigma[8] = 0.0;
+        uint64_t rng_state =
+            0x9e3779b97f4a7c15ull ^ (offset + 1) * 0xbf58476d1ce4e5b9ull ^
+            len * 0x94d049bb133111ebull ^
+            static_cast<uint64_t>(stream[offset] + 0x100000001b3ll);
+        auto next_u64 = [&]() {
+            rng_state += 0x9e3779b97f4a7c15ull;
+            uint64_t z = rng_state;
+            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+            z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+            return z ^ (z >> 31);
+        };
+        auto next_normal = [&]() {
+            const double u1 =
+                (static_cast<double>(next_u64() >> 11) + 0.5) /
+                9007199254740992.0;
+            const double u2 =
+                static_cast<double>(next_u64() >> 11) /
+                9007199254740992.0;
+            return std::sqrt(-2.0 * std::log(u1)) *
+                   std::cos(6.283185307179586 * u2);
+        };
+        auto clamp_round = [](double v, int lo, int hi) {
+            return std::max(lo, std::min(hi, static_cast<int>(std::llround(v))));
+        };
+        constexpr int kPop = 16;
+        constexpr int kParents = 8;
+        for (int generation = 0; generation < 3; ++generation) {
+            struct Sample {
+                std::vector<double> x;
+                PredictorSpec spec;
+                size_t screen_bits = SIZE_MAX;
+            };
+            std::vector<Sample> samples;
+            for (int i = 0; i < kPop; ++i) {
+                Sample sample;
+                sample.x.resize(kDims);
+                for (int d = 0; d < kDims; ++d)
+                    sample.x[static_cast<size_t>(d)] =
+                        mean[static_cast<size_t>(d)] +
+                        sigma[static_cast<size_t>(d)] * next_normal();
+                PredictorSpec s = best;
+                s.cached_residuals.reset();
+                s.nlms_order = kNlmsOrders[clamp_round(sample.x[0], 0, 5)];
+                s.nlms_mu_q14 = kNlmsAllMus[clamp_round(sample.x[1], 0, 16)];
+                if (next_u64() % 10 == 0) s.use_nlms2 = !s.use_nlms2;
+                s.nlms2_order = kNlmsOrders[clamp_round(sample.x[2], 0, 5)];
+                s.nlms2_mu_q14 = kNlmsAllMus[clamp_round(sample.x[3], 0, 16)];
+                if (next_u64() % 10 == 0) s.use_signsign = !s.use_signsign;
+                s.signsig_order = kSsOrders[clamp_round(sample.x[4], 0, 7)];
+                if (s.signsig_order > 256) {
+                    if (best.signsig_order <= 256) s.signsig_mode = 0;
+                    const int* steps = s.signsig_mode == 1
+                                           ? kLongSignsigCombinerSteps
+                                           : kLongSignsigDenseSteps;
+                    const int nsteps = s.signsig_mode == 1 ? 3 : 4;
+                    s.signsig_step =
+                        steps[clamp_round(sample.x[5], 0, nsteps - 1)];
+                } else {
+                    s.signsig_mode = 0;
+                    s.signsig_step =
+                        kSignsigSteps[clamp_round(sample.x[5], 0, 7)];
+                }
+                const int base_order =
+                    kBaseOrders[clamp_round(sample.x[6], 0, 10)];
+                const int shift = clamp_round(sample.x[7], 10, 16);
+                const int32_t gain = static_cast<int32_t>(clamp_round(
+                    sample.x[8] * 8.0, -2048, 2048));
+                if (base_searchable &&
+                    (base_order != best.order || shift != best.shift ||
+                     (gain_searchable && gain != best.pitch_gain_q10))) {
+                    PredictorSpec rebased;
+                    const int source = best.lpc_source == 2 ? 2 : 1;
+                    if (!make_base(s, best.kind, base_order, shift, source,
+                                   best.pitch_lag,
+                                   gain_searchable ? gain
+                                                   : best.pitch_gain_q10,
+                                   rebased))
+                        continue;
+                    s = rebased;
+                }
+                sample.spec = s;
+                sample.screen_bits = screen(s);
+                samples.push_back(std::move(sample));
+            }
+            if (samples.empty()) break;
+            std::sort(samples.begin(), samples.end(),
+                      [](const Sample& a, const Sample& b) {
+                          return a.screen_bits < b.screen_bits;
+                      });
+            bool improved = false;
+            std::vector<double> elite_x;
+            for (size_t i = 0; i < samples.size() && i < 4; ++i) {
+                const size_t bits = evaluate(samples[i].spec, best_bits);
+                if (bits < best_bits) {
+                    best_bits = bits;
+                    best = samples[i].spec;
+                    elite_x = samples[i].x;
+                    improved = true;
+                }
+            }
+            // Weighted recombination + diagonal step-size adaptation
+            // from the screened parents (sep-CMA update).
+            const size_t parents =
+                std::min<size_t>(samples.size(), kParents);
+            std::vector<double> weights(parents);
+            double weight_sum = 0;
+            for (size_t i = 0; i < parents; ++i) {
+                weights[i] = std::log(static_cast<double>(parents) + 0.5) -
+                             std::log(static_cast<double>(i) + 1.0);
+                weight_sum += weights[i];
+            }
+            std::vector<double> new_mean(kDims, 0.0);
+            for (size_t i = 0; i < parents; ++i)
+                for (int d = 0; d < kDims; ++d)
+                    new_mean[static_cast<size_t>(d)] +=
+                        weights[i] / weight_sum *
+                        samples[i].x[static_cast<size_t>(d)];
+            for (int d = 0; d < kDims; ++d) {
+                if (sigma[static_cast<size_t>(d)] == 0.0) continue;
+                double var = 0;
+                for (size_t i = 0; i < parents; ++i) {
+                    const double diff =
+                        samples[i].x[static_cast<size_t>(d)] -
+                        new_mean[static_cast<size_t>(d)];
+                    var += weights[i] / weight_sum * diff * diff;
+                }
+                sigma[static_cast<size_t>(d)] = std::max(
+                    0.12, std::min(2.0, std::sqrt(0.7 * sigma[static_cast<size_t>(d)] *
+                                                      sigma[static_cast<size_t>(d)] +
+                                                  0.3 * var + 0.01)));
+            }
+            mean = new_mean;
+            if (improved && !elite_x.empty())
+                for (int d = 0; d < kDims; ++d)
+                    mean[static_cast<size_t>(d)] =
+                        0.5 * mean[static_cast<size_t>(d)] +
+                        0.5 * elite_x[static_cast<size_t>(d)];
+        }
     }
     return best;
 }
@@ -4514,7 +4880,9 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     // recursion below decides terminality, so DDS is not paid at
     // internal nodes whose split wins clearly.
     std::vector<PredictorSpec> long_tried;
-    auto run_dds = [&](bool joint_pass) {
+    auto run_dds = [&](int pass) {
+        const bool joint_pass = pass >= 1;
+        const bool wave3_pass = pass == 2;
         const PredictorSpec* cascade_template = nullptr;
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
@@ -4598,7 +4966,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         for (const PredictorSpec& start : starts) {
             PredictorSpec refined = dds_refine_cascade(
                 stream, offset, len, start, reference, params, stream_bits,
-                cross, joint_pass);
+                cross, joint_pass, wave3_pass);
             bool duplicate = false;
             for (size_t i = 0; i < exact_count; ++i)
                 if (same_spec(refined, specs[ranked[i].second]))
@@ -4750,9 +5118,332 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         for (size_t i = 0; i < screened.size() && i < 2; ++i)
             try_exact(screened[i].second);
     };
+    // Entropy-aware LPC coefficient coordinate descent (wave 3,
+    // effort 9): OLS/autocorrelation refits minimize squared error,
+    // not coded bits, and the DDS neighbourhood only moves whole
+    // refits (order/shift/source), never the quantized coefficients
+    // themselves. This pass perturbs each quantized coefficient
+    // (own + cross taps), the pitch/template gain, and a global
+    // coefficient scale, screening by an approximate log-magnitude
+    // entropy proxy on the primary residuals (incremental: a
+    // coefficient delta changes the residual by a known history
+    // term), then by exact Rice size after the cascade on a
+    // prefix, and exact-trialling the best few complete leaves
+    // (all entropy methods, header charged). Combined moves apply
+    // the best per-coefficient deltas jointly. Admission is by
+    // complete exact size, so the pass can only add candidates;
+    // it iterates from the new incumbent while it keeps winning.
+    auto run_coeff_descent = [&](const PredictorSpec& incumbent_in) {
+        if (!params.dds_extreme || !(params.joint_flags & 32) ||
+            len < 4096)
+            return;
+        PredictorSpec incumbent = incumbent_in;
+        auto ue_bits = [](uint64_t value) {
+            return static_cast<size_t>(2 * (std::bit_width(value + 1) - 1) + 1);
+        };
+        auto se_bits = [&](int64_t value) {
+            const uint64_t mapped =
+                value <= 0 ? static_cast<uint64_t>(-value) * 2
+                           : static_cast<uint64_t>(value) * 2 - 1;
+            return ue_bits(mapped);
+        };
+        auto header_delta = [&](const PredictorSpec& s) {
+            int64_t delta = 0;
+            for (size_t i = 0; i < s.coeffs.size(); ++i)
+                delta += static_cast<int64_t>(se_bits(s.coeffs[i])) -
+                         static_cast<int64_t>(se_bits(incumbent.coeffs[i]));
+            for (size_t i = 0; i < s.cross_coeffs.size(); ++i)
+                delta +=
+                    static_cast<int64_t>(se_bits(s.cross_coeffs[i])) -
+                    static_cast<int64_t>(se_bits(incumbent.cross_coeffs[i]));
+            delta += static_cast<int64_t>(se_bits(s.pitch_gain_q10)) -
+                     static_cast<int64_t>(se_bits(incumbent.pitch_gain_q10));
+            return delta;
+        };
+        auto l1_ok = [](const PredictorSpec& s) {
+            int64_t sum = 0;
+            for (int32_t q : s.coeffs)
+                sum += q >= 0 ? q : -static_cast<int64_t>(q);
+            for (int32_t q : s.cross_coeffs)
+                sum += q >= 0 ? q : -static_cast<int64_t>(q);
+            return sum <= (64ll << s.shift) && sum <= (1 << 22);
+        };
+        for (int round = 0; round < 3; ++round) {
+            if (incumbent.kind < 3 || incumbent.kind == 6 ||
+                incumbent.order < 1 || incumbent.coeffs.empty())
+                return;
+            const size_t warm_count = warmup_count(incumbent, offset, len);
+            const size_t begin = offset + warm_count;
+            const std::vector<int64_t> primary = compute_residuals(
+                stream, offset, len, incumbent, reference);
+            if (primary.size() < 2048) return;
+            // Pitch/template history signal e (empty otherwise).
+            std::vector<int64_t> e;
+            size_t e_begin = 0;
+            if (incumbent.kind == 4 || incumbent.kind == 7) {
+                e_begin = begin > static_cast<size_t>(incumbent.order)
+                              ? begin - static_cast<size_t>(incumbent.order)
+                              : 0;
+                e.assign(offset + len - e_begin, 0);
+                for (size_t n = e_begin; n < offset + len; ++n) {
+                    if (n < static_cast<size_t>(incumbent.pitch_lag))
+                        continue;
+                    e[n - e_begin] =
+                        stream[n] -
+                        floor_div_pow2(
+                            static_cast<int64_t>(incumbent.pitch_gain_q10) *
+                                    stream[n - static_cast<size_t>(
+                                                   incumbent.pitch_lag)] +
+                                512,
+                            10);
+                }
+            }
+            auto y_at = [&](size_t n) {
+                return e.empty() ? stream[n] : e[n - e_begin];
+            };
+            const int total_coeffs =
+                static_cast<int>(incumbent.coeffs.size() +
+                                 incumbent.cross_coeffs.size());
+            auto hist_at = [&](int idx, size_t n) -> int64_t {
+                if (idx < incumbent.order) {
+                    if (!e.empty())
+                        return e[n - 1 - static_cast<size_t>(idx) - e_begin];
+                    return stream[n - 1 - static_cast<size_t>(idx)];
+                }
+                const size_t lag =
+                    static_cast<size_t>(idx - incumbent.order);
+                if (!reference || n < lag) return 0;
+                return (*reference)[n - lag];
+            };
+            // Strided proxy sample (primary residuals have no
+            // adaptation state, so striding is representative).
+            std::vector<size_t> js;
+            const size_t step =
+                std::max<size_t>(1, primary.size() / 65536);
+            for (size_t j = 0; j < primary.size(); j += step)
+                js.push_back(j);
+            auto approx_bits256 = [](int64_t r) {
+                const uint64_t mag =
+                    r >= 0 ? static_cast<uint64_t>(r)
+                           : static_cast<uint64_t>(-(r + 1)) + 1;
+                const uint64_t w = 2 * mag + 1;
+                const int bw = std::bit_width(w);
+                const uint64_t base = 1ull << (bw - 1);
+                return static_cast<int64_t>(((bw - 1) << 8) +
+                                            (((w - base) << 8) >> (bw - 1)));
+            };
+            int64_t base_score = 0;
+            for (size_t j : js) base_score += approx_bits256(primary[j]);
+            const double sample_scale =
+                static_cast<double>(primary.size()) /
+                static_cast<double>(js.size());
+            struct Cand {
+                PredictorSpec spec;
+                double gain_bits = 0;
+                std::vector<std::pair<int, int>> deltas;
+                int gain_delta = 0;
+                double scale = 1.0;
+            };
+            std::vector<Cand> pool;
+            auto perturbed = [&](const Cand& cand, size_t j) {
+                const size_t n = begin + j;
+                int64_t r = primary[j];
+                if (cand.scale != 1.0) {
+                    const int64_t pred = y_at(n) - primary[j];
+                    r -= static_cast<int64_t>(
+                        std::llround((cand.scale - 1.0) *
+                                     static_cast<double>(pred)));
+                }
+                for (const auto& [idx, d] : cand.deltas)
+                    r -= floor_div_pow2(
+                        static_cast<int64_t>(d) * hist_at(idx, n) +
+                            (incumbent.shift > 0
+                                 ? (1ll << (incumbent.shift - 1))
+                                 : 0),
+                        incumbent.shift);
+                if (cand.gain_delta != 0)
+                    r -= floor_div_pow2(
+                        static_cast<int64_t>(cand.gain_delta) *
+                                stream[n - static_cast<size_t>(
+                                               incumbent.pitch_lag)] +
+                            512,
+                        10);
+                return r;
+            };
+            auto make_cand = [&](std::vector<std::pair<int, int>> deltas,
+                                 int gain_delta, double scale) {
+                Cand cand;
+                cand.spec = incumbent;
+                cand.spec.cached_residuals.reset();
+                cand.deltas = std::move(deltas);
+                cand.gain_delta = gain_delta;
+                cand.scale = scale;
+                if (scale != 1.0) {
+                    for (int32_t& q : cand.spec.coeffs)
+                        q = static_cast<int32_t>(
+                            std::llround(q * scale));
+                    for (int32_t& q : cand.spec.cross_coeffs)
+                        q = static_cast<int32_t>(
+                            std::llround(q * scale));
+                }
+                for (const auto& [idx, d] : cand.deltas) {
+                    if (idx < incumbent.order)
+                        cand.spec.coeffs[static_cast<size_t>(idx)] += d;
+                    else
+                        cand.spec.cross_coeffs[static_cast<size_t>(
+                            idx - incumbent.order)] += d;
+                }
+                cand.spec.pitch_gain_q10 += gain_delta;
+                if (cand.spec.pitch_gain_q10 < -2048 ||
+                    cand.spec.pitch_gain_q10 > 2048 || !l1_ok(cand.spec))
+                    return;
+                int64_t score = 0;
+                for (size_t j : js)
+                    score += approx_bits256(perturbed(cand, j));
+                cand.gain_bits =
+                    static_cast<double>(base_score - score) / 256.0 *
+                        sample_scale -
+                    static_cast<double>(header_delta(cand.spec));
+                if (cand.gain_bits > 2.0) pool.push_back(std::move(cand));
+            };
+            const int unit =
+                incumbent.shift > 14 ? 1 << (incumbent.shift - 14) : 1;
+            std::vector<std::pair<int, double>> best_per_idx;
+            for (int idx = 0; idx < total_coeffs; ++idx) {
+                int best_d = 0;
+                double best_gain = 0;
+                for (int mag : {1, 2, 4, 8, 16}) {
+                    for (int sign : {-1, 1}) {
+                        const int d = sign * mag * unit;
+                        int64_t score = 0;
+                        for (size_t j : js) {
+                            const size_t n = begin + j;
+                            const int64_t r =
+                                primary[j] -
+                                floor_div_pow2(
+                                    static_cast<int64_t>(d) *
+                                            hist_at(idx, n) +
+                                        (1ll << (incumbent.shift - 1)),
+                                    incumbent.shift);
+                            score += approx_bits256(r);
+                        }
+                        const double gain =
+                            static_cast<double>(base_score - score) /
+                            256.0 * sample_scale;
+                        if (gain > best_gain) {
+                            best_gain = gain;
+                            best_d = d;
+                        }
+                    }
+                }
+                if (best_d != 0 && best_gain > 0) {
+                    best_per_idx.emplace_back(idx, best_gain);
+                    // Keep the single in the pool with its exact
+                    // header delta priced by make_cand; stash the
+                    // delta for the combined moves below.
+                    pool.push_back(Cand{});
+                    pool.back().deltas = {{idx, best_d}};
+                    pool.back().gain_bits = best_gain;
+                }
+            }
+            // Rebuild single-coefficient candidates properly
+            // (spec + header-priced gain), replacing the stashes.
+            {
+                std::vector<std::pair<int, int>> singles;
+                for (const Cand& cand : pool)
+                    if (cand.deltas.size() == 1)
+                        singles.push_back(cand.deltas[0]);
+                pool.clear();
+                for (const auto& [idx, d] : singles)
+                    make_cand({{idx, d}}, 0, 1.0);
+            }
+            int best_gain_delta = 0;
+            if (incumbent.kind == 4 || incumbent.kind == 7) {
+                double best_gain = 0;
+                for (int d : {-8, -4, -2, -1, 1, 2, 4, 8}) {
+                    Cand probe;
+                    probe.gain_delta = d;
+                    int64_t score = 0;
+                    for (size_t j : js)
+                        score += approx_bits256(perturbed(probe, j));
+                    const double gain =
+                        static_cast<double>(base_score - score) / 256.0 *
+                        sample_scale;
+                    if (gain > best_gain) {
+                        best_gain = gain;
+                        best_gain_delta = d;
+                    }
+                }
+                if (best_gain_delta != 0)
+                    make_cand({}, best_gain_delta, 1.0);
+            }
+            for (double scale : {1.0 - 1.0 / 256, 1.0 + 1.0 / 256,
+                                 1.0 - 1.0 / 128, 1.0 + 1.0 / 128,
+                                 1.0 - 1.0 / 64, 1.0 + 1.0 / 64})
+                make_cand({}, 0, scale);
+            if (best_per_idx.size() >= 2) {
+                std::vector<std::pair<int, int>> all;
+                for (const auto& [idx, gain] : best_per_idx) {
+                    (void)gain;
+                    for (const Cand& cand : pool)
+                        if (cand.deltas.size() == 1 &&
+                            cand.deltas[0].first == idx) {
+                            all.push_back(cand.deltas[0]);
+                            break;
+                        }
+                }
+                if (all.size() >= 2) make_cand(all, best_gain_delta, 1.0);
+                std::vector<std::pair<int, double>> ranked_idx =
+                    best_per_idx;
+                std::sort(ranked_idx.begin(), ranked_idx.end(),
+                          [](const auto& a, const auto& b) {
+                              return a.second > b.second;
+                          });
+                std::vector<std::pair<int, int>> top;
+                for (size_t i = 0; i < ranked_idx.size() && i < 8; ++i)
+                    for (const auto& [idx, d] : all)
+                        if (idx == ranked_idx[i].first)
+                            top.emplace_back(idx, d);
+                if (top.size() >= 2 && top.size() < all.size())
+                    make_cand(top, best_gain_delta, 1.0);
+            }
+            if (pool.empty()) return;
+            std::sort(pool.begin(), pool.end(),
+                      [](const Cand& a, const Cand& b) {
+                          return a.gain_bits > b.gain_bits;
+                      });
+            if (pool.size() > 8) pool.resize(8);
+            // Cascade screen: exact Rice size of the approximately
+            // perturbed primary residuals through the incumbent
+            // cascade on a prefix; only the best few earn a full
+            // exact leaf encode.
+            const size_t prefix_len =
+                std::min<size_t>(primary.size(), 16384);
+            std::vector<std::pair<size_t, size_t>> screened;
+            for (size_t i = 0; i < pool.size(); ++i) {
+                std::vector<int64_t> approx;
+                approx.reserve(prefix_len);
+                for (size_t j = 0; j < prefix_len; ++j)
+                    approx.push_back(perturbed(pool[i], j));
+                int rice_k = 0;
+                const size_t rice_bits = best_rice_bits(
+                    apply_nlms_encode(approx, pool[i].spec), rice_k);
+                screened.emplace_back(rice_bits, i);
+            }
+            std::sort(screened.begin(), screened.end());
+            const size_t bits_before = best_bits;
+            for (size_t t = 0; t < screened.size() && t < 3; ++t) {
+                const PredictorSpec& spec = pool[screened[t].second].spec;
+                if (have_best_spec && same_spec(spec, best_spec)) continue;
+                try_exact(spec);
+            }
+            if (best_bits >= bits_before || !have_best_spec) return;
+            incumbent = best_spec;
+        }
+    };
     if (params.dds_search && !params.dds_extreme &&
         depth + params.depth_offset <= 2 && len >= 8192)
-        run_dds(false);
+        run_dds(0);
 
     // Bar-template exact trials (kind 7, effort >= 8): extra trials
     // after the portfolio/DDS incumbent is known and before the split
@@ -4827,21 +5518,21 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                     }
                     // Effort 9: a template leaf that actually wins
                     // gets the same DDS meta-search as stack leaves,
-                    // at both the baseline and joint settings, so
-                    // the joint pass can only add a candidate.
+                    // at the baseline, joint and wave-3 settings, so
+                    // each pass can only add a candidate.
                     if (params.dds_extreme && best_bits < bits_before &&
                         template_specs.size() > 1) {
-                        for (bool joint_pass :
-                             {false, (params.joint_flags & 4) != 0}) {
+                        const int passes[3] = {
+                            0, (params.joint_flags & 4) ? 1 : -1,
+                            (params.joint_flags & 16) ? 2 : -1};
+                        for (int pass : passes) {
+                            if (pass < 0) continue;
                             PredictorSpec refined = dds_refine_cascade(
                                 stream, offset, len, template_specs.back(),
                                 reference, params, stream_bits, cross,
-                                joint_pass);
+                                pass >= 1, pass == 2);
                             if (!same_spec(refined, template_specs.back()))
                                 try_exact(refined);
-                            if (!joint_pass &&
-                                !(params.joint_flags & 4))
-                                break;
                         }
                     }
                 }
@@ -4877,6 +5568,14 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         // ungating cannot regress against the gated search.
         if (params.dds_extreme && (params.joint_flags & 1) &&
             len >= 16384)
+            explore_split = true;
+        // Wave 3: ungate one level deeper, to 8192-sample nodes
+        // (4096-sample children). Shorter children refit per half
+        // where the energy gate sees a stationary node; acceptance
+        // still compares against the fully searched parent leaf
+        // below, so this can only add a candidate.
+        if (params.dds_extreme && (params.joint_flags & 128) &&
+            len >= 8192)
             explore_split = true;
     }
     if (explore_split) {
@@ -4921,10 +5620,19 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             // must beat the fully refined leaf, not the portfolio
             // leaf the gate used to protect.
             if (params.dds_extreme && len >= 8192 &&
-                ((params.joint_flags & 1) ||
+                ((params.joint_flags & 129) ||
                  split_bits > best_bits - best_bits / 100)) {
-                run_dds(false);
-                if (params.joint_flags & 4) run_dds(true);
+                run_dds(0);
+                if (params.joint_flags & 4) run_dds(1);
+                if (params.joint_flags & 16) run_dds(2);
+                // Price the parent leaf with the same fine-mu and
+                // coefficient-descent trials the terminal path
+                // gets, so a split never wins against a parent
+                // that was denied its final search stages.
+                if (have_best_spec) {
+                    run_fine_mu(best_spec);
+                    run_coeff_descent(best_spec);
+                }
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
@@ -4932,13 +5640,16 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     }
     PredictorSpec pre_joint_incumbent;
     bool have_pre_joint = false;
+    size_t pre_joint_bits = SIZE_MAX;
     if (params.dds_extreme && len >= 8192) {
-        run_dds(false);
+        run_dds(0);
         if ((params.joint_flags & 4) && have_best_spec) {
             pre_joint_incumbent = best_spec;
             have_pre_joint = true;
-            run_dds(true);
+            pre_joint_bits = best_bits;
+            run_dds(1);
         }
+        if (params.joint_flags & 16) run_dds(2);
     }
     if (have_best_spec) run_fine_mu(best_spec);
     // Fine-mu neighbours of the pre-joint incumbent are a different
@@ -4946,6 +5657,13 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     // the joint pass a strict superset of the baseline search.
     if (have_pre_joint && !same_spec(pre_joint_incumbent, best_spec))
         run_fine_mu(pre_joint_incumbent);
+    if (have_best_spec) run_coeff_descent(best_spec);
+    // Coefficient descent from the pre-joint basin too, when it
+    // was close: its coefficients sit at a different local optimum
+    // the joint/wave-3 passes may have moved away from.
+    if (have_pre_joint && !same_spec(pre_joint_incumbent, best_spec) &&
+        pre_joint_bits <= best_bits + best_bits / 200)
+        run_coeff_descent(pre_joint_incumbent);
     return best_leaf;
 }
 
@@ -5398,6 +6116,8 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     if (nominal_frame_samples == 0) nominal_frame_samples = len;
     params.depth_offset = -segment_gate_depth(nominal_frame_samples);
     std::vector<std::pair<int, int32_t>> modes;
+    int32_t regression_k = 0;
+    bool have_regression_k = false;
     modes.emplace_back(0, 0);
     if (audio.channels == 2) {
         modes.emplace_back(1, 0);
@@ -5417,6 +6137,8 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                 const double a = cov / var_r;
                 const int32_t k = static_cast<int32_t>(
                     clamp_i64(std::llround(a * 1024.0), -2048, 2048));
+                regression_k = k;
+                have_regression_k = true;
                 modes.emplace_back(4, k);
                 if (effort >= 8) {
                     // A finer k ladder (+-16/32/128, gap 2 experiment
@@ -5445,6 +6167,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // Pre-rank modes by fixed-predictor residual energy and exact-encode
     // only the most promising few. The trials are independent, which is
     // also the GPU batch shape (docs/GPU.md).
+    std::vector<std::pair<int, int32_t>> preranked = modes;
     if (modes.size() > 2) {
         std::vector<std::pair<double, size_t>> scored;
         for (size_t m = 0; m < modes.size(); ++m) {
@@ -5462,6 +6185,11 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             scored.emplace_back(score, m);
         }
         std::sort(scored.begin(), scored.end());
+        preranked.clear();
+        for (const auto& [score, index] : scored) {
+            (void)score;
+            preranked.push_back(modes[index]);
+        }
         const size_t keep = effort >= 8 ? 3 : 2;
         std::vector<std::pair<int, int32_t>> kept;
         for (size_t i = 0; i < std::min(keep, scored.size()); ++i)
@@ -5491,9 +6219,18 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         modes = kept;
     }
 
-    std::vector<uint8_t> best;
-    std::vector<ResidualDumpRecord> best_records;
-    for (const auto& [mode, k] : modes) {
+    struct ModeResult {
+        std::vector<uint8_t> payload;
+        std::vector<ResidualDumpRecord> records;
+        // Winning leaf spec per stream, for warm-starting the
+        // wave-3 decorrelation coordinate trials.
+        std::vector<PredictorSpec> winning_specs;
+    };
+    auto encode_mode = [&](int mode, int32_t k,
+                           const std::vector<PredictorSpec>* warm_specs) {
+        ModeResult result;
+        result.winning_specs.assign(audio.channels, PredictorSpec{});
+
         FrameStreams frame = decorrelate(audio.planar, offset, len, audio.bits_per_sample, mode, k);
         BitWriter w;
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
@@ -5540,10 +6277,18 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             // cross mode (exact-trialled per leaf).
             const bool collect_records =
                 dump_records || frame.streams.size() == 2;
+            const PredictorSpec* warm_spec =
+                warm_specs && s < warm_specs->size() &&
+                        (*warm_specs)[s].kind >= 2
+                    ? &(*warm_specs)[s]
+                    : nullptr;
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
                 reference, collect_records ? &dump_context : nullptr,
-                s == 1 && frame.streams.size() == 2 ? &cross : nullptr);
+                s == 1 && frame.streams.size() == 2 ? &cross : nullptr,
+                warm_spec);
+            if (segment.has_winning_spec)
+                result.winning_specs[s] = segment.winning_spec;
             if (s == 0) {
                 shifted_first = shifted;
                 for (const ResidualDumpRecord& record : segment.records) {
@@ -5558,10 +6303,87 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                 std::make_move_iterator(segment.records.begin()),
                                 std::make_move_iterator(segment.records.end()));
         }
-        std::vector<uint8_t> payload = w.finish();
-        if (best.empty() || payload.size() < best.size()) {
-            best = std::move(payload);
-            best_records = std::move(mode_records);
+        result.payload = w.finish();
+        result.records = std::move(mode_records);
+        return result;
+    };
+
+    std::vector<uint8_t> best;
+    std::vector<ResidualDumpRecord> best_records;
+    std::pair<int, int32_t> best_mode{0, 0};
+    std::vector<PredictorSpec> best_winning;
+    std::vector<std::pair<int, int32_t>> tried_modes;
+    auto try_mode = [&](int mode, int32_t k, bool warm_start) {
+        for (const auto& tried : tried_modes)
+            if (tried == std::pair<int, int32_t>{mode, k}) return false;
+        tried_modes.emplace_back(mode, k);
+        ModeResult result = encode_mode(
+            mode, k, warm_start && !best_winning.empty() ? &best_winning
+                                                         : nullptr);
+        if (best.empty() || result.payload.size() < best.size()) {
+            best = std::move(result.payload);
+            best_records = std::move(result.records);
+            best_mode = {mode, k};
+            best_winning = std::move(result.winning_specs);
+            return true;
+        }
+        return false;
+    };
+    for (const auto& [mode, k] : modes) try_mode(mode, k, false);
+    // Wave-3 decorrelation coordinate search (effort 9): the joint
+    // search exact-encodes the pre-ranked top-5 modes; the energy
+    // pre-rank still decides which modes exist at all, and the
+    // generalized coefficient only ever sits on the coarse ladder
+    // around the regression estimate, which prices side-stream
+    // energy, not the full LPC+cascade+DDS coded size of both
+    // streams. Coordinate descent on the exact objective: the
+    // next two pre-ranked modes, then generalized-k steps of
+    // +-16 and +-8 around the current winner (re-centring while
+    // a step wins, bounded trials). Every trial is a complete
+    // exact frame encode warm-started from the winner's segment
+    // specs, admitted only when strictly smaller, so the search
+    // is a strict superset of the joint search.
+    if (effort >= 9 && (params.joint_flags & 64) &&
+        audio.channels == 2 && len >= 8192) {
+        size_t extra = 0;
+        for (const auto& [mode, k] : preranked) {
+            if (extra >= 2) break;
+            bool already = false;
+            for (const auto& tried : tried_modes)
+                if (tried == std::pair<int, int32_t>{mode, k})
+                    already = true;
+            if (!already) {
+                try_mode(mode, k, true);
+                ++extra;
+            }
+        }
+        if (have_regression_k) {
+            int32_t centre =
+                best_mode.first == 4 ? best_mode.second : regression_k;
+            int k_trials = 0;
+            for (int step : {16, 8}) {
+                bool moved = true;
+                while (moved && k_trials < 4) {
+                    moved = false;
+                    for (int sign : {-1, 1}) {
+                        if (k_trials >= 4) break;
+                        const int32_t k = static_cast<int32_t>(clamp_i64(
+                            centre + sign * step, -2048, 2048));
+                        bool already = false;
+                        for (const auto& tried : tried_modes)
+                            if (tried ==
+                                std::pair<int, int32_t>{4, k})
+                                already = true;
+                        if (already) continue;
+                        ++k_trials;
+                        if (try_mode(4, k, true) &&
+                            best_mode.first == 4) {
+                            centre = best_mode.second;
+                            moved = true;
+                        }
+                    }
+                }
+            }
         }
     }
     if (dump_records) *dump_records = std::move(best_records);

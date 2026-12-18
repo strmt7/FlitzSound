@@ -428,6 +428,92 @@ warm-start gains at the 262,144-sample archival frame size are
 unmeasured and likely differ in mix; the additive construction
 bounds every frame at or below the previous e9 size.
 
+## Effort 9 wave-3 joint search (implemented 2026-12-18)
+
+Encoder-only, format unchanged. A third search layer on top of the
+joint DDS above; the baseline and joint passes are untouched and
+every wave-3 addition is an exact-admitted trial, so the search
+remains a strict superset of the joint search and cannot enlarge
+a file.
+
+- **Wave-3 DDS pass:** after the joint pass, a third pass refines
+  from the incumbent and warm starts with a 131,072-sample scoring
+  prefix, top-14 exact-scored neighbours, +-2 cascade steps, the
+  long sign-sign lane (512/1024, dense/combiner steps, crossing
+  the 256 boundary with the step remapped into the target table)
+  inside the neighbourhood instead of only as fixed exact trials,
+  base order/shift +-3, plain-LPC -> cross-FIR conversion, and
+  finer pitch/template lag/gain steps. Scoring is entropy-joint
+  in the wider sense: neighbours are priced by the smaller of the
+  bitplane modes (plain and, for stream 1, cross-conditioned) and
+  exact partitioned-Rice size, the methods the final exact trial
+  may emit.
+- **Diagonal CMA-ES population phase:** in the wave-3 pass, a
+  sep-CMA population (16 samples x 3 generations, deterministic
+  per-segment seed) searches a continuous embedding of cascade
+  order/rate, sign-sign order/step, base order/shift and pitch
+  gain jointly, warm-started at the coordinate optimum. Samples
+  are screen-ranked; acceptance is by exact prefix score only.
+- **Entropy-aware coefficient coordinate descent:** OLS refits
+  minimize squared error, not coded bits, and no earlier search
+  moved the quantized coefficients themselves. Each quantized LPC
+  coefficient (own + cross taps), the pitch/template gain and a
+  global coefficient scale are perturbed, screened by an
+  approximate log-magnitude entropy proxy on the primary
+  residuals and by exact Rice size through the cascade, and the
+  best few (including combined per-coefficient moves) are
+  exact-trialled as complete leaves, iterating while they win.
+- **Decorrelation coordinate search:** the next two pre-ranked
+  modes beyond the joint top-5, then generalized-k coordinate
+  steps of +-16/+-8 around the winner (bounded trials, re-centring
+  while a step wins), each a complete exact frame encode
+  warm-started from the winner's segment specs.
+- **Segmentation:** dyadic split exploration ungated one level
+  deeper, to 8,192-sample nodes; a split is accepted only after
+  beating the parent leaf priced with all DDS passes, fine-mu
+  and coefficient descent.
+
+Exact bytes, verified lossless (`flitzsound test`), effort 9,
+8,192-sample crops at offset 262,144 of the four standard
+excerpts, joint e9 vs wave-3 e9 (same binary, wave-3 bits
+toggled by a temporary ablation knob that was removed before
+landing; with the bits disabled, pop/Rosevere reproduce the
+joint sizes byte-for-byte). 8k crops because the throttled,
+contended VM made 16k wave-3 encodes multi-thousand-second
+wall-clock jobs; do not pool these with the 16k joint figures
+above.
+
+| excerpt crop | e9 joint | e9 wave-3 | delta |
+| --- | ---: | ---: | ---: |
+| pop (44.1k/16) | 7,959 | 7,959 | 0 |
+| Komiku (44.1k/16) | 22,382 | 22,279 | -103 (-0.46%) |
+| Haydn (48k/24) | 22,244 | 22,240 | -4 (-0.02%) |
+| Rosevere (44.1k/16) | 6,076 | 6,072 | -4 (-0.07%) |
+| total | 58,661 | 58,550 | **-111 (-0.19%)** |
+
+Held-out subset (performer-disjoint split, same crop protocol):
+Ishizaka BWV 846 prelude (96k/24) 20,631 -> 20,631 (0);
+Musopen Brahms symphony 1/iii (48k/24) 20,721 -> 20,714
+(-7, -0.03%); total 41,352 -> 41,345 (-0.02%). The standard
+Komiku crop is byte-identical to held-out 44_komiku_opening at
+this offset, so it is not counted twice. Ablating the
+decorrelation coordinate search alone on the Komiku crop costs
+57 of its 103 bytes (22,336 without it; without the wave-3 DDS
+pass 22,281, without coefficient descent 22,280, without the
+deeper split/entropy-joint scoring 22,282), so the stereo
+decorrelation trials are by far the largest single contributor
+and the other layers are worth 1-3 bytes each on this crop.
+Held-out gains are near zero: most of the standard-crop gain is
+one Komiku crop, and the joint search has already saturated
+most of these dimensions at this scale. Encode cost rises
+roughly 3x over joint e9 on these crops (CPU time per crop,
+contention makes wall times incomparable); effort 9 remains
+the compression-only tier, decode cost and format are
+unchanged, and the additive construction bounds every frame at
+or below the joint e9 size. That monotonicity is why this
+lands despite the small held-out gain: it can only shrink
+files, at encode-time cost only.
+
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
 Offline only, no codec/format change. Real codec residuals:
