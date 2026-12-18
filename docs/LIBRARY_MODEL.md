@@ -650,3 +650,154 @@ caveat predicted, in full. No format work. Revisit only if a
 template stage is co-designed with the entropy coder (e.g.
 templates in the probability model rather than as a residual
 transform), not as a post-cascade VQ stage.
+
+## Prototype 5: section graph + edit script (B12) and same-source genealogy (B15) (2026-12-18)
+
+Tracks B12/B15 of docs/EXTREME.md, tested together because they
+share one mechanism: a repeated section, within a track (B12) or
+across pooled tracks (B15), encoded as an edit script over the
+earlier section plus an exact correction residual. This is the
+long-lag generalization the shipped kind-7 bar template
+(docs/BEAT_GRID.md) cannot reach: kind 7 is frame-bound
+(lag < 262,144 samples, template inside the same frame), while a
+chorus repeat sits 10–200 s after its first occurrence. Full-length
+tracks are essential here — the 20 s excerpts used by earlier
+prototypes contain at most one chorus — so this probe runs on the
+full FLACs in the corpus, not excerpts.
+
+Tool: `tools/section_graph_probe.py`. Material, selected a priori
+by manifest slice tags (44.1 kHz/16-bit/stereo, ≥100 s, evenly
+spaced cap 3 per performer): primary pool 13 structured tracks,
+41.0 min (Komiku 3, Soft and Furious 3, Loyalty Freak Music 3,
+Cullah 2, EVA 2; pop/electronic, chiptune/game, disco/funk,
+hip-hop, synthwave slices); control pool 6 ambient tracks,
+27.0 min (Chris Zabriskie ambient/piano 3, Monplaisir
+ambient/electronic 3). Pool order is round-robin across performers.
+
+Method (exact charged admission): unit block 32,768 stereo samples
+(0.74 s). Baseline per block is LPC-16 (autocorrelation,
+coefficients quantized to 1/4096, true history) + optimal Rice per
+channel — the beat-grid screening baseline, weaker than the shipped
+cascade+bitplane stack, so percentages are upper bounds, not codec
+claims. Candidate generation is the section graph: each block is
+fingerprinted by four quarter-block spectral-band vectors; source
+windows start every quarter (8,192 samples) in every pool track;
+per target block the top spectral-cosine candidates (sim ≥ 0.82,
+diversity-suppressed, ≤6) are screened by shift-refined waveform
+correlation, and ≤4 per block (category-diverse) are exact-scored:
+prediction `round(gain_ch · source)`, gain on a 1/256 grid charged
+10 bits/channel, integer shift charged 13 bits, correction coded
+through the target block's LPC-16 (coefficient bits sunk in both
+modes, zero correction history at block start) + optimal Rice.
+Legal sources: same track strictly earlier (causal, no overlap
+after shift); cross-track only from earlier pool tracks, so pool
+references are acyclic. An edit-script DP over blocks then chooses
+fresh (INSERT) vs copy options, charging op headers on transitions
+(COPY start 64 bits, same-track jump/DELETE 32, INSERT start 16,
+contiguous COPY continuation 0) plus a 64-bit per-track graph
+header; reported totals are `min(baseline, DP)`, never worse. The
+fingerprint catalogue is encoder-side search state, not stored
+format state; its stored size is reported as a sensitivity below.
+
+### B12 result: long-lag section repeats pay, concentrated
+
+Primary baseline 2,206,925,576 bits (10.180 bits/sample):
+
+| variant | bits | vs baseline |
+|---|---:|---:|
+| within-track, long lag only (>262,144 samples) | 2,118,953,358 | **−3.986%** |
+| within-track, all lags | 2,114,951,260 | −4.168% |
+| pool (within + cross-track) | 2,114,950,113 | −4.168% |
+| pool, cross-performer sources only | 2,114,950,929 | −4.168% |
+| cross-track only | 2,206,924,605 | −0.000% |
+| per-block oracle (no op headers) | 2,114,915,206 | −4.169% |
+
+Control pool: −0.0002% (3,123 bits, 1 admitted copy block of
+2,182) — specificity is ~4 orders of magnitude; the mechanism is
+section repetition, not a generic win. The edit-script DP captures
+essentially all of the per-block oracle (gap 0.0016 pp): op-header
+signalling is negligible at section scale, and diagonal continuity
+is the right abstraction. In the pool DP path 968/3,308 blocks
+(29.3%) are copies (823 within-long, 141 within-short, 4
+cross-track), in 338 runs, longest 45 blocks (33 s).
+
+Long lag is where the money is: restricting to lag > 262,144
+samples (beyond kind-7/frame reach) keeps −3.986% of the −4.168%
+all-lag total. Per slice (within-long): hip-hop/R&B beats −16.60%
+(1 track), chiptune/game −7.85% (4), pop/electronic −3.38% (3),
+hip-hop full mix −1.01% (2), synthwave/electronic −0.01% (2),
+disco/funk −0.01% (1). Median track −2.04%. Concentration is real
+and stated plainly: the top 3 tracks (Loyalty Freak dirty_shoes
+−16.60%, Komiku boss_6 −13.60%, Komiku we_need_a_plan −18.55%)
+supply 68% of the within-long saving; excluding them the remaining
+10 tracks still save −1.54%. Several structured tracks save ~0
+(EVA both, Cullah microphone_city, Loyalty roller_fever) despite
+abundant detected diagonals — detection is not saving: at waveform
+correlation 0.5–0.8 the correction residual does not beat LPC.
+
+How much survives the stronger shipped stack? Gross within-long
+saving by copy-block |correlation| bucket (before op headers):
+|corr| ≥ 0.95: 378 blocks, 3.179% of baseline bits; 0.80–0.95:
+277 blocks, 0.632%; 0.50–0.80: 167 blocks, 0.160%; <0.50:
+40 blocks, 0.017%. Four fifths of the saving comes from
+near-identical repeats whose correction residual is near zero —
+structure the local cascade cannot already price, because no
+causal predictor reaches 30 s back. The moderate-correlation tail
+is where beat-grid-style shrinkage should be expected. This
+passes the EXTREME.md B12 gate (≥0.3% on structured material)
+against the screening baseline by an order of magnitude, with a
+robust core; it is not yet a codec claim.
+
+### B15 result: no cross-track section genealogy in this pool
+
+Cross-track sources add **1,147 bits** over within-track alone
+(0.00005 pp); cross-performer-only sources add 331 bits; cross-only
+encoding saves 971 bits total. Four cross-track copy blocks are
+admitted in the whole pool DP (2 same-performer, 2
+cross-performer). The candidate graph says the same thing before
+exact scoring: diagonal runs (consecutive target blocks copying
+consecutive source blocks, sim ≥ 0.90, |corr| ≥ 0.5) number 907
+within-long and 336 within-short (53 and 7 of length ≥8 blocks),
+versus **0 same-performer and 1 cross-performer** run of length ≥2
+blocks, none ≥8. At section scale (≥1.5 s) pooled songs in this
+corpus do not share waveform-identical material, even within one
+performer's catalogue. If shared sources exist (same sample pack,
+drum machine, preset), they live below block scale or are not
+waveform-identical once mixed — consistent with the component and
+transform-domain negatives above. The B15 gate (any cross-performer
+collision class with admitted saving) is not met: two admitted
+blocks are not a class. Caveats: 13 tracks is a small pool for
+genealogy, sources were restricted to earlier pool tracks, and
+candidate recall is bounded (top-6 by spectral cosine, exact-scored
+top-4); a much larger same-label pool could differ, but there is
+no positive evidence to build on. Charging the fingerprint
+catalogue as stored state (527,720 B int8, 0.191% of baseline bits)
+would erase the cross-track increment ~3,700× over, while leaving
+the B12 within-track saving intact — another reason the catalogue
+must stay encoder-side and cross-track references, if ever used,
+must pay only their reference bits.
+
+### Verdict and next step
+
+B12 is the first library-adjacent mechanism with a large,
+specific, exact-charged win, and it is really a per-track codec
+mechanism (long-lag section template), not a library one: the pool
+contributes nothing measurable. The decisive next step is an
+in-codec exact trial — a section-template lane generalizing kind 7
+beyond the frame (history buffer reaching back over the whole
+track, 32,768-sample segments, shift+gain, exact admission against
+the full stack at effort ≥8) on these 13 tracks plus control;
+kill if the admitted saving on the structured slice is <0.3%.
+Format consequences to spec before integration: cross-frame
+references break frame independence, so seek/streaming semantics
+(decode-from-section-start, bounded history, archival profile
+labelling) and the interaction with the DDS/portfolio search must
+be designed, not assumed. B15 section genealogy is closed for this
+pool; revisit only with a large same-label pool or sub-block
+source fingerprints with admitted-saving evidence.
+
+Reproduce: `python3 tools/section_graph_probe.py --corpus <corpus>
+--pool both --cap 3` (add `--cache-dir DIR` to cache per-track
+prep and `--json rows.json` for per-track rows incl. diagonal runs
+and correlation buckets; rerunning with the same `--json` resumes
+from checkpointed rows).
