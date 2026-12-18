@@ -161,6 +161,20 @@
       "pcm_sha256": "105ed9dec6b55c62c9445be1ce3a023d8953502f5012532af8dff72401e9bd08",
       "file_sha256": "20ab02eed8f561357c3e2b781d7a78a9417395203162bb71ad4c27561b2d2b5b",
       "bytes": 52813
+    },
+    {
+      "file": "invalid-seek-coverage.fls",
+      "valid": false,
+      "why": "seek table last entry ends before total_samples",
+      "file_sha256": "5603eae91db8f3a076a73e3bb57f38caa89a124086556e71c921c84a0696654b",
+      "bytes": 3319
+    },
+    {
+      "file": "invalid-payload-length.fls",
+      "valid": false,
+      "why": "frame payload length beyond format cap",
+      "file_sha256": "acf189989ef6b892daa5026af087f9f2ff7a695886f1def16aa946dfac4c4de5",
+      "bytes": 3319
     }
   ]
 }

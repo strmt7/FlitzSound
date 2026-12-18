@@ -81,3 +81,12 @@ previously refused code -- so no regeneration was needed;
 decoders predating the extension refuse escape leaves instead
 of misdecoding them. Crafted-frame tests cover escape pumps
 on both stages and the refused order code 7 / nested escape.
+
+Added 2026-12-18: two invalid vectors for the format-hardening
+rules (docs/FORMAT.md): `invalid-seek-coverage` (non-empty seek
+table whose last entry ends before `total_samples`; tables must be
+contiguous from zero and cover the total exactly) and
+`invalid-payload-length` (frame payload length claim beyond the
+normative payload cap). Both are single-field derivations from
+`sine-stereo-16`; existing vectors are unchanged. The set is now
+12 valid / 6 invalid.

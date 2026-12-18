@@ -34,7 +34,8 @@ typedef struct fs_stream_info {
     uint8_t channels;
     uint8_t bits_per_sample;
     uint32_t channel_mask;
-    uint64_t total_samples; /* Per channel; 0 = unknown. */
+    uint64_t total_samples; /* Per channel; 0 = unknown length or
+                             * empty (indistinguishable, see FORMAT.md). */
     uint32_t frame_samples;
 } fs_stream_info;
 
@@ -63,8 +64,10 @@ fs_status fs_probe(const uint8_t* data, size_t size, fs_stream_info* out_info);
 fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio);
 
 /* Decodes only [start_sample, start_sample + sample_count) per channel
- * (seek). Frame CRCs verified; whole-file PCM hash cannot be verified
- * for a partial range. Same ownership as fs_decode. */
+ * (seek). Requires a known total_samples; for a total_samples == 0
+ * file only the empty range at 0 succeeds. Frame CRCs verified;
+ * whole-file PCM hash cannot be verified for a partial range. Same
+ * ownership as fs_decode. */
 fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sample,
                           uint64_t sample_count, fs_audio* out_audio);
 void fs_free_audio(fs_audio* audio);

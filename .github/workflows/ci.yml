@@ -19,6 +19,8 @@ jobs:
         run: cmake --build build -j
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Independent Python decoder conformance
+        run: python3 tools/pydecoder.py --check-conformance tests/conformance
 
   core-linux-sanitizers:
     runs-on: ubuntu-24.04

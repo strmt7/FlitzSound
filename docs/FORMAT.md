@@ -14,8 +14,10 @@ pseudocode (including the learned correction table in the appendix),
 sufficient to write an independent decoder from this document alone.
 That was proven on 2026-12-16 by `tools/pydecoder.py`, a pure-Python
 decoder written from this document without consulting the reference
-codec source: it decodes all 8 valid conformance vectors bit-exactly,
-rejects all 4 invalid ones, and matches the reference CLI's PCM
+codec source, and it is kept in parity since: it decodes all 12
+valid conformance vectors bit-exactly (including the sparse-PCM
+mode-5 lanes and the kind-6 synth program added 2026-12-17),
+rejects all invalid ones, and matches the reference CLI's PCM
 byte-for-byte on real-music effort-6 encodes (pop, Komiku, Haydn).
 Ambiguities that exercise exposed (signed-value encoding, stream
 order and decorrelation inverses, predictor reconstruction, pitch
@@ -111,16 +113,24 @@ the reference decoder (freeze decision). The reference encoder writes
 tags as given (`name=value` joined), so tag names containing `=` are
 not representable.
 
-SeekTable: the block length must be exactly `4 + 20 * count`.
-Entries describe frame records in order: `frame_samples` must be in
-1..2^20, sample and byte offsets must be strictly increasing, and
-when `total_samples` is known each entry must lie within it
-(`sample_offset + frame_samples <= total_samples`). These rules are
-validated when the header is parsed, even though full-file decoding
-then ignores the seek table for locating audio. Range decoding
-may use an entry to locate a frame but must verify that the frame
-record found there has the promised `frame_samples`; the table is
-untrusted metadata and must never steer a decoder to wrong audio.
+SeekTable: the block length must be exactly `4 + 20 * count`. A
+non-empty table describes *every* frame record, in order: the first
+entry is at sample offset 0 and byte offset 0, sample offsets are
+contiguous (`next.sample_offset = prev.sample_offset +
+prev.frame_samples`, each `frame_samples` in 1..2^20), byte offsets
+increase by at least 13 (a 12-byte record header plus a non-empty
+payload), and when `total_samples` is known the last entry ends
+exactly at it. An empty or absent table means "no table": decoders
+scan frame records instead. Contiguity is validated when the header
+is parsed, and every decode surface (full, range and streaming)
+additionally verifies that a non-empty table agrees *exactly* with
+the frame-record chain -- entry count, sample offsets, byte offsets
+and frame lengths -- refusing the file otherwise. The table is
+untrusted metadata and must never steer a decoder to wrong audio;
+range decoding in particular must not trust an entry it has not
+verified against the record chain, and must not allocate its output
+from the header total before the frames covering the range have
+been located, CRC-verified and decoded.
 
 Picture block: at most one per file. `mime_length` must be 1..64.
 The image must be JPEG, PNG or WebP, identified by magic bytes
@@ -139,9 +149,13 @@ StreamInfo payload (exactly 54 bytes): `u32 sample_rate`
 (1..768000), `u8 channels` (1-8), `u8 bits_per_sample` (8/16/24/32),
 `u32 channel_mask` (WAVEFORMATEXTENSIBLE assignments, 0 = unset; not
 validated against the channel count), `u64 total_samples`
-(per channel; 0 = unknown length, for streaming encodes — an empty
-file also has total 0 and is indistinguishable from unknown-length,
-so decoders read frame records to end of file when total is 0),
+(per channel; 0 = unknown length, for streaming encodes. Decision,
+2026-12-18: an empty file also has total 0 and the two are
+indistinguishable by design — no separate empty marker in 0.1, and
+1.0 keeps this unless a must-understand flag is allocated for it.
+Decoders therefore read frame records to end of input when total is
+0, and range decoding, which needs a known total to bound the
+request, accepts only the empty range at sample 0 for such files),
 `u32 frame_samples` (1..2^20; the encoder's nominal frame size —
 individual frame records may be smaller, e.g. the final frame, and
 decoders accept any record size in 1..2^20), 32-byte SHA-256 of the
@@ -171,7 +185,15 @@ CRC-32C is the Castagnoli CRC: reflected polynomial `0x82F63B78`,
 initial value `0xFFFFFFFF`, final XOR `0xFFFFFFFF`, computed over the
 payload bytes only. Decoders must verify it before decoding the
 frame. A payload length that overruns the file is refused; a
-zero-length payload cannot decode and is refused. When
+zero-length payload cannot decode and is refused. Payload length is
+also capped, normatively, at
+`channels * frame_samples * ((bits_per_sample + 8) / 8) + 65536`
+bytes (PCM bytes plus one byte per sample per channel of expansion
+headroom plus 64 KiB of header slack; the reference encoder's
+exact-size portfolio includes verbatim leaves and never approaches
+it). Decoders must refuse a record claiming more as soon as its
+12-byte header is read — a streaming decoder in particular must
+never buffer toward an untrusted payload length. When
 `total_samples` is known, frame records must cover it exactly:
 a frame overrunning the total, or end of file before the total is
 covered, is refused.

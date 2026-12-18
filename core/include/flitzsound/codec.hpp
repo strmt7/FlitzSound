@@ -115,7 +115,11 @@ struct StreamInfo {
     uint8_t channels = 0;
     uint8_t bits_per_sample = 0;
     uint32_t channel_mask = 0;
-    uint64_t total_samples = 0; // Per channel; 0 = unknown (streaming).
+    // Per channel. 0 = unknown length (streaming encode) or empty;
+    // the two are indistinguishable by design (docs/FORMAT.md):
+    // decode()/StreamDecoder read such files to end of input, and
+    // decode_range accepts only the empty range for them.
+    uint64_t total_samples = 0;
     uint32_t frame_samples = 0;
     std::vector<std::pair<std::string, std::string>> tags;
     bool has_picture = false;
@@ -132,10 +136,15 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
 // a lossless codec must fail closed, never emit wrong samples silently.
 AudioBuffer decode(const std::vector<uint8_t>& file_bytes);
 
-// Decodes only [start_sample, start_sample + sample_count) per channel,
-// using the seek table when present. Frame CRCs are verified; the
-// whole-file PCM hash cannot be verified for a partial range. Throws
-// on out-of-range requests and on corruption in the decoded frames.
+// Decodes only [start_sample, start_sample + sample_count) per channel.
+// Requires a known total_samples (see StreamInfo): for a
+// total_samples == 0 file only the empty range at 0 is accepted.
+// The frame-record chain and any seek table are validated against
+// each other before the output is allocated, so neither an
+// untrusted header total nor a lying seek table can steer the
+// allocation or the audio. Frame CRCs are verified; the whole-file
+// PCM hash cannot be verified for a partial range. Throws on
+// out-of-range requests and on corruption.
 AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_sample,
                          uint64_t sample_count);
 
@@ -149,9 +158,12 @@ std::optional<Picture> read_picture(const std::vector<uint8_t>& file_bytes);
 
 // Incremental decoder for streaming playback: feed file bytes in any
 // chunking, receive decoded frames as they complete. Frame CRCs are
-// verified as frames decode; finish() verifies total length and, when
-// present, the whole-file PCM SHA-256. Throws on corruption; after a
-// throw the decoder must not be reused.
+// verified as frames decode; a frame record claiming a payload
+// beyond the format cap (docs/FORMAT.md) is refused as soon as its
+// 12-byte header arrives, so buffering is never sized by an
+// untrusted length field. finish() verifies total length, seek
+// table agreement and, when present, the whole-file PCM SHA-256.
+// Throws on corruption; after a throw the decoder must not be reused.
 class StreamDecoder {
   public:
     StreamDecoder();

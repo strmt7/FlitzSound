@@ -197,20 +197,34 @@ Remaining freeze blockers:
       arithmetic/bitplane payloads accepted; tag UTF-8 and channel
       mask unvalidated; picture dimensions unchecked (ARCHITECTURE.md
       claims dimension limits the code does not enforce).
-- [ ] Decide total_samples=0 semantics (unknown vs empty) and
-      whether 1.0 distinguishes them; decide header cap value and
-      whether tags/seek table need their own caps.
+- [x] Decide total_samples=0 semantics and length caps. Done
+      2026-12-18: total 0 stays unknown-length-or-empty,
+      indistinguishable by design (full/streaming decode reads to
+      end of input; range decode accepts only the empty range);
+      1.0 keeps this unless a must-understand flag is allocated.
+      Header cap stays 64 MiB (tags/seek table live inside it, so
+      no separate caps); seek tables must be contiguous from zero,
+      cover a known total exactly, and agree exactly with the
+      frame-record chain on every decode surface; frame payload
+      length is capped normatively (docs/FORMAT.md) and refused
+      from the 12-byte record header, bounding streaming buffers;
+      decode_range allocates its output only after the covering
+      frames have CRC-verified and decoded, never from the
+      untrusted header total.
 - [x] Independent decoder check. Done 2026-12-16:
       tools/pydecoder.py, written from docs/FORMAT.md alone without
-      consulting the reference codec source, decodes all 8 valid
-      conformance vectors bit-exactly, rejects all 4 invalid ones,
+      consulting the reference codec source, decodes all valid
+      conformance vectors bit-exactly, rejects all invalid ones
+      (12 valid / 6 invalid as of 2026-12-18, including sparse-PCM,
+      synth and the seek-coverage/payload-cap invalids; checked in
+      CI on every push),
       and matches reference-CLI PCM byte-for-byte on effort-6
       real-music encodes (pop 873,839 B, Komiku 1,812,116 B, Haydn
       2,633,940 B .fls). Spec ambiguities it exposed are now stated
       explicitly in FORMAT.md. Pure Python, ~0.1x realtime: a
       conformance tool, not a player.
 - [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
-      (8 valid/4 invalid) and must be regenerated at freeze
+      (12 valid/6 invalid) and must be regenerated at freeze
 - [ ] Held-out corpus final evaluation vs FLAC-8 and available
       TAK/Monkey's/OptimFROG/ALS; publish complete receipts
 - [ ] Licence/patent review for bundled decoders and format publication

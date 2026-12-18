@@ -264,6 +264,46 @@ std::vector<uint8_t> template_pump_payload(uint32_t samples, int lag,
     return w.finish();
 }
 
+// Feature-presence guard: a seed that stops exercising the feature
+// it exists for (encoder admission changes, material drift) must
+// fail the fuzz run loudly instead of silently losing coverage.
+void require_feature(bool present, const char* what) {
+    if (!present) {
+        std::fprintf(stderr, "fuzz seed feature missing: %s\n", what);
+        std::exit(1);
+    }
+}
+
+// Decorrelation mode (and sparse lane, when mode == 5) of the first
+// frame payload: u3 mode, then u3 lane for the sparse wrapper.
+std::pair<int, int> first_frame_mode_lane(const std::vector<uint8_t>& file) {
+    const size_t header_len = get_u32le(file.data() + 20);
+    const uint8_t first = file[header_len + 12];
+    return {first >> 5, (first >> 2) & 7};
+}
+
+// Encodes with a residual dump and reports whether the dump
+// contains `needle` (predictor kind / entropy method / cascade
+// configuration actually chosen by the encoder for this seed).
+bool dump_contains(const flitzsound::AudioBuffer& audio,
+                   flitzsound::EncodeOptions options, const char* needle,
+                   std::vector<uint8_t>* encoded_out = nullptr) {
+    const char* path = "fuzz_seed_dump.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    if (encoded_out) *encoded_out = encoded;
+    std::string dump;
+    if (FILE* in = std::fopen(path, "rb")) {
+        char buffer[8192];
+        size_t read = 0;
+        while ((read = std::fread(buffer, 1, sizeof(buffer), in)) > 0)
+            dump.append(buffer, read);
+        std::fclose(in);
+    }
+    std::remove(path);
+    return dump.find(needle) != std::string::npos;
+}
+
 flitzsound::AudioBuffer tonal_seed(int channels, int bits, size_t frames,
                                    uint32_t seed_value) {
     flitzsound::AudioBuffer audio;
@@ -389,15 +429,32 @@ int main(int argc, char** argv) {
         seed_options.effort = cfg.effort;
         seed_options.frame_samples = 2048;
         SeedFile s;
-        s.file = flitzsound::encode(
-            tonal_seed(cfg.channels, cfg.bits, 2048, seed_value + cfg.bits),
-            seed_options);
+        const flitzsound::AudioBuffer seed_audio =
+            tonal_seed(cfg.channels, cfg.bits, 2048, seed_value + cfg.bits);
+        if (seeds.empty()) {
+            // The effort-6 stereo seed must actually contain bitplane
+            // (method 3) leaves with the NLMS cascade, or the
+            // CRC-valid campaign is not auditing those paths.
+            require_feature(
+                dump_contains(seed_audio, seed_options,
+                              "\"entropy_method\":3", &s.file),
+                "bitplane method-3 leaf in tonal seed");
+            require_feature(
+                dump_contains(seed_audio, seed_options,
+                              "\"enabled\":true"),
+                "NLMS cascade leaf in tonal seed");
+        } else {
+            s.file = flitzsound::encode(seed_audio, seed_options);
+        }
         s.records = frame_records(s.file);
         seeds.push_back(std::move(s));
     }
     // Sparse-PCM lane seeds (mode-5 wrappers: grid / mu-law index /
-    // decimation), so CRC-valid mutations reach the wrapper inverse
-    // paths, not only plain frames.
+    // A-law index / decimation repeat-by-2 and interpolation), so
+    // CRC-valid mutations reach every wrapper inverse path, not only
+    // plain frames. Lane admission is asserted per seed: exact-size
+    // admission means a seed whose material stops winning would
+    // otherwise silently degrade to a plain frame.
     {
         flitzsound::EncodeOptions seed_options;
         seed_options.effort = 5;
@@ -410,38 +467,118 @@ int main(int argc, char** argv) {
                 for (int c = 0; c < 2; ++c)
                     grid.planar[c][i] = (grid.planar[c][i] >> w) << w;
         }
-        // Mu-law levels: snap tonal samples to the G.711 table.
-        flitzsound::AudioBuffer mulaw = tonal_seed(2, 16, 8192, seed_value + 8);
-        {
+        // G.711 levels: snap tonal samples to the mu-law / A-law
+        // decode tables (docs/FORMAT.md formulas).
+        auto snap_to_levels = [](flitzsound::AudioBuffer& audio, bool mulaw) {
             std::vector<int32_t> levels;
             for (int code = 0; code < 256; ++code) {
-                const int u = ~code & 0xFF;
-                const int magnitude =
-                    ((((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
-                levels.push_back((u & 0x80) ? -magnitude : magnitude);
+                int magnitude = 0;
+                bool negative = false;
+                if (mulaw) {
+                    const int u = ~code & 0xFF;
+                    magnitude =
+                        ((((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
+                    negative = (u & 0x80) != 0;
+                } else {
+                    const int u = code ^ 0x55;
+                    const int exp = (u >> 4) & 7;
+                    const int mant = u & 0x0F;
+                    magnitude = exp == 0 ? (mant << 4) + 8
+                                : exp == 1 ? (mant << 4) + 0x108
+                                           : ((mant << 4) + 0x108)
+                                                 << (exp - 1);
+                    negative = (u & 0x80) != 0;
+                }
+                levels.push_back(negative ? -magnitude : magnitude);
             }
             std::sort(levels.begin(), levels.end());
             levels.erase(std::unique(levels.begin(), levels.end()),
                          levels.end());
-            for (int c = 0; c < 2; ++c)
-                for (int32_t& v : mulaw.planar[c]) {
+            for (auto& channel : audio.planar)
+                for (int32_t& v : channel) {
                     const auto it =
                         std::lower_bound(levels.begin(), levels.end(), v);
                     v = it == levels.end() ? levels.back() : *it;
                 }
-        }
+        };
+        flitzsound::AudioBuffer mulaw = tonal_seed(2, 16, 8192, seed_value + 8);
+        snap_to_levels(mulaw, true);
+        flitzsound::AudioBuffer alaw = tonal_seed(2, 16, 8192, seed_value + 10);
+        snap_to_levels(alaw, false);
         // Repeat-by-2 upsampling.
         flitzsound::AudioBuffer repeat = tonal_seed(2, 16, 8192, seed_value + 9);
         for (int c = 0; c < 2; ++c)
             for (size_t i = 0; i < 8192; i += 2)
                 repeat.planar[c][i + 1] = repeat.planar[c][i];
-        for (const flitzsound::AudioBuffer* seed_audio :
-             {&grid, &mulaw, &repeat}) {
+        // Linear-interpolation-by-2 upsampling (frame-final odd is
+        // the stored explicit sample).
+        flitzsound::AudioBuffer interp = tonal_seed(2, 16, 8192, seed_value + 11);
+        for (int c = 0; c < 2; ++c) {
+            for (size_t j = 0; j + 1 < 8192 / 2; ++j)
+                interp.planar[c][2 * j + 1] = static_cast<int32_t>(
+                    (static_cast<int64_t>(interp.planar[c][2 * j]) +
+                     interp.planar[c][2 * j + 2]) >>
+                    1);
+            interp.planar[c][8191] = c == 0 ? 12345 : -23456;
+        }
+        const struct {
+            const flitzsound::AudioBuffer* audio;
+            int lane;
+            const char* what;
+        } kSparseSeeds[] = {{&grid, 0, "sparse grid lane 0 seed"},
+                            {&mulaw, 1, "sparse mu-law lane 1 seed"},
+                            {&alaw, 2, "sparse A-law lane 2 seed"},
+                            {&repeat, 3, "sparse decimation lane 3 seed"},
+                            {&interp, 3, "sparse interpolation lane 3 seed"}};
+        for (const auto& sparse : kSparseSeeds) {
             SeedFile s;
-            s.file = flitzsound::encode(*seed_audio, seed_options);
+            s.file = flitzsound::encode(*sparse.audio, seed_options);
+            const auto [mode, lane] = first_frame_mode_lane(s.file);
+            require_feature(mode == 5 && lane == sparse.lane, sparse.what);
             s.records = frame_records(s.file);
             seeds.push_back(std::move(s));
         }
+    }
+    // Synth-program seed (kind-6 leaves): sustained multi-partial
+    // pad, the shape test_synth_program / the synth-pad conformance
+    // vector prove admits kind 6 at effort 8. Presence is asserted
+    // from the residual dump, not assumed from the material.
+    {
+        const size_t frames = 32768;
+        flitzsound::AudioBuffer pad;
+        pad.sample_rate = 44100;
+        pad.channels = 2;
+        pad.bits_per_sample = 16;
+        pad.planar.assign(2, std::vector<int32_t>(frames));
+        std::mt19937 pad_rng(7);
+        std::uniform_int_distribution<int> noise(-30, 30);
+        const double freqs[2][6] = {{110.0, 220.7, 331.3, 442.9, 554.1, 661.7},
+                                    {130.8, 261.9, 392.4, 523.5, 654.3, 785.9}};
+        for (size_t i = 0; i < frames; ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            for (int c = 0; c < 2; ++c) {
+                double v = 0.0;
+                for (int k = 0; k < 6; ++k) {
+                    const double env =
+                        0.55 + 0.45 * std::sin(2 * 3.14159265358979 *
+                                                   (0.13 + 0.07 * k) * t +
+                                               1.3 * k + c);
+                    v += env * (9000.0 / (k + 1)) *
+                         std::sin(2 * 3.14159265358979 * freqs[c][k] * t +
+                                  0.7 * k);
+                }
+                pad.planar[c][i] = static_cast<int32_t>(v + noise(pad_rng));
+            }
+        }
+        flitzsound::EncodeOptions seed_options;
+        seed_options.effort = 8;
+        seed_options.frame_samples = static_cast<uint32_t>(frames);
+        SeedFile s;
+        require_feature(dump_contains(pad, seed_options,
+                                      "\"predictor_kind\":6", &s.file),
+                        "kind-6 synth leaf in pad seed");
+        s.records = frame_records(s.file);
+        seeds.push_back(std::move(s));
     }
     // Payload pool for splicing across seeds/frames.
     std::vector<std::vector<uint8_t>> payload_pool;
@@ -504,6 +641,49 @@ int main(int argc, char** argv) {
             exercise_crafted(
                 splice_frame(s.file, s.records, 0, payload, 1024), outcome,
                 true);
+        }
+        // Container hardening templates (2026-12-18): payload-length
+        // claim beyond the format cap, seek-table byte offset lying
+        // about the record chain, and a huge claimed total_samples.
+        // Every surface must refuse from the headers alone -- in
+        // particular decode_range with a huge requested count must
+        // not allocate from the untrusted total, and StreamDecoder
+        // must not buffer toward the claimed payload.
+        {
+            auto block_payload = [](const std::vector<uint8_t>& file,
+                                    uint32_t type) {
+                const uint32_t header_len = get_u32le(file.data() + 20);
+                size_t pos = 24;
+                while (pos + 8 <= header_len) {
+                    const uint32_t block_len = get_u32le(file.data() + pos + 4);
+                    if (get_u32le(file.data() + pos) == type) return pos + 8;
+                    pos += 8 + block_len;
+                }
+                return file.size();
+            };
+            const uint32_t header_len = get_u32le(seed.data() + 20);
+            std::vector<uint8_t> payload_claim = seed;
+            put_u32le(payload_claim.data() + header_len + 4, 0xFFFFFFFFu);
+            exercise_crafted(payload_claim, outcome, true);
+            std::vector<uint8_t> seek_lie = seed;
+            const size_t seek_at = block_payload(seek_lie, 0x00000003);
+            const uint32_t seek_count = get_u32le(seek_lie.data() + seek_at);
+            require_feature(seek_count > 1, "multi-entry seek table seed");
+            uint8_t* last_byte_offset =
+                seek_lie.data() + seek_at + 4 + 20 * (seek_count - 1) + 8;
+            last_byte_offset[0] =
+                static_cast<uint8_t>(last_byte_offset[0] + 1);
+            exercise_crafted(seek_lie, outcome, true);
+            std::vector<uint8_t> huge_total = seed;
+            const size_t info_at = block_payload(huge_total, 0x80000001);
+            for (int i = 0; i < 8; ++i)
+                huge_total[info_at + 10 + i] =
+                    static_cast<uint8_t>((1ull << 40) >> (8 * i));
+            exercise_crafted(huge_total, outcome, true);
+            try {
+                (void)flitzsound::decode_range(huge_total, 0, 1ull << 40);
+            } catch (const std::exception&) {
+            }
         }
     }
     for (int i = 0; i < crc_iterations; ++i) {

@@ -46,6 +46,14 @@ MAX_ENTROPY_PAYLOAD = 1 << 28
 MAX_PICTURE_BYTES = 2 * 1024 * 1024
 RESIDUAL_CAP = 1 << 62
 
+
+def max_frame_payload(channels: int, bits: int, frame_samples: int) -> int:
+    """Frame payload cap (docs/FORMAT.md): PCM bytes plus one byte
+    per sample per channel of expansion headroom plus 64 KiB. A
+    record claiming more is refused before its payload is trusted."""
+    return channels * frame_samples * ((bits + 8) // 8) + (64 << 10)
+
+
 NLMS_ORDERS = (8, 16, 32, 64, 128, 256)
 NLMS_MUS = (512, 1024, 2048, 4096, 6144, 8192, 12288, 16384)
 # Fine-mu escape (NLMS order code 6): u3 classic order code, then
@@ -3090,9 +3098,18 @@ def _parse_header(data: bytes):
                 if entry_samples < 1 or entry_samples > MAX_FRAME_SAMPLES:
                     raise FlsError("seek entry frame_samples outside range")
                 entries.append((sample_offset, byte_offset, entry_samples))
+            # A non-empty table describes every frame record,
+            # contiguously from sample/byte 0 (empty/absent means
+            # scan instead); exact agreement with the record chain
+            # is checked in decode_bytes.
+            if entries and entries[0][:2] != (0, 0):
+                raise FlsError("seek table does not start at zero")
             for previous, current in zip(entries, entries[1:]):
-                if current[0] <= previous[0] or current[1] <= previous[1]:
-                    raise FlsError("seek offsets not strictly increasing")
+                if current[0] != previous[0] + previous[2]:
+                    raise FlsError(
+                        "seek sample offsets not contiguous")
+                if current[1] < previous[1] + 13:
+                    raise FlsError("seek byte offsets not increasing")
             seek_entries = entries
         elif block_type == 0x00000004:  # Padding
             pass
@@ -3105,11 +3122,14 @@ def _parse_header(data: bytes):
     if stream_info is None:
         raise FlsError("missing StreamInfo block")
     total_samples = stream_info[4]
-    if total_samples:
-        for sample_offset, _byte_offset, entry_samples in seek_entries:
-            if sample_offset + entry_samples > total_samples:
-                raise FlsError("seek entry lies outside total_samples")
-    return stream_info, tags, picture_mime, picture, header_len
+    # total_samples == 0 is unknown length or empty (the two are
+    # indistinguishable by design); a non-empty seek table with a
+    # known total must cover it exactly.
+    if total_samples and seek_entries:
+        last_offset, _byte_offset, last_samples = seek_entries[-1]
+        if last_offset + last_samples != total_samples:
+            raise FlsError("seek table does not cover total_samples")
+    return stream_info, tags, picture_mime, picture, header_len, seek_entries
 
 
 def _canonical_pcm(planar: list[list[int]], bits: int) -> bytes:
@@ -3138,13 +3158,14 @@ def _canonical_pcm(planar: list[list[int]], bits: int) -> bytes:
 
 
 def decode_bytes(data: bytes) -> DecodedAudio:
-    stream_info, tags, picture_mime, picture, header_len = \
+    stream_info, tags, picture_mime, picture, header_len, seek_entries = \
         _parse_header(data)
     (sample_rate, channels, bits, channel_mask, total_samples,
      frame_samples, pcm_hash) = stream_info
     planar: list[list[int]] = [[] for _ in range(channels)]
     decoded = 0
     pos = header_len
+    record_index = 0
     known_total = total_samples != 0
     while True:
         if known_total and decoded == total_samples:
@@ -3155,15 +3176,23 @@ def decode_bytes(data: bytes) -> DecodedAudio:
             break
         if len(data) - pos < 12:
             raise FlsError("truncated/trailing frame record header")
+        record_offset = pos - header_len
         record_samples, payload_len, stored_crc = struct.unpack_from(
             "<III", data, pos)
         pos += 12
         if record_samples < 1 or record_samples > MAX_FRAME_SAMPLES:
             raise FlsError("frame record samples outside 1..2^20")
-        if payload_len == 0:
-            raise FlsError("zero-length frame payload")
+        if payload_len == 0 or payload_len > max_frame_payload(
+                channels, bits, record_samples):
+            raise FlsError("frame payload length out of bounds")
         if payload_len > len(data) - pos:
             raise FlsError("frame payload overruns file")
+        if seek_entries:
+            if record_index >= len(seek_entries) or seek_entries[
+                    record_index] != (decoded, record_offset,
+                                      record_samples):
+                raise FlsError(
+                    "seek table does not match frame records")
         if known_total and decoded + record_samples > total_samples:
             raise FlsError("frame overruns total_samples")
         payload = data[pos:pos + payload_len]
@@ -3175,6 +3204,9 @@ def decode_bytes(data: bytes) -> DecodedAudio:
         for channel_index in range(channels):
             planar[channel_index].extend(frame_planar[channel_index])
         decoded += record_samples
+        record_index += 1
+    if seek_entries and record_index != len(seek_entries):
+        raise FlsError("seek table does not match frame records")
     if pos != len(data):
         raise FlsError("trailing bytes after final frame record")
 

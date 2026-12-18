@@ -531,6 +531,225 @@ void test_format_strictness() {
     CHECK_THROWS(flitzsound::probe(duplicate));
 }
 
+
+// Format hardening (2026-12-18): seek-table contiguity and exact
+// agreement with the record chain, frame payload cap, decode_range
+// allocation backed by decoded frames (never by the untrusted
+// header total), and total_samples == 0 semantics.
+void test_format_hardening() {
+    auto get32 = [](const std::vector<uint8_t>& b, size_t at) {
+        return static_cast<uint32_t>(b[at]) |
+               (static_cast<uint32_t>(b[at + 1]) << 8) |
+               (static_cast<uint32_t>(b[at + 2]) << 16) |
+               (static_cast<uint32_t>(b[at + 3]) << 24);
+    };
+    auto put32 = [](std::vector<uint8_t>& b, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i)
+            b[at + i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    auto put64 = [](std::vector<uint8_t>& b, size_t at, uint64_t v) {
+        for (int i = 0; i < 8; ++i)
+            b[at + i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    // Payload offset of the first metadata block of `type`, or npos.
+    auto block_payload = [&](const std::vector<uint8_t>& b, uint32_t type) {
+        const uint32_t header_len = get32(b, 20);
+        size_t pos = 24;
+        while (pos + 8 <= header_len) {
+            const uint32_t block_type = get32(b, pos);
+            const uint32_t block_len = get32(b, pos + 4);
+            if (block_type == type) return pos + 8;
+            pos += 8 + block_len;
+        }
+        return std::string::npos;
+    };
+
+    AudioBuffer audio = sine_stereo(20000, 16);
+    flitzsound::EncodeOptions options;
+    options.effort = 3;
+    options.frame_samples = 4096;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    const size_t seek_at = block_payload(encoded, 0x00000003);
+    CHECK(seek_at != std::string::npos);
+    CHECK(get32(encoded, seek_at) == 5); // 4x4096 + 3616.
+    const size_t entry = seek_at + 4;    // Entry i at entry + 20*i:
+                                         // sample u64, byte u64, len u32.
+    const uint32_t header_len = get32(encoded, 20);
+
+    // Seek contiguity: gaps, nonzero start and short coverage are
+    // refused at header parse (probe), before any audio is located.
+    {
+        std::vector<uint8_t> bad = encoded;
+        put64(bad, entry + 20, 4097); // Entry 1 sample gap.
+        CHECK_THROWS(flitzsound::probe(bad));
+        bad = encoded;
+        put64(bad, entry, 1); // First entry not at sample 0.
+        CHECK_THROWS(flitzsound::probe(bad));
+        bad = encoded;
+        put64(bad, entry + 8, 12); // First entry not at byte 0.
+        CHECK_THROWS(flitzsound::probe(bad));
+        bad = encoded;
+        put32(bad, entry + 20 * 4 + 16, 3615); // Last entry short of total.
+        CHECK_THROWS(flitzsound::probe(bad));
+        bad = encoded;
+        put64(bad, entry + 20 + 8, 12); // Byte offsets collapse.
+        CHECK_THROWS(flitzsound::probe(bad));
+    }
+    // A byte offset that stays plausible in the header but does not
+    // match the record chain is refused by every decode surface:
+    // the table must never steer a range to wrong audio.
+    {
+        std::vector<uint8_t> bad = encoded;
+        put64(bad, entry + 20 * 4 + 8,
+              [&] {
+                  uint64_t v = 0;
+                  for (int i = 0; i < 8; ++i)
+                      v |= static_cast<uint64_t>(
+                               bad[entry + 20 * 4 + 8 + i])
+                           << (8 * i);
+                  return v + 1;
+              }());
+        (void)flitzsound::probe(bad); // Header alone cannot tell.
+        CHECK_THROWS(flitzsound::decode(bad));
+        CHECK_THROWS(flitzsound::decode_range(bad, 0, 16));
+        CHECK_THROWS(flitzsound::decode_range(bad, 19000, 100));
+        flitzsound::StreamDecoder decoder;
+        CHECK_THROWS(decoder.feed(bad.data(), bad.size()));
+    }
+    // Unknown total (0) with a seek table: the table is still
+    // verified against the records, including at stream finish.
+    {
+        std::vector<uint8_t> unknown = encoded;
+        const size_t info_at = block_payload(unknown, 0x80000001);
+        put64(unknown, info_at + 10, 0);            // total = unknown.
+        std::fill(unknown.begin() + static_cast<std::ptrdiff_t>(info_at + 22),
+                  unknown.begin() + static_cast<std::ptrdiff_t>(info_at + 54),
+                  0);                               // No PCM hash.
+        CHECK(flitzsound::decode(unknown).planar == audio.planar);
+        // Extra frame record beyond the table: refused everywhere.
+        std::vector<uint8_t> extra = unknown;
+        extra.insert(extra.end(), unknown.begin() + header_len,
+                     unknown.begin() + header_len + 64);
+        // (The appended bytes need not be a whole record: the seek
+        // count check fires on the record header / at finish.)
+        CHECK_THROWS(flitzsound::decode(extra));
+        flitzsound::StreamDecoder decoder;
+        bool threw = false;
+        try {
+            (void)decoder.feed(extra.data(), extra.size());
+            decoder.finish();
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
+
+    // Frame payload cap: an out-of-bounds payload_len claim is
+    // refused from the 12-byte record header alone, so a streaming
+    // decoder never buffers toward an untrusted length.
+    for (uint32_t claim : {0u, 0xFFFFFFFFu, (1u << 28)}) {
+        std::vector<uint8_t> bad = encoded;
+        put32(bad, header_len + 4, claim);
+        CHECK_THROWS(flitzsound::decode(bad));
+        CHECK_THROWS(flitzsound::decode_range(bad, 0, 16));
+        flitzsound::StreamDecoder decoder;
+        // Header + record header only: must throw now, not wait for
+        // `claim` payload bytes to arrive.
+        CHECK_THROWS(decoder.feed(bad.data(), header_len + 12));
+    }
+    // The reference encoder stays inside the cap even on full-scale
+    // noise at the widest channel/bit combinations.
+    for (auto [channels, bits] :
+         {std::pair{1, 8}, std::pair{2, 16}, std::pair{8, 32}}) {
+        AudioBuffer noise = make_audio(44100, channels, bits, 4096);
+        std::mt19937 rng(4242);
+        const int64_t lo = -(1ll << (bits - 1));
+        const uint64_t span = 1ull << bits;
+        for (auto& channel : noise.planar)
+            for (auto& sample : channel)
+                sample = static_cast<int32_t>(
+                    lo + static_cast<int64_t>(rng() % span));
+        flitzsound::EncodeOptions noise_options;
+        noise_options.effort = 6;
+        noise_options.frame_samples = 4096;
+        const std::vector<uint8_t> file =
+            flitzsound::encode(noise, noise_options);
+        const uint32_t hlen = get32(file, 20);
+        const uint32_t frame_len = get32(file, hlen);
+        const uint32_t payload_len = get32(file, hlen + 4);
+        const uint64_t cap = static_cast<uint64_t>(channels) * frame_len *
+                                 ((bits + 8) / 8) +
+                             (64u << 10);
+        CHECK(payload_len <= cap);
+        CHECK(flitzsound::decode(file).planar == noise.planar);
+    }
+
+    // decode_range must not allocate from the untrusted header
+    // total: a huge claimed total with no frames behind it fails
+    // as truncated/corrupt, never as an allocation failure.
+    {
+        flitzsound::StreamEncoder encoder(44100, 2, 16, 0, options);
+        std::vector<uint8_t> bytes = encoder.finish(); // Header only.
+        const size_t info_at = block_payload(bytes, 0x80000001);
+        put64(bytes, info_at + 10, 1ull << 40); // Lie: 1T samples.
+        bool corrupt = false;
+        try {
+            (void)flitzsound::decode_range(bytes, 0, 1ull << 40);
+        } catch (const std::runtime_error&) {
+            corrupt = true;
+        } catch (const std::exception&) {
+        }
+        CHECK(corrupt);
+        // Many tiny records claiming coverage of a huge range: the
+        // overlapping frames must CRC-verify and decode before the
+        // output buffer exists, so this also fails closed cheaply.
+        std::vector<uint8_t> many = bytes;
+        put64(many, info_at + 10, 100ull << 20);
+        for (int i = 0; i < 100; ++i) {
+            const size_t at = many.size();
+            many.resize(at + 13, 0);
+            put32(many, at, 1u << 20); // frame_len
+            put32(many, at + 4, 1);    // payload_len
+            put32(many, at + 8, 0);    // crc (wrong)
+        }
+        corrupt = false;
+        try {
+            (void)flitzsound::decode_range(many, 0, 100ull << 20);
+        } catch (const std::runtime_error&) {
+            corrupt = true;
+        } catch (const std::exception&) {
+        }
+        CHECK(corrupt);
+    }
+
+    // total_samples == 0 semantics: unknown length or empty,
+    // indistinguishable. Full/streaming decode reads to end of
+    // input; decode_range accepts only the empty range at 0.
+    {
+        flitzsound::StreamEncoder encoder(44100, 2, 16, 0, options);
+        std::vector<uint8_t> bytes = encoder.feed(audio.planar, 20000);
+        const std::vector<uint8_t> tail = encoder.finish();
+        bytes.insert(bytes.end(), tail.begin(), tail.end());
+        CHECK(flitzsound::probe(bytes).total_samples == 0);
+        CHECK(flitzsound::decode(bytes).planar == audio.planar);
+        CHECK(flitzsound::decode_range(bytes, 0, 0).frames() == 0);
+        CHECK_THROWS(flitzsound::decode_range(bytes, 0, 1));
+        CHECK_THROWS(flitzsound::decode_range(bytes, 1, 0));
+        // Empty audio encodes to the same total == 0 header shape.
+        const AudioBuffer empty = make_audio(44100, 2, 16, 0);
+        const std::vector<uint8_t> empty_file =
+            flitzsound::encode(empty, options);
+        CHECK(flitzsound::probe(empty_file).total_samples == 0);
+        CHECK(flitzsound::decode(empty_file).frames() == 0);
+        CHECK(flitzsound::decode_range(empty_file, 0, 0).frames() == 0);
+        CHECK_THROWS(flitzsound::decode_range(empty_file, 0, 1));
+        flitzsound::StreamDecoder decoder;
+        (void)decoder.feed(empty_file.data(), empty_file.size());
+        decoder.finish();
+        CHECK(decoder.samples_decoded() == 0);
+    }
+}
+
 // CRC-valid crafted frames: payloads that pass the frame CRC-32C and
 // reach deep decode paths with adversarial residual sequences. The
 // cascade pump (constant huge Rice residuals into NLMS-256 + sign-sign
@@ -999,6 +1218,7 @@ int main() {
     test_picture();
     test_residual_dump();
     test_format_strictness();
+    test_format_hardening();
     test_crafted_frames();
     test_sparse_pcm();
     test_synth_program();
