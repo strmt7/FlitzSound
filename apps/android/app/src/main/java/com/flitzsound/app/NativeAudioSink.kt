@@ -11,7 +11,6 @@ import android.media.AudioTrack
 import android.media.PlaybackParams
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
-import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
@@ -93,10 +92,19 @@ class NativeAudioSink(
     private var playbackParameters: PlaybackParameters = PlaybackParameters.DEFAULT
     private var skipSilenceEnabled = false
     private var auxEffectInfo: AuxEffectInfo? = null
-    private var encoderPaddingFrames = 0
     private var tunneling = false
     private var preferredDevice: AudioDeviceInfo? = null
     private var audioSessionId = 0
+
+    // Format change deferred until queued audio has drained, so a
+    // gapless transition to a different rate/depth does not cut the
+    // previous track's tail (DefaultAudioSink defers the same way).
+    private class PendingConfig(
+        val inputFormat: Format,
+        val specifiedBufferSize: Int,
+        val outputChannels: IntArray?,
+    )
+    private var pendingConfig: PendingConfig? = null
 
     private var startPtsUs: Long? = null
     private var framesWritten = 0L
@@ -109,6 +117,23 @@ class NativeAudioSink(
         specifiedBufferSize: Int,
         outputChannels: IntArray?,
     ) {
+        val newDirect = directFormatFor(inputFormat, outputChannels)
+        val queued = (audioTrack != null && hasPendingData()) ||
+            (directFormat == null && super.hasPendingData())
+        if (queued && newDirect != directFormat) {
+            pendingConfig =
+                PendingConfig(inputFormat, specifiedBufferSize, outputChannels)
+            publish()
+            return
+        }
+        pendingConfig = null
+        applyConfigure(inputFormat, specifiedBufferSize, outputChannels, newDirect)
+    }
+
+    private fun directFormatFor(
+        inputFormat: Format,
+        outputChannels: IntArray?,
+    ): PcmFormat? {
         val format = PcmFormat(
             inputFormat.pcmEncoding,
             NativePcm.channelMask(inputFormat.channelCount),
@@ -121,8 +146,16 @@ class NativeAudioSink(
             outputChannels == null &&
             !skipSilenceEnabled &&
             !tunneling &&
-            encoderPaddingFrames == 0
-        if (!direct) {
+        return if (direct) format else null
+    }
+
+    private fun applyConfigure(
+        inputFormat: Format,
+        specifiedBufferSize: Int,
+        outputChannels: IntArray?,
+        newDirect: PcmFormat?,
+    ) {
+        if (newDirect == null) {
             releaseTrack()
             directFormat = null
             directInputFormat = null
@@ -133,19 +166,33 @@ class NativeAudioSink(
         // Direct path: the delegate must not hold an AudioTrack of
         // its own for this stream.
         delegate.reset()
-        if (directFormat != format) {
+        if (directFormat != newDirect) {
             releaseTrack()
             framesWritten = 0
             startPtsUs = null
             discontinuityPending = true
         }
-        directFormat = format
+        directFormat = newDirect
         directInputFormat = inputFormat
         endOfStream = false
         // Not yet direct in the published sense: that requires the
         // AudioTrack to actually open with this exact format, which
         // happens lazily on play/first buffer.
         publish()
+    }
+
+    /** Applies a deferred format change once queued audio drained. */
+    private fun applyPendingConfigIfDrained(): Boolean {
+        val pending = pendingConfig ?: return true
+        if (hasPendingData() || super.hasPendingData()) return false
+        pendingConfig = null
+        applyConfigure(
+            pending.inputFormat,
+            pending.specifiedBufferSize,
+            pending.outputChannels,
+            directFormatFor(pending.inputFormat, pending.outputChannels),
+        )
+        return true
     }
 
     override fun getFormatSupport(format: Format): Int {
@@ -168,6 +215,11 @@ class NativeAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
+        if (!applyPendingConfigIfDrained()) {
+            // Previous format still playing out; renderer retries
+            // this buffer, exactly as with a full AudioTrack.
+            return false
+        }
         val format = directFormat ?: return super.handleBuffer(
             buffer, presentationTimeUs, encodedAccessUnitCount,
         )
@@ -194,7 +246,7 @@ class NativeAudioSink(
         while (buffer.hasRemaining()) {
             val written = track.write(buffer, buffer.remaining(), AudioTrack.WRITE_NON_BLOCKING)
             if (written < 0) {
-                throw AudioSink.WriteException(written, directInputFormat, true)
+                throw AudioSink.WriteException(written, directInputFormat!!, true)
             }
             if (written == 0) return false // full; renderer retries this buffer
             check(written % frameSize == 0) {
@@ -235,18 +287,30 @@ class NativeAudioSink(
         startPtsUs = null
         if (directFormat == null) {
             super.flush()
-            return
+        } else {
+            audioTrack?.let { track ->
+                track.pause()
+                track.flush()
+                framesWritten = 0
+                headBaseFrames = unsignedHead(track)
+                if (playing) track.play()
+            } ?: run { framesWritten = 0 }
         }
-        audioTrack?.let { track ->
-            track.pause()
-            track.flush()
-            framesWritten = 0
-            headBaseFrames = unsignedHead(track)
-            if (playing) track.play()
-        } ?: run { framesWritten = 0 }
+        // Queued audio was dropped, so a deferred format change
+        // can apply now instead of waiting for a drain.
+        pendingConfig?.let { pending ->
+            pendingConfig = null
+            applyConfigure(
+                pending.inputFormat,
+                pending.specifiedBufferSize,
+                pending.outputChannels,
+                directFormatFor(pending.inputFormat, pending.outputChannels),
+            )
+        }
     }
 
     override fun reset() {
+        pendingConfig = null
         releaseTrack()
         directFormat = null
         directInputFormat = null
@@ -266,6 +330,11 @@ class NativeAudioSink(
     }
 
     override fun playToEndOfStream() {
+        if (pendingConfig != null) {
+            if (playing) audioTrack?.play()
+            applyPendingConfigIfDrained()
+            return
+        }
         if (directFormat == null) {
             super.playToEndOfStream()
             return
@@ -291,12 +360,6 @@ class NativeAudioSink(
         val track = audioTrack ?: return start
         val played = minOf(playedFrames(track), framesWritten)
         return start + played * 1_000_000L / format.sampleRate
-    }
-
-    override fun getAudioTrackBufferSizeUs(): Long {
-        val format = directFormat ?: return super.getAudioTrackBufferSizeUs()
-        if (bufferFrames <= 0) return C.TIME_UNSET
-        return bufferFrames * 1_000_000L / format.sampleRate
     }
 
     override fun setVolume(volume: Float) {
@@ -359,12 +422,6 @@ class NativeAudioSink(
         preferredDevice = audioDeviceInfo
         super.setPreferredDevice(audioDeviceInfo)
         audioTrack?.setPreferredDevice(audioDeviceInfo)
-    }
-
-    override fun setEncoderPadding(paddingInFrames: Int) {
-        encoderPaddingFrames = paddingInFrames
-        super.setEncoderPadding(paddingInFrames)
-        publish()
     }
 
     override fun enableTunnelingV21() {
@@ -485,6 +542,7 @@ class NativeAudioSink(
         encodedAccessUnitCount: Int,
     ): Boolean {
         val inputFormat = directInputFormat
+        pendingConfig = null
         releaseTrack()
         directFormat = null
         directInputFormat = null
@@ -521,8 +579,7 @@ class NativeAudioSink(
             playbackParameters.speed != 1f ||
             playbackParameters.pitch != 1f ||
             skipSilenceEnabled ||
-            (auxEffectInfo?.effectId ?: 0) != 0 ||
-            encoderPaddingFrames != 0
+            (auxEffectInfo?.effectId ?: 0) != 0
 
     private fun publish() {
         SinkOutputState.publish(

@@ -256,11 +256,6 @@ class FlitzSoundExtractor : Extractor {
             .setSampleRate(sampleRate)
             .setPcmEncoding(encoding)
             .setMetadata(if (entries.isEmpty()) null else Metadata(entries))
-        // Android channel mask for mono/stereo; multichannel masks
-        // are not translated from the WAVE mask in the header, so
-        // they stay unset rather than guessed.
-        NativePcm.channelMask(channels).takeIf { it != 0 }
-            ?.let { format.setChannelMask(it) }
         track?.format(format.build())
         output?.endTracks()
     }

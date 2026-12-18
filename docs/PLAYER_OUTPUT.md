@@ -64,8 +64,8 @@ Sink details and limits:
   consumption reported to the renderer; position from
   `playbackHeadPosition` (no smoothing, underruns not reported to
   the renderer listener — known simplification).
-- Non-unity volume/speed/pitch, aux effects, skip-silence and
-  encoder padding mark the stream processed and drop the claim;
+- Non-unity volume/speed/pitch, aux effects and skip-silence
+  mark the stream processed and drop the claim;
   speed/pitch go through AudioTrack playback params.
 - If the AudioTrack will not open at native depth, the sink falls
   back to the delegate for that stream and publishes non-direct;

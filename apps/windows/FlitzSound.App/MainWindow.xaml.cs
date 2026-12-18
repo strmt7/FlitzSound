@@ -283,6 +283,10 @@ public sealed partial class MainWindow : Window
     // selection index always maps to what the user sees.
     private void RefreshLibraryView()
     {
+        // NavigationView selection can fire during InitializeComponent,
+        // before the named content elements exist.
+        if (LibraryList == null || BackButton == null)
+            return;
         var items = new List<string>();
         _displayedGroups = new List<LibraryGroup>();
         _displayedTracks = new List<LibraryEntry>();
@@ -482,6 +486,8 @@ public sealed partial class MainWindow : Window
         StorageFile file = _queue[index];
         string title = Path.GetFileNameWithoutExtension(file.Name);
         string artist = "";
+        string album = "";
+        int trackNumber = 0;
         try
         {
             if (!file.Name.EndsWith(".fls", StringComparison.OrdinalIgnoreCase) &&

@@ -90,10 +90,11 @@ object LibraryLogic {
             .values
             .map { group ->
                 val sorted = group.sortedWith(
-                    compareBy(
-                        { it.displayAlbum.lowercase() },
-                        albumTrackOrder,
-                    ),
+                    Comparator { a, b ->
+                        val album = a.displayAlbum.lowercase()
+                            .compareTo(b.displayAlbum.lowercase())
+                        if (album != 0) album else albumTrackOrder.compare(a, b)
+                    },
                 )
                 LibraryGroup(
                     key = keyOf(sorted.first().displayArtist),
