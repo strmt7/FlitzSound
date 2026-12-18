@@ -1119,3 +1119,115 @@ the untested variant). Caveats: single final seed, eval-leaf
 subset population (not full held-out files), 3 s crops,
 ideal-bits CE accounting as in joint probes, int8 is
 fake-quant (no integer inference implementation measured).
+
+## B6 reversible residual companding bijection per class (2026-12-18, negative)
+
+EXTREME B6: a learned monotonic integer bijection on coded
+residuals, chosen per segment class, reshapes the distribution
+toward what Rice/bitplane coding prices cheapest; gate >= 0.1%
+held-out. One mathematical correction first: a strictly
+monotonic bijection Z->Z (or N->N) is the identity, so a
+realizable "monotonic compander" is a permutation that is only
+approximately monotonic. `tools/companding_probe.cpp` therefore
+tests 48 exact bijections on the zigzag domain (collision-free
+verified on [0, 2^18) x 8 class dummies, plus the analytic
+argument per family): shifts +-1/+-2, sign-asymmetry
+interleavings (2:1, 1:2, 3:1, 1:3), Gray/inverse-Gray,
+within-octave bit/offset reversal, bit swaps, parity-first,
+injective tail/power expansion (gaps in the image), and learned
+frequency-rank permutations inside [0, N) for
+N = 1024/4096/16384/65536, within-octave rank, and magnitude
+rank, each per class scheme (global, stream, scale bucket from
+leaf max plane, stream x scale, predictor kind, wasted bits).
+The decoder would invert the map before reconstruction;
+cross-channel contexts always see the original stream-0
+residuals. Learned tables are built from train residuals only
+and treated as fixed shipped tables (zero per-file charge, like
+the correction tables); selection signalling is charged (+1
+bit/leaf fixed per class under exact admission,
++ceil(log2(V+1)) bits/leaf for per-leaf variant choice).
+
+Protocol: fresh effort-5 dumps, 3 s crops, extra3+extra4,
+frozen performer split (45 train / 33 held-out, 504/384 leaves,
+13.17M/11.10M residuals). Exact integer replication of the
+shipped bitplane coder; baseline per leaf = min(Rice/partitioned
+exact, arithmetic ideal, 27+plain, 27+enhanced,
+27+enhanced+cross on stream 1), bitplane only for leaves
+>= 256 residuals. Companded leaf = min(Rice exact, arithmetic
+ideal, 27+enhanced(+cross)) on transformed residuals
+(partitioned Rice omitted for transformed leaves: conservative).
+Replication: held-out baseline 10.1043 bits/residual, old
+10.1517, reproducing the B11/joint-cross numbers exactly;
+identity variant admitted +0.0000%. Two-stage evaluation for VM
+budget: all 48 variants screened on a train-leaf subset (142
+leaves, 3.88M residuals, every 4th leaf per train track);
+candidates (top-6 parametric + top-6 learned + screen-best per
+scheme class, 16 total) evaluated on all leaves. Candidate
+selection uses train data only.
+
+Screen (train subset, admitted +1b/leaf): best learned
+rank65536@stream -0.0177%, octrank@stream -0.0149%,
+rank65536@scale -0.0148%; best parametric shift1 -0.0017%;
+every other parametric family >= -0.0013% (asymmetry, Gray,
+tail/power expansion, bit swaps, parity all ~0.0000% admitted).
+Full evaluation:
+
+| variant / policy | train | held-out | wins |
+|---|---:|---:|---:|
+| shift1 admitted +1b | — | -0.0020% | 32/33 |
+| rank65536@stream admitted +1b | -0.0165% | -0.0001% | 11/33 |
+| rank65536@stream always-on | — | +0.1561% | — |
+| per-class streamXscale (train-chosen) | -0.0222% | -0.0009% | 23/33 |
+| per-class scale, parametric-only | -0.0018% | -0.0017% | 30/33 |
+| per-leaf selection, parametric (3b/leaf) | -0.0031% | **-0.0033%** | 33/33 |
+| per-leaf selection, learned (4b/leaf) | -0.0241% | -0.0003% | 21/33 |
+| per-leaf selection, all 16 (5b/leaf) | -0.0260% | -0.0031% | 33/33 |
+
+Findings:
+
+- **Gate missed by ~30x.** The best realizable policy, per-leaf
+  selection among the parametric candidates with signalling
+  charged, gains -0.0033% held-out (33/33 tracks) against the
+  0.1% gate. Per-class selection (the B6 hypothesis as stated)
+  gains at most -0.0017% held-out parametric-only and -0.0009%
+  with learned tables included.
+- **Learned rank permutations do not transfer.** They are the
+  best family on train (-0.0165% single variant, -0.0241%
+  per-leaf selection) and collapse held-out (-0.0001% /
+  -0.0003% admitted; always-on +0.13..+0.17% for every learned
+  candidate). Exact admission rescues them to ~0 by almost
+  never firing. The train frequency order inside [0, N) is
+  mostly performer-specific detail, and permuting values
+  destroys the magnitude/significance structure the bitplane
+  contexts price. Charging the table makes it worse, not
+  better: rank65536@stream is a 2.10 Mbit shipped table;
+  charged once per pool it would add +1.87% to this held-out
+  set, charged per track it is absurd. This is distinct from
+  the closed sparse-rank lane (per-file occupied-set map,
+  docs/CODEC.md): here the map is free and it still fails,
+  because the permutation itself does not generalize.
+- **The only transferable signal is a per-leaf DC shift.**
+  shift+-1/+-2 are the top held-out variants, per-leaf picks
+  are 221/229 shifts, and the gain is stable train->held-out
+  (-0.0031% -> -0.0033%). It concentrates in low-scale leaves
+  (scale bucket 0: -0.0109%; stream 1 x scale 0: -0.0170%).
+  That is residual-mean/bias correction wearing a companding
+  costume: if it is ever harvested, it belongs in predictor
+  bias signalling, not in a companding mode, and at -0.003%
+  it does not justify a format change on its own.
+- Class schemes are partly degenerate on this population
+  (all held-out leaves have wasted_bits = 0; 99.7% of residuals
+  are predictor kind 3), so kind/wasted conditioning was
+  effectively untested beyond the global table. Scale and
+  stream x scale are the only schemes with real population in
+  every class, and neither rescues the learned tables.
+- Not integrated; no format change. Revisit only if a future
+  entropy coder is materially less adaptive than the current
+  context-mixing bitplane coder (companding gains come from
+  coder shape-mismatch, and the measured mismatch here is
+  ~0.003%), or as a by-product of a bias-signalling design.
+  Caveats: candidate set was train-screened on a leaf subset
+  (non-candidate variants have screen numbers only, all
+  >= -0.0061% except the candidates), ideal-bits accounting as
+  in the joint probes, leaf population is the Dec-16 fresh
+  effort-5 dumps, 3 s crops.
