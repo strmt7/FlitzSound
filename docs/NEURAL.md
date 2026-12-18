@@ -1337,3 +1337,114 @@ Findings:
   Caveats: 3 s crops, ideal-bits accounting as in the joint
   probes, leaf population predates mode-2 portfolio choices,
   screening subset is 15 of 45 train tracks.
+
+## Distill / full-track / fine-tune follow-up (2026-12-18, below gate)
+
+Revisit paths (1), (2) and (4) of the diverse-corpus round,
+same frozen performer split, same per-leaf exact admission
+min(current, 28 + model CE) vs shipped enhanced+cross, model
+flag +1 bit/leaf, int8 = per-output-channel symmetric weight
+fake-quantization (activations float; no integer inference
+implementation measured, so this is not yet a normative
+integer decode path). Selection on validation (11 tracks,
+18 eval leaves, 828,168 residuals, current 8.6784
+bits/residual); held-out (47 tracks, 103 leaves, 3,799,066
+residuals, 49.19M bit-rows, 9.7209 bits/residual) touched
+once for the final model and the train-only students below.
+Real licence-verified data only; clean-room. Two VM restarts
+killed runs mid-flight; checkpoints/notes were recovered and
+partial models are labelled partial, never silently completed.
+
+Longer training (train -> validation, seed 42): mlp64x2
+ep8 -0.1799% (int8 -0.1793%), ep12 -0.1900% (int8 -0.1897%),
+11/11 wins, vs ep4 -0.1499% and ep2 -0.1084% before.
+Final mlp64x2 retrained train+validation ep12: held-out
+**-0.1613% float, -0.1610% int8, 46/47 tracks win**, range
+-0.879% (Komiku boss 6) to 0.000% (Caruso), vs the ep6
+final -0.1333% / int8 -0.1330%. Longer training is worth
++0.028 pp held-out; still below the 0.25% integration gate
+at 8,256 MACs/row (~107k MACs/sample), so **not integrated**.
+
+Students (train-only, ep12 unless noted; held-out therefore
+handicapped vs the train+validation teacher, declared):
+
+| model | MACs/row | validation | held-out int8 |
+|---|---:|---:|---:|
+| mlp64x2 (teacher) | 8,256 | -0.1900% | -0.1610% (final) |
+| mlp32x2 | 3,104 | -0.1880% | -0.1582% |
+| mlp16x2 | 1,296 | -0.1707% | -0.1373% |
+| mlp16x2 distilled ep8 | 1,296 | -0.1679% | -0.1363% |
+| mlp8x2 | 584 | -0.1513% | -0.1186% |
+| additive LUT distilled ep12 | 0 | -0.0796% | not run |
+| additive LUT plain ep16 | 0 | -0.0681% | not run |
+| mlp16 feat16 subset | ~400 | -0.0693% | not run |
+
+Int8 costs <=0.001 pp everywhere. Distillation (soft-target
+weight 2 against the mlp64 teacher) helps at equal epochs
+(mlp16 ep8: -0.1679% vs plain -0.1574% validation) but plain
+ep12 (-0.1707%) still beats distilled ep8, and held-out
+distilled ep8 (-0.1363%) does not beat plain ep12
+(-0.1373%): distillation is a training-speed trick here, not
+a better student. A distilled ep12 run was killed twice by VM restarts (ep1 checkpoint -0.0956% validation) and resumed; its result is not in this record and no claim rests on it. The additive LUT student
+(8,249 entries, 1-D + selected pair tables, int8 deltas at
+1/1024 logit; 1/64 measured too coarse) keeps only ~42% of
+the teacher gain at 0 MACs/row. mlp32 is the efficient
+frontier: 98% of the teacher held-out gain at 38% of the
+MACs, before its own train+validation final. A 16-feature
+subset loses half the gain; feature pruning is dead.
+
+Full-track training: literal effort-5 full-track dumps for
+the 94 train+validation tracks are infeasible on the
+throttled VM (>100 s per 3 s crop at e5). Proxy instead:
+fixed mid/side + LPC16 + NLMS32 predictor over full tracks
+(`tools/ai_fulltrack_residuals.cpp`, keep-every-16 segments,
+94 tracks, held-out never encoded), same extractor/features;
+proxy enhanced bits/residual +1.9% vs real e5 on the probe
+track, so it is a different residual population, declared.
+mlp16 pretrained 4 epochs on proxy full-track rows, then
+fine-tuned on real crop rows: partial checkpoints measure
+-0.1242% (int8 -0.1239%, ~ep3 of an 8-epoch schedule) and
+-0.1180% (int8 -0.1183%, ep2 of the clean rerun) validation,
+vs plain mlp16 ep8 -0.1574% / ep12 -0.1707%. The clean
+8-epoch fine-tune was still running at this record (per-epoch
+checkpoints durable); on the partials, proxy full-track
+pretraining does not beat plain longer training on real
+crops, and no held-out claim is made for it.
+
+Fine-tuning: per-profile (decoder-known bits x stream, no
+signalling) fine-tune of mlp64 ep12 hurts or ties
+(ep1 lr5e-4 -0.1843%, ep2 lr1e-3 -0.1897% vs global
+-0.1900% validation). Per-track/pool charged int8 delta
+adapters on the pretrained mlp64 (leaf-disjoint same-track
+training rows, exact admission, entropy/raw charge):
+every kind hurts gross, before charge, on leaf-disjoint
+validation (generic -0.1900%): scale +0.0035 pp gross
+(+0.0082 net of entropy charge), head +0.0184 (+0.0555),
+film +0.0117 (+0.0673), filmhead +0.0205 (+0.1197), 0/11
+tracks win for every kind; pool adapters hurt more
+(+0.018..+0.060 pp gross). Last/full retraining was not
+evaluated: its raw int8 charge alone (33.8k/67.1k bits per
+track vs ~653k current bits/track on validation eval leaves)
+is 5.2%/10.3%, which no gross gain in this family can pay.
+Selection on validation therefore rejects per-track/pool
+fine-tuning and no held-out adapter run was made. The
+pretrained-init variant is as dead as the from-scratch B11
+adapter.
+
+Verdict: the correction surface saturates near -0.16%
+held-out / -0.19% validation for this feature set; no
+variant clears the 0.25% gate, and decode MACs remain the
+blocker for the teacher. If a future lane wants this gain,
+mlp32 (3,104 MACs/row, int8-lossless) is the candidate to
+finalize, not mlp64. Tools: `tools/ai_distill_train.py`,
+`tools/ai_lut_train.cpp`, `tools/ai_fulltrack_residuals.cpp`,
+`tools/ai_distill_fulltrack.py`, `tools/ai_pertrack_finetune.py`,
+`tools/ai_eval_fast.cpp` (GELU/softplus LUT evaluator,
+reproduces torch validation numbers exactly to 0.0001 pp),
+`tools/ai_pertrack_eval.cpp` + `tools/ai_convert_adapters.py`
+(zero-adapter control reproduces generic exactly).
+Caveats: single seed for finals (seed-7 final died at ~ep6
+in a restart and was not used), eval-leaf subset population,
+3 s crops for the real rows, ideal-bits CE accounting,
+students held-out are train-only, proxy full-track residuals
+are not portfolio residuals.

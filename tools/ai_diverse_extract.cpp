@@ -8,6 +8,9 @@
 // Build: g++ -O3 -std=c++20 -I core/include \
 //   tools/ai_diverse_extract.cpp -o /tmp/ai_diverse_extract
 // Usage: ai_diverse_extract <splits.json> <dumpdir> <outdir>
+//        [--cap-rows N] [--eval-cap-res N] [--only-split S]
+// Tracks are loaded one at a time (streaming), so full-track
+// dumps do not need to fit in memory all at once.
 #include "flitzsound/correction_table.hpp"
 #include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
@@ -60,8 +63,7 @@ bool parse_bool_after(const std::string& s, const char* key) {
            s.compare(p + strlen(key), 4, "true") == 0;
 }
 
-std::vector<Track> load(const std::string& splits_path,
-                        const std::string& dir) {
+std::map<std::string, std::string> split_map(const std::string& splits_path) {
     std::ifstream sf(splits_path);
     std::string sj((std::istreambuf_iterator<char>(sf)),
                    std::istreambuf_iterator<char>());
@@ -71,7 +73,6 @@ std::vector<Track> load(const std::string& splits_path,
         size_t q = sj.find("\"split\": \"", pos);
         if (q == std::string::npos) break;
         size_t v0 = q + 10, v1 = sj.find('"', v0);
-        // filename is the quoted key before this entry: "...": {
         size_t brace = sj.rfind(": {", q);
         size_t f1 = sj.rfind('"', brace - 1);
         size_t f0 = sj.rfind('"', f1 - 1) + 1;
@@ -81,18 +82,17 @@ std::vector<Track> load(const std::string& splits_path,
         split_of[file] = sj.substr(v0, v1 - v0);
         pos = v1;
     }
-    std::vector<Track> tracks;
-    for (auto& e : fs::directory_iterator(dir)) {
-        std::string name = e.path().filename().string();
-        if (name.size() < 6 || name.substr(name.size() - 6) != ".jsonl")
-            continue;
-        std::string base = name.substr(0, name.size() - 6);
-        auto it = split_of.find(base);
-        if (it == split_of.end()) continue;
+    return split_of;
+}
+
+// Load one track's residual dump. Streaming per track keeps peak
+// memory at one (possibly full-length) track, not the corpus.
+Track load_track(const std::string& base, const std::string& split,
+                 const fs::path& path) {
         Track tr;
         tr.name = base;
-        tr.split = it->second;
-        std::ifstream in(e.path());
+        tr.split = split;
+        std::ifstream in(path);
         std::string line;
         while (std::getline(in, line)) {
             size_t p = line.find("\"coded_residuals\":[");
@@ -146,11 +146,7 @@ std::vector<Track> load(const std::string& splits_path,
                 kv[idx] = 1;
             }
         }
-        if (!tr.leaves.empty()) tracks.push_back(std::move(tr));
-    }
-    std::sort(tracks.begin(), tracks.end(),
-              [](const Track& a, const Track& b) { return a.name < b.name; });
-    return tracks;
+        return tr;
 }
 
 struct AdaptiveProb {
@@ -670,10 +666,38 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: %s splits.json dumpdir outdir\n", argv[0]);
+        std::fprintf(stderr,
+                     "usage: %s splits.json dumpdir outdir "
+                     "[--cap-rows N] [--eval-cap-res N] [--only-split S]\n",
+                     argv[0]);
         return 2;
     }
-    auto tracks = load(argv[1], argv[2]);
+    double cap_rows = 120000.0;
+    size_t eval_cap_res = 35000;
+    std::string only_split;
+    for (int i = 4; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--cap-rows" && i + 1 < argc) cap_rows = std::atof(argv[++i]);
+        else if (a == "--eval-cap-res" && i + 1 < argc)
+            eval_cap_res = (size_t)std::atoll(argv[++i]);
+        else if (a == "--only-split" && i + 1 < argc) only_split = argv[++i];
+        else { std::fprintf(stderr, "bad arg %s\n", a.c_str()); return 2; }
+    }
+    auto split_of = split_map(argv[1]);
+    struct Job { std::string base, split; fs::path path; };
+    std::vector<Job> jobs;
+    for (auto& e : fs::directory_iterator(argv[2])) {
+        std::string name = e.path().filename().string();
+        if (name.size() < 6 || name.substr(name.size() - 6) != ".jsonl")
+            continue;
+        std::string base = name.substr(0, name.size() - 6);
+        auto it = split_of.find(base);
+        if (it == split_of.end()) continue;
+        if (!only_split.empty() && it->second != only_split) continue;
+        jobs.push_back({base, it->second, e.path()});
+    }
+    std::sort(jobs.begin(), jobs.end(),
+              [](const Job& a, const Job& b) { return a.base < b.base; });
     fs::create_directories(argv[3]);
     std::map<std::string, FILE*> row_files;
     auto row_file = [&](const std::string& key) {
@@ -684,27 +708,30 @@ int main(int argc, char** argv) {
         row_files[key] = f;
         return f;
     };
-    FILE* leaves_f =
-        std::fopen((std::string(argv[3]) + "/leaves.csv").c_str(), "w");
-    std::fprintf(leaves_f,
-                 "leaf_id,track,split,stream,n,other,plain,enh,current\n");
-    std::vector<int32_t> leaf_base(tracks.size(), 0);
-    {
-        int32_t acc = 0;
-        for (size_t i = 0; i < tracks.size(); ++i) {
-            leaf_base[i] = acc;
-            acc += (int32_t)tracks[i].leaves.size();
+    // Pre-open every output this run can produce so parallel
+    // workers never race file creation.
+    for (auto& j : jobs) {
+        if (j.split == "heldout") row_file("heldout_eval");
+        else {
+            row_file(j.split + "_train");
+            if (j.split == "validation") row_file("validation_eval");
         }
     }
-    std::vector<std::string> leaf_lines(tracks.size());
+    std::vector<std::string> leaf_lines(jobs.size());
+    std::vector<int32_t> leaf_base(jobs.size(), 0);
+    // Leaf ids are assigned in sorted-track order in blocks of
+    // 1,000,000 (a full track has far fewer leaves); uniqueness and
+    // leaves.csv consistency are all the trainer needs.
 #pragma omp parallel for schedule(dynamic)
-    for (size_t ti = 0; ti < tracks.size(); ++ti) {
-        auto& tr = tracks[ti];
+    for (size_t ti = 0; ti < jobs.size(); ++ti) {
+        Track tr = load_track(jobs[ti].base, jobs[ti].split, jobs[ti].path);
+        if (tr.leaves.empty()) continue;
+        leaf_base[ti] = (int32_t)((ti + 1) * 1000000);
         uint64_t total_res = 0;
         for (auto& lf : tr.leaves) total_res += lf.r.size();
         double est_rows = (double)total_res * 12.0;
-        int keep_permille = est_rows > 120000
-                                ? std::max(1, (int)(120000.0 / est_rows * 1000))
+        int keep_permille = est_rows > cap_rows
+                                ? std::max(1, (int)(cap_rows / est_rows * 1000))
                                 : 1000;
         uint64_t row_counter = 0;
         std::vector<int> order(tr.leaves.size());
@@ -716,7 +743,7 @@ int main(int argc, char** argv) {
         size_t eval_res = 0;
         for (int idx : order) {
             if (tr.leaves[idx].r.size() < 256) continue;
-            if (eval_res >= 35000) break;
+            if (eval_res >= eval_cap_res) break;
             eval_leaf[idx] = 1;
             eval_res += tr.leaves[idx].r.size();
         }
@@ -767,8 +794,12 @@ int main(int argc, char** argv) {
                      tr.split.c_str(), tr.name.c_str(), tr.leaves.size(),
                      (unsigned long long)total_res);
     }
+    FILE* leaves_f =
+        std::fopen((std::string(argv[3]) + "/leaves.csv").c_str(), "w");
+    std::fprintf(leaves_f,
+                 "leaf_id,track,split,stream,n,other,plain,enh,current\n");
     for (auto& l : leaf_lines) std::fputs(l.c_str(), leaves_f);
-    for (auto& kv : row_files) std::fclose(kv.second);
     std::fclose(leaves_f);
+    for (auto& kv : row_files) std::fclose(kv.second);
     return 0;
 }
