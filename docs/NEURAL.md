@@ -1026,3 +1026,96 @@ Findings:
   joint probes, leaf population predates mode-2 portfolio
   choices, MLP training is one SGD recipe (150k rows/track,
   3 epochs, Adam lr 0.01).
+
+## Diverse-corpus small-AI correction model (2026-12-17/18)
+
+Greg's priority: create and train a small AI model on super
+diverse, reliable real data to greatly enhance compression.
+This round deliberately differs from the earlier stacked MLP
+(-0.065% held-out) and adapter/classifier probes (~0): training
+data is the full licence-verified corpus as of round 6, features
+are new multi-scale decoder-causal state the shipped
+enhanced+cross model cannot see, and architecture selection is
+done on the validation split with held-out touched once.
+
+Data (real only, no synthetic): 141 excerpt tracks with residual
+dumps (effort 5, 3 s crops; extra3+extra4 dumps reused, all other
+rounds generated identically), frozen performer split
+83 train / 11 validation / 47 held-out tracks. Train performers
+32, validation 9, held-out 14; depths 16/24-bit, mono/stereo,
+44.1/48/96/192 kHz, slices incl. orchestral, piano, chiptune,
+hip-hop, metal, electronic, jazz (incl. historical 78 rpm),
+speech, choral, folk, world fusion, ambient. Caveat: one
+performer-name variant in the manifests ("Czech National
+Symphony Orchestra" vs the same with "(Musopen Symphony)")
+lands in different splits; recorded, not silently fixed, since
+changing splits invalidates prior claims. Extractor
+(`tools/ai_diverse_extract.cpp`) replicates shipped plain /
+enhanced / enhanced+cross probabilities exactly from core
+headers and emits 64 int8-quantized decoder-causal features per
+bitplane row: shipped logit, plane/scale, significance
+neighbourhood and densities (W=8/32), local-max W=2/8/32,
+coding-order bit history/EMA/run length, leaf metadata, full
+cross-channel state (signed log-magnitude at lags -1/0/+1,
+local cross energy, cross bits at plane-1/plane/plane+1),
+component probabilities and their disagreement, ICM count-state
+totals/fraction, ISSE history and logit weights, higher-bit
+magnitude logs. Training rows: contiguous-chunk subsample,
+9.51M train + 1.42M validation rows. Evaluation: deterministic
+hash-selected eval leaves (cap ~35k residuals/track before leaf
+granularity), per-leaf exact admission
+min(current, 28 + model CE) vs current
+min(other, plain, enhanced(+cross)) at 27-bit header, model
+flag charged +1 bit/leaf.
+
+Architecture search on validation (2 epochs unless noted,
+admitted %, 11/11 tracks win for every model):
+
+| model | params | MACs/row | validation |
+|---|---:|---:|---:|
+| linear | 65 | 64 | -0.0416% |
+| mlp16x2 | 1,329 | 1,296 | -0.0829% |
+| mlp32x2 | 3,169 | 3,104 | -0.1021% |
+| gated32 | 5,249 | 5,152 | -0.0990% |
+| mlp64x2 | 8,385 | 8,256 | -0.1084% |
+| mlp64x2, 4 epochs | 8,385 | 8,256 | -0.1499% |
+| mlp128x2, 4 epochs | 24,961 | 24,704 | -0.1530% |
+
+Causal conv24 was attempted and killed by VM contention before
+completing epoch 0; GRU was not rerun (prior round: sequence
+state added nothing over lag features). Longer training helps
+more than width: mlp64 2->4 epochs -0.108% -> -0.150%
+validation, mlp128 buys only +0.003 pp at 3x MACs.
+
+Final: mlp64x2 retrained on train+validation (94 tracks,
+10.93M rows), 6 epochs, seed 42, evaluated once on held-out
+eval leaves (103 leaves, 47 tracks, 3,799,066 residuals,
+49.19M bit-rows, current 9.7209 bits/residual):
+**admitted -0.1333%, int8 fake-quant -0.1330%, 46/47 tracks
+win** (one track exactly 0.000% under admission). Per-track
+range -0.674% (Komiku boss 6) to 0; chiptune/electronic/
+hip-hop slices gain most, orchestral/piano least. Weights
+(int8 + scales) in `tools/ai_diverse_model.json`; training
+script `tools/ai_diverse_train.py`.
+
+Verdict: robustly positive and roughly double the earlier
+stacked-MLP result, but **not integrated**: -0.133% is below
+the 0.25% integration gate and decode cost is
+8,256 MACs/row x 12.95 rows/residual ~= 107k MACs/sample,
+which no declared lane can currently justify for 0.13%.
+This is not the "greatly enhance" model yet; the probability
+correction surface on top of enhanced+cross saturates around
+0.13-0.15% even with diverse data, richer features and longer
+training. Revisit paths, in order: (1) distill mlp64 into a
+table/LUT or mlp16 with the diverse features (mlp16 was
+-0.083% validation at 1/6 the MACs); (2) train on full tracks
+(not 3 s crops) and all rows (not chunk subsample) at
+epochs >= 8 with seed variance; (3) replace rather than stack:
+model as the probability primitive inside DDS/e9 search where
+its ranking, not just its CE, is optimized; (4) per-track/pool
+fine-tune of this diverse-pretrained model with charged delta
+weights (B11 adapter was ~0 from scratch; pretrained init is
+the untested variant). Caveats: single final seed, eval-leaf
+subset population (not full held-out files), 3 s crops,
+ideal-bits CE accounting as in joint probes, int8 is
+fake-quant (no integer inference implementation measured).
