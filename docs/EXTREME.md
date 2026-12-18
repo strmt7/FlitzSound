@@ -711,3 +711,143 @@ clears the >= 0.3% slice gate, so the lane is implemented
 (effort >= 8, exact admission, integer CORDIC synthesis).
 Program-as-replacement remains dead; harmonic-bitmap programs
 and cross-block program persistence are the named follow-ups.
+
+### B5 + B7 prototype result (2026-12-18)
+
+Real licence-verified excerpts, 44.1 kHz/16-bit/stereo,
+`tools/fractal_future_anchor_probe.py` (original clean-room
+formulations; `--self-test` verifies hierarchical inverse exactness
+and cross-scale search recovery on a planted synthetic motif --
+machinery only, no synthetic numbers below). Main run: 12 tracks x
+64 blocks of 4096 samples/channel after 4 s of history (768 blocks,
+baseline 49,283,206 bits): electronic/pop/chiptune 5 tracks,
+ambient/synth 3, tonal classical 2, rock/jazz control 2. Baseline
+per block/channel is OLS-LPC-16 (quantized coefficients charged
+12 bits each) + optimal Rice; every variant is exact-admission
+scored, min(baseline, variant) + 1 flag bit/block, all side
+information charged at fixed-length codes. This baseline (L/R, no
+cascade, Rice) is far weaker than the shipped decorrelation +
+OLS/NLMS/sign-sign cascade + bitplane coder, so percentages are
+upper-bound screening numbers, not codec claims; a stronger-proxy
+bound is reported below. Bitplane proxy (exact replication of the
+shipped probability model, ideal bits, verified bit-identical
+against `tools/train_correction_table.py` rows) was scored on the
+first 6 blocks/track (72 blocks).
+
+#### B5 fractal cross-scale prediction: pure form fails the gate
+
+A block is predicted from an earlier segment resampled by scale
+r in {1/2, 2/3, 3/4, 1, 4/3, 3/2, 2} (main run; --deep adds
+1/4, 1/3, 3, 4), source inside the previous 4 s, shared
+source/scale across channels, per-channel gain; source offset
+18 bits + scale 4 bits + gain 10 bits/channel charged. Search is
+FFT correlation of smoothed/decimated-x16/differenced mono over
+every candidate source per scale (a coarse source grid misses
+waveform matches, which decorrelate within a few samples -- the
+first prototype's grid search was replaced for exactly this
+reason), full-rate local refinement, exact-bit scoring of the top
+candidates in both joint-regressor (OLS taps + g*template) and
+cascade-input (OLS on x-g*template) forms. r=1 is a plain long-lag
+template (B4 territory) and is reported separately; fracX excludes
+r=1 and is the pure cross-scale claim.
+
+- fracX admitted **-0.018%** overall (104/768 blocks): electronic
+  -0.024%, ambient -0.035%, tonal 0.000%, control -0.002%. Best
+  tracks Rosevere -0.15% and game_on -0.13%. The pre-registered
+  gate (>= 0.2% oracle on any slice) **fails by an order of
+  magnitude** on every slice. Winning blocks are small: median
+  saving 0.068% of block bits, max 2.23%, only 5 blocks >= 1%.
+- Admitted scale wins are near-1 tempo ratios, not octave/motif
+  transposition: r=3/4 wins 55 blocks, 4/3 wins 23, 1/2 wins 13,
+  2/3 and 3/2 win 7 each, 2 wins 1. Cross-scale musical repetition
+  at waveform level essentially does not occur in this corpus;
+  what little exists is tempo-warped repetition, i.e. an extension
+  of the B4 warp search, not a fractal mechanism.
+- Form matters: fracX joint -0.015%, cascade -0.002%, direct
+  replacement 0 wins (forced +69% for the best candidate overall).
+  For r=1 the ranking inverts: frac1 admitted -1.211% (265/768),
+  cascade-input -1.174% vs joint -0.089% -- subtracting the
+  template first lets OLS model the added layer, which joint taps
+  on the mixture cannot. That -1.2% is B4 template value against a
+  weak baseline (B4's exact e8 trial measured -0.202% on Komiku),
+  not B5 evidence.
+- Deeper variants (6 tracks x 32 blocks, --deep) do not rescue it:
+  finer decimate-x8 search -0.075% joint vs -0.058% main search
+  (search miss is not the explanation), 12 s history -0.063%,
+  gain-ramp/offset/two-template/anti-aliased-or-cubic resampling
+  all at or below plain joint. Residual-domain templates look
+  better against the weak baseline (-0.291% admitted) but split by
+  scale they are r=1 again (frac1 -0.269%, fracX -0.037%).
+  Block size: fracX -0.017% at 2048, -0.044% at 8192.
+- Stronger-proxy bound: on the deep subset, mid/side OLS-16 alone
+  is -6.44% vs the L/R baseline and sparse long-lag OLS (taps to
+  lag 1024, coefficient-free) on mid/side is -7.77%; against the
+  per-block minimum of {mid/side, sparse L/R, sparse mid/side,
+  OLS-32} -- still weaker than the shipped cascade -- fracX is
+  **+0.001% (1 winning block)** and residual-domain -0.010%,
+  while r=1 template retains -0.808%. Bitplane admission on the
+  72-block subset (-2.46% for the best fractal form) is likewise
+  dominated by early r=1 loop blocks and is not fracX evidence.
+
+Verdict B5: **kill as a standalone lane; do not build a cross-scale
+search index or format syntax.** Revisit only inside B4-style warp
+search (adding a scale dimension to an existing template lane at
+marginal encoder cost, expected screening value <= 0.02%) or in a
+pooled/component context where a cross-scale relationship is known
+a priori rather than searched for.
+
+#### B7 future-anchor hierarchical interpolation: full form dead, depth-1/2 ambient niche only
+
+Dyadic decomposition of block + right-boundary anchor (coded once
+as the next block's anchor; charging it 32 bits/block for frame
+independence changes nothing material), midpoints predicted from
+anchors at +-spacing (linear / 4-point cubic / fitted taps),
+details Rice-coded per level, depth-limited forms coding the
+remaining decimated anchor sequence with OLS-LPC-16.
+
+- Full hierarchical interpolation is dead: cubic admitted -0.002%
+  (6/768 blocks, forced +9.34%), linear 0 wins (forced +23% on the
+  deep subset), pooled-level Rice forced +37%. This closes the B1
+  `interp` observation in its developed form, not just the naive
+  odd/even version.
+- Depth-limited cubic (the cascade-internal form) is the only live
+  variant: depth-oracle admitted **-0.116%** overall (86/768),
+  depth-1 alone -0.091% (79/768); admitted depth choice is 1 in
+  48 blocks, 2 in 19, 3 in 15, deeper/full in 4. By slice:
+  ambient/synth -0.486%, tonal -0.076%, electronic -0.039%,
+  control +0.001%. By track: Rosevere -2.05%, game_on -0.35%,
+  fur_elise -0.13%, everything else ~0. Winning blocks save a
+  median 1.14% of block bits (max 8.53%).
+- Bitplane proxy agrees in shape: hier admitted -0.090% on the
+  72-block subset, ambient slice -0.300%, control +0.001%.
+- Deeper variants (deep subset) are all negative or neutral:
+  fitted taps, per-level shrinkage alpha, lifting update, causal
+  detail correction, future-anchor spline regressors (anchors
+  every 8/16/32, linear and cubic), and hierarchical transform of
+  the OLS residual admit ~nowhere. L/(R-L) and mid/side stream
+  gains are decorrelation, not interpolation: depth-oracle on
+  mid/side is -0.223% against mid/side OLS-16 on the deep subset.
+- Stronger-proxy bound: against the same per-block strong minimum
+  as B5, depth-oracle is -0.015% overall on the deep subset, but
+  Rosevere retains **-0.166%** (4 winning blocks of 32) -- the
+  only B5/B7 mechanism besides r=1 template that survives the
+  stronger baseline anywhere. Block size: depth-oracle -0.350% at
+  2048 and -0.368% at 8192 on the deep subset (durations differ;
+  -0.373% at 4096), so the effect is not a block-size artefact.
+
+Verdict B7: full hierarchical interpolation and spline/residual
+forms are **closed**. Depth-1/2 cubic interpolation on ambient/
+sustained material is a real but narrow screening effect
+(-0.49% ambient slice vs weak baseline, -0.17% on Rosevere vs
+strong proxy), below the 0.3% slice gate once the baseline is
+strengthened. It does not justify format work alone; if an exact
+trial is ever bundled with other archival-lane work, trial
+depth-1/2 cubic as an exact-admission cascade-internal lane on
+Rosevere/ambient crops first and kill below 0.1% exact on that
+slice. Decoder cost if trialled: anchors decoded first, ~4 ops
+per interpolated sample, boundary-anchor dependency across blocks
+or its charged equivalent.
+
+Combined best-of (frac1 template + depth-oracle) screening is
+-1.304% overall; that number is B4 template value plus the B7
+ambient niche and must not be quoted as a B5/B7 gain.
