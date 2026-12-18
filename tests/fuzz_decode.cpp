@@ -169,10 +169,13 @@ void exercise_crafted(const std::vector<uint8_t>& file, Outcome& outcome,
 // while history magnitudes grow through the prediction feedback — the
 // accumulation-overflow shape the CRC-valid campaign exists to audit.
 // Stream 1 is never reached (stream 0 rejects or overflows first).
+// nlms_mode: 0 classic stages, 1 fine-mu escape on both stages,
+// 2 refused order code 7, 3 nested escape.
 std::vector<uint8_t> cascade_pump_payload(int residuals, int64_t value,
                                           int rice_k,
                                           int ss_order_code = 5,
-                                          int ss_step_code = 7) {
+                                          int ss_step_code = 7,
+                                          int nlms_mode = 0) {
     flitzsound::BitWriter w;
     w.write_bits(0, 3); // decorrelation: independent
     w.write_bits(0, 5); // stream 0 wasted bits
@@ -182,11 +185,30 @@ std::vector<uint8_t> cascade_pump_payload(int residuals, int64_t value,
     w.write_bits(12, 5); // shift 12
     w.write_se(0);       // coefficient 0
     w.write_bit(1);      // NLMS on
-    w.write_bits(5, 3);  // order code 5 = 256
-    w.write_bits(7, 3);  // mu code 7 = 16384
+    if (nlms_mode == 1) {
+        w.write_bits(6, 3);  // fine-mu escape
+        w.write_bits(5, 3);  // order 256
+        w.write_bits(1, 4);  // fine mu 384
+    } else if (nlms_mode == 2) {
+        w.write_bits(7, 3);  // refused NLMS order code
+        w.write_bits(7, 3);
+    } else if (nlms_mode == 3) {
+        w.write_bits(6, 3);  // fine-mu escape
+        w.write_bits(6, 3);  // nested escape: refused
+        w.write_bits(1, 4);
+    } else {
+        w.write_bits(5, 3);  // order code 5 = 256
+        w.write_bits(7, 3);  // mu code 7 = 16384
+    }
     w.write_bit(1);      // second NLMS stage on
-    w.write_bits(5, 3);
-    w.write_bits(7, 3);
+    if (nlms_mode == 1) {
+        w.write_bits(6, 3);
+        w.write_bits(5, 3);
+        w.write_bits(13, 4); // fine mu 10240
+    } else {
+        w.write_bits(5, 3);
+        w.write_bits(7, 3);
+    }
     w.write_bit(1);      // sign-sign stage on
     w.write_bits(static_cast<uint64_t>(ss_order_code), 3);
     w.write_bits(static_cast<uint64_t>(ss_step_code), 3);
@@ -474,6 +496,15 @@ int main(int argc, char** argv) {
                                                31),
                          8192),
             outcome, true);
+        // Fine-mu escape pumps (both stages) and the refused NLMS
+        // order code 7 / nested escape.
+        for (int nlms_mode : {1, 2, 3}) {
+            const std::vector<uint8_t> payload = cascade_pump_payload(
+                1023, 1ll << 40, 31, 5, 7, nlms_mode);
+            exercise_crafted(
+                splice_frame(s.file, s.records, 0, payload, 1024), outcome,
+                true);
+        }
     }
     for (int i = 0; i < crc_iterations; ++i) {
         const SeedFile& s = seeds[rng() % seeds.size()];

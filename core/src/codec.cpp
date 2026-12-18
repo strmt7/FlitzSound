@@ -2451,6 +2451,52 @@ constexpr int kSignsigSteps[8] = {2, 4, 8, 16, 32, 64, 128, 256};
 // above, so the extension costs no extra header bits.
 constexpr int kLongSignsigDenseSteps[4] = {1, 2, 4, 8};
 constexpr int kLongSignsigCombinerSteps[3] = {2, 4, 8};
+// Fine NLMS mu grid (2026-12-17, docs/ADAPTATION.md): the classic
+// 3-bit mu table's ratio-2 low-end steps leave an intermediate mu
+// better than the searched grid optimum on most leaves (whole-leaf
+// held-out -0.086% at train-selected mu x0.75). NLMS order code 6
+// (previously refused) is an escape: a following u3 classic order
+// code (0-5; 6-7 refused) and a u4 fine-mu code into this table,
+// which interleaves the classic values with intermediates and adds
+// 256 below the classic minimum. 16384 stays classic-only, so the
+// union table below is the full encoder search space. The escape
+// costs 4 extra header bits per stage; encoders emit it only for
+// non-classic mus, admitted per leaf by exact coded size, and
+// older decoders refuse escape leaves instead of misdecoding them.
+constexpr int kNlmsFineMus[16] = {256,  384,  512,  768,  1024, 1536,
+                                  2048, 3072, 4096, 5120, 6144, 7168,
+                                  8192, 10240, 12288, 14336};
+constexpr int kNlmsAllMus[17] = {256,  384,  512,  768,  1024, 1536,
+                                 2048, 3072, 4096, 5120, 6144, 7168,
+                                 8192, 10240, 12288, 14336, 16384};
+
+bool nlms_mu_is_classic(int mu) {
+    for (int classic : kNlmsMus)
+        if (classic == mu) return true;
+    return false;
+}
+
+// Header bits for one NLMS stage's order+mu fields.
+int nlms_stage_header_bits(int mu) {
+    return nlms_mu_is_classic(mu) ? 6 : 10;
+}
+
+void write_nlms_stage(BitWriter& w, int order, int mu) {
+    int order_code = 0;
+    while (order_code < 5 && kNlmsOrders[order_code] != order) ++order_code;
+    if (nlms_mu_is_classic(mu)) {
+        int mu_code = 0;
+        while (mu_code < 7 && kNlmsMus[mu_code] != mu) ++mu_code;
+        w.write_bits(static_cast<uint64_t>(order_code), 3);
+        w.write_bits(static_cast<uint64_t>(mu_code), 3);
+    } else {
+        int mu_code = 0;
+        while (mu_code < 15 && kNlmsFineMus[mu_code] != mu) ++mu_code;
+        w.write_bits(6, 3); // Fine-mu escape.
+        w.write_bits(static_cast<uint64_t>(order_code), 3);
+        w.write_bits(static_cast<uint64_t>(mu_code), 4);
+    }
+}
 
 void append_writer(BitWriter& dst, const BitWriter& src) {
     if (src.bit_count() == 0) return;
@@ -2514,22 +2560,10 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
     }
     w.write_bit(spec.use_nlms ? 1 : 0);
     if (spec.use_nlms) {
-        int order_code = 0;
-        while (order_code < 5 && kNlmsOrders[order_code] != spec.nlms_order) ++order_code;
-        int mu_code = 0;
-        while (mu_code < 7 && kNlmsMus[mu_code] != spec.nlms_mu_q14) ++mu_code;
-        w.write_bits(static_cast<uint64_t>(order_code), 3);
-        w.write_bits(static_cast<uint64_t>(mu_code), 3);
+        write_nlms_stage(w, spec.nlms_order, spec.nlms_mu_q14);
         w.write_bit(spec.use_nlms2 ? 1 : 0);
-        if (spec.use_nlms2) {
-            int order2_code = 0;
-            while (order2_code < 5 && kNlmsOrders[order2_code] != spec.nlms2_order)
-                ++order2_code;
-            int mu2_code = 0;
-            while (mu2_code < 7 && kNlmsMus[mu2_code] != spec.nlms2_mu_q14) ++mu2_code;
-            w.write_bits(static_cast<uint64_t>(order2_code), 3);
-            w.write_bits(static_cast<uint64_t>(mu2_code), 3);
-        }
+        if (spec.use_nlms2)
+            write_nlms_stage(w, spec.nlms2_order, spec.nlms2_mu_q14);
         w.write_bit(spec.use_signsign ? 1 : 0);
         if (spec.use_signsign) {
             int order3_code = 0;
@@ -2687,7 +2721,13 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     }
     if (spec.kind == 4 || spec.kind == 7) header += 24;
     if (spec.kind == 5) header += 8 * 12; // Cross coefficients, rough.
-    if (spec.use_nlms) header += (spec.use_nlms2 ? 12 : 7) + (spec.use_signsign ? 6 : 0);
+    if (spec.use_nlms)
+        header += (spec.use_nlms2 ? 12 : 7) + (spec.use_signsign ? 6 : 0) +
+                  static_cast<size_t>(nlms_stage_header_bits(spec.nlms_mu_q14) - 6) +
+                  (spec.use_nlms2
+                       ? static_cast<size_t>(
+                             nlms_stage_header_bits(spec.nlms2_mu_q14) - 6)
+                       : 0);
     const std::vector<int64_t>& primary =
         compute_residuals(stream, offset, len, spec, reference);
     if (primary.empty()) return header;
@@ -3466,8 +3506,11 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         }
         bits += 1; // use_nlms.
         if (s.use_nlms) {
-            bits += 3 + 3;
-            bits += s.use_nlms2 ? 1 + 3 + 3 : 1;
+            bits += static_cast<size_t>(nlms_stage_header_bits(s.nlms_mu_q14));
+            bits += s.use_nlms2
+                        ? 1 + static_cast<size_t>(
+                                  nlms_stage_header_bits(s.nlms2_mu_q14))
+                        : 1;
             bits += s.use_signsign ? 1 + 3 + 3 : 1;
         }
         bits += warmup_count(s, offset, len) *
@@ -4380,6 +4423,100 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             }
         }
     };
+    // Fine-mu trials (docs/ADAPTATION.md): additive exact trials
+    // derived from the incumbent leaf, stepping each NLMS stage's
+    // mu to neighbouring values of the union classic+fine grid
+    // (the audit's optimum sits ~0.625-0.75x the classic searched
+    // value, i.e. one fine step down). Admission is by complete
+    // exact size including the escape's 4 header bits, so the lane
+    // can never enlarge a file or crowd out a portfolio candidate;
+    // its cost is encode time. Run only once the leaf is final
+    // (split exploration below has decided), at every effort that
+    // trials NLMS -- DDS already steps the union grid where it
+    // runs (effort >= 8), this covers effort 5-7 and non-DDS
+    // leaves. (DDS keeps stepping the classic mu table: stepping
+    // the union grid changed its prefix-scored search path and
+    // regressed pop e8 by +498 B in exact measurement, while
+    // additive trials off the DDS-refined incumbent cannot
+    // regress.) Trials are screened by exact Rice size on a
+    // 16384-residual prefix (scaled to the leaf; bitplane coding
+    // beats Rice by a few percent on cascade leaves, so the screen
+    // admits within 6.25% of the incumbent's exact bits) and only
+    // the two best-screened variants earn a full exact encode --
+    // full-length screening of every neighbour would cost more
+    // encoder time than a ~0.1% gain justifies at effort 5-8.
+    auto run_fine_mu = [&]() {
+        if (!have_best_spec || !best_spec.use_nlms || best_spec.kind < 2 ||
+            len < 8192)
+            return;
+        const PredictorSpec incumbent = best_spec;
+        auto mu_index = [](int mu) {
+            for (int i = 0; i < 17; ++i)
+                if (kNlmsAllMus[i] == mu) return i;
+            return -1;
+        };
+        const int i1 = mu_index(incumbent.nlms_mu_q14);
+        const int i2 = incumbent.use_nlms2
+                           ? mu_index(incumbent.nlms2_mu_q14)
+                           : -1;
+        if (i1 < 0 || (incumbent.use_nlms2 && i2 < 0)) return;
+        std::vector<std::pair<int, int>> trials; // (mu1, mu2)
+        auto add_trial = [&](int d1, int d2) {
+            const int j1 = i1 + d1;
+            const int j2 = i2 + d2;
+            if (j1 < 0 || j1 >= 17) return;
+            if (incumbent.use_nlms2 && (j2 < 0 || j2 >= 17)) return;
+            const std::pair<int, int> trial{
+                kNlmsAllMus[j1],
+                incumbent.use_nlms2 ? kNlmsAllMus[j2]
+                                    : incumbent.nlms2_mu_q14};
+            if (trial.first == incumbent.nlms_mu_q14 &&
+                trial.second == incumbent.nlms2_mu_q14)
+                return;
+            for (const auto& seen : trials)
+                if (seen == trial) return;
+            trials.push_back(trial);
+        };
+        // Most likely first: one fine step down (the audit signal),
+        // then two down, one up; stage 2 alone and both together.
+        add_trial(-1, 0);
+        add_trial(-2, 0);
+        add_trial(1, 0);
+        if (incumbent.use_nlms2) {
+            add_trial(0, -1);
+            add_trial(-1, -1);
+            add_trial(0, -2);
+            add_trial(-2, -2);
+            add_trial(0, 1);
+        }
+        const std::vector<int64_t>& primary = compute_residuals(
+            stream, offset, len, incumbent, reference);
+        const size_t prefix_len = std::min<size_t>(primary.size(), 16384);
+        const std::vector<int64_t> prefix(primary.begin(),
+                                          primary.begin() + prefix_len);
+        std::vector<std::pair<size_t, PredictorSpec>> screened;
+        for (const auto& [mu1, mu2] : trials) {
+            PredictorSpec variant = incumbent;
+            variant.cached_residuals.reset();
+            variant.nlms_mu_q14 = mu1;
+            variant.nlms2_mu_q14 = mu2;
+            int rice_k = 0;
+            const size_t rice_bits = best_rice_bits(
+                apply_nlms_encode(prefix, variant), rice_k);
+            const size_t scaled = prefix_len == 0
+                                      ? rice_bits
+                                      : rice_bits * primary.size() /
+                                            prefix_len;
+            if (scaled <= best_bits + best_bits / 16)
+                screened.emplace_back(scaled, std::move(variant));
+        }
+        std::stable_sort(screened.begin(), screened.end(),
+                         [](const auto& a, const auto& b) {
+                             return a.first < b.first;
+                         });
+        for (size_t i = 0; i < screened.size() && i < 2; ++i)
+            try_exact(screened[i].second);
+    };
     if (params.dds_search && !params.dds_extreme &&
         depth + params.depth_offset <= 2 && len >= 8192)
         run_dds();
@@ -4519,6 +4656,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         }
     }
     if (params.dds_extreme && len >= 8192) run_dds();
+    run_fine_mu();
     return best_leaf;
 }
 
@@ -4554,6 +4692,19 @@ void validate_spec(const PredictorSpec& spec) {
             throw std::runtime_error("flsound: invalid cross coefficient count");
         if (sum_abs > (64ll << spec.shift) || sum_abs > (1 << 22))
             throw std::runtime_error("flsound: LPC coefficients out of bounds");
+    }
+    if (spec.use_nlms) {
+        auto legal_stage = [](int order, int mu) {
+            bool order_ok = false;
+            for (int legal : kNlmsOrders) order_ok |= legal == order;
+            bool mu_ok = false;
+            for (int legal : kNlmsAllMus) mu_ok |= legal == mu;
+            return order_ok && mu_ok;
+        };
+        if (!legal_stage(spec.nlms_order, spec.nlms_mu_q14) ||
+            (spec.use_nlms2 &&
+             !legal_stage(spec.nlms2_order, spec.nlms2_mu_q14)))
+            throw std::runtime_error("flsound: invalid NLMS order or mu");
     }
     if (spec.use_signsign) {
         const bool classic_order =
@@ -4696,18 +4847,29 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     }
     spec.use_nlms = reader.read_bit() != 0;
     if (spec.use_nlms) {
-        const uint64_t order_code = reader.read_bits(3);
-        if (order_code >= 6) throw std::runtime_error("flsound: invalid NLMS order");
-        spec.nlms_order = kNlmsOrders[order_code];
-        spec.nlms_mu_q14 = kNlmsMus[reader.read_bits(3)];
-        spec.use_nlms2 = reader.read_bit() != 0;
-        if (spec.use_nlms2) {
-            const uint64_t order2_code = reader.read_bits(3);
-            if (order2_code >= 6)
+        // One NLMS stage: classic u3 order code (0-5) + u3 mu code,
+        // or order code 6, the fine-mu escape (u3 classic order
+        // code, then u4 fine-mu code; see kNlmsFineMus). Order
+        // code 7, and a nested escape, must be refused.
+        auto read_nlms_stage = [&](int& order, int& mu) {
+            const uint64_t order_code = reader.read_bits(3);
+            if (order_code < 6) {
+                order = kNlmsOrders[order_code];
+                mu = kNlmsMus[reader.read_bits(3)];
+            } else if (order_code == 6) {
+                const uint64_t inner_code = reader.read_bits(3);
+                if (inner_code >= 6)
+                    throw std::runtime_error("flsound: invalid NLMS order");
+                order = kNlmsOrders[inner_code];
+                mu = kNlmsFineMus[reader.read_bits(4)];
+            } else {
                 throw std::runtime_error("flsound: invalid NLMS order");
-            spec.nlms2_order = kNlmsOrders[order2_code];
-            spec.nlms2_mu_q14 = kNlmsMus[reader.read_bits(3)];
-        }
+            }
+        };
+        read_nlms_stage(spec.nlms_order, spec.nlms_mu_q14);
+        spec.use_nlms2 = reader.read_bit() != 0;
+        if (spec.use_nlms2)
+            read_nlms_stage(spec.nlms2_order, spec.nlms2_mu_q14);
         spec.use_signsign = reader.read_bit() != 0;
         if (spec.use_signsign) {
             const uint64_t order3_code = reader.read_bits(3);

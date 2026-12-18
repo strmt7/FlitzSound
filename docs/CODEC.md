@@ -1248,3 +1248,53 @@ with bitmap + linear envelope (~half the parameter bits),
 program persistence/delta coding across sub-blocks, and shared
 stereo parameters. Retry only with one of those, screened
 against OLS, not autocorrelation.
+## Fine NLMS mu grid (implemented 2026-12-17)
+
+Follow-up to the adaptation audit (docs/ADAPTATION.md): the classic
+3-bit NLMS mu table {512..16384} has ratio-2 steps at the low end,
+and an intermediate mu beat the searched grid optimum whole-leaf
+held-out (-0.086% at train-selected mu x0.75). NLMS order code 6
+(previously refused) is now a fine-mu escape per stage: a `u3`
+classic order code (0-5; nested escape refused) and a `u4` code
+into {256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 5120,
+6144, 7168, 8192, 10240, 12288, 14336} -- the classic values
+interleaved with intermediates, plus 256 below the classic
+minimum; 16384 stays classic-only. The escape costs 4 extra
+header bits per stage, is emitted only for non-classic mus, and
+older decoders refuse escape leaves. Order code 7 stays refused.
+Normative layout in docs/FORMAT.md; the independent Python
+decoder implements it.
+
+Encoder admission is additive exact trials off the incumbent
+leaf (like DDS and the long sign-sign lane): once a leaf is
+final, neighbouring union-grid mus (one/two fine steps down, one
+up; stage 2 alone and both stages together) are screened by
+exact Rice size on a 16384-residual prefix and the two
+best-screened variants get a complete exact encode, admitted
+only when strictly smaller including the escape header bits.
+The lane therefore cannot enlarge a file. DDS deliberately
+keeps stepping the classic mu table: stepping the union grid
+changed its prefix-scored search path and regressed pop e8 by
++498 B exact (856,131 -> 856,629), while additive trials off
+the DDS-refined incumbent cannot regress.
+
+Exact complete-file bytes, verified lossless (CRC + PCM hash),
+base = pre-change encoder at the same head otherwise:
+
+| excerpt | e6 base | e6 fine | delta | e8 base | e8 fine | delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pop (44.1k/16) | 866,582 | 866,246 | -336 (-0.039%) | 856,131 | 855,631 | -500 (-0.058%) |
+| Komiku (44.1k/16) | 1,805,060 | 1,804,267 | -793 (-0.044%) | 1,793,480 | 1,793,308 | -172 (-0.010%) |
+| Haydn (48k/24) | 2,627,510 | 2,625,555 | -1,955 (-0.074%) | 2,605,568 | 2,605,115 | -453 (-0.017%) |
+| Rosevere (44.1k/16) | 864,178 | 862,903 | -1,275 (-0.148%) | 868,407 | 867,383 | -1,024 (-0.118%) |
+| total | 6,163,330 | 6,158,971 | -4,359 (-0.071%) | 6,123,586 | 6,121,437 | -2,149 (-0.035%) |
+
+Reading: every excerpt wins at both efforts, consistent with
+the audit's whole-leaf signal once the incumbent is a portfolio
+(not per-leaf searched) mu at e6 and DDS-refined at e8, and
+only the two best-screened neighbours are exact-trialled.
+Rosevere gains most, as the audit's low-bits/residual leaves
+suggested. Costs are encode time (prefix screens plus up to
+two exact encodes per final NLMS leaf) and 4 header bits on
+escape leaves; decode cost is unchanged (same NLMS stage, a
+different mu constant).

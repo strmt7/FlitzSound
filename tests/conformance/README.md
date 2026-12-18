@@ -73,3 +73,11 @@ envelopes plus low noise. Existing vectors are unchanged: the
 lane is exact-admitted only, so material where it does not win
 encodes byte-identically; decoders predating kind 6 refuse
 synth leaves instead of misdecoding them.
+Extended 2026-12-17: NLMS order code 6 (previously refused)
+now encodes the fine-mu escape (u3 classic order code + u4
+fine-mu code; docs/FORMAT.md). Existing vectors are
+byte-identical -- the extension only assigns meaning to a
+previously refused code -- so no regeneration was needed;
+decoders predating the extension refuse escape leaves instead
+of misdecoding them. Crafted-frame tests cover escape pumps
+on both stages and the refused order code 7 / nested escape.

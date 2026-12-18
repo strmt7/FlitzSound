@@ -362,12 +362,21 @@ effort >= 8). If 0, a leaf:
   are defined under "Synth model" below; the coded sequence is
   `e[n] = x[n] - model[n]`, LPC-predicted when order > 0 and fed
   to the cascade directly when order = 0.
-- For kinds 2-7: `u1` NLMS flag. If set: `u3` order code
-  (orders 8/16/32/64/128/256; codes 6-7 must be refused), `u3`
+- For kinds 2-7: `u1` NLMS flag. If set: one NLMS stage, then
+  `u1` second-stage flag; if that is set, a second cascaded NLMS
+  stage over the first stage's errors. Each stage is either classic
+  — `u3` order code 0-5 (orders 8/16/32/64/128/256) and `u3`
   step-size code (mu Q14 values 512/1024/2048/4096/6144/8192/12288/
-  16384), then `u1` second-stage flag; if that is set, another `u3`
-  order code and `u3` step-size code for a second cascaded NLMS stage
-  over the first stage's errors. Then — whether or not the second
+  16384) — or the fine-mu escape: order code 6, then a `u3` classic
+  order code (0-5; 6-7 must be refused, so the escape cannot nest)
+  and a `u4` fine-mu code for mu Q14 values 256/384/512/768/1024/
+  1536/2048/3072/4096/5120/6144/7168/8192/10240/12288/14336.
+  Order code 7 must be refused. Encoders emit the escape only for
+  mus outside the classic table (16384 is classic-only), admitted
+  per leaf by exact coded size including the escape's 4 extra
+  header bits; decoders must accept either encoding of a mu that
+  appears in both tables. Decoders predating the escape refuse
+  escape leaves instead of misdecoding them. Then — whether or not the second
   stage is present — `u1` sign-sign third-stage flag; if set, `u3`
   order code and `u3` step code for a sign-sign adaptive stage
   (`w += step * sign(error) * sign(past)`, Q14 weights, clamped to

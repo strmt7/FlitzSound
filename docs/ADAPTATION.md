@@ -205,3 +205,16 @@ is the exception: a robust -0.086% whole-leaf held-out (train-selected mu x0.75)
 signal (above), still below gate and requiring a core/format
 change outside this track's disjoint scope — handed to the next
 format-touching round with exact numbers.
+
+### Follow-up: fine mu grid integrated (2026-12-17)
+
+The handed-off finer mu grid is implemented as the NLMS order
+code 6 fine-mu escape (docs/FORMAT.md, docs/CODEC.md "Fine
+NLMS mu grid"): intermediate mus interleaved with the classic
+table plus 256, additive exact trials off the incumbent leaf,
+DDS left stepping the classic table after union-grid DDS
+regressed pop e8 by +498 B exact. End-to-end exact bytes on
+pop/Komiku/Haydn/Rosevere: e6 total -0.071%, e8 total
+-0.035%, every excerpt negative at both efforts -- the
+whole-leaf audit signal (-0.086% held-out at mu x0.75)
+survives encoder re-search in reduced form, as predicted.

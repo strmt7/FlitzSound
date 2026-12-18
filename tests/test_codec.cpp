@@ -560,8 +560,11 @@ void test_crafted_frames() {
         out.insert(out.end(), payload.begin(), payload.end());
         return out;
     };
+    // nlms_mode: 0 classic stages, 1 fine-mu escape on both stages
+    // (order 256, fine mu codes 1 = 384 and 13 = 10240), 2 refused
+    // order code 7, 3 nested escape (inner order code 6).
     auto pump_payload = [](int64_t value, int ss_order_code = 5,
-                           int ss_step_code = 7) {
+                           int ss_step_code = 7, int nlms_mode = 0) {
         flitzsound::BitWriter w;
         w.write_bits(0, 3);  // independent channels
         w.write_bits(0, 5);  // wasted bits
@@ -571,11 +574,30 @@ void test_crafted_frames() {
         w.write_bits(12, 5); // shift 12
         w.write_se(0);       // coefficient 0
         w.write_bit(1);      // NLMS on
-        w.write_bits(5, 3);  // order 256
-        w.write_bits(7, 3);  // mu 16384
+        if (nlms_mode == 1) {
+            w.write_bits(6, 3);  // fine-mu escape
+            w.write_bits(5, 3);  // order 256
+            w.write_bits(1, 4);  // fine mu 384
+        } else if (nlms_mode == 2) {
+            w.write_bits(7, 3);  // refused NLMS order code
+            w.write_bits(7, 3);
+        } else if (nlms_mode == 3) {
+            w.write_bits(6, 3);  // fine-mu escape
+            w.write_bits(6, 3);  // nested escape: refused
+            w.write_bits(1, 4);
+        } else {
+            w.write_bits(5, 3);  // order 256
+            w.write_bits(7, 3);  // mu 16384
+        }
         w.write_bit(1);      // second stage on
-        w.write_bits(5, 3);
-        w.write_bits(7, 3);
+        if (nlms_mode == 1) {
+            w.write_bits(6, 3);
+            w.write_bits(5, 3);
+            w.write_bits(13, 4); // fine mu 10240
+        } else {
+            w.write_bits(5, 3);
+            w.write_bits(7, 3);
+        }
         w.write_bit(1);      // sign-sign on
         w.write_bits(static_cast<uint64_t>(ss_order_code), 3);
         w.write_bits(static_cast<uint64_t>(ss_step_code), 3);
@@ -607,6 +629,14 @@ void test_crafted_frames() {
           std::pair{6, 4}, std::pair{7, 7}, std::pair{6, 7}}) {
         const std::vector<uint8_t> crafted =
             splice(pump_payload(1ll << 40, order_code, step_code), 1024);
+        CHECK_THROWS(flitzsound::decode(crafted));
+    }
+    // Fine-mu escape pumps (both NLMS stages) must parse and stay
+    // bounded on the same adversarial residuals; refused order
+    // code 7 and a nested escape are refused at parse time.
+    for (int nlms_mode : {1, 2, 3}) {
+        const std::vector<uint8_t> crafted =
+            splice(pump_payload(1ll << 40, 5, 7, nlms_mode), 1024);
         CHECK_THROWS(flitzsound::decode(crafted));
     }
     // Random CRC-valid payloads must decode or throw, never crash.

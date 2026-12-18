@@ -48,6 +48,10 @@ RESIDUAL_CAP = 1 << 62
 
 NLMS_ORDERS = (8, 16, 32, 64, 128, 256)
 NLMS_MUS = (512, 1024, 2048, 4096, 6144, 8192, 12288, 16384)
+# Fine-mu escape (NLMS order code 6): u3 classic order code, then
+# u4 code into this table (docs/FORMAT.md).
+NLMS_FINE_MUS = (256, 384, 512, 768, 1024, 1536, 2048, 3072,
+                 4096, 5120, 6144, 7168, 8192, 10240, 12288, 14336)
 SIGN_SIGN_STEPS = (2, 4, 8, 16, 32, 64, 128, 256)
 # Archival long sign-sign (order codes 6/7 = orders 512/1024):
 # step codes 0-3 dense steps, 4-6 combiner base steps, 7 refused.
@@ -2664,18 +2668,24 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         need = order
 
     stages: list[tuple[str, int, int, int]] = []
-    if reader.read(1):  # NLMS flag
+
+    def read_nlms_stage() -> tuple[str, int, int, int]:
         order_code = reader.read(3)
-        if order_code > 5:
-            raise FlsError("invalid NLMS order code")
-        stages.append(("nlms", NLMS_ORDERS[order_code],
-                       NLMS_MUS[reader.read(3)], 0))
-        if reader.read(1):  # second stage
-            order_code = reader.read(3)
-            if order_code > 5:
+        if order_code < 6:
+            return ("nlms", NLMS_ORDERS[order_code],
+                    NLMS_MUS[reader.read(3)], 0)
+        if order_code == 6:  # fine-mu escape
+            inner_code = reader.read(3)
+            if inner_code > 5:
                 raise FlsError("invalid NLMS order code")
-            stages.append(("nlms", NLMS_ORDERS[order_code],
-                           NLMS_MUS[reader.read(3)], 0))
+            return ("nlms", NLMS_ORDERS[inner_code],
+                    NLMS_FINE_MUS[reader.read(4)], 0)
+        raise FlsError("invalid NLMS order code")
+
+    if reader.read(1):  # NLMS flag
+        stages.append(read_nlms_stage())
+        if reader.read(1):  # second stage
+            stages.append(read_nlms_stage())
         if reader.read(1):  # sign-sign third stage
             order_code = reader.read(3)
             step_code = reader.read(3)
