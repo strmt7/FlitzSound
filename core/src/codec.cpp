@@ -22,6 +22,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <thread>
 #include <tuple>
 #include <stdexcept>
@@ -2621,6 +2622,11 @@ struct EffortParams {
     // predictor dimensions, several distinct starts, terminal
     // segments down to 8192 samples (see encode_segment).
     bool dds_extreme = false;
+    // Joint deeper search (effort 9, additive exact trials only):
+    // bit0 ungated split exploration, bit1 additive decorrelation
+    // modes, bit2 second deeper joint DDS pass, bit3 segment
+    // warm-start starts. See docs/CODEC.md "Effort 9 joint DDS".
+    int joint_flags = 0;
     int dds_rounds = 6;
     size_t dds_prefix = 16384;
     int dds_starts = 1;
@@ -2684,6 +2690,7 @@ EffortParams effort_params(int effort) {
             p.dds_rounds = 24;
             p.dds_prefix = 32768;
             p.dds_starts = 4;
+            p.joint_flags = 15;
         }
     }
     return p;
@@ -3444,6 +3451,11 @@ struct SegmentResult {
     BitWriter writer;
     // Chosen leaves only; empty unless a residual dump was requested.
     std::vector<ResidualDumpRecord> records;
+    // Winning leaf spec (largest leaf of a split), for warm-starting
+    // the next segment's DDS. Encoder-only; never serialized.
+    PredictorSpec winning_spec;
+    bool has_winning_spec = false;
+    size_t winning_len = 0;
 };
 
 // Per-segment DDS meta-parameter search (gap 2, effort >= 8):
@@ -3469,14 +3481,17 @@ struct SegmentResult {
 PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offset,
                                  size_t len, const PredictorSpec& start,
                                  const std::vector<int64_t>* reference,
-                                 const EffortParams& params, int stream_bits) {
+                                 const EffortParams& params, int stream_bits,
+                                 const CrossResiduals* cross_residuals = nullptr,
+                                 bool joint = false) {
     const bool extreme = params.dds_extreme;
     // Effort 8 scored the first dds_prefix residuals; adding the
     // start spec's warm-up keeps that prefix (and therefore effort
     // 8's choices) unchanged. Effort 9 scores a fixed sample window
     // so base moves with different warm-ups stay comparable.
     const size_t prefix_samples = std::min(
-        len, params.dds_prefix +
+        len, (joint ? std::max<size_t>(params.dds_prefix, 65536)
+                    : params.dds_prefix) +
                  (extreme ? 0 : warmup_count(start, offset, len)));
     if (prefix_samples < 4096) return start;
 
@@ -3555,6 +3570,17 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
         const size_t begin = offset + warm;
         std::vector<int64_t> residuals;
         residuals.reserve(samples - warm);
+        // A warm-started pitch/template spec can carry a lag that
+        // covers the whole scoring prefix (warm == samples): no
+        // residuals, and the e-history loop below would read
+        // before the frame. Score it on header bits alone; the
+        // exact trial still prices it completely.
+        if (warm >= samples) {
+            auto stored = std::make_shared<const std::vector<int64_t>>(
+                std::move(residuals));
+            return *primary_cache.emplace(key, std::move(stored))
+                        .first->second;
+        }
         if (s.kind == 4 || s.kind == 7) {
             const size_t e_begin = begin - static_cast<size_t>(s.order);
             std::vector<int64_t> e(offset + samples - e_begin, 0);
@@ -3619,9 +3645,26 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
             return SIZE_MAX / 4;
         }
         int max_plane = 0;
-        const std::vector<uint8_t> bytes = encode_residuals_bitplane(
-            apply_nlms_encode(primary_prefix(s, prefix_samples), s), max_plane, true,
-            byte_limit);
+        const std::vector<int64_t> coded =
+            apply_nlms_encode(primary_prefix(s, prefix_samples), s);
+        std::vector<uint8_t> bytes = encode_residuals_bitplane(
+            coded, max_plane, true, byte_limit);
+        // Joint entropy scoring: stream 1's final exact trial can
+        // use the cross-conditioned bitplane mode, so the joint DDS
+        // pass scores the smaller of the two modes it may actually
+        // emit instead of ranking by the unconditioned mode alone.
+        if (joint && cross_residuals) {
+            const size_t cross_limit =
+                bytes.empty() ? byte_limit
+                              : std::min(byte_limit, bytes.size() - 1);
+            int cross_max = 0;
+            std::vector<uint8_t> cross_bytes = encode_residuals_bitplane(
+                coded, cross_max, true, cross_limit, cross_residuals,
+                offset + warmup_count(s, offset, prefix_samples));
+            if (!cross_bytes.empty() &&
+                (bytes.empty() || cross_bytes.size() < bytes.size()))
+                bytes = std::move(cross_bytes);
+        }
         if (bytes.empty()) return SIZE_MAX / 4;
         const size_t payload_bits = bytes.size() * 8;
         const size_t score =
@@ -3640,7 +3683,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
     // only miss a move, never corrupt a choice: acceptance is still
     // by exact score, and the winner gets a full-segment exact trial.
     std::map<std::string, size_t> screen_cache;
-    const size_t screen_samples = std::min<size_t>(prefix_samples, 8192);
+    const size_t screen_samples =
+        std::min<size_t>(prefix_samples, joint ? 16384 : 8192);
     auto screen = [&](const PredictorSpec& s) {
         const std::string key = spec_key(s);
         auto it = screen_cache.find(key);
@@ -3768,8 +3812,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                     break;
                 case 1:
                     field = &s.nlms_mu_q14;
-                    table = kNlmsMus;
-                    count = 8;
+                    table = joint ? kNlmsAllMus : kNlmsMus;
+                    count = joint ? 17 : 8;
                     break;
                 case 2:
                     if (!s.use_nlms2) return false;
@@ -3780,8 +3824,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                 case 3:
                     if (!s.use_nlms2) return false;
                     field = &s.nlms2_mu_q14;
-                    table = kNlmsMus;
-                    count = 8;
+                    table = joint ? kNlmsAllMus : kNlmsMus;
+                    count = joint ? 17 : 8;
                     break;
                 case 4:
                     if (!s.use_signsign) return false;
@@ -3862,6 +3906,20 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                         add_base(kind, order, ns, source, best.pitch_lag,
                                  best.pitch_gain_q10);
                     }
+                    if (joint && refit_base) {
+                        for (int d : {-2, 2}) {
+                            const int ni = oi + d;
+                            if (ni >= 0 && ni <= 10)
+                                add_base(kind, kOrders[ni], shift, source,
+                                         best.pitch_lag,
+                                         best.pitch_gain_q10);
+                            const int ns = shift + d;
+                            if (ns >= 10 && ns <= 16)
+                                add_base(kind, order, ns, source,
+                                         best.pitch_lag,
+                                         best.pitch_gain_q10);
+                        }
+                    }
                     if (kind == 3) {
                         add_base(3, order, shift, source == 1 ? 2 : 1, 0,
                                  0);
@@ -3876,13 +3934,26 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                             kind == 4 ? 16 : kMinTemplateLag;
                         const int lag_hi =
                             kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
-                        for (int d : {-1, 1, -4, 4}) {
+                        static constexpr int kLagStepsJoint[] = {
+                            -16, -8, -2, -1, 1, 2, 8, 16};
+                        static constexpr int kLagSteps[] = {-1, 1, -4, 4};
+                        for (int d : joint ? std::span<const int>(
+                                                 kLagStepsJoint)
+                                           : std::span<const int>(
+                                                 kLagSteps)) {
                             const int lag = best.pitch_lag + d;
                             if (lag < lag_lo || lag > lag_hi) continue;
                             add_base(kind, order, shift, source, lag,
                                      best.pitch_gain_q10);
                         }
-                        for (int d : {-64, -16, 16, 64}) {
+                        static constexpr int kGainStepsJoint[] = {
+                            -64, -32, -8, 8, 32, 64};
+                        static constexpr int kGainSteps[] = {-64, -16, 16,
+                                                             64};
+                        for (int d : joint ? std::span<const int>(
+                                                 kGainStepsJoint)
+                                           : std::span<const int>(
+                                                 kGainSteps)) {
                             const int32_t gain = static_cast<int32_t>(
                                 best.pitch_gain_q10 + d);
                             if (gain < -2048 || gain > 2048) continue;
@@ -3903,6 +3974,50 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                             return cascade_step(s, stage * 2, d1) &&
                                    cascade_step(s, stage * 2 + 1, d2);
                         });
+            if (joint && best.kind >= 3) {
+                // Joint diagonal moves: base order/shift/source
+                // stepped together with the first cascade stage's
+                // rate, and order+shift together. Single-move
+                // descent cannot cross these ridges (a larger LPC
+                // order only pays once the cascade adapts slower,
+                // and vice versa).
+                static constexpr int kOrders[] = {4, 6, 8, 10, 12, 14,
+                                                  16, 20, 24, 28, 32};
+                int oi = 0;
+                while (oi < 10 && kOrders[oi] < best.order) ++oi;
+                const int source = best.lpc_source == 2 ? 2 : 1;
+                const bool refit_base = best.kind != 5 || len <= 65536;
+                auto add_paired_base = [&](int order, int shift, int src,
+                                           int dmu) {
+                    PredictorSpec s;
+                    if (!make_base(best, best.kind, order, shift, src,
+                                   best.pitch_lag, best.pitch_gain_q10, s))
+                        return;
+                    if (dmu != 0 && !cascade_step(s, 1, dmu)) return;
+                    neighbours.push_back(std::move(s));
+                };
+                if (refit_base) {
+                    for (int d : {-1, 1})
+                        for (int dmu : {-1, 1}) {
+                            const int ni = oi + d;
+                            if (ni >= 0 && ni <= 10)
+                                add_paired_base(kOrders[ni], best.shift,
+                                                source, dmu);
+                            const int ns = best.shift + d;
+                            if (ns >= 10 && ns <= 16)
+                                add_paired_base(best.order, ns, source,
+                                                dmu);
+                            if (ni >= 0 && ni <= 10 && ns >= 10 &&
+                                ns <= 16)
+                                add_paired_base(kOrders[ni], ns, source,
+                                                0);
+                        }
+                    if (best.kind == 3)
+                        for (int dmu : {-1, 1})
+                            add_paired_base(best.order, best.shift,
+                                            source == 1 ? 2 : 1, dmu);
+                }
+            }
         }
         bool improved = false;
         if (extreme) {
@@ -3917,7 +4032,7 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
             PredictorSpec winner;
             size_t winner_bits = best_bits;
             const size_t exact_trials =
-                std::min<size_t>(screened.size(), 6);
+                std::min<size_t>(screened.size(), joint ? 10 : 6);
             for (size_t t = 0; t < exact_trials; ++t) {
                 const PredictorSpec& s = neighbours[screened[t].second];
                 const size_t bits = evaluate(s, winner_bits);
@@ -4130,7 +4245,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                              int stream_bits, const EffortParams& params, int depth,
                              const std::vector<int64_t>* reference = nullptr,
                              const ResidualDumpContext* dump_context = nullptr,
-                             const CrossResiduals* cross = nullptr) {
+                             const CrossResiduals* cross = nullptr,
+                             const PredictorSpec* warm = nullptr) {
     std::vector<PredictorSpec> specs =
         candidate_specs(stream, offset, len, params, depth, reference, stream_bits);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
@@ -4271,6 +4387,9 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             have_best_spec = true;
             best_leaf.writer = std::move(w);
             best_leaf.records.clear();
+            best_leaf.winning_spec = best_spec;
+            best_leaf.has_winning_spec = true;
+            best_leaf.winning_len = len;
             if (dump_context) {
                 ResidualDumpRecord record;
                 record.context = *dump_context;
@@ -4321,7 +4440,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     // run at terminal segments down to 8192 samples -- the split
     // recursion below decides terminality, so DDS is not paid at
     // internal nodes whose split wins clearly.
-    auto run_dds = [&]() {
+    std::vector<PredictorSpec> long_tried;
+    auto run_dds = [&](bool joint_pass) {
         const PredictorSpec* cascade_template = nullptr;
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
@@ -4337,22 +4457,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             : len >= 32768      ? 3
                                 : 2;
         std::vector<PredictorSpec> starts;
-        for (const auto& [estimate, index] : ranked) {
-            (void)estimate;
-            if (static_cast<int>(starts.size()) >= starts_target) break;
-            const PredictorSpec& candidate = specs[index];
-            if (candidate.kind < 2 || candidate.kind == 6) continue;
-            bool seen_base = false;
-            for (const PredictorSpec& s : starts)
-                if (s.kind == candidate.kind && s.order == candidate.order &&
-                    s.shift == candidate.shift &&
-                    s.coeffs == candidate.coeffs &&
-                    s.cross_coeffs == candidate.cross_coeffs &&
-                    s.pitch_lag == candidate.pitch_lag &&
-                    s.pitch_gain_q10 == candidate.pitch_gain_q10)
-                    seen_base = true;
-            if (seen_base) continue;
-            PredictorSpec start = candidate;
+        auto push_start = [&](PredictorSpec start) {
             if (!start.use_nlms) {
                 start.use_nlms = true;
                 start.nlms_order = cascade_template->nlms_order;
@@ -4365,12 +4470,62 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 start.signsig_step = cascade_template->signsig_step;
                 start.signsig_mode = cascade_template->signsig_mode;
             }
+            start.cached_residuals.reset();
+            for (const PredictorSpec& seen : starts)
+                if (same_spec(seen, start)) return;
             starts.push_back(std::move(start));
+        };
+        // Warm-start: the previous segment's winning spec (same
+        // stream, same frame) and, on the joint pass, the current
+        // incumbent, as extra DDS starts. Cascade meta-parameters
+        // and base choice persist across neighbouring segments of
+        // one track far more than the portfolio ranking suggests;
+        // both are additive starts, exact-admitted like every DDS
+        // candidate, so they cannot enlarge the file.
+        const bool warm_ok = warm && (params.joint_flags & 8) &&
+                             params.dds_extreme && warm->kind >= 2 &&
+                             warm->kind != 6 &&
+                             (warm->kind != 5 || reference);
+        if (warm_ok && !joint_pass) {
+            PredictorSpec warm_spec = *warm;
+            warm_spec.cached_residuals.reset();
+            if (!have_best_spec || !same_spec(warm_spec, best_spec))
+                try_exact(warm_spec);
+        }
+        if (joint_pass && have_best_spec && best_spec.kind >= 2 &&
+            best_spec.kind != 6)
+            push_start(best_spec);
+        if (warm_ok) push_start(*warm);
+        int ranked_starts = 0;
+        // The joint pass deepens the search from the incumbent and
+        // warm starts only; re-running every ranked start at the
+        // deeper settings would multiply DDS cost for starts the
+        // baseline pass already refined and exact-trialled.
+        const int ranked_target =
+            joint_pass && !starts.empty() ? 0 : starts_target;
+        for (const auto& [estimate, index] : ranked) {
+            (void)estimate;
+            if (ranked_starts >= ranked_target) break;
+            const PredictorSpec& candidate = specs[index];
+            if (candidate.kind < 2 || candidate.kind == 6) continue;
+            bool seen_base = false;
+            for (const PredictorSpec& s : starts)
+                if (s.kind == candidate.kind && s.order == candidate.order &&
+                    s.shift == candidate.shift &&
+                    s.coeffs == candidate.coeffs &&
+                    s.cross_coeffs == candidate.cross_coeffs &&
+                    s.pitch_lag == candidate.pitch_lag &&
+                    s.pitch_gain_q10 == candidate.pitch_gain_q10)
+                    seen_base = true;
+            if (seen_base) continue;
+            push_start(candidate);
+            ++ranked_starts;
         }
         std::vector<PredictorSpec> refined_specs;
         for (const PredictorSpec& start : starts) {
             PredictorSpec refined = dds_refine_cascade(
-                stream, offset, len, start, reference, params, stream_bits);
+                stream, offset, len, start, reference, params, stream_bits,
+                cross, joint_pass);
             bool duplicate = false;
             for (size_t i = 0; i < exact_count; ++i)
                 if (same_spec(refined, specs[ranked[i].second]))
@@ -4406,6 +4561,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 variant.signsig_mode = mode;
                 variant.signsig_step = step;
                 if (same_spec(variant, incumbent)) continue;
+                bool already_tried = false;
+                for (const PredictorSpec& tried : long_tried)
+                    if (same_spec(variant, tried)) already_tried = true;
+                if (already_tried) continue;
+                long_tried.push_back(variant);
                 // Cheap screen before the full exact encode: exact
                 // Rice size of the variant's coded residuals. The
                 // incumbent's exact bits already include bitplane
@@ -4445,11 +4605,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     // the two best-screened variants earn a full exact encode --
     // full-length screening of every neighbour would cost more
     // encoder time than a ~0.1% gain justifies at effort 5-8.
-    auto run_fine_mu = [&]() {
-        if (!have_best_spec || !best_spec.use_nlms || best_spec.kind < 2 ||
-            len < 8192)
+    auto run_fine_mu = [&](const PredictorSpec& incumbent_in) {
+        if (!have_best_spec || !incumbent_in.use_nlms ||
+            incumbent_in.kind < 2 || len < 8192)
             return;
-        const PredictorSpec incumbent = best_spec;
+        const PredictorSpec incumbent = incumbent_in;
         auto mu_index = [](int mu) {
             for (int i = 0; i < 17; ++i)
                 if (kNlmsAllMus[i] == mu) return i;
@@ -4519,7 +4679,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     };
     if (params.dds_search && !params.dds_extreme &&
         depth + params.depth_offset <= 2 && len >= 8192)
-        run_dds();
+        run_dds(false);
 
     // Bar-template exact trials (kind 7, effort >= 8): extra trials
     // after the portfolio/DDS incumbent is known and before the split
@@ -4593,14 +4753,23 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                         try_exact(spec);
                     }
                     // Effort 9: a template leaf that actually wins
-                    // gets the same DDS meta-search as stack leaves.
+                    // gets the same DDS meta-search as stack leaves,
+                    // at both the baseline and joint settings, so
+                    // the joint pass can only add a candidate.
                     if (params.dds_extreme && best_bits < bits_before &&
                         template_specs.size() > 1) {
-                        PredictorSpec refined = dds_refine_cascade(
-                            stream, offset, len, template_specs.back(),
-                            reference, params, stream_bits);
-                        if (!same_spec(refined, template_specs.back()))
-                            try_exact(refined);
+                        for (bool joint_pass :
+                             {false, (params.joint_flags & 4) != 0}) {
+                            PredictorSpec refined = dds_refine_cascade(
+                                stream, offset, len, template_specs.back(),
+                                reference, params, stream_bits, cross,
+                                joint_pass);
+                            if (!same_spec(refined, template_specs.back()))
+                                try_exact(refined);
+                            if (!joint_pass &&
+                                !(params.joint_flags & 4))
+                                break;
+                        }
                     }
                 }
             }
@@ -4625,14 +4794,30 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         const double ratio = (energy_a + 1.0) / (energy_b + 1.0);
         explore_split = ratio > 1.5 || ratio < 0.67 ||
                         best_bits > len * 6; // >6 bits/sample: try harder.
+        // Joint boundary search (effort 9): explore the dyadic
+        // split at every node down to 16384 samples regardless of
+        // the energy gate. The gate is a time heuristic, not an
+        // optimality condition -- stationary-looking halves still
+        // refit LPC/cascade per half, and only the exact split
+        // comparison below can price that. Acceptance still
+        // compares against the DDS-refined parent leaf (below), so
+        // ungating cannot regress against the gated search.
+        if (params.dds_extreme && (params.joint_flags & 1) &&
+            len >= 16384)
+            explore_split = true;
     }
     if (explore_split) {
         const size_t half = len / 2;
+        const PredictorSpec* left_warm =
+            (params.joint_flags & 8) && have_best_spec ? &best_spec : warm;
         SegmentResult left = encode_segment(stream, offset, half, stream_bits, params,
-                                            depth + 1, reference, dump_context, cross);
+                                            depth + 1, reference, dump_context, cross,
+                                            left_warm);
         SegmentResult right =
             encode_segment(stream, offset + half, len - half, stream_bits, params,
-                           depth + 1, reference, dump_context, cross);
+                           depth + 1, reference, dump_context, cross,
+                           left.has_winning_spec ? &left.winning_spec
+                                                 : left_warm);
         const size_t split_bits =
             1 + left.writer.bit_count() + right.writer.bit_count();
         if (split_bits < best_bits) {
@@ -4644,19 +4829,50 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             split.records.insert(split.records.end(),
                                  std::make_move_iterator(right.records.begin()),
                                  std::make_move_iterator(right.records.end()));
+            if (left.has_winning_spec &&
+                (!right.has_winning_spec ||
+                 left.winning_len >= right.winning_len)) {
+                split.winning_spec = left.winning_spec;
+                split.has_winning_spec = true;
+                split.winning_len = left.winning_len;
+            } else if (right.has_winning_spec) {
+                split.winning_spec = right.winning_spec;
+                split.has_winning_spec = true;
+                split.winning_len = right.winning_len;
+            }
             // Effort 9: a split that only narrowly beats the leaf
             // may still lose to a DDS-refined parent leaf; pay for
-            // the parent search only in that close case.
+            // the parent search only in that close case. With
+            // ungated boundary exploration the parent search is
+            // always paid before a split is accepted, so the split
+            // must beat the fully refined leaf, not the portfolio
+            // leaf the gate used to protect.
             if (params.dds_extreme && len >= 8192 &&
-                split_bits > best_bits - best_bits / 100) {
-                run_dds();
+                ((params.joint_flags & 1) ||
+                 split_bits > best_bits - best_bits / 100)) {
+                run_dds(false);
+                if (params.joint_flags & 4) run_dds(true);
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
         }
     }
-    if (params.dds_extreme && len >= 8192) run_dds();
-    run_fine_mu();
+    PredictorSpec pre_joint_incumbent;
+    bool have_pre_joint = false;
+    if (params.dds_extreme && len >= 8192) {
+        run_dds(false);
+        if ((params.joint_flags & 4) && have_best_spec) {
+            pre_joint_incumbent = best_spec;
+            have_pre_joint = true;
+            run_dds(true);
+        }
+    }
+    if (have_best_spec) run_fine_mu(best_spec);
+    // Fine-mu neighbours of the pre-joint incumbent are a different
+    // trial set from the joint incumbent's; trialling both keeps
+    // the joint pass a strict superset of the baseline search.
+    if (have_pre_joint && !same_spec(pre_joint_incumbent, best_spec))
+        run_fine_mu(pre_joint_incumbent);
     return best_leaf;
 }
 
@@ -5137,6 +5353,17 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     // need a format change (k is per-frame).
                     modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k - 64, -2048, 2048)));
                     modes.emplace_back(4, static_cast<int32_t>(clamp_i64(k + 64, -2048, 2048)));
+                    if (effort >= 9 && (params.joint_flags & 2)) {
+                        // Finer/wider k ladder, additive only (see
+                        // the pre-rank keep rule below): the earlier
+                        // finer ladder regressed by displacing modes
+                        // from the exact top-3, not by losing exact
+                        // comparisons.
+                        for (int dk : {-128, -32, 32, 128})
+                            modes.emplace_back(
+                                4, static_cast<int32_t>(
+                                       clamp_i64(k + dk, -2048, 2048)));
+                    }
                 }
             }
         }
@@ -5166,6 +5393,28 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         std::vector<std::pair<int, int32_t>> kept;
         for (size_t i = 0; i < std::min(keep, scored.size()); ++i)
             kept.push_back(modes[scored[i].second]);
+        if (effort >= 9 && (params.joint_flags & 2)) {
+            // Joint decorrelation: exact-encode the next two
+            // pre-ranked modes (including the finer k ladder) as
+            // additive trials. The energy pre-rank is a
+            // fixed-predictor proxy; it cannot price how the full
+            // LPC+cascade+DDS stack codes each decorrelated stream.
+            // Keeping the pre-ranked top-3 first makes this a pure
+            // superset of the current search; two extra modes bound
+            // the cost at 5/3 of the current frame search.
+            size_t extra = 0;
+            for (const auto& [score, index] : scored) {
+                (void)score;
+                if (extra >= 2) break;
+                bool already = false;
+                for (const auto& mode : kept)
+                    if (mode == modes[index]) already = true;
+                if (!already) {
+                    kept.push_back(modes[index]);
+                    ++extra;
+                }
+            }
+        }
         modes = kept;
     }
 

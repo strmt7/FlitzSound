@@ -369,6 +369,65 @@ enhanced-model main, 5 s crops: pop e8 217,102 -> e9 214,540
 (-1.18%); Komiku e8 591,975 and Haydn e8 738,205 measured, e9
 crops interrupted. Do not pool the 20 s and 5 s figures.
 
+## Effort 9 joint DDS (implemented 2026-12-18)
+
+Encoder-only, format unchanged. The extreme DDS above searched
+one segment's cascade+base dimensions in isolation, behind three
+heuristics that were never exact-priced: the split energy gate,
+the decorrelation energy pre-rank (exact top-3 of 7 modes), and
+cold DDS starts per segment. Effort 9 now searches those
+dimensions jointly, with every addition exact-admitted so the
+joint search is a superset of the previous one:
+
+- **Segment boundaries:** dyadic split exploration is ungated at
+  nodes >= 16,384 samples, and a split is accepted only after
+  beating the fully DDS-refined parent leaf (previously the
+  parent search was paid only when a split won narrowly).
+- **Decorrelation:** the generalized-k ladder widens to
+  k +/- {32, 64, 128} and the exact trial set grows from the
+  pre-ranked top-3 to top-3 plus the next two modes. The finer
+  ladder that regressed in the gap-2 experiment did so by
+  displacing modes from the exact set; as a superset it cannot.
+- **Joint DDS pass:** after the baseline DDS pass, a second,
+  deeper pass refines from the incumbent and warm starts only:
+  65,536-sample scoring prefix, 16,384-sample screen, top-10
+  exact-scored neighbours, fine-grid NLMS mu steps inside the
+  descent, order/shift +/-2 steps, finer pitch lag/gain steps,
+  and diagonal paired moves (base order/shift/source stepped
+  together with cascade rate, order+shift together) when single
+  moves stall. Stream 1's scoring is entropy-joint: neighbours
+  are scored by the smaller of the plain enhanced and
+  cross-conditioned bitplane modes the exact trial may emit.
+- **Warm-start:** the previous segment's winning spec (parent
+  incumbent into the left child, left winner into the right) is
+  an extra exact trial and DDS start. Frames still encode in
+  parallel and deterministically; warm state never crosses a
+  frame boundary.
+
+Exact bytes, verified lossless (`flitzsound test`), effort 9,
+16,384-sample crops at offset 262,144 of the four standard
+excerpts, previous e9 vs joint e9 (same binary, joint search
+toggled). Full-excerpt e9 encodes were not run: a single
+65,536-sample crop already exceeds 400 CPU-seconds of baseline
+e9 on the throttled, contended VM, so 20 s excerpts are
+multi-thousand-CPU-second encodes at current e9 settings.
+
+| excerpt crop | e9 before | e9 joint | delta |
+| --- | ---: | ---: | ---: |
+| pop (44.1k/16) | 15,468 | 15,404 | -64 (-0.41%) |
+| Komiku (44.1k/16) | 43,370 | 43,168 | -202 (-0.47%) |
+| Haydn (48k/24) | 43,671 | 43,545 | -126 (-0.29%) |
+| Rosevere (44.1k/16) | 13,894 | 13,601 | -293 (-2.11%) |
+| total | 116,403 | 115,718 | **-685 (-0.59%)** |
+
+Encode cost rises several-fold over the previous e9 on these
+crops (wall times not comparable under parallel-agent
+contention); effort 9 remains the compression-only tier. The
+16k-crop frame is a single short frame, so the split and
+warm-start gains at the 262,144-sample archival frame size are
+unmeasured and likely differ in mix; the additive construction
+bounds every frame at or below the previous e9 size.
+
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
 Offline only, no codec/format change. Real codec residuals:
