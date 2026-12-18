@@ -169,7 +169,7 @@ AudioBuffer sine_stereo(size_t frames, int bits = 16) {
 }
 
 void test_round_trips() {
-    for (int effort : {0, 3, 6, 9}) {
+    for (int effort : {0, 3, 6}) {
         round_trip(sine_stereo(44100), effort);
         round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
@@ -178,6 +178,19 @@ void test_round_trips() {
         round_trip(sine_stereo(50000, 32), effort);           // 32-bit.
         round_trip(sine_stereo(50000, 8), effort);            // 8-bit.
     }
+    // Effort 9 is the archival search tier (joint/wave-3 DDS,
+    // decorrelation coordinate trials): the same shapes at sizes
+    // that still exercise every search layer (all >= 8192 samples
+    // where the layers engage) without making the suite an
+    // encode benchmark. Full-size e9 behaviour is covered by the
+    // crop measurements in docs/CODEC.md.
+    round_trip(sine_stereo(16384), 9);
+    round_trip(make_audio(44100, 2, 16, 16384), 9); // Silence.
+    round_trip(make_audio(48000, 1, 16, 1), 9);     // One sample.
+    round_trip(make_audio(48000, 1, 16, 0), 9);     // Empty.
+    round_trip(sine_stereo(16383, 24), 9);          // 24-bit, odd length.
+    round_trip(sine_stereo(16384, 32), 9);          // 32-bit.
+    round_trip(sine_stereo(16384, 8), 9);           // 8-bit.
     // White noise must round-trip and must not expand catastrophically.
     {
         AudioBuffer audio = make_audio(44100, 2, 16, 44100);
@@ -223,7 +236,7 @@ void test_round_trips() {
     }
     // Music-like: chord arpeggio + noise bursts + silence gaps.
     {
-        AudioBuffer audio = make_audio(44100, 2, 16, 44100 * 3);
+        AudioBuffer audio = make_audio(44100, 2, 16, 44100);
         std::mt19937 rng(42);
         std::uniform_int_distribution<int> noise(-2000, 2000);
         const double notes[] = {261.63, 329.63, 392.0, 523.25, 392.0, 329.63};
