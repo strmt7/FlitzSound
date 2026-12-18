@@ -851,3 +851,117 @@ or its charged equivalent.
 Combined best-of (frac1 template + depth-oracle) screening is
 -1.304% overall; that number is B4 template value plus the B7
 ambient niche and must not be quoted as a B5/B7 gain.
+
+### B14 + B8 prototype result (2026-12-18)
+
+Real licence-verified excerpts, mid channel, 10 s crops at 2 s
+offset, `tools/reverb_sign_probe.py` (original clean-room
+formulations, all parameters charged, admission flag charged).
+Slices: ambient 6 tracks (Rosevere, Cohen, Zabriskie x3, Dubruiel),
+classical 7 (Haydn, Schubert, Mendelssohn, Beethoven, Borodin,
+Goldberg 96 kHz, London Philharmonic choir 192 kHz), control 4
+(Woodward, Komiku, Soft and Furious, Loyalty Freak). Screening
+baseline is autocorrelation LPC-32 + optimal Rice, far weaker than
+the shipped OLS/NLMS/sign-sign cascade + bitplane coder, so
+percentages are upper-bound headroom, not codec claims.
+
+#### B14 parametric reverb-tail / decay: exponential envelope dead,
+gain-trend stationarization passes screening but is not tail-specific
+
+Long blocks (16384 samples, scaled by sample rate; 156/200/104
+blocks per slice, tail subset = log-RMS slope <= -3 dB/block:
+41/55/19 blocks). Variants, all charged in full: decay-LPC
+(de-decay transform y = x*exp(+a*n/N), LPC-32 in the flattened
+domain, residual mapped back, total decay grid-searched per block
+and charged 5 bits); exp-partials (K<=8 decaying modes
+exp(-a_k*n/N)*(c*cos+s*sin), per-mode rate charged, + LPC-16 on the
+exact model residual); quad-partials (same K with B2's quadratic
+envelopes + LPC-16). Primary metric codes residuals with optimal
+Rice per 1024-sample sub-block, the control for plain envelope/scale
+adaptation (sub-block Rice alone is -1.51/-1.26/-1.88% vs global
+Rice on ambient/classical/control, so a model that only beats
+global Rice would be an artefact; none of the readings below rely
+on that).
+
+- Decay-LPC admitted vs sub-block-Rice LPC-32: **ambient -2.41%,
+  classical -3.53%, control -1.26%**; tail subset -2.80/-3.85/
+  -1.18%. The >= 0.3% ambient gate passes against this baseline,
+  but the mechanism is not reverb-specific: gains are nearly as
+  large off-tail and on the control slice, and the grid search
+  picks crescendo (negative decay) as readily as decay (median
+  chosen decay on tail blocks +3.5 dB/block ambient/classical,
+  0.0 control). It is generic amplitude-trend stationarization of
+  a long estimation window.
+- Segmentation does not reproduce it: LPC-32 refit every 4096
+  samples (coefficients charged per sub-block) admits only
+  -0.41/-0.26/-0.92% and is forced-worse than the long-block
+  baseline on most blocks (median block ratio 1.11 Rosevere, 1.06
+  Haydn) -- shortening the estimation window destroys tonal pole
+  placement. The decay transform's value is keeping long-window
+  estimation while removing the amplitude trend, which is exactly
+  the combination the shipped NLMS cascade approximates by
+  continuous adaptation; how much survives against the cascade is
+  unmeasured and is the only question that matters.
+- Exp-partials admitted -1.65/-1.74/-0.60% (tail -1.89/-2.62/
+  -1.26%), but quad-partials admit -5.97/-4.72/-2.14% (tail
+  -6.85/-5.77/-2.24%) at the same K with coefficients charged:
+  forced exp-vs-quad is **+6.15/+3.13/+2.16% overall and
+  +8.49/+3.36/+1.06% on tail blocks**. The exponential-envelope
+  hypothesis fails decisively even on tails -- real tails beat,
+  arrive late and decay non-monotonically, and the quadratic
+  envelope's extra freedom (already shipped as kind 6) is worth
+  far more than the exponential's parameter saving. Per-mode
+  decay rates are dead; do not build an exp-envelope lane.
+- Per-track decay-LPC: Rosevere -4.94%, Zabriskie another_version
+  -5.39%, Cohen -3.85%, Schubert -4.19%, Goldberg -4.78%, Haydn
+  -4.04%, choir -3.04%, vs Loyalty Freak -0.55%, Woodward -1.03%.
+  Quad-partials reach -14.11% Rosevere, -12.78% another_version,
+  -11.80% Cohen against this weak baseline (long-block partials;
+  kind 6 already harvests the 4096-sub-block form exactly, -0.472%
+  on Rosevere at effort 8).
+- Next step if pursued: exact trial of a per-segment exponential
+  gain-trend parameter (one charged parameter scaling the cascade
+  prediction) at archival effort on ambient/classical crops; kill
+  if exact admitted saving is < 0.3% on either slice. The
+  screening number must not be quoted as expected codec gain.
+
+#### B8 sign prediction from phase class: gate fails, prev-sign dominates
+
+LPC-32 residuals in scaled 4096-blocks; sign of each nonzero
+residual coded prequentially (KT adaptive per context cell, reset
+per track; adaptation cost paid exactly) under causal contexts
+only. Dominant-partial phase estimated causally (trailing FFT peak
++ Goertzel, refreshed every scaled 256 samples). Nonzero residuals:
+2.54M ambient, 4.96M classical (2.18M at <= 48 kHz), 1.71M
+control. Baseline is magnitude-bucket only, the shipped arithmetic
+coder's sign model (1.0000 bits/nonzero everywhere -- sign is
+unbiased given magnitude bucket). Gains in bits/nonzero residual:
+
+- Phase class: phase8_bucket +0.0131/+0.0074/+0.0103 pooled
+  (ambient/classical/control), phase16_bucket +0.0137/+0.0076/
+  +0.0110; tonal top-quartile blocks +0.0274/+0.0141/+0.0256
+  (phase16_bucket +0.0295/+0.0146/+0.0294). Every slice is below
+  the >= 0.05 bits/residual gate even per nonzero residual (per
+  residual overall roughly half: tonal ~+0.027/+0.014/+0.025).
+  **Gate fails.** Rosevere alone reaches +0.079 tonal
+  (phase16_bucket) -- the pooled result is not one track.
+- Controls behave: shuffled phase gains -0.0000..-0.0006 (sanity),
+  oracle in-sample phase8 equals KT phase8 to ~0.0001 (adaptation
+  is not the limiter), prediction-sign +0.001..+0.003, signal-slope
+  sign +0.023/+0.030/+0.019 pooled -- slope beats phase.
+- Previous residual sign dominates everything: prevsign_bucket
+  +0.235/+0.319/+0.141 pooled, +0.318/+0.352/+0.176 tonal.
+  Phase incremental beyond prev-sign (prev+phase8+bucket minus
+  prev+bucket) is only +0.0033/+0.0015/+0.0037 pooled and
+  +0.0056/+0.0025/+0.0116 tonal. Phase was mostly a proxy for
+  residual sign-run structure. For |r| = 1, phase gains <= 0.001
+  and prev-sign <= 0.018: small-residual sign is near-unpredictable.
+- Caveat that bounds all of this: LPC-32 residuals are smooth, so
+  sign runs are long; the shipped NLMS cascade whitens the residual
+  and the bitplane coder's ICM bit-history contexts already see
+  recent sign bits in-context. The transferable question is
+  prev-sign (not phase) on shipped residual dumps: measure
+  prevsign_bucket gain on effort-5/6 dumps; only if it survives
+  above ~0.02 bits/nonzero there is a sign-context change worth an
+  exact trial. Phase-class sign contexts are dead as a standalone
+  mechanism.
