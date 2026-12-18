@@ -218,3 +218,104 @@ pop/Komiku/Haydn/Rosevere: e6 total -0.071%, e8 total
 -0.035%, every excerpt negative at both efforts -- the
 whole-leaf audit signal (-0.086% held-out at mu x0.75)
 survives encoder re-search in reduced form, as predicted.
+
+## Wave-3 probability primitives (2026-12-18): below gate, not integrated
+
+Probe: `tools/prob_primitives_wave3_probe.cpp`. Protocol: diverse-corpus
+residual dumps (effort 5, 3 s crops), effective splits train 82 /
+validation 11 / held-out 46 tracks; tables/warm starts fitted on train
+only, variants screened on validation, shortlisted bundles confirmed on
+held-out. Exact scoring: real `BinaryRangeEncoder` byte counts, 27-bit
+bitplane header, exact Rice/partitioned/arithmetic alternatives,
+per-leaf admission `extra = min(baseline admission, variant)` (the free
+mode-3 `u2` slot) and `replace = min(other, plain, variant)`. Baseline
+replication check `repl` reproduced shipped modes 0/1/2 admission
+bit-for-bit (extra +0.0000%, 0 bits). Validation baseline: 11 tracks,
+77 leaves, 2,689,264 residuals, 23,124,095 admission bits. Held-out
+baseline: 46 tracks, 501 leaves, 16,600,094 residuals, 163,818,424
+admission bits (9.8685 bits/residual).
+
+Recovered prior validation rows replicated exactly: soft contexts alone
+-0.0533%, + confidence mixing (k=512) -0.1618%, + cross weight 768
+-0.1879%. The shippable integer form (1/512-logit odds scaling,
+`odds512=1`) cost only 16 bits vs the floating form (-0.1878%).
+
+Main findings (validation `extra` unless stated):
+
+- Cross-context key is the big lever. Shipped key (cross magnitude
+  cap 7): -0.1878%. Magnitude cap 15: -0.2531%. Cap 7 x self-significance
+  with soft mantissa interpolation: -0.3826%. **Cap 15 x
+  self-significance with soft interpolation (`cross_key=7`): -0.4358%**
+  (replace -0.4292%, wins 9/11). Deeper splits (prev-significance,
+  local-max class, cross sign) did not improve validation
+  (-0.4313% / -0.4352% / -0.4185%).
+- Cross mixing weight wants to be much larger than shipped, especially
+  for high cross magnitude: w_cross 768 -> 1024 -0.4549%, 2048 -0.4797%;
+  per-class `cross_w_maghi=1536` (mag >= 4) -0.4737% at w_cross=1024,
+  maghi=3072 in the final combo below.
+- Per-class adaptation: cross rate 6/256 or 4/256 (vs shipped 8/256)
+  -0.4403% / -0.4395% at w_cross=768; asymmetric cross bit-0 rate
+  192/256 -0.4435%; ISSE rate 4/256 -0.4403%; early-fast adaptation
+  (first 64 visits x2) -0.4392% and wins 10/11. Each is small; they
+  stack partially.
+- Confidence mixing per component: conf_k_cross=128 helps in combo;
+  removing confidence for primary/second/ISSE improves replace
+  robustness (wins 11/11) but costs extra (-0.3862% vs -0.4549%), so
+  full confidence mixing stays.
+- Warm starts (train-fitted, all components, alpha shrinkage):
+  -0.4408% vs -0.4358% at w_cross=768 and wins 11/11 (replace 10/1);
+  ISSE+cross only -0.4372%. Real but small, and the probe's warm
+  cross-context mapping was not updated for key 7 (indices above 31
+  fall back to the unknown prior), so a correct warm start may be
+  worth slightly more. Not pursued: decoder-known tables are a large
+  format surface for ~0.005 pp.
+- Quantization audit: essentially neutral. Rounded fractional updates,
+  mix rounding, logit shift 3/5, sigmoid interpolation, probability
+  quantization/floor, combined correction+local-max delta all within
+  +/-0.0002 pp of base. Shipped quantization is not the bottleneck.
+  Count cap 512 and ISSE logit lr_den=25 looked better on `extra` but
+  collapsed on `replace` (leaf-selection artifacts); rejected.
+  Local-max window 16 rejected (-0.1752%, replace -0.1488%).
+
+Held-out confirmation (exact, vs shipped enhanced+cross admission).
+Validation gains did not transfer at full strength: the held-out split
+is classical/mono-heavy, where the soft/confidence model often loses to
+plain enhanced on stream 0 (replace positive on most classical tracks;
+per-leaf admission still protects `extra`), while validation is
+stereo/speech/jazz-heavy with -2% tracks.
+
+| bundle | validation | held-out extra | held-out wins |
+|---|---|---|---|
+| key7, w_cross=1024 | -0.4549% | -0.1182% (-193,672 bits) | 39/46 |
+| key7 combo (w_primary=384, w_isse=128, conf_k_cross=128) | -0.4754% | -0.1249% (-204,664 bits) | 42/46 |
+| key7, w_cross=2048 | -0.4797% | -0.1238% (-202,888 bits) | 39/46 |
+| combo + early + maghi=1536 | -0.4939% | -0.1299% (-212,752 bits) | 42/46 |
+| maghi=1536 + early + cross_asym0=192 | -0.4853% | -0.1250% (-204,824 bits) | 41/46 |
+| combo + early + maghi=3072 + cross_asym0=192 | -0.5109% | **-0.1329% (-217,648 bits)** | 42/46 |
+
+Best bundle cfg: `soft_pb=1,soft_cross=1,soft_pmb=1,soft_lm=1,
+conf_k=512,w_cross=1024,odds512=1,cross_key=7,early_visits=64,
+early_mult=512,cross_w_maghi=3072,w_primary=384,w_isse=128,
+conf_k_cross=128,cross_asym0=192`. Held-out per-track range
+[-1.358, +0.000]%; gains concentrate in stereo/speech tracks
+(Caruso -1.358%, Komiku level-10 -1.170%) and are near zero on mono
+classical. Replace is only -0.1013% (wins 17/46): as an added mode-3
+slot it never regresses a leaf, but it is not a replacement for
+modes 1/2.
+
+### Verdict
+
+**Not integrated.** Best held-out gain -0.1329% misses the 0.15%
+robust integration gate for this track, despite -0.5109% validation.
+A mode-3 implementation (soft contexts, fractional Q8 count states,
+key-7 cross contexts, confidence mixing, integer 1/512-logit odds
+scaling, sliding-deque local-max mantissa; integer-only decode) was
+built and round-trip verified on synthetic mono/stereo (bit-exact,
+mono byte-identical between naive and deque local-max), but was not
+committed, per the gate. The probe and this record are committed so a
+future format-touching round can revive it if (a) a correct key-7 warm
+start plus stream-0 improvements close the mono gap, or (b) the gate
+is revisited: -0.133% exact, never-regressing per leaf, is a real gain
+whose cost is an extra exact encoder trial per leaf and a heavier
+decoder probability model. Speed impact was not measured on physical
+hardware (shared throttled VM only).
