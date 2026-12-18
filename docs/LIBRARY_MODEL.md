@@ -801,3 +801,128 @@ Reproduce: `python3 tools/section_graph_probe.py --corpus <corpus>
 prep and `--json rows.json` for per-track rows incl. diagonal runs
 and correlation buckets; rerunning with the same `--json` resumes
 from checkpointed rows).
+
+## Prototype 6: stem-atom NMF dictionary (B3, 2026-12-18, negative)
+
+Owner direction (EXTREME.md B3): a pool shares component atoms (kick,
+snare, bass note, string swell) as a learned non-negative spectral
+dictionary with sparse activations; sparse-code held-out spectrograms,
+subtract the integer-rounded reconstruction, code the exact residual,
+charge everything. Gate: >= 0.25% held-out charged. Tool:
+`tools/stem_atom_nmf_probe.py` (+ `tools/stem_atom_gl_probe.py` for
+the Griffin-Lim deeper variant below).
+
+The specification gap, stated plainly: a magnitude dictionary has no
+phase, so "the reconstruction" is undefined until phase is supplied.
+Four supplies are measured separately and never pooled: **oracle**
+(true held-out phase; not decodable, a magnitude ceiling only),
+**zero** (zero-phase atoms; decodable as-is), **if1** (1-frame
+instantaneous-frequency propagation; diagnostic, overlaps the block),
+and **iflag4** (IF propagation anchored 4 frames back, the minimum
+lag whose anchor frame ends before the current frame's first sample,
+so the anchor is exact past the decoder already has: zero phase bits,
+strictly causal, the realistic candidate). Peak-bin transmitted phase
+corrections and Griffin-Lim phase recovery are tested as deeper
+variants. Exact-magnitude + predicted-phase and dense-activation
+(uncharged) rows isolate phase error from magnitude error.
+
+Protocol: B2 slices (Komiku 6 / electronic 7 / pop 6 tracks, mid
+channel, 5 s crops at 5 s offset), three performer-disjoint folds
+(dictionary for a slice trained on the other two slices only).
+STFT 2048/512 Hann; NMF by HALS, Frobenius on magnitude, K=256 (spec)
+and K=64, 12 iterations on stride-6 training frames; atoms quantized
+8-bit log (60 dB floor), dictionary charged K*1025 B amortized over
+N=10/100/1000 assumed 210 s tracks. Sparse coding matching-pursuit +
+NNLS refit, s atoms/frame; activations quantized 8-bit log rel. frame
+max (48 dB floor), charged combinatorial index + 8 bits/value +
+12-bit frame scale + 5-bit count. Residual LPC-16 (autocorr, 16384
+frames, coefficients uncharged both sides -- same count, cancels in
+delta) + optimal Rice per 4096 block; per-block exact admission
+min(baseline, lane + allocated activation charge) + 1 flag bit.
+Screening proxy as in B2/B4: LPC-16+Rice is weaker than the shipped
+cascade+bitplane coder, so savings are an upper bound. Baseline
+10.51/9.02/8.30 bits/sample (Komiku/electronic/pop).
+
+Admitted % vs baseline (negative = saving; activation charged,
+dictionary not yet), forced % and block coverage in parentheses:
+
+| config | Komiku | electronic | pop | total |
+|---|---:|---:|---:|---:|
+| K256 s4 oracle | -1.381 (f+6.8 c54%) | -0.534 (f+16.6 c24%) | -0.228 (f+25.8 c7%) | **-0.751** (f+15.7 c28%) |
+| K256 s4 zero | +0.002 (f+3.9 c0%) | +0.003 (f+6.3 c0%) | +0.003 (f+9.8 c0%) | +0.003 (f+6.5 c0%) |
+| K256 s4 if1 | -0.415 (f+6.5 c44%) | -0.156 (f+14.2 c15%) | -0.122 (f+21.3 c5%) | -0.239 (f+13.4 c21%) |
+| K256 s4 iflag4 | +0.002 (f+9.3 c0%) | +0.003 (f+17.0 c0%) | -0.021 (f+23.3 c1%) | -0.004 (f+16.0 c0%) |
+| K64 s4 oracle | -2.273 (f+5.1 c60%) | -1.229 (f+15.3 c36%) | -0.267 (f+22.2 c8%) | **-1.331** (f+13.6 c35%) |
+| K64 s4 if1 | -0.706 (f+5.5 c54%) | -0.491 (f+13.2 c31%) | -0.144 (f+18.1 c7%) | -0.470 (f+11.8 c31%) |
+| K64 s4 iflag4 | +0.002 (f+8.6 c0%) | +0.003 (f+16.0 c0%) | -0.017 (f+20.5 c1%) | -0.003 (f+14.6 c0%) |
+| K256 dense oracle (act uncharged) | -4.706 (c63%) | -2.337 (c42%) | -0.884 (c15%) | -2.775 (f+11.6 c40%) |
+| K256 dense iflag4 (act uncharged) | +0.002 (c0%) | +0.003 (c0%) | -0.052 (c1%) | -0.013 (f+14.7 c0%) |
+| exactmag iflag4 (no dict/act) | -0.261 (f+1.3 c15%) | -0.725 (f+0.7 c23%) | -3.285 (f-2.3 c46%) | -1.283 (f+0.1 c28%) |
+| exactmag zero | -0.073 (c8%) | -0.090 (c18%) | -0.494 (c26%) | -0.198 (f+0.3 c18%) |
+
+s=8 and s=16 are worse than s=4 admitted at both K (oracle total
+K256 -0.824/-0.609, K64 -1.138/-0.844; activation charge grows
+faster than magnitude accuracy). Transmitted peak-phase corrections
+on iflag4 (top 8/16/32 bins/frame, 4 bits/bin, indices
+decoder-derived from the reconstructed magnitude, +-2-bin width
+variants) admit -0.005..+0.001% total and worsen forced cost:
+correcting peak bins against an inconsistent surrounding phase
+field does not reconstruct the partial. Griffin-Lim phase recovery (whole-crop, float, both favouring GL
+as a ceiling test; s4, 1/5/15/30 iterations) admits -0.001..-0.002%
+total at coverage 0% with forced cost worse than iflag4
+(K256 gl30 f+22.5%, K64 f+20.8%): STFT-consistency projection
+toward an approximate magnitude moves phase away from the signal,
+not toward it. Exact-magnitude GL30 admits -1.159% total, still
+below exact-magnitude iflag4 (-1.283%). Dictionary amortization is not the blocker:
+K256 adds +0.22..+0.27% at N=10 tracks, +0.022..+0.027% at N=100,
+negligible at N=1000 (full dictionary charged against the mid
+channel only); K64 a quarter of that. Activation charge at s4 is
+1.3-1.8% of baseline bits -- material, but an order below the
+forced-cost gap.
+
+Diagnostics: the dictionary does learn shared spectral structure
+(train relFrob K256 0.074-0.087, K64 0.153-0.160; held-out dense
+magnitude relFrob K256 0.16-0.21, sparse s8 0.31-0.35; K64 s8
+0.33-0.39). Support persistence frame-to-frame is 0.51-0.62 (K256
+s8) / 0.70-0.76 (K64), so predictive activation coding has some
+headroom against the independent charge used here. Direct-Rice
+residual coding (no LPC) admits -12..-15% oracle and -1.4..-4.9%
+iflag4 against the direct baseline, but that baseline is
+1.36/1.54/1.66x the LPC baseline and the direct lane forced against
+LPC is +19..+59%: subtraction destroys exactly the tonal
+predictability LPC exploits, and LPC on the residual recovers only
+part of it. Admission wins concentrate where LPC is already weak.
+
+Reading, developed not dismissed: (1) oracle-phase admission passes
+the 0.25% gate (K64 s4 -1.331% total, Komiku -2.273%), so shared
+magnitude atoms are real; K64 beats K256 admitted through lower
+activation charge and broader, better-generalizing atoms. (2) Every
+decodable phase supply fails the gate by two orders of magnitude
+(best iflag4 total -0.004%, coverage ~0%): B3 as specified is not a
+codec, because the specification never supplied phase. (3) The
+bracket rows locate the failure jointly, not in one place:
+exact magnitude + causal phase admits -1.283% (pop -3.285%, forced
+-2.3% -- phase extrapolation works on sustained material when the
+magnitude is exact), while dense activations + causal phase admit
+-0.013% even with activations uncharged. Sparse/dense magnitude
+error at relFrob 0.16-0.35, multiplied by extrapolated phase,
+produces a waveform whose subtraction is anti-predictive on most
+blocks; neither better sparsity, cheaper activations, peak-phase
+side information, nor dictionary amortization can close a
+forced-cost gap of +14..+17%. Caveats in the hypothesis's favour:
+HALS was still improving at iteration 12 and training frames were
+stride-6 subsampled, so a better-trained or pool-conditioned
+(per-album) dictionary would improve magnitude accuracy; the
+dense/exactmag bracket bounds how far that can go for causal
+phase -- magnitude must approach exactness, not merely improve.
+
+Verdict: **negative for B3 as a subtraction lane; no format work.**
+Named deeper variants, in order: complex-valued / convolutional
+waveform atoms (phase carried in the atom, alignment position
+charged -- a different mechanism from magnitude NMF, closer to
+component templates but polyphonic and learned); causal NMF
+activations derived from exact past frames as an entropy-coder
+context (no subtraction, no phase needed, zero activation bits);
+log-frequency / pitch-shifted atoms (magnitude accuracy only,
+capped by the bracket above). Pool retraining on delete remains
+valid for whichever variant survives; it cannot rescue this one.
