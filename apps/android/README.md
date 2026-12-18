@@ -7,9 +7,15 @@ Media3 FlitzSound extractor/decoder, MediaStore + SAF library, USB-DAC
 bit-perfect output on Android 14+.
 
 Implemented so far: MediaSessionService playback with the custom .fls
-extractor (tags surfaced as metadata), MediaStore library, and SAF
-folder library (OpenDocumentTree, persisted read grant, recursive
-bounded scan, tap queues the folder from that track).
+extractor at native depth (tags/picture surfaced as metadata),
+custom NativeAudioSink, MediaStore library with artist/album/track
+metadata, SAF folder library (OpenDocumentTree, persisted read
+grant, recursive bounded scan), and Tracks / Albums / Artists /
+Playlists views (albums keyed by album artist + album in disc/track
+order; playlists persisted locally, created from the library or by
+adding tracks with +). SAF tracks have filename titles only and
+group as Unknown artist/album. Design and claim rules:
+../../docs/PLAYER_OUTPUT.md.
 
 ## USB-DAC output (honest reporting)
 
@@ -20,29 +26,35 @@ Android 14+ (API 34) it queries
 `AudioManager.getSupportedMixerAttributes` and calls
 `setPreferredMixerAttributes` with `MIXER_BEHAVIOR_BIT_PERFECT`
 **only** when a system-reported supported format exactly matches the
-current track's encoding, channel mask and sample rate, the track is
-PCM16 mono/stereo, and volume/speed are unity. Any other state
+current track's native encoding, channel mask and sample rate, the
+track is PCM16/24/32 mono/stereo, volume/speed are unity, **and**
+NativeAudioSink confirms an AudioTrack opened in exactly that
+format writing buffers unchanged with no processing. Any other state
 clears a previous preference. If the system later changes the
 preference (`OnPreferredMixerAttributesChangedListener`), the claim
 is dropped and not re-applied until the next track/device change.
 
 The now-playing screen always shows the actual state: no USB device,
 Android < 14, no bit-perfect mixer offered, waiting for track
-format, unsupported track format, no exact match, non-unity
-volume/speed, system rejected/changed the preference (all "mixed
-output"), or "bit-perfect preferred (exact PCM16 … match)".
+format, unsupported track format, no exact match, sink converting/
+processing, non-unity volume/speed, system rejected/changed the
+preference (all "mixed output"), or "bit-perfect preferred (exact
+PCM… match, direct sink)".
 
 Honest limitations, by design:
 
-- The claim is "preferred", never "verified": Media3 does not expose
-  the actual `AudioTrack` format, so end-to-end delivery to the DAC
-  cannot be proven in-app. Bit-perfect mixer support is also
-  optional for vendors; many devices offer none.
-- Only PCM16 tracks qualify. Media3's default sink converts other
-  depths, and the `.fls` extractor currently emits PCM32, so `.fls`
-  and 24/32-bit material report mixed output rather than a false
-  bit-perfect claim. Native-depth extractor output / a custom audio
-  sink is the follow-up that would widen this.
+- The claim is "preferred", never "verified": the sink proves what
+  it wrote to its AudioTrack and in what format, but whether the
+  HAL/DAC honours the preference cannot be proven in-app.
+  Bit-perfect mixer support is optional for vendors; many devices
+  offer none.
+- PCM16/24/32 mono/stereo qualify. 8-bit, float, multichannel and
+  anything the sink must convert or process (non-unity
+  volume/speed, effects, skip-silence) report mixed output. If the
+  AudioTrack will not open at native depth the sink falls back to
+  DefaultAudioSink (float output: 16-bit exact, 24-bit values
+  exact, 32-bit float-rounded) and the claim drops with it.
 - Compile-verified in CI only; no USB DAC/device runtime test yet.
-- Pure selection/status logic is unit-tested
-  (`UsbOutputLogicTest`, run with `gradle testDebugUnitTest`).
+- Pure packing/selection/status/library logic is unit-tested
+  (`NativePcmTest`, `UsbOutputLogicTest`, `LibraryLogicTest`; CI
+  runs `gradle testDebugUnitTest`).

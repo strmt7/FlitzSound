@@ -7,6 +7,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -93,13 +95,15 @@ private fun isAudioDocument(name: String, mimeType: String?): Boolean {
 /**
  * Recursively scans a SAF document tree for audio files. Bounded
  * (depth and file count) so a huge or pathological tree cannot hang
- * the library; results sorted by display name.
+ * the library; results sorted by display name. SAF gives no tags,
+ * so tracks carry filename titles and unknown artist/album --
+ * grouping shows that honestly instead of guessing from folders.
  */
 private fun scanDocumentTree(
     resolver: ContentResolver,
     treeUri: Uri,
-): List<Pair<String, Uri>> {
-    val found = mutableListOf<Pair<String, Uri>>()
+): List<LibraryTrack> {
+    val found = mutableListOf<LibraryTrack>()
     val pending = ArrayDeque<Pair<String, Int>>()
     pending.add(DocumentsContract.getTreeDocumentId(treeUri) to 0)
     val columns = arrayOf(
@@ -122,13 +126,90 @@ private fun scanDocumentTree(
                 if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                     if (depth < 16) pending.add(childId to depth + 1)
                 } else if (isAudioDocument(name, mimeType)) {
-                    found += name to
+                    val uri =
                         DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                    found += LibraryTrack(
+                        id = uri.toString(),
+                        title = name.substringBeforeLast('.', name),
+                    )
                 }
             }
         }
     }
-    return found.sortedBy { it.first.lowercase() }
+    return found.sortedBy { it.displayTitle.lowercase() }
+}
+
+/** MediaStore library with the metadata Albums/Artists group by. */
+private fun loadMediaStoreLibrary(resolver: ContentResolver): List<LibraryTrack> {
+    val found = mutableListOf<LibraryTrack>()
+    val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val columns = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.ALBUM_ARTIST,
+        MediaStore.Audio.Media.TRACK,
+        MediaStore.Audio.Media.DURATION,
+    )
+    resolver.query(
+        collection, columns, null, null,
+        MediaStore.Audio.Media.TITLE + " ASC",
+    )?.use { cursor ->
+        fun col(name: String) = cursor.getColumnIndex(name)
+        val idCol = col(columns[0])
+        val titleCol = col(columns[1])
+        val artistCol = col(columns[2])
+        val albumCol = col(columns[3])
+        val albumArtistCol = col(columns[4])
+        val trackCol = col(columns[5])
+        val durationCol = col(columns[6])
+        fun text(index: Int): String =
+            if (index >= 0) cursor.getString(index)?.trim().orEmpty() else ""
+        while (cursor.moveToNext() && found.size < 5000) {
+            val (disc, track) = LibraryLogic.decodeMediaStoreTrack(
+                if (trackCol >= 0) cursor.getInt(trackCol) else 0,
+            )
+            found += LibraryTrack(
+                id = ContentUris.withAppendedId(
+                    collection, cursor.getLong(idCol),
+                ).toString(),
+                title = text(titleCol),
+                artist = text(artistCol),
+                album = text(albumCol),
+                albumArtist = text(albumArtistCol),
+                trackNumber = track,
+                discNumber = disc,
+                durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0,
+            )
+        }
+    }
+    return found
+}
+
+private enum class LibraryTab(val label: String) {
+    TRACKS("Tracks"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    PLAYLISTS("Playlists"),
+}
+
+private const val PLAYLIST_PREFS = "flitzsound_library"
+private const val PLAYLIST_KEY = "playlists_v1"
+
+private fun loadPlaylists(context: Context): List<Playlist> {
+    val encoded = context.getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
+        .getString(PLAYLIST_KEY, null)
+    // Malformed storage decodes to null: start empty rather than
+    // showing a partial, silently truncated playlist set.
+    return LibraryLogic.decodePlaylists(encoded) ?: emptyList()
+}
+
+private fun savePlaylists(context: Context, playlists: List<Playlist>) {
+    context.getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(PLAYLIST_KEY, LibraryLogic.encodePlaylists(playlists))
+        .apply()
 }
 
 @UnstableApi
@@ -145,6 +226,65 @@ fun NowPlayingScreen() {
     var controller by remember { mutableStateOf<MediaController?>(null) }
     val usbOutputStatus by UsbOutputState.status.collectAsState()
 
+    var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
+    var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
+    var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
+    var playlists by remember { mutableStateOf(loadPlaylists(context)) }
+    var folderStatus by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun queueTracks(tracks: List<LibraryTrack>, index: Int) {
+        if (tracks.isEmpty()) return
+        val start = index.coerceIn(0, tracks.size - 1)
+        title = tracks[start].displayTitle
+        artist = tracks[start].displayArtist
+        controller?.let { player ->
+            player.setMediaItems(
+                tracks.map { track ->
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(track.id))
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(track.displayTitle)
+                                .setArtist(track.displayArtist)
+                                .setAlbumTitle(track.displayAlbum)
+                                .setAlbumArtist(track.displayAlbumArtist)
+                                .setTrackNumber(track.trackNumber.takeIf { it > 0 })
+                                .setDiscNumber(track.discNumber.takeIf { it > 0 })
+                                .build(),
+                        )
+                        .build()
+                },
+                start, 0L,
+            )
+            player.prepare()
+            player.play()
+        }
+    }
+
+    fun updatePlaylists(updated: List<Playlist>) {
+        playlists = updated
+        savePlaylists(context, updated)
+    }
+
+    fun addToPlaylist(track: LibraryTrack) {
+        val current = playlists
+        val updated = if (current.isEmpty()) {
+            listOf(Playlist("My playlist", listOf(track.id)))
+        } else {
+            current.mapIndexed { index, playlist ->
+                if (index == current.lastIndex && track.id !in playlist.trackIds) {
+                    playlist.copy(trackIds = playlist.trackIds + track.id)
+                } else {
+                    playlist
+                }
+            }
+        }
+        updatePlaylists(updated)
+        folderStatus = "Added \"${track.displayTitle}\" to \"${updated.last().name}\""
+    }
+
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -159,7 +299,11 @@ fun NowPlayingScreen() {
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
                         metadata.title?.toString()?.takeIf { it.isNotBlank() }
                             ?.let { title = it }
-                        artist = metadata.artist?.toString() ?: ""
+                        val album = metadata.albumTitle?.toString().orEmpty()
+                        val performer = metadata.artist?.toString().orEmpty()
+                        artist = listOf(performer, album)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" — ")
                     }
 
                     override fun onMediaItemTransition(
@@ -205,32 +349,22 @@ fun NowPlayingScreen() {
         }
     }
 
-    var library by remember { mutableStateOf<List<Pair<String, Uri>>>(emptyList()) }
     val permission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val found = mutableListOf<Pair<String, Uri>>()
-            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            context.contentResolver.query(
-                collection,
-                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE),
-                null, null, MediaStore.Audio.Media.TITLE + " ASC",
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                while (cursor.moveToNext() && found.size < 500) {
-                    found += cursor.getString(titleCol) to
-                        ContentUris.withAppendedId(collection, cursor.getLong(idCol))
+            scope.launch {
+                val found = withContext(Dispatchers.IO) {
+                    loadMediaStoreLibrary(context.contentResolver)
                 }
+                library = found
+                openGroup = null
+                folderStatus = "${found.size} tracks in library"
             }
-            library = found
+        } else {
+            folderStatus = "Library permission denied"
         }
     }
-
-    var folderStatus by remember { mutableStateOf("") }
-    var scanning by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     fun loadFolder(treeUri: Uri) {
         if (scanning) return
@@ -242,6 +376,7 @@ fun NowPlayingScreen() {
                     scanDocumentTree(context.contentResolver, treeUri)
                 }
                 library = found
+                openGroup = null
                 folderStatus = if (found.isEmpty()) {
                     "No audio files in folder"
                 } else {
@@ -280,8 +415,7 @@ fun NowPlayingScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text = "FlitzSound", style = MaterialTheme.typography.headlineLarge)
@@ -289,7 +423,7 @@ fun NowPlayingScreen() {
             text = title,
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp),
+            modifier = Modifier.padding(top = 12.dp),
         )
         if (artist.isNotBlank()) {
             Text(
@@ -299,13 +433,12 @@ fun NowPlayingScreen() {
                 textAlign = TextAlign.Center,
             )
         }
-
         Text(
             text = usbOutputStatus.message,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 8.dp),
         )
 
         val duration = if (durationMs == C.TIME_UNSET) 0L else durationMs
@@ -326,7 +459,7 @@ fun NowPlayingScreen() {
                 scrubbing = false
             },
             enabled = duration > 0,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -345,7 +478,6 @@ fun NowPlayingScreen() {
         }
 
         Row(
-            modifier = Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -363,20 +495,20 @@ fun NowPlayingScreen() {
         }
 
         Row(
-            modifier = Modifier.padding(top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Button(
+            TextButton(
                 onClick = { picker.launch(arrayOf("audio/*", "application/octet-stream")) },
             ) {
-                Text(text = "Open audio file")
+                Text(text = "Open file")
             }
-            Button(
+            TextButton(
                 onClick = { permission.launch(Manifest.permission.READ_MEDIA_AUDIO) },
             ) {
                 Text(text = "Load library")
             }
-            Button(
+            TextButton(
                 onClick = { folderPicker.launch(null) },
                 enabled = !scanning,
             ) {
@@ -388,28 +520,207 @@ fun NowPlayingScreen() {
                 text = folderStatus,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+                textAlign = TextAlign.Center,
             )
         }
-        LazyColumn(modifier = Modifier.weight(1f).padding(top = 12.dp)) {
-            items(library) { (name, uri) ->
-                Text(
-                    text = name,
-                    modifier = Modifier.clickable {
-                        title = name
-                        artist = ""
-                        controller?.let {
-                            val index = library.indexOfFirst { entry -> entry.second == uri }
-                            it.setMediaItems(
-                                library.map { entry -> MediaItem.fromUri(entry.second) },
-                                index.coerceAtLeast(0), 0L,
-                            )
-                            it.prepare()
-                            it.play()
-                        }
-                    }.padding(vertical = 8.dp),
+
+        Row(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (entry in LibraryTab.entries) {
+                FilterChip(
+                    selected = tab == entry,
+                    onClick = {
+                        tab = entry
+                        openGroup = null
+                    },
+                    label = { Text(text = entry.label) },
                 )
             }
         }
+
+        val group = openGroup
+        if (group != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { openGroup = null }) {
+                    Text(text = "Back")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = group.title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = group.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { queueTracks(group.tracks, 0) }) {
+                    Text(text = "Play all")
+                }
+            }
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
+            when {
+                group != null -> {
+                    items(group.tracks) { track ->
+                        TrackRow(
+                            track = track,
+                            onPlay = {
+                                queueTracks(
+                                    group.tracks,
+                                    group.tracks.indexOf(track),
+                                )
+                            },
+                            onAddToPlaylist = { addToPlaylist(track) },
+                        )
+                    }
+                }
+                tab == LibraryTab.TRACKS -> {
+                    items(library) { track ->
+                        TrackRow(
+                            track = track,
+                            onPlay = { queueTracks(library, library.indexOf(track)) },
+                            onAddToPlaylist = { addToPlaylist(track) },
+                        )
+                    }
+                }
+                tab == LibraryTab.ALBUMS -> {
+                    items(LibraryLogic.albums(library)) { album ->
+                        GroupRow(album) { openGroup = album }
+                    }
+                }
+                tab == LibraryTab.ARTISTS -> {
+                    items(LibraryLogic.artists(library)) { artistGroup ->
+                        GroupRow(artistGroup) { openGroup = artistGroup }
+                    }
+                }
+                tab == LibraryTab.PLAYLISTS -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (playlists.isEmpty()) {
+                                    "No playlists yet. Use + on a track, or:"
+                                } else {
+                                    "${playlists.size} playlist(s)"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            TextButton(
+                                onClick = {
+                                    if (library.isEmpty()) {
+                                        folderStatus = "Load a library first"
+                                    } else {
+                                        val name = "Playlist ${playlists.size + 1}"
+                                        updatePlaylists(
+                                            playlists + Playlist(
+                                                name, library.map { it.id },
+                                            ),
+                                        )
+                                        folderStatus =
+                                            "Created \"$name\" from library"
+                                    }
+                                },
+                            ) {
+                                Text(text = "New from library")
+                            }
+                        }
+                    }
+                    items(playlists) { playlist ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    val byId = library.associateBy { it.id }
+                                    val tracks = playlist.trackIds
+                                        .mapNotNull { byId[it] }
+                                    if (tracks.isEmpty()) {
+                                        folderStatus =
+                                            "Playlist tracks are not in the " +
+                                                "loaded library; load it first"
+                                    } else {
+                                        if (tracks.size < playlist.trackIds.size) {
+                                            folderStatus =
+                                                "${playlist.trackIds.size - tracks.size} " +
+                                                    "playlist track(s) not in library"
+                                        }
+                                        queueTracks(tracks, 0)
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = "${playlist.trackIds.size} track(s)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    updatePlaylists(playlists - playlist)
+                                    folderStatus = "Deleted \"${playlist.name}\""
+                                },
+                            ) {
+                                Text(text = "Delete")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    track: LibraryTrack,
+    onPlay: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onPlay() }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = track.displayTitle, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = "${track.displayArtist} — ${track.displayAlbum}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onAddToPlaylist) {
+            Text(text = "+")
+        }
+    }
+}
+
+@Composable
+private fun GroupRow(group: LibraryGroup, onOpen: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(vertical = 8.dp),
+    ) {
+        Text(text = group.title, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = "${group.subtitle} · ${group.tracks.size} track(s)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

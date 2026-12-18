@@ -30,6 +30,8 @@ public sealed partial class MainWindow : Window
         public FlitzStreamSource? StreamSource { get; init; }
         public required string Title { get; init; }
         public required string Artist { get; init; }
+        public string Album { get; init; } = "";
+        public int TrackNumber { get; init; }
         public byte[]? Picture { get; init; }
         public required string Status { get; init; }
         // .fls PCM format, for the WASAPI exclusive probe.
@@ -42,7 +44,15 @@ public sealed partial class MainWindow : Window
     private readonly MediaPlayer _player = new();
     private readonly SystemMediaTransportControls _smtc;
     private readonly List<StorageFile> _queue = new();
-    private readonly List<StorageFile> _library = new();
+    private readonly List<LibraryEntry> _library = new();
+    private enum LibraryView { Library, Albums, Artists, Playlists }
+    private LibraryView _view = LibraryView.Library;
+    private LibraryGroup? _openGroup;
+    private List<LibraryGroup> _displayedGroups = new();
+    private List<LibraryEntry> _displayedTracks = new();
+    private List<Playlist> _playlists = new();
+    private int _selectedPlaylistIndex = -1;
+    private bool _refreshingList;
     private static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
     private int _queueIndex = -1;
@@ -93,6 +103,8 @@ public sealed partial class MainWindow : Window
         _smtc.ButtonPressed += OnSmtcButtonPressed;
         _player.MediaEnded += OnMediaEnded;
         RestoreOutputSetting();
+        RestorePlaylists();
+        RefreshLibraryView();
         UpdateTransport();
     }
 
@@ -104,6 +116,10 @@ public sealed partial class MainWindow : Window
             picker.FileTypeFilter.Add(ext);
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
         if (files.Count == 0) return;
+        _library.Clear();
+        _library.AddRange(await ScanEntriesAsync(files));
+        _openGroup = null;
+        RefreshLibraryView();
         _queue.Clear();
         _queue.AddRange(files);
         await PlayQueueItemAsync(0);
@@ -133,9 +149,9 @@ public sealed partial class MainWindow : Window
             sorted.Sort((a, b) => string.Compare(
                 a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
             _library.Clear();
-            _library.AddRange(sorted);
-            LibraryList.ItemsSource = null;
-            LibraryList.ItemsSource = _library;
+            _library.AddRange(await ScanEntriesAsync(sorted, folder.Name));
+            _openGroup = null;
+            RefreshLibraryView();
             StatusText.Text = _library.Count == 0
                 ? $"No audio files found in {folder.Name}."
                 : $"{_library.Count} audio files in {folder.Name}. Click one to play.";
@@ -146,15 +162,315 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Reads display metadata for library entries: .fls tags from
+    // the header only (never the whole file), shell music
+    // properties for common formats. Per-file failures keep the
+    // filename title; grouping then shows Unknown artist/album
+    // honestly rather than guessing.
+    private async Task<List<LibraryEntry>> ScanEntriesAsync(
+        IReadOnlyList<StorageFile> files, string? progressLabel = null)
+    {
+        var entries = new List<LibraryEntry>(files.Count);
+        for (int i = 0; i < files.Count; i++)
+        {
+            StorageFile file = files[i];
+            string title = Path.GetFileNameWithoutExtension(file.Name);
+            string artist = "", album = "", albumArtist = "";
+            int trackNumber = 0, discNumber = 0;
+            try
+            {
+                if (file.Name.EndsWith(".fls", StringComparison.OrdinalIgnoreCase) ||
+                    file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[]? header = await ReadFlitzHeaderAsync(file);
+                    if (header != null)
+                    {
+                        foreach (string tag in FlitzSoundNative.ReadAllTags(header))
+                        {
+                            int eq = tag.IndexOf('=');
+                            if (eq <= 0) continue;
+                            string name = tag[..eq];
+                            string value = tag[(eq + 1)..];
+                            if (name.Equals("TITLE", StringComparison.OrdinalIgnoreCase) &&
+                                value.Length > 0)
+                                title = value;
+                            else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
+                                artist = value;
+                            else if (name.Equals("ALBUM", StringComparison.OrdinalIgnoreCase))
+                                album = value;
+                            else if (name.Equals("ALBUMARTIST", StringComparison.OrdinalIgnoreCase))
+                                albumArtist = value;
+                            else if (name.Equals("TRACKNUMBER", StringComparison.OrdinalIgnoreCase))
+                                trackNumber = LibraryGrouping.ParseNumberTag(value);
+                            else if (name.Equals("DISCNUMBER", StringComparison.OrdinalIgnoreCase))
+                                discNumber = LibraryGrouping.ParseNumberTag(value);
+                        }
+                    }
+                }
+                else
+                {
+                    var props = await file.Properties.GetMusicPropertiesAsync();
+                    if (!string.IsNullOrWhiteSpace(props.Title))
+                        title = props.Title;
+                    artist = props.Artist ?? "";
+                    album = props.Album ?? "";
+                    albumArtist = props.AlbumArtist ?? "";
+                    trackNumber = (int)props.TrackNumber;
+                }
+            }
+            catch
+            {
+                // Metadata must never block the library; filename
+                // title and Unknown grouping remain.
+            }
+            entries.Add(new LibraryEntry(
+                file, title, artist, album, albumArtist,
+                trackNumber, discNumber));
+            if (progressLabel != null && (i + 1) % 200 == 0)
+                StatusText.Text =
+                    $"Scanning {progressLabel}… {i + 1} of {files.Count}";
+        }
+        return entries;
+    }
+
+    // .fls header (tags/picture/seek table) without reading audio:
+    // 24-byte prefix carries the header length at offset 20.
+    private static async Task<byte[]?> ReadFlitzHeaderAsync(StorageFile file)
+    {
+        using Stream stream = await file.OpenStreamForReadAsync();
+        var prefix = new byte[24];
+        if (await stream.ReadAsync(prefix, 0, prefix.Length) < prefix.Length)
+            return null;
+        uint headerLength = BitConverter.ToUInt32(prefix, 20);
+        if (headerLength < prefix.Length || headerLength > 16 * 1024 * 1024)
+            return null;
+        var header = new byte[headerLength];
+        prefix.CopyTo(header, 0);
+        int offset = prefix.Length;
+        while (offset < header.Length)
+        {
+            int read = await stream.ReadAsync(
+                header, offset, header.Length - offset);
+            if (read == 0) return null;
+            offset += read;
+        }
+        return header;
+    }
+
+    private void OnNavSelectionChanged(
+        NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is not NavigationViewItem item) return;
+        _view = (item.Tag as string) switch
+        {
+            "Albums" => LibraryView.Albums,
+            "Artists" => LibraryView.Artists,
+            "Playlists" => LibraryView.Playlists,
+            _ => LibraryView.Library,
+        };
+        _openGroup = null;
+        RefreshLibraryView();
+    }
+
+    private void OnBackClicked(object sender, RoutedEventArgs e)
+    {
+        _openGroup = null;
+        RefreshLibraryView();
+    }
+
+    // Rebuilds the list for the current view. Display strings and
+    // the parallel entry/group lists are rebuilt together so a
+    // selection index always maps to what the user sees.
+    private void RefreshLibraryView()
+    {
+        var items = new List<string>();
+        _displayedGroups = new List<LibraryGroup>();
+        _displayedTracks = new List<LibraryEntry>();
+        BackButton.Visibility = _openGroup != null
+            ? Visibility.Visible : Visibility.Collapsed;
+        NewPlaylistButton.Visibility =
+            _view == LibraryView.Playlists && _openGroup == null
+                ? Visibility.Visible : Visibility.Collapsed;
+        DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+
+        if (_openGroup != null)
+        {
+            ViewTitleText.Text = $"{_openGroup.Title} — {_openGroup.Subtitle}";
+            _displayedTracks = new List<LibraryEntry>(_openGroup.Tracks);
+            foreach (LibraryEntry entry in _displayedTracks)
+            {
+                string number = entry.TrackNumber > 0
+                    ? $"{entry.TrackNumber}. " : "";
+                items.Add(
+                    $"{number}{entry.DisplayTitle} — {entry.DisplayArtist}");
+            }
+        }
+        else
+        {
+            switch (_view)
+            {
+                case LibraryView.Albums:
+                    ViewTitleText.Text = "Albums";
+                    _displayedGroups = LibraryGrouping.Albums(_library);
+                    foreach (LibraryGroup group in _displayedGroups)
+                        items.Add(
+                            $"{group.Title} — {group.Subtitle} " +
+                            $"({group.Tracks.Count} tracks)");
+                    break;
+                case LibraryView.Artists:
+                    ViewTitleText.Text = "Artists";
+                    _displayedGroups = LibraryGrouping.Artists(_library);
+                    foreach (LibraryGroup group in _displayedGroups)
+                        items.Add($"{group.Title} ({group.Subtitle})");
+                    break;
+                case LibraryView.Playlists:
+                    ViewTitleText.Text = "Playlists";
+                    foreach (Playlist playlist in _playlists)
+                        items.Add(
+                            $"{playlist.Name} ({playlist.Paths.Count} tracks)");
+                    break;
+                default:
+                    ViewTitleText.Text = "Library";
+                    _displayedTracks = new List<LibraryEntry>(_library);
+                    foreach (LibraryEntry entry in _displayedTracks)
+                        items.Add(
+                            $"{entry.DisplayTitle} — {entry.DisplayArtist}");
+                    break;
+            }
+        }
+        _refreshingList = true;
+        LibraryList.ItemsSource = items;
+        LibraryList.SelectedIndex = -1;
+        _refreshingList = false;
+    }
+
     private async void OnLibrarySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_refreshingList) return;
         int index = LibraryList.SelectedIndex;
-        if (index < 0 || index >= _library.Count) return;
-        // The whole library becomes the queue, starting at the
-        // clicked track, so Next/Previous/auto-advance walk it.
+        if (index < 0) return;
+        if (_openGroup == null &&
+            _view is LibraryView.Albums or LibraryView.Artists)
+        {
+            if (index >= _displayedGroups.Count) return;
+            _openGroup = _displayedGroups[index];
+            RefreshLibraryView();
+            return;
+        }
+        if (_openGroup == null && _view == LibraryView.Playlists)
+        {
+            if (index >= _playlists.Count) return;
+            _selectedPlaylistIndex = index;
+            await PlayPlaylistAsync(_playlists[index]);
+            return;
+        }
+        if (index >= _displayedTracks.Count) return;
+        // The displayed list (library, album or artist) becomes the
+        // queue starting at the clicked track, so Next/Previous and
+        // gapless auto-advance walk exactly what the user sees.
         _queue.Clear();
-        _queue.AddRange(_library);
+        foreach (LibraryEntry entry in _displayedTracks)
+            _queue.Add(entry.File);
         await PlayQueueItemAsync(index);
+    }
+
+    private async Task PlayPlaylistAsync(Playlist playlist)
+    {
+        var files = new List<StorageFile>();
+        int missing = 0;
+        foreach (string path in playlist.Paths)
+        {
+            try
+            {
+                files.Add(await StorageFile.GetFileFromPathAsync(path));
+            }
+            catch
+            {
+                // Moved/deleted, or outside the packaged app's
+                // access: count it and say so, never silently drop.
+                missing++;
+            }
+        }
+        if (files.Count == 0)
+        {
+            StatusText.Text =
+                $"Playlist \"{playlist.Name}\": no tracks could be opened " +
+                $"({missing} missing or inaccessible).";
+            return;
+        }
+        _queue.Clear();
+        _queue.AddRange(files);
+        StatusText.Text = missing == 0
+            ? $"Playing playlist \"{playlist.Name}\""
+            : $"Playing playlist \"{playlist.Name}\" " +
+              $"({missing} track(s) missing or inaccessible)";
+        await PlayQueueItemAsync(0);
+    }
+
+    private void OnNewPlaylistClicked(object sender, RoutedEventArgs e)
+    {
+        if (_library.Count == 0)
+        {
+            StatusText.Text = "Open a library folder first.";
+            return;
+        }
+        var paths = new List<string>();
+        foreach (LibraryEntry entry in _library)
+        {
+            if (!string.IsNullOrEmpty(entry.File.Path))
+                paths.Add(entry.File.Path);
+        }
+        string name = $"Playlist {_playlists.Count + 1}";
+        _playlists.Add(new Playlist(name, paths));
+        SavePlaylists();
+        RefreshLibraryView();
+        StatusText.Text =
+            $"Created playlist \"{name}\" with {paths.Count} tracks.";
+    }
+
+    private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPlaylistIndex < 0 ||
+            _selectedPlaylistIndex >= _playlists.Count)
+        {
+            StatusText.Text = "Select a playlist first.";
+            return;
+        }
+        string name = _playlists[_selectedPlaylistIndex].Name;
+        _playlists.RemoveAt(_selectedPlaylistIndex);
+        _selectedPlaylistIndex = -1;
+        SavePlaylists();
+        RefreshLibraryView();
+        StatusText.Text = $"Deleted playlist \"{name}\".";
+    }
+
+    private void RestorePlaylists()
+    {
+        try
+        {
+            object? saved = ApplicationData.Current.LocalSettings
+                .Values["PlaylistsV1"];
+            _playlists = PlaylistCodec.Decode(saved as string)
+                ?? new List<Playlist>();
+        }
+        catch
+        {
+            // Unpackaged/debug runs may have no LocalSettings.
+            _playlists = new List<Playlist>();
+        }
+    }
+
+    private void SavePlaylists()
+    {
+        try
+        {
+            ApplicationData.Current.LocalSettings.Values["PlaylistsV1"] =
+                PlaylistCodec.Encode(_playlists);
+        }
+        catch
+        {
+            // Persistence is best-effort; see RestorePlaylists.
+        }
     }
 
     // Builds a playable item for a queue entry without touching the
@@ -203,6 +519,10 @@ public sealed partial class MainWindow : Window
                     title = value;
                 else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
                     artist = value;
+                else if (name.Equals("ALBUM", StringComparison.OrdinalIgnoreCase))
+                    album = value;
+                else if (name.Equals("TRACKNUMBER", StringComparison.OrdinalIgnoreCase))
+                    trackNumber = LibraryGrouping.ParseNumberTag(value);
             }
             byte[]? picture = null;
             if (FlitzSoundNative.TryReadPicture(bytes, out byte[] embedded))
@@ -411,6 +731,9 @@ public sealed partial class MainWindow : Window
         updater.Type = MediaPlaybackType.Music;
         updater.MusicProperties.Title = track.Title;
         updater.MusicProperties.Artist = track.Artist;
+        updater.MusicProperties.AlbumTitle = track.Album;
+        if (track.TrackNumber > 0)
+            updater.MusicProperties.TrackNumber = (uint)track.TrackNumber;
         _thumbnailStream?.Dispose();
         _thumbnailStream = null;
         if (track.Picture is { Length: > 0 } picture)
@@ -580,9 +903,13 @@ public sealed partial class MainWindow : Window
             haveTrackFormat ? current!.Channels : (ushort)2,
             haveTrackFormat ? current!.BitsPerSample : (ushort)16,
             haveTrackFormat ? current!.ChannelMask : 0);
-        OutputText.Text = result.Supported
-            ? $"Exclusive probe: {result.Message}. Playback remains " +
-              "shared until the exclusive render pipeline lands."
-            : $"Exclusive probe: {result.Message}. Playback remains shared.";
+        string period = result.DefaultPeriodMs is double defaultMs
+            ? $" Device period: {defaultMs:0.0} ms default" +
+              (result.MinPeriodMs is double minMs
+                  ? $", {minMs:0.0} ms minimum." : ".")
+            : "";
+        OutputText.Text =
+            $"Exclusive probe: {result.Message}.{period} Playback " +
+            "remains shared until the exclusive render pipeline lands.";
     }
 }

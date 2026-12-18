@@ -1,0 +1,170 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.flitzsound.app
+
+/**
+ * Library model: tracks with the metadata the Albums / Artists /
+ * Playlists views group by. Pure Kotlin (ids are URI strings) so
+ * grouping, ordering and playlist persistence are unit-testable
+ * without Android types.
+ *
+ * Metadata honesty: fields are only what the source actually
+ * reported (MediaStore columns, or filename for SAF scans). Blank
+ * values display as "Unknown …" and group together; nothing is
+ * guessed from folder names or file paths.
+ */
+data class LibraryTrack(
+    val id: String,
+    val title: String,
+    val artist: String = "",
+    val album: String = "",
+    val albumArtist: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
+    val durationMs: Long = 0,
+) {
+    val displayTitle: String get() = title.ifBlank { UNKNOWN_TITLE }
+    val displayArtist: String
+        get() = artist.ifBlank { albumArtist }.ifBlank { UNKNOWN_ARTIST }
+    val displayAlbum: String get() = album.ifBlank { UNKNOWN_ALBUM }
+    val displayAlbumArtist: String
+        get() = albumArtist.ifBlank { artist }.ifBlank { UNKNOWN_ARTIST }
+
+    companion object {
+        const val UNKNOWN_TITLE = "Unknown title"
+        const val UNKNOWN_ARTIST = "Unknown artist"
+        const val UNKNOWN_ALBUM = "Unknown album"
+    }
+}
+
+data class LibraryGroup(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val tracks: List<LibraryTrack>,
+)
+
+data class Playlist(
+    val name: String,
+    val trackIds: List<String>,
+)
+
+object LibraryLogic {
+    /** Album order: disc, then track, then title; unnumbered last. */
+    val albumTrackOrder: Comparator<LibraryTrack> = compareBy(
+        { if (it.discNumber > 0) it.discNumber else Int.MAX_VALUE },
+        { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+        { it.displayTitle.lowercase() },
+    )
+
+    private fun keyOf(vararg parts: String): String =
+        parts.joinToString("\u0000") { it.trim().lowercase() }
+
+    /**
+     * Albums keyed by (album artist, album): compilations with one
+     * album artist stay one album, same-named albums by different
+     * artists stay separate.
+     */
+    fun albums(tracks: List<LibraryTrack>): List<LibraryGroup> =
+        tracks.groupBy { keyOf(it.displayAlbumArtist, it.displayAlbum) }
+            .values
+            .map { group ->
+                val sorted = group.sortedWith(albumTrackOrder)
+                LibraryGroup(
+                    key = keyOf(sorted.first().displayAlbumArtist, sorted.first().displayAlbum),
+                    title = sorted.first().displayAlbum,
+                    subtitle = sorted.first().displayAlbumArtist,
+                    tracks = sorted,
+                )
+            }
+            .sortedWith(
+                compareBy(
+                    { it.subtitle.lowercase() },
+                    { it.title.lowercase() },
+                ),
+            )
+
+    fun artists(tracks: List<LibraryTrack>): List<LibraryGroup> =
+        tracks.groupBy { keyOf(it.displayArtist) }
+            .values
+            .map { group ->
+                val sorted = group.sortedWith(
+                    compareBy(
+                        { it.displayAlbum.lowercase() },
+                        albumTrackOrder,
+                    ),
+                )
+                LibraryGroup(
+                    key = keyOf(sorted.first().displayArtist),
+                    title = sorted.first().displayArtist,
+                    subtitle = "${sorted.size} track${if (sorted.size == 1) "" else "s"}",
+                    tracks = sorted,
+                )
+            }
+            .sortedBy { it.title.lowercase() }
+
+    /** Parses "3", "3/12", " 03 " tag values; 0 when absent/invalid. */
+    fun parseNumberTag(value: String?): Int {
+        val head = value?.substringBefore('/')?.trim() ?: return 0
+        val parsed = head.toIntOrNull() ?: return 0
+        return if (parsed > 0) parsed else 0
+    }
+
+    /**
+     * MediaStore.Audio.Media.TRACK encodes disc*1000 + track
+     * (e.g. 2003 = disc 2 track 3); plain values are track only.
+     */
+    fun decodeMediaStoreTrack(value: Int): Pair<Int, Int> = when {
+        value <= 0 -> 0 to 0
+        value >= 1000 -> (value / 1000) to (value % 1000)
+        else -> 0 to value
+    }
+
+    // Playlist persistence: length-prefixed fields in one string,
+    // so names/URIs containing any separator survive round-trip.
+    // Format per playlist: name, count, then that many track ids;
+    // every field is "<length>:<chars>".
+    fun encodePlaylists(playlists: List<Playlist>): String {
+        val out = StringBuilder()
+        fun field(value: String) {
+            out.append(value.length).append(':').append(value)
+        }
+        field(playlists.size.toString())
+        for (playlist in playlists) {
+            field(playlist.name)
+            field(playlist.trackIds.size.toString())
+            playlist.trackIds.forEach(::field)
+        }
+        return out.toString()
+    }
+
+    /** Returns null on any malformed input; never a partial list. */
+    fun decodePlaylists(encoded: String?): List<Playlist>? {
+        if (encoded.isNullOrEmpty()) return emptyList()
+        var pos = 0
+        fun field(): String? {
+            val colon = encoded.indexOf(':', pos)
+            if (colon < 0) return null
+            val length = encoded.substring(pos, colon).toIntOrNull() ?: return null
+            if (length < 0 || colon + 1 + length > encoded.length) return null
+            val value = encoded.substring(colon + 1, colon + 1 + length)
+            pos = colon + 1 + length
+            return value
+        }
+        val count = field()?.toIntOrNull() ?: return null
+        if (count < 0) return null
+        val playlists = mutableListOf<Playlist>()
+        repeat(count) {
+            val name = field() ?: return null
+            val trackCount = field()?.toIntOrNull() ?: return null
+            if (trackCount < 0) return null
+            val ids = mutableListOf<String>()
+            repeat(trackCount) {
+                ids += field() ?: return null
+            }
+            playlists += Playlist(name, ids)
+        }
+        return if (pos == encoded.length) playlists else null
+    }
+}

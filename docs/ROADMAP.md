@@ -110,10 +110,14 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [x] Unsigned MSIX package built and verified present in CI
 - [x] Streaming decode chunks via MediaStreamSource + decode_range;
       library folder, SMTC thumbnail from embedded picture
-- [ ] Gapless queue; WASAPI shared/exclusive;
-      albums/artists/playlists; inspector; drag-and-drop; file
-      activation; signed/Store packaging; unknown-length .fls
-      playback via fs_decoder feeding
+- [x] Gapless queue (MediaPlaybackList rolling window);
+      albums/artists/playlists (header-tag + shell-property
+      metadata, persisted playlists); WASAPI exclusive probe
+      (exact/container variants + device period, never seizes the
+      device; design in docs/PLAYER_OUTPUT.md)
+- [ ] WASAPI exclusive render pipeline; inspector; drag-and-drop;
+      file activation; signed/Store packaging; unknown-length
+      .fls playback via fs_decoder feeding; real-device tests
 
 ## M4 — Android player (basic end-to-end)
 
@@ -125,9 +129,15 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [x] Unsigned release AAB + debug APK built in CI
 - [x] Streaming extractor feed (bounded memory, seek-table seek,
       tags/picture); SAF folder library with persisted permission
-- [ ] Queue UI; USB-DAC bit-perfect path (Android 14+)
-      with honest output reporting; emulator/device instrumented
-      playback tests; signed AAB
+- [x] Albums/artists/playlists views (MediaStore metadata,
+      persisted playlists); native-depth .fls extractor +
+      NativeAudioSink (direct AudioTrack PCM16/24/32, delegate
+      float fallback); USB-DAC bit-perfect preferred path
+      (Android 14+, exact mixer match + direct unprocessed sink
+      required, honest mixed-output reporting otherwise;
+      docs/PLAYER_OUTPUT.md)
+- [ ] Queue UI; emulator/device instrumented playback tests and
+      real DAC verification; signed AAB
 
 ## M5 — Format freeze and release readiness (not started)
 

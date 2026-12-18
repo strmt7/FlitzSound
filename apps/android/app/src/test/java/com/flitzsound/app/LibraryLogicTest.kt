@@ -1,0 +1,96 @@
+// FlitzSound - lossless sound compression and media player.
+// Copyright (C) 2026 Stratos (strmt7)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.flitzsound.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryLogicTest {
+    private fun track(
+        id: String,
+        title: String,
+        artist: String = "",
+        album: String = "",
+        albumArtist: String = "",
+        trackNumber: Int = 0,
+        discNumber: Int = 0,
+    ) = LibraryTrack(id, title, artist, album, albumArtist, trackNumber, discNumber)
+
+    @Test
+    fun albumsGroupByAlbumArtistAndOrderByDiscThenTrack() {
+        val tracks = listOf(
+            track("1", "B2", "Solo", "Greatest", trackNumber = 2, discNumber = 2),
+            track("2", "A1", "Solo", "Greatest", trackNumber = 1, discNumber = 1),
+            track("3", "A2", "Solo", "Greatest", trackNumber = 2, discNumber = 1),
+            track("4", "Other", "Someone Else", "Greatest", trackNumber = 1),
+            track("5", "Unnumbered", "Solo", "Greatest"),
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(2, albums.size)
+        val solo = albums.first { it.subtitle == "Solo" }
+        assertEquals(
+            listOf("A1", "A2", "B2", "Unnumbered"),
+            solo.tracks.map { it.title },
+        )
+    }
+
+    @Test
+    fun compilationStaysOneAlbumUnderAlbumArtist() {
+        val tracks = listOf(
+            track("1", "One", "Artist A", "Compilation", "Various Artists", 1),
+            track("2", "Two", "Artist B", "Compilation", "Various Artists", 2),
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(1, albums.size)
+        assertEquals("Various Artists", albums[0].subtitle)
+        // Artists view still credits the track artists.
+        assertEquals(
+            listOf("Artist A", "Artist B"),
+            LibraryLogic.artists(tracks).map { it.title },
+        )
+    }
+
+    @Test
+    fun blankMetadataGroupsAsUnknown() {
+        val albums = LibraryLogic.albums(listOf(track("1", "Song")))
+        assertEquals(LibraryTrack.UNKNOWN_ALBUM, albums[0].title)
+        assertEquals(LibraryTrack.UNKNOWN_ARTIST, albums[0].subtitle)
+    }
+
+    @Test
+    fun numberTagsAndMediaStoreTrackDecode() {
+        assertEquals(3, LibraryLogic.parseNumberTag("3/12"))
+        assertEquals(3, LibraryLogic.parseNumberTag(" 03 "))
+        assertEquals(0, LibraryLogic.parseNumberTag(""))
+        assertEquals(0, LibraryLogic.parseNumberTag("A1"))
+        assertEquals(0, LibraryLogic.parseNumberTag(null))
+        assertEquals(2 to 3, LibraryLogic.decodeMediaStoreTrack(2003))
+        assertEquals(0 to 7, LibraryLogic.decodeMediaStoreTrack(7))
+        assertEquals(0 to 0, LibraryLogic.decodeMediaStoreTrack(0))
+    }
+
+    @Test
+    fun playlistCodecRoundTripsHostileNames() {
+        val playlists = listOf(
+            Playlist("Road: trip\n2026", listOf("content://a/1:2", "content://b")),
+            Playlist("", emptyList()),
+        )
+        assertEquals(
+            playlists,
+            LibraryLogic.decodePlaylists(LibraryLogic.encodePlaylists(playlists)),
+        )
+        assertEquals(emptyList<Playlist>(), LibraryLogic.decodePlaylists(null))
+        assertEquals(emptyList<Playlist>(), LibraryLogic.decodePlaylists(""))
+    }
+
+    @Test
+    fun playlistCodecRejectsMalformedInput() {
+        assertNull(LibraryLogic.decodePlaylists("garbage"))
+        assertNull(LibraryLogic.decodePlaylists("1:1")) // truncated
+        assertNull(LibraryLogic.decodePlaylists("1:0extra")) // trailing junk
+        assertTrue(LibraryLogic.decodePlaylists("1:0")!!.isEmpty())
+    }
+}

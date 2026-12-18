@@ -7,13 +7,15 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
     <Grid>
-        <NavigationView IsBackButtonVisible="Collapsed" IsSettingsVisible="True"
-                        PaneDisplayMode="LeftCompact">
+        <NavigationView x:Name="NavView" IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False" PaneDisplayMode="LeftCompact"
+                        SelectionChanged="OnNavSelectionChanged">
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="Library" Icon="Library" IsSelected="True" />
-                <NavigationViewItem Content="Albums" Icon="Album" />
-                <NavigationViewItem Content="Artists" Icon="Contact" />
-                <NavigationViewItem Content="Playlists" Icon="List" />
+                <NavigationViewItem Content="Library" Icon="Library" Tag="Library"
+                                    IsSelected="True" />
+                <NavigationViewItem Content="Albums" Icon="Album" Tag="Albums" />
+                <NavigationViewItem Content="Artists" Icon="Contact" Tag="Artists" />
+                <NavigationViewItem Content="Playlists" Icon="List" Tag="Playlists" />
             </NavigationView.MenuItems>
             <Grid Padding="32">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
@@ -31,9 +33,25 @@
                                 MinWidth="160"
                                 Click="OnOpenFolderClicked" />
                     </StackPanel>
+                    <TextBlock x:Name="ViewTitleText" Text="Library"
+                               FontSize="20" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <Button x:Name="BackButton" Content="Back"
+                                Visibility="Collapsed"
+                                Click="OnBackClicked" />
+                        <Button x:Name="NewPlaylistButton"
+                                Content="New playlist from library"
+                                Visibility="Collapsed"
+                                Click="OnNewPlaylistClicked" />
+                        <Button x:Name="DeletePlaylistButton"
+                                Content="Delete playlist"
+                                Visibility="Collapsed"
+                                Click="OnDeletePlaylistClicked" />
+                    </StackPanel>
                     <ListView x:Name="LibraryList" Width="560" Height="240"
                               HorizontalAlignment="Center"
-                              DisplayMemberPath="Name"
                               SelectionChanged="OnLibrarySelectionChanged" />
                     <TextBlock x:Name="StatusText" Text=""
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -12,6 +12,16 @@ bounded PCM chunks on demand via the core's fs_decode_range
 Unknown-length (streaming-encoded) .fls files are not yet playable
 on Windows — fs_decoder_* feeding is the follow-up.
 
+Library / Albums / Artists / Playlists navigation is implemented:
+folder scans read .fls header tags (header only, not the whole
+file) and shell music properties for common formats; albums group
+by (album artist, album) in disc/track order, artists by track
+artist; clicking a group shows its tracks and queues exactly that
+list. Playlists persist in LocalSettings (created from the current
+library; missing/inaccessible tracks are counted and reported on
+play, never silently dropped). SMTC carries title/artist/album/
+track number/artwork for .fls. Compile-verified in CI only.
+
 ## Gapless queue advance
 
 The queue plays through a MediaPlaybackList, which Microsoft
@@ -54,8 +64,14 @@ Current state, plainly: playback is shared-mode. The
 (WasapiExclusiveProbe.cs) that asks the default multimedia render
 endpoint, via IAudioClient::IsFormatSupported with
 AUDCLNT_SHAREMODE_EXCLUSIVE, whether it accepts the current .fls
-track's exact PCM format (or 24-in-32 / plain-PCM variants). The
-probe never calls Initialize, so it never seizes the device. The
-toggle persists in LocalSettings. The exclusive render pipeline
-itself is not implemented and no bit-perfect/exclusive claim is
-made until it is, measured on real hardware.
+track's exact PCM format or a lossless container variant
+(24-in-32, 16-in-32, 8-in-16, plain PCM — each reported as the
+variant it is), and reads the endpoint default/minimum device
+period via GetDevicePeriod. The probe never calls Initialize, so
+it never seizes the device. The toggle persists in LocalSettings.
+The exclusive render pipeline itself is not implemented; its
+design (event-driven render thread, buffer alignment retry,
+format-grouped gapless, invalidation, relinquish-on-pause,
+hardware matrix) is in ../../docs/PLAYER_OUTPUT.md. No
+bit-perfect/exclusive claim is made until it is built and measured
+on real hardware.

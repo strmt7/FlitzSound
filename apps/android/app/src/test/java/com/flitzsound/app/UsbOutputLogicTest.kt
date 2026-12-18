@@ -14,7 +14,7 @@ class UsbOutputLogicTest {
     private val stereo = 0x0c
     private val mono = 0x04
     private val track = PcmFormat(
-        UsbOutputLogic.ENCODING_PCM_16BIT, stereo, 44100,
+        NativePcm.ENCODING_PCM_16BIT, stereo, 44100,
     )
 
     @Test
@@ -50,12 +50,61 @@ class UsbOutputLogicTest {
     }
 
     @Test
-    fun nonPcm16TrackIsNeverClaimed() {
-        // Even if the DAC offers an exact PCM32 bit-perfect format,
-        // Media3's sink conversion means we must not claim it.
-        val pcm32 = track.copy(encoding = 22)
-        val options = listOf(MixerOption(pcm32, bitPerfect = true))
-        assertNull(UsbOutputLogic.selectExactBitPerfect(options, pcm32))
+    fun nativeDepth24And32AreClaimableWhenExact() {
+        // The native-depth extractor + direct sink carry these
+        // unchanged, so an exact mixer match may be claimed (the
+        // sink-direct check below is the other half of the claim).
+        for (encoding in listOf(21, 22)) {
+            val native = track.copy(encoding = encoding, sampleRate = 96000)
+            val options = listOf(MixerOption(native, bitPerfect = true))
+            assertEquals(
+                native,
+                UsbOutputLogic.selectExactBitPerfect(options, native)?.format,
+            )
+        }
+    }
+
+    @Test
+    fun nonNativeEncodingsAreNeverClaimed() {
+        // Float and 8-bit are converted/offset representations, not
+        // the track's native samples: never claim them.
+        for (encoding in listOf(4, 3)) {
+            val converted = track.copy(encoding = encoding)
+            val options = listOf(MixerOption(converted, bitPerfect = true))
+            assertNull(UsbOutputLogic.selectExactBitPerfect(options, converted))
+        }
+    }
+
+    @Test
+    fun sinkChainMustBeDirectUnprocessedAndExact() {
+        val pcm24 = track.copy(encoding = 21, sampleRate = 96000)
+        assertTrue(
+            UsbOutputLogic.sinkChainIsDirect(
+                SinkOutput(pcm24, direct = true, processed = false), pcm24,
+            ),
+        )
+        // Converting sink (delegate path), processed sink, and a
+        // sink open in a different format all break the chain.
+        assertFalse(
+            UsbOutputLogic.sinkChainIsDirect(
+                SinkOutput(pcm24, direct = false, processed = false), pcm24,
+            ),
+        )
+        assertFalse(
+            UsbOutputLogic.sinkChainIsDirect(
+                SinkOutput(pcm24, direct = true, processed = true), pcm24,
+            ),
+        )
+        assertFalse(
+            UsbOutputLogic.sinkChainIsDirect(
+                SinkOutput(track, direct = true, processed = false), pcm24,
+            ),
+        )
+        assertFalse(
+            UsbOutputLogic.sinkChainIsDirect(
+                SinkOutput(null, direct = false, processed = false), pcm24,
+            ),
+        )
     }
 
     @Test
@@ -64,7 +113,7 @@ class UsbOutputLogicTest {
             val message = UsbOutputLogic.status(kind, "DAC", track).message
             if (kind == UsbOutputKind.BIT_PERFECT_PREFERRED) {
                 assertTrue(message.contains("bit-perfect preferred"))
-                assertTrue(message.contains("exact PCM16 44100 Hz stereo match"))
+                assertTrue(message.contains("exact PCM16 44100 Hz stereo match, direct sink"))
             } else {
                 assertFalse(
                     "$kind must not claim bit-perfect: $message",
@@ -80,6 +129,7 @@ class UsbOutputLogicTest {
             UsbOutputKind.NO_BIT_PERFECT_MIXER,
             UsbOutputKind.UNSUPPORTED_TRACK_FORMAT,
             UsbOutputKind.NO_EXACT_MATCH,
+            UsbOutputKind.SINK_NOT_DIRECT,
             UsbOutputKind.PROCESSING_ENABLED,
             UsbOutputKind.SET_FAILED,
             UsbOutputKind.SYSTEM_CHANGED,

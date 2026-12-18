@@ -16,8 +16,6 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.metadata.flac.PictureFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import java.io.EOFException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Media3 extractor for .fls with bounded memory: only the header
@@ -31,6 +29,12 @@ import java.nio.ByteOrder
  * memory, linear time). Frame CRCs are verified by the core; the
  * whole-file PCM SHA-256 is verified at EOF when playback started
  * at sample 0 without seeking.
+ *
+ * Samples are emitted at the file's native depth (8/16/24/32-bit,
+ * see NativePcm), never shifted up to PCM32: the declared format
+ * must be the format an AudioTrack can be opened with unchanged,
+ * or an exact bit-perfect USB mixer match is impossible by
+ * construction and the default sink silently converts depth.
  */
 @UnstableApi
 class FlitzSoundExtractor : Extractor {
@@ -244,15 +248,20 @@ class FlitzSoundExtractor : Extractor {
                 3, picture.mimeType, "", 0, 0, 0, 0, picture.bytes,
             )
         }
-        track?.format(
-            Format.Builder()
-                .setSampleMimeType(MimeTypes.AUDIO_RAW)
-                .setChannelCount(channels)
-                .setSampleRate(sampleRate)
-                .setPcmEncoding(C.ENCODING_PCM_32BIT)
-                .setMetadata(if (entries.isEmpty()) null else Metadata(entries))
-                .build()
-        )
+        val encoding = NativePcm.encodingForBits(bitsPerSample)
+            ?: throw EOFException("fls: unsupported bit depth $bitsPerSample")
+        val format = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setChannelCount(channels)
+            .setSampleRate(sampleRate)
+            .setPcmEncoding(encoding)
+            .setMetadata(if (entries.isEmpty()) null else Metadata(entries))
+        // Android channel mask for mono/stereo; multichannel masks
+        // are not translated from the WAVE mask in the header, so
+        // they stay unset rather than guessed.
+        NativePcm.channelMask(channels).takeIf { it != 0 }
+            ?.let { format.setChannelMask(it) }
+        track?.format(format.build())
         output?.endTracks()
     }
 
@@ -274,17 +283,13 @@ class FlitzSoundExtractor : Extractor {
 
     private fun emitSlice(planar: IntArray) {
         val count = minOf(EMIT_SAMPLES, pendingSamples - pendingOffset)
-        val buffer = ByteBuffer.allocate(count * channels * 4)
-            .order(ByteOrder.LITTLE_ENDIAN)
-        val shift = 32 - bitsPerSample
-        for (n in 0 until count) {
-            for (ch in 0 until channels) {
-                // Native samples are signed at native depth; scale to
-                // full-range int32 for the PCM renderer.
-                buffer.putInt(planar[ch * pendingSamples + pendingOffset + n] shl shift)
-            }
+        val bytes = try {
+            NativePcm.packPlanar(planar, channels, pendingOffset, count, bitsPerSample)
+        } catch (e: IllegalArgumentException) {
+            // Core guarantees native-depth range; a violation means
+            // corruption, so fail closed instead of wrapping samples.
+            throw EOFException("fls: sample out of range: ${e.message}")
         }
-        val bytes = buffer.array()
         track?.sampleData(ParsableByteArray(bytes), bytes.size)
         val sampleIndex = pendingStart + pendingOffset
         val timeUs = if (sampleRate > 0) sampleIndex * 1_000_000 / sampleRate else 0

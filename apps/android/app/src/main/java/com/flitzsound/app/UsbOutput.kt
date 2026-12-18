@@ -41,6 +41,7 @@ enum class UsbOutputKind {
     NO_BIT_PERFECT_MIXER,
     WAITING_FOR_TRACK,
     UNSUPPORTED_TRACK_FORMAT,
+    SINK_NOT_DIRECT,
     NO_EXACT_MATCH,
     PROCESSING_ENABLED,
     SET_FAILED,
@@ -52,9 +53,12 @@ enum class UsbOutputKind {
  * Honest output status for the UI. [UsbOutputKind.BIT_PERFECT_PREFERRED]
  * is the only state whose message mentions bit-perfect output, and it is
  * reached only after the system accepted preferred mixer attributes
- * whose format exactly matches the track's PCM16 format. It says
- * "preferred", not "verified": Media3 does not expose the actual
- * AudioTrack format, so end-to-end delivery cannot be proven here.
+ * whose format exactly matches the track's native PCM format AND the
+ * custom sink reports an AudioTrack opened with exactly that format,
+ * writing buffers unchanged at unity volume/speed. It says
+ * "preferred", not "verified": the system may still reroute or the
+ * HAL may not honour the preference, so end-to-end delivery to the
+ * DAC cannot be proven in-app.
  */
 data class UsbOutputStatus(
     val kind: UsbOutputKind,
@@ -63,19 +67,35 @@ data class UsbOutputStatus(
 
 /** Pure selection/status logic, unit-tested without Android types. */
 object UsbOutputLogic {
-    // android.media.AudioFormat.ENCODING_PCM_16BIT. Only PCM16 is
-    // claimed: Media3's default sink converts other depths (the .fls
-    // extractor emits PCM32), so an exact mixer match on paper would
-    // not mean the original samples reach the DAC unchanged.
-    const val ENCODING_PCM_16BIT = 2
+    // Encodings the native-depth extractor + direct sink can carry
+    // unchanged (see NativePcm). A mixer match for any other
+    // encoding (float, 8-bit, compressed) is never claimed, because
+    // the samples reaching the AudioTrack would not be the track's
+    // native samples.
+    val CLAIMABLE_ENCODINGS = setOf(
+        NativePcm.ENCODING_PCM_16BIT,
+        NativePcm.ENCODING_PCM_24BIT_PACKED,
+        NativePcm.ENCODING_PCM_32BIT,
+    )
 
     fun selectExactBitPerfect(
         options: List<MixerOption>,
         track: PcmFormat,
     ): MixerOption? {
-        if (track.encoding != ENCODING_PCM_16BIT) return null
+        if (track.encoding !in CLAIMABLE_ENCODINGS) return null
         return options.firstOrNull { it.bitPerfect && it.format == track }
     }
+
+    /**
+     * The sink half of the claim: the custom sink must have an
+     * AudioTrack open with exactly the track format, writing
+     * unchanged buffers with no processing. A converting sink
+     * (DefaultAudioSink float/PCM16 conversion, multichannel,
+     * non-unity volume/speed, effects) breaks the chain even when
+     * the mixer preference itself matches on paper.
+     */
+    fun sinkChainIsDirect(sink: SinkOutput, track: PcmFormat): Boolean =
+        sink.direct && !sink.processed && sink.format == track
 
     fun describe(format: PcmFormat): String {
         val encoding = when (format.encoding) {
@@ -115,7 +135,11 @@ object UsbOutputLogic {
                 "Output: $device connected; waiting for track format"
             UsbOutputKind.UNSUPPORTED_TRACK_FORMAT ->
                 "Output: $device connected; track format " +
-                    "${track?.let(::describe) ?: "unknown"} is not PCM16, " +
+                    "${track?.let(::describe) ?: "unknown"} is not native " +
+                    "PCM16/24/32 mono/stereo, using mixed output"
+            UsbOutputKind.SINK_NOT_DIRECT ->
+                "Output: $device connected; audio sink is converting " +
+                    "or processing ${track?.let(::describe) ?: "this track"}, " +
                     "using mixed output"
             UsbOutputKind.NO_EXACT_MATCH ->
                 "Output: $device connected; no exact bit-perfect format " +
@@ -132,7 +156,8 @@ object UsbOutputLogic {
                     "preference, using mixed output"
             UsbOutputKind.BIT_PERFECT_PREFERRED ->
                 "Output: bit-perfect preferred on $device " +
-                    "(exact ${track?.let(::describe) ?: "PCM16"} match)"
+                    "(exact ${track?.let(::describe) ?: "PCM"} match, " +
+                    "direct sink)"
         }
         return UsbOutputStatus(kind, message)
     }
@@ -154,8 +179,10 @@ object UsbOutputState {
  * Monitors USB audio output devices and, on Android 14+ (API 34),
  * requests preferred BIT_PERFECT mixer attributes only when a
  * system-reported supported format exactly matches the current
- * track's PCM16 encoding, channel mask and sample rate. Every other
- * state clears any previous preference and reports mixed output.
+ * track's native PCM encoding, channel mask and sample rate, and
+ * the custom sink confirms a direct, unprocessed AudioTrack in
+ * exactly that format. Every other state clears any previous
+ * preference and reports mixed output.
  *
  * All entry points run on the main thread (player listener, device
  * callback handler and preferred-attributes executor are all main).
@@ -307,7 +334,7 @@ class UsbOutputMonitor(
             publish(UsbOutputKind.PROCESSING_ENABLED, name, track)
             return
         }
-        if (track.encoding != UsbOutputLogic.ENCODING_PCM_16BIT ||
+        if (track.encoding !in UsbOutputLogic.CLAIMABLE_ENCODINGS ||
             track.channelMask == 0 || track.sampleRate <= 0
         ) {
             clearApplied()
@@ -320,6 +347,14 @@ class UsbOutputMonitor(
         if (exact == null) {
             clearApplied()
             publish(UsbOutputKind.NO_EXACT_MATCH, name, track)
+            return
+        }
+        if (!UsbOutputLogic.sinkChainIsDirect(SinkOutputState.output.value, track)) {
+            // Mixer could match, but the sink is not writing the
+            // native format unchanged, so the preference would not
+            // attach to this stream. Do not set it, do not claim it.
+            clearApplied()
+            publish(UsbOutputKind.SINK_NOT_DIRECT, name, track)
             return
         }
         if (systemChanged) {
