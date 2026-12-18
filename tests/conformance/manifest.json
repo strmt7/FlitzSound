@@ -150,6 +150,17 @@
       "why": "unsupported format major 9",
       "file_sha256": "836cd959fe37a72834d2068c476a4be37a4b1d82fb4aa5a98d2c5aa64caca91f",
       "bytes": 3319
+    },
+    {
+      "file": "synth-pad-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 32768,
+      "pcm_sha256": "105ed9dec6b55c62c9445be1ce3a023d8953502f5012532af8dff72401e9bd08",
+      "file_sha256": "20ab02eed8f561357c3e2b781d7a78a9417395203162bb71ad4c27561b2d2b5b",
+      "bytes": 52813
     }
   ]
 }

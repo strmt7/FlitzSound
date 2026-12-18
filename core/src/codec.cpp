@@ -13,6 +13,7 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <complex>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -24,6 +25,7 @@
 #include <thread>
 #include <tuple>
 #include <stdexcept>
+#include <unordered_map>
 
 #include "flitzsound/bit_io.hpp"
 #include "flitzsound/correction_table.hpp"
@@ -940,9 +942,14 @@ std::vector<int64_t> read_residuals(BitReader& r, size_t count,
 // warm-up samples are stored only at the very start of a frame.
 // ---------------------------------------------------------------------------
 
+struct SynthPartial;
+struct SynthBlock;
 struct PredictorSpec {
     int kind = 1; // 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
-                  // 5 cross-channel FIR + LPC (second stereo stream only)
+                  // 5 cross-channel FIR + LPC (second stereo stream only),
+                  // 6 MDL synth program + LPC/cascade on model residual
+    int synth_block = 0; // Kind 6: sub-block size (1024/2048/4096).
+    std::shared_ptr<const std::vector<SynthBlock>> synth_blocks;
     std::vector<int32_t> cross_coeffs; // Kind 5: 8 taps on reference stream.
     int order = 0;
     int shift = 0;
@@ -979,6 +986,134 @@ struct PredictorSpec {
     mutable size_t cached_len = 0;
 };
 
+// ---- Kind 6: MDL synth program + LPC/cascade on the model residual ----
+// (B2 lane, docs/EXTREME.md.) The segment is partitioned into sub-blocks
+// of synth_block samples; each sub-block either carries no program
+// (model = 0) or a program of <= 16 sinusoidal partials with quadratic
+// polynomial amplitude envelopes. The coded sequence is e = x - model,
+// optionally LPC-predicted (order/shift/coeffs as kind 3; order 0 = e
+// feeds the NLMS cascade directly). Synthesis is integer-only: a Q30
+// oscillator recurrence whose rotation coefficients come from integer
+// CORDIC on the transmitted frequency code, so encoder and decoder
+// produce the identical model on every platform. Frequencies sit on a
+// sr/(B*128) grid: freq_code/(B*128) cycles/sample, charged in
+// log2(B*64) bits. Coefficients are signed 12-bit integers scaled by
+// 2^coef_shift (coef_shift in [-6, 24], charged in 5 bits).
+struct SynthPartial {
+    uint32_t freq_code = 0;
+    int32_t coef[6] = {}; // a0,a1,a2 (cos env), b0,b1,b2 (sin env)
+};
+struct SynthBlock {
+    bool admitted = false;
+    int coef_shift = 0;
+    std::vector<SynthPartial> partials;
+};
+
+int synth_freq_bits(int block) {
+    return block == 1024 ? 16 : block == 2048 ? 17 : 18;
+}
+int synth_block_code(int block) { return block == 1024 ? 0 : block == 2048 ? 1 : 2; }
+
+size_t synth_param_bits(int block, const std::vector<SynthBlock>& blocks) {
+    size_t bits = 2; // Sub-block size code.
+    const int fb = synth_freq_bits(block);
+    for (const SynthBlock& b : blocks) {
+        bits += 1; // Admission flag, charged whether set or not.
+        if (b.admitted)
+            bits += 4 + 5 + b.partials.size() * static_cast<size_t>(fb + 72);
+    }
+    return bits;
+}
+
+// Integer CORDIC: cos/sin of theta = 2*pi*inc/2^32 for inc in
+// [0, 2^31) (theta in [0, pi)), returned in Q30. Deterministic integer
+// arithmetic only; the atan table is atan(2^-i) in turns, Q32.
+void synth_cordic(uint32_t inc, int64_t& cos_q30, int64_t& sin_q30) {
+    static constexpr int64_t kAtan[31] = {
+        536870912, 316933406, 167458907, 85004756, 42667331, 21354465,
+        10679838, 5340245, 2670163, 1335087, 667544, 333772, 166886,
+        83443, 41722, 20861, 10430, 5215, 2608, 1304, 652, 326, 163, 81,
+        41, 20, 10, 5, 3, 1, 1};
+    int64_t z = static_cast<int64_t>(inc);
+    bool flip = false;
+    if (inc > (1u << 30)) { // theta > pi/2: use pi - theta, negate cos.
+        z = (1ll << 31) - z;
+        flip = true;
+    }
+    int64_t x = 652032874; // 1/K in Q30, K = prod sqrt(1 + 2^-2i).
+    int64_t y = 0;
+    for (int i = 0; i < 31; ++i) {
+        const int64_t x_next = z >= 0 ? x - (y >> i) : x + (y >> i);
+        const int64_t y_next = z >= 0 ? y + (x >> i) : y - (x >> i);
+        z += z >= 0 ? -kAtan[i] : kAtan[i];
+        x = x_next;
+        y = y_next;
+    }
+    cos_q30 = flip ? -x : x;
+    sin_q30 = y;
+}
+
+// Model samples for one sub-block of length len_b (<= block). Writes
+// zeros for a non-admitted block. u = (2i - (len_b-1)) / (len_b-1) in
+// Q15 (floor division); envelope a0 + a1*u + a2*u^2 in coefficient
+// units; oscillator phase starts at 0 at the sub-block start.
+void synth_model_block(const SynthBlock& blk, int block, size_t len_b,
+                       int64_t* out) {
+    for (size_t i = 0; i < len_b; ++i) out[i] = 0;
+    if (!blk.admitted || len_b == 0) return;
+    const int log2_block = block == 1024 ? 10 : block == 2048 ? 11 : 12;
+    std::vector<int64_t> acc(len_b, 0);
+    std::vector<int64_t> u_q15(len_b, 0), u2_q15(len_b, 0);
+    if (len_b > 1) {
+        const int64_t denom = static_cast<int64_t>(len_b) - 1;
+        for (size_t i = 0; i < len_b; ++i) {
+            const int64_t num =
+                (2 * static_cast<int64_t>(i) - denom) << 15;
+            int64_t u = num / denom;
+            if (num % denom != 0 && num < 0) --u;
+            u_q15[i] = u;
+            u2_q15[i] = (u * u) >> 15;
+        }
+    }
+    for (const SynthPartial& p : blk.partials) {
+        const uint32_t inc = p.freq_code << (25 - log2_block);
+        int64_t cos_t = 0, sin_t = 0;
+        synth_cordic(inc, cos_t, sin_t);
+        int64_t c = 1ll << 30, s = 0;
+        for (size_t i = 0; i < len_b; ++i) {
+            const int64_t env_a = p.coef[0] + ((p.coef[1] * u_q15[i]) >> 15) +
+                                  ((p.coef[2] * u2_q15[i]) >> 15);
+            const int64_t env_b = p.coef[3] + ((p.coef[4] * u_q15[i]) >> 15) +
+                                  ((p.coef[5] * u2_q15[i]) >> 15);
+            acc[i] += (env_a * c + env_b * s + (1ll << 29)) >> 30;
+            const int64_t c_next = (c * cos_t - s * sin_t + (1ll << 29)) >> 30;
+            const int64_t s_next = (s * cos_t + c * sin_t + (1ll << 29)) >> 30;
+            c = c_next;
+            s = s_next;
+        }
+    }
+    const int shift = blk.coef_shift;
+    for (size_t i = 0; i < len_b; ++i) {
+        if (shift >= 0)
+            out[i] = acc[i] << shift;
+        else
+            out[i] = (acc[i] + (1ll << (-shift - 1))) >> (-shift);
+    }
+}
+
+// Model over a whole segment of length len.
+std::vector<int64_t> synth_model_segment(int block,
+                                         const std::vector<SynthBlock>& blocks,
+                                         size_t len) {
+    std::vector<int64_t> model(len, 0);
+    const size_t b = static_cast<size_t>(block);
+    for (size_t start = 0, idx = 0; start < len; start += b, ++idx) {
+        if (idx >= blocks.size()) break;
+        synth_model_block(blocks[idx], block, std::min(b, len - start),
+                          model.data() + start);
+    }
+    return model;
+}
 
 // ---------------------------------------------------------------------------
 // Residual dump (AI round 0, docs/NEURAL.md). Encoder-side only: records
@@ -1115,7 +1250,7 @@ void write_residual_dump(const std::string& path, const std::string& header,
 // history reaches before the start of the frame.
 size_t warmup_count(const PredictorSpec& spec, size_t segment_offset, size_t segment_len) {
     size_t need = 0;
-    if (spec.kind == 2 || spec.kind == 3 || spec.kind == 5)
+    if (spec.kind == 2 || spec.kind == 3 || spec.kind == 5 || spec.kind == 6)
         need = static_cast<size_t>(spec.order);
     if (spec.kind == 4) need = static_cast<size_t>(spec.pitch_lag + spec.order);
     if (segment_offset >= need) return 0;
@@ -1842,6 +1977,28 @@ const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream
         spec.cached_len = len;
         return *spec.cached_residuals;
     }
+    if (spec.kind == 6) {
+        const std::vector<int64_t> model =
+            synth_model_segment(spec.synth_block, *spec.synth_blocks, len);
+        const size_t begin = offset + warm;
+        const size_t base =
+            begin > static_cast<size_t>(spec.order)
+                ? begin - static_cast<size_t>(spec.order)
+                : 0;
+        std::vector<int64_t> e(offset + len - base, 0);
+        for (size_t n = base; n < offset + len; ++n)
+            e[n - base] = stream[n] - (n >= offset ? model[n - offset] : 0);
+        for (size_t n = begin; n < offset + len; ++n) {
+            const int64_t pred =
+                spec.order > 0 ? lpc_predict(e, n - base, spec) : 0;
+            residuals.push_back(e[n - base] - pred);
+        }
+        spec.cached_residuals =
+            std::make_shared<const std::vector<int64_t>>(std::move(residuals));
+        spec.cached_offset = offset;
+        spec.cached_len = len;
+        return *spec.cached_residuals;
+    }
     for (size_t n = offset + warm; n < offset + len; ++n) {
         int64_t pred = 0;
         if (spec.kind == 2) pred = fixed_predict(stream, n, spec.order);
@@ -2315,6 +2472,25 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
     }
     if (spec.kind == 2) {
         w.write_bits(static_cast<uint64_t>(spec.order - 1), 2);
+    } else if (spec.kind == 6) {
+        w.write_bits(static_cast<uint64_t>(synth_block_code(spec.synth_block)), 2);
+        const int fb = synth_freq_bits(spec.synth_block);
+        for (const SynthBlock& blk : *spec.synth_blocks) {
+            w.write_bit(blk.admitted ? 1 : 0);
+            if (!blk.admitted) continue;
+            w.write_bits(static_cast<uint64_t>(blk.partials.size() - 1), 4);
+            w.write_bits(static_cast<uint64_t>(blk.coef_shift + 6), 5);
+            for (const SynthPartial& part : blk.partials) {
+                w.write_bits(part.freq_code, fb);
+                for (int j = 0; j < 6; ++j)
+                    w.write_bits(static_cast<uint64_t>(part.coef[j] + 2048), 12);
+            }
+        }
+        w.write_bits(static_cast<uint64_t>(spec.order), 6);
+        if (spec.order > 0) {
+            w.write_bits(static_cast<uint64_t>(spec.shift), 5);
+            for (int32_t q : spec.coeffs) w.write_se(q);
+        }
     } else {
         if (spec.kind == 4) {
             w.write_ue(static_cast<uint64_t>(spec.pitch_lag - 16));
@@ -2391,6 +2567,10 @@ struct EffortParams {
     int nlms_max_order = 32;
     int nlms_bases = 1;
     bool try_pitch = false;
+    bool try_synth = false; // Effort >= 8: kind 6 MDL synth lane (B2).
+    int synth_block = 4096;
+    double synth_margin = 0.015;
+    uint32_t sample_rate = 44100;
     bool dds_search = false; // Effort >= 8: per-segment cascade DDS.
     // Effort 9 extreme DDS: steepest descent over cascade + base
     // predictor dimensions, several distinct starts, terminal
@@ -2446,6 +2626,7 @@ EffortParams effort_params(int effort) {
         p.nlms_max_order = 256;
         p.nlms_bases = 2;
         p.try_pitch = true;
+        p.try_synth = true;
         p.dds_search = true;
         p.exact_candidates = 4;
         p.min_segment = 1024;
@@ -2470,6 +2651,18 @@ size_t estimate_leaf_bits(const std::vector<int64_t>& stream, size_t offset, siz
     if (spec.kind == 1) return 3 + len * static_cast<size_t>(stream_bits);
     size_t header = 3 + 1 + warmup_count(spec, offset, len) * static_cast<size_t>(stream_bits);
     if (spec.kind == 2) header += 2;
+    if (spec.kind == 6) {
+        header += synth_param_bits(spec.synth_block, *spec.synth_blocks) + 6;
+        if (spec.order > 0) {
+            header += 5;
+            for (int32_t q : spec.coeffs) {
+                const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q)
+                                            : static_cast<uint64_t>(-(q + 1)) + 1;
+                const int mag_bits = std::bit_width(mag);
+                header += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
+            }
+        }
+    }
     if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         header += 6 + 5;
         for (int32_t q : spec.coeffs) {
@@ -2614,9 +2807,382 @@ bool joint_ols_coefficients(const std::vector<int64_t>& stream,
     return solve_linear(gram, rhs, coeffs);
 }
 
+// ---- Kind 6 encoder search (float; decoder never reproduces this) ----
+// Greedy spectral-peak matching pursuit with quadratic-envelope partials,
+// phase-slope frequency refinement, then exact integer-model screening:
+// a sub-block program is admitted only when LPC-16 + optimal-Rice bits
+// of the exact model residual plus every charged parameter bit beat the
+// same screening of the raw block by a margin. The leaf itself is then
+// admitted only by exact coded size against the whole portfolio, so
+// screening errors can only cost encoder time, never bytes.
+
+void synth_fft(std::vector<std::complex<double>>& a, bool inverse) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    const double pi = 3.14159265358979323846;
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = 2 * pi / static_cast<double>(len) *
+                           (inverse ? 1.0 : -1.0);
+        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w(1.0, 0.0);
+            for (size_t j = 0; j < len / 2; ++j) {
+                const std::complex<double> u = a[i + j];
+                const std::complex<double> v = a[i + j + len / 2] * w;
+                a[i + j] = u + v;
+                a[i + j + len / 2] = u - v;
+                w *= wlen;
+            }
+        }
+    }
+    if (inverse)
+        for (auto& v : a) v /= static_cast<double>(n);
+}
+
+struct SynthFitResult {
+    SynthBlock block;
+    double base_bits = 0;
+    double screen_bits = 0;
+};
+
+double synth_screen_bits(const std::vector<int64_t>& x) {
+    const int order = 16;
+    if (x.size() <= static_cast<size_t>(order) + 16) return 1e18;
+    std::vector<double> coeffs;
+    if (!ols_coefficients(x, 0, x.size(), order, coeffs)) return 1e18;
+    std::vector<int64_t> resid;
+    resid.reserve(x.size() - order);
+    for (size_t n = order; n < x.size(); ++n) {
+        double pred = 0;
+        for (int i = 0; i < order; ++i)
+            pred += coeffs[static_cast<size_t>(i)] *
+                    static_cast<double>(x[n - 1 - static_cast<size_t>(i)]);
+        resid.push_back(x[n] - static_cast<int64_t>(std::llround(pred)));
+    }
+    int k = 0;
+    return static_cast<double>(best_rice_bits(resid, k));
+}
+
+SynthFitResult synth_fit_block(const int64_t* x_ptr, size_t len_b, int block,
+                               uint32_t sample_rate, double margin) {
+    SynthFitResult result;
+    const size_t n = len_b;
+    std::vector<int64_t> x(x_ptr, x_ptr + n);
+    result.base_bits = synth_screen_bits(x);
+    result.screen_bits = result.base_bits;
+    double energy = 0;
+    for (int64_t v : x) energy += static_cast<double>(v) * v;
+    if (energy <= 0 || n != static_cast<size_t>(block)) return result;
+
+    const double pi = 3.14159265358979323846;
+    std::vector<double> u(n), u2(n);
+    for (size_t i = 0; i < n; ++i) {
+        u[i] = n > 1 ? (2.0 * static_cast<double>(i) -
+                        static_cast<double>(n - 1)) /
+                           static_cast<double>(n - 1)
+                     : 0.0;
+        u2[i] = u[i] * u[i];
+    }
+    std::vector<std::vector<double>> cols;
+    std::vector<uint32_t> codes;
+    auto add_partial = [&](uint32_t code) {
+        const double omega = 2 * pi * static_cast<double>(code) /
+                             (static_cast<double>(block) * 128.0);
+        std::vector<double> base_c(n), base_s(n);
+        for (size_t i = 0; i < n; ++i) {
+            base_c[i] = std::cos(omega * static_cast<double>(i));
+            base_s[i] = std::sin(omega * static_cast<double>(i));
+        }
+        for (int j = 0; j < 3; ++j) {
+            std::vector<double> col_c(n), col_s(n);
+            for (size_t i = 0; i < n; ++i) {
+                const double env = j == 0 ? 1.0 : j == 1 ? u[i] : u2[i];
+                col_c[i] = env * base_c[i];
+                col_s[i] = env * base_s[i];
+            }
+            cols.push_back(std::move(col_c));
+            cols.push_back(std::move(col_s));
+        }
+        const size_t base = cols.size() - 6;
+        std::vector<std::vector<double>> six(6);
+        six[0] = std::move(cols[base]);
+        six[1] = std::move(cols[base + 2]);
+        six[2] = std::move(cols[base + 4]);
+        six[3] = std::move(cols[base + 1]);
+        six[4] = std::move(cols[base + 3]);
+        six[5] = std::move(cols[base + 5]);
+        for (int j = 0; j < 6; ++j) cols[base + j] = std::move(six[j]);
+        codes.push_back(code);
+    };
+    auto solve_ls = [&](const std::vector<std::vector<double>>& use_cols,
+                        std::vector<double>& coef,
+                        std::vector<double>& resid) {
+        const size_t p = use_cols.size();
+        std::vector<std::vector<double>> gram(p, std::vector<double>(p, 0.0));
+        std::vector<double> rhs(p, 0.0);
+        for (size_t a = 0; a < p; ++a) {
+            double r = 0;
+            for (size_t i = 0; i < n; ++i)
+                r += use_cols[a][i] * static_cast<double>(x[i]);
+            rhs[a] = r;
+            for (size_t b = a; b < p; ++b) {
+                double g = 0;
+                for (size_t i = 0; i < n; ++i) g += use_cols[a][i] * use_cols[b][i];
+                gram[a][b] = g;
+                gram[b][a] = g;
+            }
+        }
+        double trace = 0;
+        for (size_t a = 0; a < p; ++a) trace += gram[a][a];
+        for (size_t a = 0; a < p; ++a)
+            gram[a][a] += trace / static_cast<double>(p) * 1e-9 + 1e-9;
+        if (!solve_linear(gram, rhs, coef)) return false;
+        resid.assign(n, 0.0);
+        for (size_t i = 0; i < n; ++i) {
+            double model = 0;
+            for (size_t a = 0; a < p; ++a) model += coef[a] * use_cols[a][i];
+            resid[i] = static_cast<double>(x[i]) - model;
+        }
+        return true;
+    };
+    auto evaluate = [&](const std::vector<uint32_t>& use_codes,
+                        const std::vector<double>& coef, SynthBlock& out) {
+        double max_abs = 0;
+        for (double c : coef) max_abs = std::max(max_abs, std::fabs(c));
+        int shift0 = 0;
+        if (max_abs > 0)
+            shift0 = static_cast<int>(std::ceil(std::log2(max_abs / 2047.0)));
+        double best = 1e18;
+        for (int shift : {shift0, shift0 - 1}) {
+            if (shift < -6 || shift > 24) continue;
+            SynthBlock blk;
+            blk.admitted = true;
+            blk.coef_shift = shift;
+            const double scale = std::ldexp(1.0, -shift);
+            for (size_t pi2 = 0; pi2 < use_codes.size(); ++pi2) {
+                SynthPartial part;
+                part.freq_code = use_codes[pi2];
+                for (int j = 0; j < 6; ++j) {
+                    const double q = std::round(
+                        coef[pi2 * 6 + static_cast<size_t>(j)] * scale);
+                    part.coef[j] = static_cast<int32_t>(
+                        std::max(-2048.0, std::min(2047.0, q)));
+                }
+                blk.partials.push_back(part);
+            }
+            std::vector<int64_t> model(n, 0);
+            synth_model_block(blk, block, n, model.data());
+            std::vector<int64_t> e(n);
+            for (size_t i = 0; i < n; ++i) e[i] = x[i] - model[i];
+            const double bits = synth_screen_bits(e) +
+                                static_cast<double>(synth_param_bits(
+                                    block, std::vector<SynthBlock>{blk})) -
+                                2.0;
+            if (bits < best) {
+                best = bits;
+                out = blk;
+            }
+        }
+        return best;
+    };
+
+    const double sr = sample_rate ? static_cast<double>(sample_rate) : 44100.0;
+    const size_t bin_min = static_cast<size_t>(
+        std::max(1.0, std::ceil(30.0 * static_cast<double>(n) / sr)));
+    const size_t bin_max = static_cast<size_t>(std::min(
+        static_cast<double>(n / 2 - 1),
+        std::floor(std::min(18000.0, 0.45 * sr) * static_cast<double>(n) / sr)));
+    if (bin_max <= bin_min) return result;
+
+    std::vector<double> resid(n);
+    for (size_t i = 0; i < n; ++i) resid[i] = static_cast<double>(x[i]);
+    SynthBlock best_block;
+    double best_bits = 1e18;
+    std::vector<uint32_t> best_codes;
+    const int k_max = 12;
+    for (int k = 1; k <= k_max; ++k) {
+        std::vector<std::complex<double>> spec(n);
+        for (size_t i = 0; i < n; ++i) {
+            const double hann =
+                0.5 - 0.5 * std::cos(2 * pi * static_cast<double>(i) /
+                                     static_cast<double>(n - 1));
+            spec[i] = resid[i] * hann;
+        }
+        synth_fft(spec, false);
+        size_t peak = bin_min;
+        double peak_mag = -1;
+        for (size_t b = bin_min; b <= bin_max; ++b) {
+            bool excluded = false;
+            for (uint32_t code : codes) {
+                const long taken = std::lround(static_cast<double>(code) / 128.0);
+                if (std::labs(static_cast<long>(b) - taken) <= 2) excluded = true;
+            }
+            if (excluded) continue;
+            const double mag = std::abs(spec[b]);
+            if (mag > peak_mag) {
+                peak_mag = mag;
+                peak = b;
+            }
+        }
+        if (peak_mag <= 0) break;
+        double delta = 0;
+        if (peak > 0 && peak + 1 < n / 2) {
+            const double a = std::log(std::abs(spec[peak - 1]) + 1e-12);
+            const double b0 = std::log(std::abs(spec[peak]) + 1e-12);
+            const double c = std::log(std::abs(spec[peak + 1]) + 1e-12);
+            const double denom = a - 2 * b0 + c;
+            if (denom != 0)
+                delta = std::max(-0.5, std::min(0.5, 0.5 * (a - c) / denom));
+        }
+        const uint32_t code = static_cast<uint32_t>(std::max(
+            1.0, std::min(static_cast<double>(block * 64 - 1),
+                          std::round((static_cast<double>(peak) + delta) * 128.0))));
+        bool duplicate = false;
+        for (uint32_t existing : codes)
+            if (existing == code) duplicate = true;
+        if (duplicate) break;
+        add_partial(code);
+        std::vector<double> coef;
+        if (!solve_ls(cols, coef, resid)) break;
+        if (k == 4 || k == 6 || k == 8 || k == 10 || k == 12) {
+            SynthBlock cand;
+            const double bits = evaluate(codes, coef, cand);
+            if (bits < best_bits) {
+                best_bits = bits;
+                best_block = cand;
+                best_codes = codes;
+            }
+        }
+    }
+    if (best_codes.empty()) return result;
+
+    // Phase-slope refinement (accepted only when screening improves).
+    {
+        cols.clear();
+        codes.clear();
+        for (uint32_t code : best_codes) add_partial(code);
+        std::vector<std::vector<double>> use_cols = cols;
+        std::vector<double> coef;
+        std::vector<double> fit_resid;
+        if (solve_ls(use_cols, coef, fit_resid)) {
+            std::vector<uint32_t> refined = best_codes;
+            for (size_t pi2 = 0; pi2 < best_codes.size(); ++pi2) {
+                std::vector<std::complex<double>> spec(n);
+                for (size_t i = 0; i < n; ++i) {
+                    double contrib = 0;
+                    for (int j = 0; j < 6; ++j)
+                        contrib += coef[pi2 * 6 + static_cast<size_t>(j)] *
+                                   use_cols[pi2 * 6 + static_cast<size_t>(j)][i];
+                    spec[i] = fit_resid[i] + contrib;
+                }
+                synth_fft(spec, false);
+                const double bin_f = static_cast<double>(best_codes[pi2]) / 128.0;
+                for (size_t b = 0; b < n; ++b) {
+                    const double dist = std::fabs(static_cast<double>(b) - bin_f);
+                    const double mask =
+                        dist < 4 ? 0.5 + 0.5 * std::cos(pi * dist / 4) : 0.0;
+                    spec[b] *= 2 * mask;
+                }
+                synth_fft(spec, true);
+                const double omega = 2 * pi * static_cast<double>(best_codes[pi2]) /
+                                     (static_cast<double>(block) * 128.0);
+                double sw = 0, st = 0, sp = 0, stt = 0, stp = 0;
+                double prev_phase = 0, unwrapped = 0;
+                const size_t lo = n / 10, hi = n - n / 10;
+                for (size_t i = 0; i < n; ++i) {
+                    const std::complex<double> z =
+                        spec[i] * std::complex<double>(
+                                      std::cos(-omega * static_cast<double>(i)),
+                                      std::sin(-omega * static_cast<double>(i)));
+                    const double phase = std::arg(z);
+                    if (i == 0) {
+                        unwrapped = phase;
+                    } else {
+                        double d = phase - prev_phase;
+                        while (d > pi) d -= 2 * pi;
+                        while (d < -pi) d += 2 * pi;
+                        unwrapped += d;
+                    }
+                    prev_phase = phase;
+                    if (i < lo || i >= hi) continue;
+                    const double w = std::norm(spec[i]);
+                    const double t = static_cast<double>(i);
+                    sw += w;
+                    st += w * t;
+                    sp += w * unwrapped;
+                    stt += w * t * t;
+                    stp += w * t * unwrapped;
+                }
+                if (sw <= 0) continue;
+                const double denom = sw * stt - st * st;
+                if (denom <= 0) continue;
+                const double slope = (sw * stp - st * sp) / denom;
+                double d_bin = slope / (2 * pi) * static_cast<double>(n);
+                d_bin = std::max(-0.8, std::min(0.8, d_bin));
+                const long new_code = std::lround(
+                    static_cast<double>(best_codes[pi2]) + d_bin * 128.0);
+                if (new_code >= 1 && new_code < block * 64)
+                    refined[pi2] = static_cast<uint32_t>(new_code);
+            }
+            bool distinct = true;
+            for (size_t a = 0; a < refined.size(); ++a)
+                for (size_t b = a + 1; b < refined.size(); ++b)
+                    if (refined[a] == refined[b]) distinct = false;
+            if (distinct && refined != best_codes) {
+                cols.clear();
+                codes.clear();
+                for (uint32_t code : refined) add_partial(code);
+                std::vector<double> coef2;
+                std::vector<double> resid2;
+                if (solve_ls(cols, coef2, resid2)) {
+                    SynthBlock cand;
+                    const double bits = evaluate(refined, coef2, cand);
+                    if (bits < best_bits) {
+                        best_bits = bits;
+                        best_block = cand;
+                        best_codes = refined;
+                    }
+                }
+            }
+        }
+    }
+
+    result.screen_bits = best_bits;
+    if (best_bits < result.base_bits * (1.0 - margin))
+        result.block = best_block;
+    return result;
+}
+
+SynthFitResult synth_fit_cached(const int64_t* x, size_t len_b, int block,
+                                uint32_t sample_rate, double margin) {
+    uint64_t hash = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) {
+        hash ^= v;
+        hash *= 1099511628211ull;
+    };
+    mix(static_cast<uint64_t>(block));
+    mix(sample_rate);
+    mix(static_cast<uint64_t>(margin * 100000.0));
+    for (size_t i = 0; i < len_b; ++i)
+        mix(static_cast<uint64_t>(x[i]) + 0x9e3779b97f4a7c15ull);
+    thread_local std::unordered_map<uint64_t, SynthFitResult> cache;
+    const auto it = cache.find(hash);
+    if (it != cache.end()) return it->second;
+    SynthFitResult fit = synth_fit_block(x, len_b, block, sample_rate, margin);
+    if (cache.size() > 16384) cache.clear();
+    cache.emplace(hash, fit);
+    return fit;
+}
+
 std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, size_t offset,
                                            size_t len, const EffortParams& params, int depth,
-                                           const std::vector<int64_t>* reference = nullptr) {
+                                           const std::vector<int64_t>* reference = nullptr,
+                                           int stream_bits = 16) {
     std::vector<PredictorSpec> specs;
     bool all_equal = true;
     for (size_t n = offset + 1; n < offset + len; ++n)
@@ -2750,6 +3316,71 @@ std::vector<PredictorSpec> candidate_specs(const std::vector<int64_t>& stream, s
                 s.pitch_gain_q10 = gain;
                 if (!quantize_coefficients(coeffs, s.shift, s.coeffs)) continue;
                 specs.push_back(s);
+            }
+        }
+    }
+    if (params.try_synth && len >= 8192) {
+        const int block = params.synth_block;
+        const size_t b = static_cast<size_t>(block);
+        auto blocks = std::make_shared<std::vector<SynthBlock>>();
+        size_t admitted = 0;
+        for (size_t start = 0; start < len; start += b) {
+            const size_t len_b = std::min(b, len - start);
+            SynthBlock blk;
+            if (len_b == b) {
+                SynthFitResult fit = synth_fit_cached(
+                    stream.data() + offset + start, len_b, block,
+                    params.sample_rate, params.synth_margin);
+                blk = fit.block;
+            }
+            if (blk.admitted) ++admitted;
+            blocks->push_back(std::move(blk));
+        }
+        if (admitted > 0) {
+            const std::vector<int64_t> model =
+                synth_model_segment(block, *blocks, len);
+            std::vector<int64_t> e(len);
+            const int64_t e_limit = 1ll << std::min(stream_bits + 1, 40);
+            bool e_ok = true;
+            for (size_t i = 0; i < len; ++i) {
+                e[i] = stream[offset + i] - model[i];
+                if (e[i] > e_limit || e[i] < -e_limit) e_ok = false;
+            }
+            if (e_ok) {
+                auto make_spec = [&](int order) {
+                    PredictorSpec s;
+                    s.kind = 6;
+                    s.synth_block = block;
+                    s.synth_blocks = blocks;
+                    s.order = order;
+                    if (order > 0) {
+                        s.shift = 14;
+                        s.lpc_source = 1;
+                        std::vector<double> coeffs;
+                        if (!ols_coefficients(e, 0, len, order, coeffs) ||
+                            !quantize_coefficients(coeffs, s.shift, s.coeffs))
+                            return PredictorSpec{};
+                    }
+                    return s;
+                };
+                auto add_cascade = [](PredictorSpec s) {
+                    s.use_nlms = true;
+                    s.nlms_order = 128;
+                    s.nlms_mu_q14 = 1024;
+                    s.use_nlms2 = true;
+                    s.nlms2_order = 32;
+                    s.nlms2_mu_q14 = 2048;
+                    s.use_signsign = true;
+                    s.signsig_order = 256;
+                    s.signsig_step = 8;
+                    return s;
+                };
+                PredictorSpec plain = make_spec(16);
+                if (plain.kind == 6) {
+                    specs.push_back(plain);
+                    specs.push_back(add_cascade(plain));
+                }
+                specs.push_back(add_cascade(make_spec(0)));
             }
         }
     }
@@ -3266,6 +3897,8 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
 
 bool same_spec(const PredictorSpec& a, const PredictorSpec& b) {
     return a.kind == b.kind && a.order == b.order && a.shift == b.shift &&
+           a.synth_block == b.synth_block &&
+           a.synth_blocks == b.synth_blocks &&
            a.coeffs == b.coeffs && a.cross_coeffs == b.cross_coeffs &&
            a.pitch_lag == b.pitch_lag &&
            a.pitch_gain_q10 == b.pitch_gain_q10 &&
@@ -3289,7 +3922,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                              const ResidualDumpContext* dump_context = nullptr,
                              const CrossResiduals* cross = nullptr) {
     std::vector<PredictorSpec> specs =
-        candidate_specs(stream, offset, len, params, depth, reference);
+        candidate_specs(stream, offset, len, params, depth, reference, stream_bits);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
     for (size_t i = 0; i < specs.size(); ++i)
         ranked.emplace_back(
@@ -3336,7 +3969,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         for (const auto& [estimate, index] : ranked) {
             (void)estimate;
             if (added >= params.nlms_bases && gpu_added) break;
-            if (specs[index].kind < 2) continue;
+            if (specs[index].kind < 2 || specs[index].kind == 6) continue;
             const bool is_gpu_base = index == gpu_base;
             if (added >= params.nlms_bases && !is_gpu_base) continue;
             if (is_gpu_base && added >= params.nlms_bases) gpu_extra_base = true;
@@ -3456,11 +4089,17 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         }
     };
     for (size_t i = 0; i < exact_count; ++i) {
-        // The estimate is exact Rice size; arithmetic coding rarely beats
-        // it by more than a few percent, so a candidate estimated >8%
-        // worse than the incumbent cannot win. Skip its exact encode.
         if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
         try_exact(specs[ranked[i].second]);
+    }
+    // Kind 6 synth specs are exact-trialled as extras (like DDS), so
+    // the lane can never crowd a portfolio candidate out of its trial.
+    for (size_t i = 0; i < specs.size(); ++i) {
+        if (specs[i].kind != 6) continue;
+        bool tried = false;
+        for (size_t j = 0; j < exact_count; ++j)
+            if (ranked[j].second == i) tried = true;
+        if (!tried) try_exact(specs[i]);
     }
     // DDS-refined specs as extra exact trials (see
     // dds_refine_cascade), so the meta-search can only add
@@ -3492,7 +4131,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             (void)estimate;
             if (static_cast<int>(starts.size()) >= starts_target) break;
             const PredictorSpec& candidate = specs[index];
-            if (candidate.kind < 2) continue;
+            if (candidate.kind < 2 || candidate.kind == 6) continue;
             bool seen_base = false;
             for (const PredictorSpec& s : starts)
                 if (s.kind == candidate.kind && s.order == candidate.order &&
@@ -3631,7 +4270,22 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
 }
 
 void validate_spec(const PredictorSpec& spec) {
-    if (spec.kind < 0 || spec.kind > 5) throw std::runtime_error("flsound: invalid predictor kind");
+    if (spec.kind < 0 || spec.kind > 6) throw std::runtime_error("flsound: invalid predictor kind");
+    if (spec.kind == 6) {
+        if (spec.synth_block != 1024 && spec.synth_block != 2048 &&
+            spec.synth_block != 4096)
+            throw std::runtime_error("flsound: invalid synth block size");
+        if (spec.order < 0 || spec.order > kMaxLpcOrder)
+            throw std::runtime_error("flsound: invalid LPC order");
+        if (spec.order > 0) {
+            if (spec.shift < 8 || spec.shift > 20)
+                throw std::runtime_error("flsound: invalid LPC shift");
+            int64_t sum_abs = 0;
+            for (int32_t q : spec.coeffs) sum_abs += q >= 0 ? q : -static_cast<int64_t>(q);
+            if (sum_abs > (64ll << spec.shift) || sum_abs > (1 << 22))
+                throw std::runtime_error("flsound: LPC coefficients out of bounds");
+        }
+    }
     if (spec.kind == 2 && (spec.order < 1 || spec.order > 4))
         throw std::runtime_error("flsound: invalid fixed predictor order");
     if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
@@ -3698,6 +4352,50 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     }
     if (spec.kind == 2) {
         spec.order = static_cast<int>(reader.read_bits(2)) + 1;
+    } else if (spec.kind == 6) {
+        const uint64_t block_code = reader.read_bits(2);
+        if (block_code > 2)
+            throw std::runtime_error("flsound: invalid synth block size");
+        spec.synth_block = block_code == 0 ? 1024 : block_code == 1 ? 2048 : 4096;
+        const int fb = synth_freq_bits(spec.synth_block);
+        auto blocks = std::make_shared<std::vector<SynthBlock>>();
+        const size_t b = static_cast<size_t>(spec.synth_block);
+        for (size_t start = 0; start < len; start += b) {
+            SynthBlock blk;
+            blk.admitted = reader.read_bit() != 0;
+            if (blk.admitted) {
+                const size_t k = static_cast<size_t>(reader.read_bits(4)) + 1;
+                blk.coef_shift = static_cast<int>(reader.read_bits(5)) - 6;
+                if (blk.coef_shift > 24)
+                    throw std::runtime_error("flsound: invalid synth coef shift");
+                for (size_t pi2 = 0; pi2 < k; ++pi2) {
+                    SynthPartial part;
+                    part.freq_code = static_cast<uint32_t>(reader.read_bits(fb));
+                    if (part.freq_code < 1 ||
+                        part.freq_code >= static_cast<uint32_t>(spec.synth_block * 64))
+                        throw std::runtime_error("flsound: invalid synth frequency");
+                    for (int j = 0; j < 6; ++j)
+                        part.coef[j] =
+                            static_cast<int32_t>(reader.read_bits(12)) - 2048;
+                    blk.partials.push_back(part);
+                }
+            }
+            blocks->push_back(std::move(blk));
+        }
+        spec.synth_blocks = blocks;
+        spec.order = static_cast<int>(reader.read_bits(6));
+        if (spec.order < 0 || spec.order > kMaxLpcOrder)
+            throw std::runtime_error("flsound: invalid LPC order");
+        if (spec.order > 0) {
+            spec.shift = static_cast<int>(reader.read_bits(5));
+            spec.coeffs.reserve(static_cast<size_t>(spec.order));
+            for (int i = 0; i < spec.order; ++i) {
+                const int64_t q = reader.read_se();
+                if (q < -(1ll << 22) || q > (1ll << 22))
+                    throw std::runtime_error("flsound: LPC coefficients out of bounds");
+                spec.coeffs.push_back(static_cast<int32_t>(q));
+            }
+        }
     } else if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5) {
         if (spec.kind == 4) {
             // Range-check the 64-bit Exp-Golomb values before narrowing:
@@ -3817,6 +4515,33 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
                 e[n] + floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
                                               stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
                                       10));
+        }
+        return;
+    }
+    if (spec.kind == 6) {
+        const std::vector<int64_t> model =
+            synth_model_segment(spec.synth_block, *spec.synth_blocks, len);
+        const int64_t e_limit = 1ll << std::min(stream_bits + 1, 40);
+        const size_t base =
+            begin > static_cast<size_t>(spec.order)
+                ? begin - static_cast<size_t>(spec.order)
+                : 0;
+        std::vector<int64_t> e(begin - base + residuals.size(), 0);
+        for (size_t n = base; n < begin; ++n) {
+            const int64_t ev = stream[n] - (n >= offset ? model[n - offset] : 0);
+            if (ev > e_limit || ev < -e_limit)
+                throw std::runtime_error("flsound: decoded stream value out of range");
+            e[n - base] = ev;
+        }
+        for (size_t i = 0; i < residuals.size(); ++i) {
+            const size_t n = begin + i;
+            const int64_t pred =
+                spec.order > 0 ? lpc_predict(e, n - base, spec) : 0;
+            const int64_t ev = residuals[i] + pred;
+            if (ev > e_limit || ev < -e_limit)
+                throw std::runtime_error("flsound: decoded stream value out of range");
+            e[n - base] = ev;
+            stream[n] = checked_stream_value(ev + model[n - offset]);
         }
         return;
     }
@@ -3954,6 +4679,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                   const SearchAccelerator* accelerator = nullptr,
                                   size_t nominal_frame_samples = 0) {
     EffortParams params = effort_params(effort);
+    params.sample_rate = audio.sample_rate;
     params.accelerator = accelerator;
     if (nominal_frame_samples == 0) nominal_frame_samples = len;
     params.depth_offset = -segment_gate_depth(nominal_frame_samples);

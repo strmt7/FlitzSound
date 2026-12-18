@@ -2499,6 +2499,67 @@ class _FrameContext:
         self.cross: list[int | None] | None = None
 
 
+_CORDIC_ATAN = (536870912, 316933406, 167458907, 85004756, 42667331,
+                21354465, 10679838, 5340245, 2670163, 1335087, 667544,
+                333772, 166886, 83443, 41722, 20861, 10430, 5215, 2608,
+                1304, 652, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1)
+
+
+def _synth_cordic(inc: int) -> tuple[int, int]:
+    """cos/sin of 2*pi*inc/2^32 in Q30, integer CORDIC (FORMAT.md)."""
+    z = inc
+    flip = False
+    if inc > (1 << 30):
+        z = (1 << 31) - inc
+        flip = True
+    x, y = 652032874, 0
+    for i, atan in enumerate(_CORDIC_ATAN):
+        if z >= 0:
+            x, y = x - (y >> i), y + (x >> i)
+            z -= atan
+        else:
+            x, y = x + (y >> i), y - (x >> i)
+            z += atan
+    return (-x if flip else x), y
+
+
+def _synth_model(block: int, blocks: list, length: int) -> list[int]:
+    model = [0] * length
+    log2_block = {1024: 10, 2048: 11, 4096: 12}[block]
+    for idx, entry in enumerate(blocks):
+        if entry is None:
+            continue
+        coef_shift, partials = entry
+        start = idx * block
+        len_b = min(block, length - start)
+        if len_b <= 0:
+            break
+        u_q15 = []
+        for i in range(len_b):
+            if len_b > 1:
+                u_q15.append(((2 * i - (len_b - 1)) << 15) // (len_b - 1))
+            else:
+                u_q15.append(0)
+        acc = [0] * len_b
+        for freq_code, coef in partials:
+            cos_t, sin_t = _synth_cordic(freq_code << (25 - log2_block))
+            c, s_osc = 1 << 30, 0
+            for i in range(len_b):
+                u = u_q15[i]
+                u2 = (u * u) >> 15
+                env_a = coef[0] + ((coef[1] * u) >> 15) + ((coef[2] * u2) >> 15)
+                env_b = coef[3] + ((coef[4] * u) >> 15) + ((coef[5] * u2) >> 15)
+                acc[i] += (env_a * c + env_b * s_osc + (1 << 29)) >> 30
+                c, s_osc = ((c * cos_t - s_osc * sin_t + (1 << 29)) >> 30,
+                            (s_osc * cos_t + c * sin_t + (1 << 29)) >> 30)
+        for i in range(len_b):
+            if coef_shift >= 0:
+                model[start + i] = acc[i] << coef_shift
+            else:
+                model[start + i] = (acc[i] + (1 << (-coef_shift - 1))) >> (-coef_shift)
+    return model
+
+
 def _decode_segment(reader: BitReader, stream: list[int], offset: int,
                     length: int, depth: int, eff_width: int,
                     stream_index: int, context: _FrameContext) -> None:
@@ -2516,7 +2577,7 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         return
 
     kind = reader.read(3)
-    if kind > 5:
+    if kind > 6:
         raise FlsError("invalid predictor kind")
     if kind == 0:
         value = reader.read_signed(eff_width)
@@ -2535,6 +2596,8 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
     shift = 0
     lag = 0
     gain = 0
+    synth_block = 0
+    synth_blocks: list[tuple[int, list[tuple[int, list[int]]]] | None] = []
     if kind == 2:
         order = reader.read(2) + 1
         coeffs = list(FIXED_COEFFS[order - 1])
@@ -2553,10 +2616,47 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         order, shift, coeffs = _read_lpc(reader)
         _check_l1(coeffs, shift)
         need = lag + order
-    else:  # kind == 5
+    elif kind == 5:
         order, shift, coeffs = _read_lpc(reader)
         cross_coeffs = [reader.read_se() for _ in range(8)]
         _check_l1(coeffs + cross_coeffs, shift)
+        need = order
+    else:  # kind == 6: MDL synth program + LPC/cascade on e = x - model
+        block_code = reader.read(2)
+        if block_code > 2:
+            raise FlsError("invalid synth block size code")
+        synth_block = (1024, 2048, 4096)[block_code]
+        freq_bits = {1024: 16, 2048: 17, 4096: 18}[synth_block]
+        for start in range(0, length, synth_block):
+            if not reader.read(1):
+                synth_blocks.append(None)
+                continue
+            count = reader.read(4) + 1
+            coef_shift = reader.read(5) - 6
+            if coef_shift > 24:
+                raise FlsError("synth coefficient shift above 24")
+            partials = []
+            for _ in range(count):
+                freq_code = reader.read(freq_bits)
+                if freq_code < 1 or freq_code >= synth_block * 64:
+                    raise FlsError("synth frequency code out of range")
+                partials.append((freq_code,
+                                 [reader.read(12) - 2048 for _ in range(6)]))
+            synth_blocks.append((coef_shift, partials))
+        order = reader.read(6)
+        if order > 32:
+            raise FlsError("LPC order above 32")
+        if order:
+            shift = reader.read(5)
+            if shift < 8 or shift > 20:
+                raise FlsError("LPC shift outside 8..20")
+            coeffs = []
+            for _ in range(order):
+                coeff = reader.read_se()
+                if coeff > (1 << 22) or coeff < -(1 << 22):
+                    raise FlsError("LPC coefficient outside +/-2^22")
+                coeffs.append(coeff)
+            _check_l1(coeffs, shift)
         need = order
 
     stages: list[tuple[str, int, int, int]] = []
@@ -2631,6 +2731,34 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
             e_value = ((sum(map(mul, coeffs, past_e)) + rounding) >> shift
                        ) + residual
             value = ((gain * stream[n - lag] + 512) // 1024) + e_value
+            if value < lo or value > hi:
+                raise FlsError("stream value outside effective width")
+            stream[n] = value
+            e_history.append(e_value)
+        return
+
+    if kind == 6:
+        model = _synth_model(synth_block, synth_blocks, length)
+        e_limit = 1 << min(eff_width + 1, 40)
+        first = offset + warm
+        e_history = []
+        for m in range(first - order, first):
+            ev = stream[m] - (model[m - offset] if m >= offset else 0)
+            if ev > e_limit or ev < -e_limit:
+                raise FlsError("synth residual history out of range")
+            e_history.append(ev)
+        for index, residual in enumerate(residuals):
+            n = first + index
+            if order:
+                past_e = e_history[-order:]
+                past_e.reverse()
+                prediction = (sum(map(mul, coeffs, past_e)) + rounding) >> shift
+            else:
+                prediction = 0
+            e_value = prediction + residual
+            if e_value > e_limit or e_value < -e_limit:
+                raise FlsError("synth residual out of range")
+            value = e_value + model[n - offset]
             if value < lo or value > hi:
                 raise FlsError("stream value outside effective width")
             stream[n] = value

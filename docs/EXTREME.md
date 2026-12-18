@@ -693,3 +693,21 @@ electronic 7/364, pop 6/312.
   admitted -1.77/-3.02%, coverage 36/44% of blocks, win median
   4.3/5.4% -- shorter segments help (stationarity beats parameter
   amortization); a real lane should trial 1024-4096 segment lengths.
+
+### B2 exact trial result (2026-12-17, implemented)
+
+The exact cascade-input trial above was run at archival effort
+(kind 6 lane, docs/CODEC.md "MDL synth program lane",
+docs/FORMAT.md "Synth model"). Verdict: the screening headroom
+was mostly a weak-baseline artefact -- against OLS-LPC-16
+screening the same free-partial programs admit almost nowhere,
+and electronic/Komiku/Cohen/Haydn 131072-sample crops at effort
+8 are byte-identical with the lane on. But on genuinely
+sustained synth/ambient material the lane wins exact size with
+every parameter charged: Rosevere curiousity crop -0.472% at
+effort 8 (120,717 -> 120,147 B; B=4096 sub-blocks, both stereo
+streams -- first-stream-only was -0.242%, below gate). That
+clears the >= 0.3% slice gate, so the lane is implemented
+(effort >= 8, exact admission, integer CORDIC synthesis).
+Program-as-replacement remains dead; harmonic-bitmap programs
+and cross-block program persistence are the named follow-ups.

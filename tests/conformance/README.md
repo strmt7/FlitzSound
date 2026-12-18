@@ -64,3 +64,12 @@ extension only assigns meaning to previously refused codes,
 and the encoder emits it only at effort 9 -- so no regeneration
 was needed; decoders predating the extension refuse long-stage
 leaves instead of misdecoding them.
+
+Added 2026-12-17: `synth-pad-16` (MDL synth program kind-6
+leaves, docs/FORMAT.md "Synth model"), generated with the
+reference encoder at effort 8, frame_samples 32768, from a
+deterministic sustained multi-partial pad with slow amplitude
+envelopes plus low noise. Existing vectors are unchanged: the
+lane is exact-admitted only, so material where it does not win
+encodes byte-identically; decoders predating kind 6 refuse
+synth leaves instead of misdecoding them.

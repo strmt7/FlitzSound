@@ -862,6 +862,47 @@ void test_sparse_pcm() {
     }
 }
 
+
+// MDL synth program lane (kind 6, docs/FORMAT.md): a sustained
+// multi-partial pad with slow amplitude envelopes plus noise must
+// round-trip bit-exact at archival effort and actually emit kind-6
+// leaves (exact admission by coded size, parameters charged).
+void test_synth_program() {
+    const size_t frames = 32768;
+    AudioBuffer audio = make_audio(44100, 2, 16, frames);
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> noise(-30, 30);
+    const double freqs[2][6] = {{110.0, 220.7, 331.3, 442.9, 554.1, 661.7},
+                                {130.8, 261.9, 392.4, 523.5, 654.3, 785.9}};
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        for (int c = 0; c < 2; ++c) {
+            double v = 0.0;
+            for (int k = 0; k < 6; ++k) {
+                const double env = 0.55 + 0.45 * std::sin(
+                    2 * kPi * (0.13 + 0.07 * k) * t + 1.3 * k + c);
+                v += env * (9000.0 / (k + 1)) *
+                     std::sin(2 * kPi * freqs[c][k] * t + 0.7 * k);
+            }
+            audio.planar[c][i] = clamp_sample(v + noise(rng), 16);
+        }
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 8;
+    options.frame_samples = 32768;
+    const std::string path = "synth_program_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"predictor_kind\":6") != std::string::npos);
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -891,6 +932,7 @@ int main() {
     test_format_strictness();
     test_crafted_frames();
     test_sparse_pcm();
+    test_synth_program();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

@@ -311,7 +311,8 @@ effort >= 8). If 0, a leaf:
 - `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
   5 cross-channel FIR + LPC (second stream of a 2-channel frame only,
   including mode 0; kind 5 anywhere else is invalid and must be
-  refused). Kinds 6-7 are invalid.
+  refused), 6 MDL synth program + LPC/cascade on the model residual
+  (below). Kind 7 is invalid.
 - Constant: one signed value in effective stream bit width.
 - Verbatim: `len` signed values in effective stream bit width.
 - Fixed: `u2` order-1 (orders 1-4; coefficients are the binomial
@@ -334,7 +335,24 @@ effort >= 8). If 0, a leaf:
   `ref` is the first stream's wasted-bit-shifted values; reference
   samples before the frame start are zero. The L1 bound applies to own
   plus cross coefficients together.
-- For kinds 2-5: `u1` NLMS flag. If set: `u3` order code
+- Synth program (kind 6, added 2026-12-17; decoders predating it
+  refuse kind 6, failing closed): `u2` sub-block size code
+  (0/1/2 = 1024/2048/4096 samples; code 3 must be refused). The
+  segment is partitioned into consecutive sub-blocks of that size
+  (the last may be short); for each, in order: `u1` admission flag.
+  If set: `u4` partial count minus 1 (1-16 partials), `u5`
+  coefficient shift plus 6 (shift -6..25; shift above 24 must be
+  refused), then per partial a frequency code in `log2(B*64)` bits
+  (16/17/18 for B = 1024/2048/4096; code 0 and codes >= B*64 must
+  be refused) and 6 coefficients, each `u12` value minus 2048
+  (signed 12-bit, order a0,a1,a2,b0,b1,b2). After the sub-blocks:
+  `u6` LPC order (0-32; above 32 must be refused); if order > 0,
+  `u5` shift (8-20) and `order` signed Exp-Golomb coefficients
+  under the same L1 bound as kind 3. The model and reconstruction
+  are defined under "Synth model" below; the coded sequence is
+  `e[n] = x[n] - model[n]`, LPC-predicted when order > 0 and fed
+  to the cascade directly when order = 0.
+- For kinds 2-6: `u1` NLMS flag. If set: `u3` order code
   (orders 8/16/32/64/128/256; codes 6-7 must be refused), `u3`
   step-size code (mu Q14 values 512/1024/2048/4096/6144/8192/12288/
   16384), then `u1` second-stage flag; if that is set, another `u3`
@@ -359,13 +377,13 @@ effort >= 8). If 0, a leaf:
 - Warm-up samples: leading segment samples whose predictor history would
   reach before the frame start are stored verbatim (signed, effective
   stream bit width). Count is `max(0, min(len, need - segment_offset))` where `need`
-  is the predictor order (kinds 2/3/5) or `lag + order` (kind 4). Segments
+  is the predictor order (kinds 2/3/5/6) or `lag + order` (kind 4). Segments
   not at the frame start normally store no warm-up: history comes from
   already-decoded samples in the same frame.
 - Residuals for the remaining samples, entropy coded (below). The
   entropy header is present even when warm-up covers the whole
   segment and zero residuals remain. (Constant and verbatim leaves
-  have no entropy header; kinds 2-5 always do, coding exactly
+  have no entropy header; kinds 2-6 always do, coding exactly
   `len - warm` residuals.)
 
 Reconstruction for kinds 2, 3 and 5: coefficients apply most-recent
@@ -390,6 +408,50 @@ are at or after `lag`), then for each coded sample reconstructs
 `e[n]` as LPC prediction plus primary residual and
 `x[n] = floor((gain*x[n-lag] + 512) / 1024) + e[n]`, checking `x[n]`
 against the effective width as above.
+
+#### Synth model (kind 6)
+
+Synthesis is integer-only; every rounding below is normative.
+Within an admitted sub-block of length `Lb` (the nominal size `B`,
+or shorter for a segment-final sub-block), sample `i` (0-based) has
+envelope coordinate `u = floor((2i - (Lb-1)) * 32768 / (Lb-1))` in
+Q15 (`u = 0` when `Lb = 1`), and `u2 = floor(u*u / 32768)`. Each
+partial has frequency `freq_code / (B*128)` cycles/sample. Its
+oscillator starts at `(c, s) = (2^30, 0)` at `i = 0` and rotates
+after every sample by the angle `theta = 2*pi*freq_code/(B*128)`:
+`c' = floor((c*cos_t - s*sin_t + 2^29) / 2^30)`,
+`s' = floor((s*cos_t + c*sin_t + 2^29) / 2^30)` using the old
+`(c, s)` on both right-hand sides, where `(cos_t, sin_t)` is
+`(cos theta, sin theta)` in Q30 from integer CORDIC: with
+`inc = freq_code * 2^(25 - log2 B)` (theta in turns, Q32), if
+`inc > 2^30` replace `inc` by `2^31 - inc` and negate the resulting
+cosine; start `(x, y, z) = (652032874, 0, inc)` and for
+`i = 0..30` apply `x, y = x -/+ floor(y / 2^i), y +/- floor(x / 2^i)`
+(simultaneous update; upper signs when `z >= 0`, lower when
+`z < 0`) and `z -=/+ atan_table[i]` with the same sign choice,
+where `atan_table` is `atan(2^-i)` in turns Q32:
+536870912, 316933406, 167458907, 85004756, 42667331, 21354465,
+10679838, 5340245, 2670163, 1335087, 667544, 333772, 166886,
+83443, 41722, 20861, 10430, 5215, 2608, 1304, 652, 326, 163, 81,
+41, 20, 10, 5, 3, 1, 1. (652032874 is the reciprocal CORDIC gain
+in Q30.) The partial contributes, in coefficient units,
+`floor((env_a*c + env_b*s + 2^29) / 2^30)` per sample, where
+`env_a = a0 + floor(a1*u/32768) + floor(a2*u2/32768)` and
+`env_b = b0 + floor(b1*u/32768) + floor(b2*u2/32768)`. Contributions
+sum over partials into `acc[i]`; the model sample is
+`acc[i] * 2^shift` when `shift >= 0`, else
+`floor((acc[i] + 2^(-shift-1)) / 2^(-shift))`. Non-admitted
+sub-blocks have model 0. Reconstruction: `e` history for the
+`order` positions before the first coded sample is
+`x[m] - model[m]` inside the segment and `x[m]` before it (the
+model is defined as 0 before the segment); each coded sample
+reconstructs `e[n]` as LPC prediction (0 when order = 0) plus
+primary residual, then `x[n] = e[n] + model[n]`, checked against
+the effective width. Decoders must refuse any `e` value (history
+or reconstructed) with magnitude above `2^min(eff_width+1, 40)`:
+the model magnitude is attacker-controlled via the coefficient
+shift, and the bound keeps LPC accumulation inside int64 for
+crafted files (legitimate encoders keep `e` within it).
 
 ### Residual entropy coding
 

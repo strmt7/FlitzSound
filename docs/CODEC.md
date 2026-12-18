@@ -1174,3 +1174,77 @@ are accounted for. A full 20 s effort-9 confirmation on these
 four excerpts remains open (CPU-bound, not blocked on design);
 the exact-admission construction bounds the downside at zero
 bytes regardless.
+
+## MDL synth program lane (kind 6, implemented 2026-12-17)
+
+B2 exact follow-up to the screening probe in docs/EXTREME.md
+("B2 prototype result"). The program is not a replacement
+predictor: it is a cascade-input lane. A segment (len >= 8192) is
+partitioned into 4096-sample sub-blocks; each sub-block carries a
+charged admission flag and, when admitted, up to 12 fitted free
+sinusoidal partials (format allows 16) with quadratic polynomial
+amplitude envelopes (6 signed 12-bit coefficients per partial,
+power-of-two coefficient step). Frequencies sit on a
+sr/(4096*128) grid, charged 18 bits each; a partial costs 90
+charged bits all-in. The coded sequence is `e = x - model`
+(model 0 in non-admitted sub-blocks and before the segment),
+offered as three exact-trial extras -- LPC-16 on `e`, LPC-16 on
+`e` plus the NLMS/sign-sign cascade (128/1024, 32/2048,
+sign-sign 256/step 8), and `e` directly into the same cascade --
+so the lane can never crowd a portfolio candidate out of its
+trial and is admitted only when the complete leaf, every program
+parameter charged, is strictly smaller. Both stereo streams are
+offered (that mattered: first-stream-only capped the Rosevere win
+at -0.242%, below the 0.3% gate; both streams reached -0.472%).
+Effort >= 8 only. Synthesis is integer-only (Q30 oscillator
+recurrence, CORDIC rotation coefficients from the transmitted
+frequency code, Q15 envelope coordinate; docs/FORMAT.md "Synth
+model"); the independent Python decoder implements it and
+reproduced a kind-6 file bit-exactly. Decoder safety: frequency
+codes, coefficient shift <= 24, LPC order/shift/L1 bounds, and
+`|e| <= 2^min(eff_width+1,40)` are all refused out of range, so
+crafted programs cannot overflow reconstruction.
+
+Encoder fit is greedy spectral-peak matching pursuit with
+quadratic-envelope partials and phase-slope frequency
+refinement, checkpointed at 4/6/8/10/12 partials. A sub-block is
+screen-admitted only when OLS-LPC-16 + optimal-Rice bits of the
+exact integer-model residual plus charged parameters beat the
+same screening of the raw block by 1.5%. That OLS screen is the
+honest one: the original B2 screening used autocorrelation
+LPC-32 and overstated headroom several-fold (Komiku weekly_fair
+screened -5.3% admitted there; against OLS the same programs
+lose and admit nowhere).
+
+Exact complete-file bytes, 131072-sample crops at 5 s offset
+(real licence-verified excerpts; short crops because effort-8/9
+encodes are minutes of CPU each on the saturated VM -- do not
+pool with 20 s figures), baseline = same tree with the lane
+disabled, verified lossless:
+
+| crop | base e8 | + synth e8 | delta |
+| --- | ---: | ---: | ---: |
+| Rosevere curiousity (pop/ambient) | 120,717 | 120,147 | -570 (-0.472%) |
+| Cohen gazing (pop) | 328,771 | 328,771 | 0 |
+| Komiku weekly_fair | 161,574 | 161,574 | 0 |
+| Soft and Furious game_on (electronic) | 122,377 | 122,377 | 0 |
+| Haydn Lark quartet | 343,146 | 343,146 | 0 |
+
+Variants on Rosevere e8: B=2048 first-stream -0.128%,
+B=4096 first-stream -0.242%, B=4096 both streams -0.472%
+(13/32 root sub-blocks admitted in the winning mode);
+screening margin 0% was worse (-0.052% at B=2048) than 1.5%.
+Effort 9 Rosevere: base 118,836 -> 118,342 (-494, -0.416%).
+
+Reading: the >= 0.3% slice gate is met on sustained
+synth/ambient material (Rosevere) and the lane is a
+byte-identical no-op where OLS already captures the tonal
+structure (electronic/Komiku/Cohen/Haydn crops admit ~nowhere).
+Exact admission bounds the downside at zero bytes; costs are
+archival encode time (program fit per candidate segment) and
+decode synthesis on winning leaves (~12 partials x ~10 ops).
+Deeper variants that could widen the win: harmonic programs
+with bitmap + linear envelope (~half the parameter bits),
+program persistence/delta coding across sub-blocks, and shared
+stereo parameters. Retry only with one of those, screened
+against OLS, not autocorrelation.
