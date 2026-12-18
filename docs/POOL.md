@@ -326,16 +326,182 @@ and needs the pool container as its carrier. The container and
 admission machinery stand ready for whichever asset first shows
 a charged, control-beating win.
 
+## Scaling to N = 50–100, same-album/artist, hierarchy (2026-12-18)
+
+The v1 verdict above left revisit conditions (a) pools of
+N = 50–100 and (b) a same-album pool. Both are now measured, on
+the largest population the corpus supports:
+`tools/pool_scaling.cpp` (exact shipped-model replication reused
+from v1; rows grouped losslessly by leaf/probability/bit/context
+with counts, so evaluation is still exact per-leaf admission, not
+an approximation), `tools/pool_scaling_meta.py` (performer/album
+from the licence manifests; album = manifest source item),
+`tools/pool_scaling_report.py` (tables, paired differences,
+cluster-bootstrap intervals). Population: all 141
+licence-verified manifest tracks with effort-5 residual dumps
+(extra..extra6, one dump generation, 3 s crops, 55 performers,
+43.3M residuals, 50.67 MB standalone entropy). This population is
+more diverse than v1's extra3+extra4 (speech, historical,
+24-bit/high-rate material included) and the dumps use larger
+frames, so gross percentages are **not** comparable to v1's —
+only the shape of the curve and the control contrasts carry
+over. The grid was pre-committed in the tool header before
+measuring this population; all cells are in the JSON output.
+Primary charging is v1's raw table bytes + full container
+overhead. Secondary charging entropy-codes the table with an
+exact adaptive order-0 arithmetic coder (decoder-known counts,
+round-trip verified in-tool on every table): a K2 table stores
+in 3,253 B at N = 25 growing to 4,936 B at N = 141 (alpha=1000;
+alpha=100: 5,195 → 7,051 B; hierarchical tables are *less*
+compressible, 8,445 B at N = 100). Coded charging is reported
+separately and never mixed with raw.
+
+### In-pool curve: gross falls faster than amortization
+
+Performer round-robin nested prefixes, exact admission, saving
+vs standalone (positive = smaller), 3 s crops:
+
+| N | standalone | K1-a1000 gross/charged-raw | K2-a100 gross | K2-a1000 gross/charged-raw/charged-coded | hier-K1+K2 gross |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.36 MB | +0.0536%/−0.4633% | +0.0755% | +0.0609%/−3.4349%/−0.3029% | +0.0710% |
+| 5 | 2.38 MB | +0.0811%/−0.0160% | +0.1080% | +0.0987%/−0.4509%/−0.0206% | +0.1034% |
+| 10 | 3.93 MB | +0.0541%/−0.0192% | +0.0730% | +0.0658%/−0.2813%/−0.0292% | +0.0694% |
+| 25 | 10.71 MB | +0.0368%/−0.0064% | +0.0612% | +0.0508%/−0.0929%/−0.0085% | +0.0573% |
+| 50 | 19.73 MB | +0.0285%/−0.0095% | +0.0547% | +0.0443%/−0.0482%/−0.0077% | +0.0503% |
+| 75 | 27.05 MB | +0.0214%/−0.0169% | +0.0423% | +0.0343%/−0.0438%/−0.0150% | +0.0388% |
+| 100 | 36.16 MB | +0.0176%/−0.0191% | +0.0359% | +0.0292%/−0.0373%/−0.0165% | +0.0329% |
+| 141 | 50.67 MB | +0.0144%/−0.0218% | +0.0287% | +0.0238%/−0.0336%/−0.0191% | +0.0265% |
+
+Two hash-shuffled composition replicates agree closely
+(K2-a1000 gross +0.0437%/+0.0374% at N = 50, +0.0292%/+0.0291%
+at N = 100), so the curve is not one ordering's accident.
+Reading: the amortization Greg predicted is visible in the
+*penalty* shrinking (K2-a1000 charged-raw −0.45% at N = 5 →
+−0.034% at N = 141), but gross saving shrinks with N at almost
+the same rate — memorization dilutes and the pooled distribution
+broadens — so charged saving at 3 s never crosses zero at any
+N up to 141, raw or coded. The closest approach is coded
+charging at N = 25–50 (−0.008%); beyond that the coded table
+itself grows with pool diversity while gross keeps falling.
+Smaller alpha always wins in-pool (memorization: K2-a10 >
+a100 > a1000 > a10000 > a100000 at every N) and key hierarchy
+sits between a100 and a1000 gross while storing worse; neither
+changes the sign. Forced-mode (no per-leaf clipping) gross is
+0.003–0.006 pp below admitted, leaf wins 735/959 at N = 100:
+admission uplift is real but small.
+
+Duration is the one lever that flips the sign, as a labelled
+projection (gross % held constant, overhead fixed): K2-a1000
+break-even duration is ≈6–7 s raw / ≈3.5–5 s coded at
+N = 25–141, and projected charged saving at 210 s full tracks
+is +0.043% (N = 50), +0.028% (N = 100), +0.023% (N = 141) raw,
+essentially the same coded. That projection is not a
+measurement — a table trained on full tracks sees ~70× the data
+per cell and per-track adaptation runs longer, either of which
+can move gross — and even taken at face value it is below the
+0.1% continue gate. Exact-size admission at excerpt scale
+still stores every track standalone; at full-track scale it
+would admit the pool table *if* the projection held, for a
+~0.03% archive saving.
+
+### Same-artist and same-album pools (in-pool)
+
+Same-artist pools (performers with ≥5 tracks, K2-a1000 gross):
+Komiku (6) +0.0577%, Chris Zabriskie (7) +0.0465%,
+Soft and Furious (7) +0.0446%, Monplaisir (10) +0.0442%,
+Jesse Spillane (6) +0.0375%, Josh Woodward (5) +0.0371%,
+Cullah (7) +0.0359%, Kimiko Ishizaka (9) +0.0333%, Czech
+National Symphony (Musopen, 5) +0.0278%, Loyalty Freak (17)
++0.0195%. Charged-raw at 3 s is negative for all (−0.18% to
+−0.83%); the largest same-artist pool has the *smallest* gross,
+the same dilution as the cross-artist curve. Same-album
+aggregate (25 single-performer albums with ≥3 tracks, 80
+tracks, each album charged its own table+container):
+K2-a100 gross +0.0600%, K2-a1000 +0.0446%, hier +0.0508%,
+K1-a1000 +0.0284%; charged-raw −1.08%/−1.09%/−1.09%/−0.16%,
+charged-coded −0.22%/−0.14%/−0.43%/−0.07%. Per-album
+K2-a1000 gross ranges +0.021% to +0.111% (median +0.043%).
+Album pools memorize more per track than cross pools of the
+same size but amortize over 3–4 tracks, so charging is far
+worse; only the small K1 table is within sight of break-even,
+and only under duration projection.
+
+### Leave-one-out vs other-artist control
+
+Gross saving on held tracks; control = equal-size other-artist
+training set (deterministic hash sample), generic = all 140
+other tracks. Paired loo−control with performer-cluster
+bootstrap 95% intervals (album-cluster for same-album):
+
+| slice | variant | loo | control | generic | paired loo−control |
+|---|---|---:|---:|---:|---:|
+| cross50 | K2-a100 | +0.0059% | +0.0081% | +0.0115% | −0.0022 pp [−0.0039, −0.0006], 18/50 |
+| cross50 | hier-K1+K2 | +0.0062% | +0.0077% | +0.0114% | −0.0015 pp [−0.0033, +0.0007], 17/50 |
+| cross100 | K2-a100 | +0.0128% | +0.0113% | +0.0121% | +0.0015 pp [+0.0002, +0.0031], 55/100 |
+| cross100 | K2-a1000 | +0.0110% | +0.0096% | +0.0103% | +0.0014 pp [+0.0003, +0.0026], 55/100 |
+| cross100 | hier-K1+K2 | +0.0125% | +0.0110% | +0.0115% | +0.0015 pp [+0.0004, +0.0028], 59/100 |
+| same-artist (87 held) | K2-a100 | +0.0158% | +0.0070% | +0.0129% | +0.0088 pp [+0.0007, +0.0186], 53/87 |
+| same-artist | hier generic+artist child a1000 | +0.0150% | +0.0074% | — | +0.0076 pp [+0.0011, +0.0164], 53/87 |
+| same-album (80 held) | K2-a100 | +0.0136% | +0.0038% other | +0.0136% | +0.0097 pp [+0.0037, +0.0164], 48/80 |
+| same-album | hier generic+album child a1000 | +0.0134% | +0.0058% other | — | +0.0075 pp [+0.0023, +0.0132], 48/80 |
+
+Same-album against the stricter same-artist/different-album
+control (67/80 held tracks where that control exists, subset
+denominator): K2-a100 loo +0.0120% vs control-artist +0.0088%
+vs control-other +0.0042% vs generic +0.0141%; paired
+loo−control-artist +0.0032 pp, 34/67 tracks. Alpha=100 is the
+LOO optimum in every slice (a1000/a10000/a100000 monotone
+worse; K1-a1000 worse than K2-a100), so shrinkage tuning is
+not hiding a larger effect. Hierarchical shrinkage — key
+hierarchy in-pool and LOO, population hierarchy
+generic-parent + artist/album child — never beats the best
+plain alpha in its slice; it matches it at best and stores
+worse. Concentration is high: the top 5 held tracks contribute
+26–31% of LOO saving in each slice (Kimiko Ishizaka piano
+dominates artist/album; one historical track is 12% of
+cross100), so these means rest on a few favourable slices.
+
+### Verdict at N = 50–100
+
+Specificity is now measurable where v1 could not see it —
+same-album and same-artist training genuinely beats equal-size
+other-artist training (+0.003 to +0.010 pp paired, intervals
+excluding zero), and cross100 pool training beats its control
+by +0.0015 pp — but every number is one to two orders of
+magnitude below the 0.1% continue gate, generic training on
+all other tracks matches or beats pool training in the cross
+and album slices, and charged saving at excerpt scale is
+negative at every pool size up to the whole 141-track corpus.
+The scaling curve answers Greg's question directly for this
+asset: pooling more songs does not make the shared delta table
+win, because gross memorization dilutes as fast as the table
+amortizes; the curve's charged optimum is a broad, shallow
+minimum around N = 25–50 under coded charging, still negative
+at 3 s and only ≈+0.03–0.04% projected at full-track
+duration. Mode 3 stays unintegrated, no pool ratio is claimed,
+and exact admission correctly keeps tracks standalone. This
+closes delta-table shared state at corpus scale generally, not
+just at N ≤ 25. What remains open is unchanged in kind: a
+template/component/classifier asset with a materially larger
+gross effect, or a full-track-dump measurement to replace the
+duration projection with a number (expected ≈+0.03% if it
+holds — a rider on a pool container that exists for another
+reason, never a headline). The generic column (+0.012% LOO at
+cross100 over the shipped tables) again says the shipped
+tables are slightly stale on this corpus; that is a generic
+retrain lane, not a pool result.
+
 ## What would make this real
 
 1. A shared-state asset that beats the other-artist control
-   leave-one-out by ≥0.1% charged — delta tables and warm-start
-   measured above do not; template/component/classifier assets
-   remain candidates if they pass their own gates
-   (docs/LIBRARY_MODEL.md).
-2. Scaling evidence at N = 50–100 full tracks before claiming
-   the amortization curve; 3 s crops overstate charging and
-   understate per-track adaptation.
+   leave-one-out by ≥0.1% charged — delta tables (now measured
+   to N = 141, same-album/artist, hierarchical, coded-table
+   charging) and warm-start do not; template/component/
+   classifier assets remain candidates if they pass their own
+   gates (docs/LIBRARY_MODEL.md).
+2. Full-track (not 3 s crop) pool measurement before claiming
+   any amortization curve; the duration projection above
+   (≈+0.03% at N = 100, 210 s) is not a measurement.
 3. Core mode-3 decode + standalone export (decode + re-encode)
    only after (1); decode-cost measurement on phone-class
    hardware, or the pool is labelled archival-only.
