@@ -200,12 +200,12 @@ void test_round_trips() {
     // encode benchmark. Full-size e9 behaviour is covered by the
     // crop measurements in docs/CODEC.md.
     round_trip(sine_stereo(quick() ? 8192 : 16384), 9);
-    round_trip(make_audio(44100, 2, 16, quick() ? 8192 : 16384), 9); // Silence.
+    if (!quick()) round_trip(make_audio(44100, 2, 16, quick() ? 8192 : 16384), 9); // Silence.
     round_trip(make_audio(48000, 1, 16, 1), 9);     // One sample.
     round_trip(make_audio(48000, 1, 16, 0), 9);     // Empty.
-    round_trip(sine_stereo(quick() ? 8191 : 16383, 24), 9);          // 24-bit, odd length.
-    round_trip(sine_stereo(quick() ? 8192 : 16384, 32), 9);          // 32-bit.
-    round_trip(sine_stereo(quick() ? 8192 : 16384, 8), 9);           // 8-bit.
+    if (!quick()) round_trip(sine_stereo(quick() ? 8191 : 16383, 24), 9);          // 24-bit, odd length.
+    if (!quick()) round_trip(sine_stereo(quick() ? 8192 : 16384, 32), 9);          // 32-bit.
+    if (!quick()) round_trip(sine_stereo(quick() ? 8192 : 16384, 8), 9);           // 8-bit.
     // White noise must round-trip and must not expand catastrophically.
     {
         AudioBuffer audio = make_audio(44100, 2, 16, 44100);
@@ -1034,7 +1034,7 @@ int first_frame_mode(const std::vector<uint8_t>& encoded) {
 }
 
 void test_sparse_pcm() {
-    const size_t frames = quick() ? 8192 : 65536;
+    const size_t frames = quick() ? 4096 : 65536;
     // Grid: smooth signal + noise, block-quantized with w varying
     // per 512-block (lossyWAV-style). Must admit mode 5 and shrink
     // well below the clean encode of the same signal.

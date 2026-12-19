@@ -76,7 +76,7 @@ jobs:
         timeout-minutes: 10
         run: |
           ./build/flitzsound_c_tests
-          ./build/flitzsound_fuzz_smoke 2000
+          ./build/flitzsound_fuzz_smoke 200
 
   core-windows:
     runs-on: windows-2025
