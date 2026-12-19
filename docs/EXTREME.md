@@ -965,3 +965,312 @@ unbiased given magnitude bucket). Gains in bits/nonzero residual:
   above ~0.02 bits/nonzero there is a sign-context change worth an
   exact trial. Phase-class sign contexts are dead as a standalone
   mechanism.
+
+## Brainstorm round 2 (2026-12-19): 15 new ideas beyond B1-B15
+
+Owner direction stands: frequent brainstorming, develop in full, do
+not quickly reject, real data only, compression only at this phase.
+Round 2 deliberately avoids re-treading B1-B15 and the shipped lanes
+(OLS/NLMS/sign-sign cascade, cross-FIR, pitch, kind-6 synth, kind-7
+template, bitplane+SSE+correction table, DDS, long frames). Each idea
+states hypothesis, a concrete real-data test, a keep/kill gate, decode
+cost, and its classification/component/pool/AI link. A negative first
+test moves an idea to its named deeper variant, not to the bin. All
+formulations are original clean-room proposals for FlitzSound; none
+copies competitor code. C1 and C2 were prototyped in this round
+(results after the list); the other thirteen are ranked roughly by
+expected value per unit of prototype effort.
+
+### C1. Coefficient-trajectory LPC (prototyped below)
+Hypothesis: within a long block the true predictor drifts (vibrato,
+filter sweeps, moving performers); a constant coefficient set pays
+for the average pole placement, while linearly interpolating between
+two endpoint sets fitted on each half tracks the drift at the cost of
+one extra charged coefficient set. Distinct from B14 (amplitude-trend
+stationarization) and from NLMS adaptation (which chases the drift
+causally and noisily; the trajectory is encoder-fitted, lookahead,
+and smooth). Test: OLS-16 endpoints per 4096-block, interpolated
+prediction, exact Rice bits, both sets charged 12 bits/coefficient,
+admission flag charged (`tools/brainstorm2_probe.py`). Gate: >= 0.3%
+admitted on any slice vs constant OLS-16 before an exact cascade
+trial; kill below 0.1% everywhere. Deeper variants if marginal:
+delta-charged second endpoint (charge only the difference from the
+first set), trajectory inside the cascade as the OLS stage's
+replacement, quadratic (3-point) trajectory, shared stereo trajectory
+with per-channel endpoints. Decode cost: one lerp per coefficient
+per sample (16 FMA/sample in integer form), or lerp once per
+sub-block of 16 samples with negligible loss to test.
+
+### C2. Explicit scale-envelope side channel (prototyped below)
+Hypothesis: every adaptive probability model pays an adaptation-lag
+tax after level changes (onsets, drops, entries); transmitting a
+compact lookahead scale envelope (optimal Rice k / log-scale per
+64-256 samples, charged) lets the coder start each sub-block at the
+right scale instead of discovering it. Distinct from adaptation
+persistence (carrying state across frames) and B14 (signal-domain
+gain trend): this is probability-domain side information, exact-
+admitted per block. Test: OLS-16 residuals, causal previous-sub-block
+k vs transmitted optimal k (4 bits/sub-block), admission charged.
+Gate: >= 0.15% admitted at some sub-block size vs the causal coder
+before testing against the shipped bitplane model (which adapts
+per-bit, so the screening number is an upper bound). Deeper variant:
+envelope predicted from the previous block / beat phase and only the
+correction transmitted; envelope shared across stereo streams.
+Decode cost: table lookup per sub-block, negligible.
+
+### C3. Residual distribution-shape prior per segment
+Hypothesis: residual shape (generalized-Gaussian exponent beta)
+varies by material -- near-Laplacian on percussive, heavier-tailed
+on tonal, near-Gaussian on dense mixes -- and the bitplane coder's
+implicit shape is fixed; a charged per-segment beta (3-4 bits)
+driving the initial probability tables / SSE bucket centres prices
+each segment's shape correctly from sample zero. Test: fit beta per
+4096-block on real OLS/cascade residuals, ideal bits under fitted
+GG vs fitted Laplace, beta charged; then exact trial as prior-only
+change. Gate: >= 0.1% ideal-bits headroom held-out. AI link: beta is
+a classifier feature / class label. Decode cost: table select.
+
+### C4. Outlier/impulse separation (two-component residual coding)
+Hypothesis: a small fraction of residuals (transient onsets the
+predictor misses) carries a large fraction of bits under any
+single-scale model; separating them into a sparse position+value
+list and coding the dense remainder at its own smaller scale beats
+one-component coding even when the coder is adaptive, because the
+adaptation itself is polluted by outliers. Test: OLS/cascade
+residuals, threshold sweep, positions coded by gap Rice, values by
+Rice, remainder Rice/bitplane-proxy, threshold charged, admission
+flag. Gate: >= 0.2% on transient-rich slices. Deeper variant:
+outliers predicted by an onset detector (classification link) so
+positions cost less; component link: the outlier list is a
+transient component. Decode cost: scatter-add of sparse list.
+
+### C5. Joint stereo residual pair coding
+Hypothesis: after decorrelation the two streams' residuals still
+share same-sample structure (common transients, common noise floor);
+coding the side residual conditioned on the mid residual of the
+same sample (sign, magnitude bucket, zero/nonzero) captures mutual
+information per-stream contexts cannot. Distinct from cross-channel
+FIR prediction (waveform domain, causal lags) -- this is entropy-
+domain, same-sample. Test: prequential KT bits for side-residual
+sign/bucket with vs without mid-residual context on real dumps.
+Gate: >= 0.02 bits/sample incremental. Deeper variant: full 2D
+symbol for the small-magnitude region where most pairs live.
+Decode cost: one extra context index.
+
+### C6. Fractional-sample interchannel delay
+Hypothesis: microphone spacing and stereo wideners create sub-sample
+interchannel delays; integer delay search was negative (best delay
+0, CODEC.md) and cross-FIR covers integer lags, but a charged
+fractional delay (1/4-sample grid, integer allpass interpolation)
+aligns phase before decorrelation where FIR taps must spend several
+coefficients approximating the same shift. Test: per-frame delay in
+{-2,-1.75,...,2} samples on classical/choral/live slices, exact
+admission vs generalized decorrelation + cross-FIR proxy. Gate:
+>= 0.2% on any slice. Deeper variant: per-band fractional delay
+(two bands). Decode cost: short allpass/FIR interpolation per frame.
+
+### C7. Onset-aligned segment boundaries
+Hypothesis: fixed-grid segment boundaries waste bits twice -- a
+segment straddling an onset fits neither side, and the following
+segment re-adapts; placing boundaries at detected onsets (positions
+charged, ~11 bits each) makes each segment stationary. Distinct
+from segment splitting search (which splits on a fixed lattice) and
+B4 (beat-grid templates). Test: oracle boundary placement by DP over
+onset candidates with exact segment costs (Rice proxy) vs fixed
+4096 grid, boundary positions charged. Gate: >= 0.3% on
+transient-rich slices. AI link: onset detector is a tiny trained
+model; encoder-only, so it may be large. Decode cost: none (lengths
+in stream).
+
+### C8. DP-optimal segmentation with state-carryover pricing
+Hypothesis: greedy/local segment-split decisions ignore that a
+boundary also resets adaptation state and context tables; a global
+dynamic program over boundary positions with segment cost = exact
+coded bits + measured state-reset penalty finds partitions greedy
+search misses, especially mixing very long tonal segments with short
+transient ones in one frame. Test: DP over 512-sample lattice,
+segment costs from the screening coder, vs fixed and greedy-split
+baselines, boundaries charged. Gate: >= 0.2% over greedy. Deeper
+variant: DP jointly over (boundary, predictor family) -- the
+search-budget form of B1. Decode cost: none.
+
+### C9. Reversible integer lapped-transform lane
+Hypothesis: sustained tonal material is sparse in a lapped
+frequency basis in a way time-domain prediction only approximates;
+an integer lifting lapped transform (original formulation, patent
+review required before any adoption -- integer MDCT is flagged
+patent-sensitive in CODEC.md) with per-band Rice/bitplane coding
+could win the ambient/classical slices where kind-6 already shows
+parametric structure pays. Test: offline float prototype first for
+headroom (per-band optimal Rice, band scales charged) vs OLS-16 on
+ambient/classical; only if headroom >= 1% design the integer
+lifting version. Gate: >= 0.3% exact-admitted on a slice.
+Classification link: classifier routes tonal segments here.
+Decode cost: one inverse transform per block, moderate.
+
+### C10. Cross-band prediction (high band from low band)
+Hypothesis: in much real material the high band is generated from
+the low band (harmonic series, distortion, excitation); predicting
+a highpassed stream from nonlinear functions of the lowpassed
+stream (squared, rectified, delayed copies) captures structure a
+linear full-band predictor cannot express at any order. Test:
+two-band split by simple integer filters, OLS on [high-band history
++ low-band nonlinear features] vs full-band OLS-16, equal total
+coefficients charged. Gate: >= 0.2% on electronic/rock slices.
+AI link: feature set learned per class. Decode cost: extra feature
+computation per sample, small.
+
+### C11. Decoder-derivable residual reordering
+Hypothesis: adaptive coders learn fastest when large, informative
+residuals come first; reordering a block's residuals by predicted
+scale (from frozen causal features the decoder also has: previous
+block statistics, predictor state at block start) front-loads
+adaptation and groups similar magnitudes, at zero side bits if the
+permutation is decoder-derivable. Test: prequential KT/Rice bits in
+natural vs scale-sorted order on real residuals, permutation derived
+only from pre-block information. Gate: >= 0.1% prequential saving.
+Risk to check: predictor state for later samples must not depend on
+reordered decoding (residuals only, waveform reconstructed after).
+Decode cost: permutation scatter per block.
+
+### C12. Pool shared predictor-coefficient codebook
+Hypothesis: LPC coefficient vectors cluster (instruments, rooms,
+production chains recur across a pool); a pool-level VQ codebook of
+coefficient vectors (index charged per segment, codebook charged
+once to the pool, delete = rebuild) prices coefficients at ~8-10
+bits instead of 16x12, and the saved bits compound over every
+segment of every track. Distinct from B3 (spectral atoms) and B9
+(fingerprint conditioning): this shares the predictor itself.
+Test: k-means over OLS-16 vectors from train performers, held-out
+residual bits with nearest-codebook coefficients + charged index vs
+own coefficients charged in full; then in-pool accounting. Gate:
+net positive held-out at codebook <= 64 KB. Deeper variant:
+codebook entry + charged sparse correction. Decode cost: lookup.
+
+### C13. Metrical-position probability contexts
+Hypothesis: residual statistics are periodic at bar level (downbeat
+transients, offbeat hats); conditioning probability contexts on
+metrical phase (position within the bar, from an encoder beat
+tracker, phase transmitted once per frame and charged) gives the
+coder a periodic prior adaptation cannot represent. Distinct from
+B4 (waveform template) and B8 (phase of a partial): this is
+musical-time phase in the entropy coder. Test: prequential bits
+with/without bar-phase context (8 phases) on electronic/pop
+residuals, tracker phase from onset periodicity. Gate: >= 0.02
+bits/sample on the electronic slice. AI link: beat tracker model.
+Decode cost: phase counter.
+
+### C14. Guide-track hierarchy (coarse guide + conditional detail)
+Hypothesis: a decimated, quantized guide track (e.g. every 4th
+sample at reduced precision, coded with the full cascade) plus a
+detail stream predicted from the interpolated guide and its local
+features beats flat prediction on smooth material, because the
+guide is coded with long-context tools and the detail is small and
+stationary. Distinct from B7 (anchor interpolation of exact
+samples): the guide is lossy and itself entropy-coded, trading
+guide bits against detail bits at an encoder-chosen operating
+point. Test: guide rate sweep (decimation 2/4/8 x quantization),
+total exact Rice bits vs OLS-16 on ambient/classical. Gate:
+>= 0.3% on a slice. Deeper variant: guide = kind-6 program output
+(program as guide, detail conditional on it). Decode cost:
+interpolation + detail prediction.
+
+### C15. Censoring-aware prediction for limited/clipped material
+Hypothesis: loud mastered material is censored at a limiter ceiling:
+samples at the ceiling carry the information "true value >= ceiling",
+and a predictor that knows the ceiling (detected per track/segment,
+charged) predicts the censored process better than one treating
+plateaus as ordinary samples -- residuals near the ceiling are
+one-sided and cheaper than symmetric models price them. Distinct
+from B13 (grid forensics): this is a distributional constraint, not
+a quantization grid. Test: detect ceiling plateaus on loud slices,
+one-sided residual coding (sign known when prediction exceeds
+ceiling) vs symmetric, ceiling charged. Gate: >= 0.2% on loud
+slices, zero regression elsewhere by admission. Decode cost:
+comparison per sample.
+
+### C1 + C2 prototype result (2026-12-19)
+
+Real licence-verified excerpts, mid channel, 10 s crops at 2 s
+offset, 4096-blocks, `tools/brainstorm2_probe.py` (original
+clean-room formulations; `--self-test` verifies Rice exactness and
+planted-drift/scale-jump recovery -- machinery only, no synthetic
+numbers below). 12 tracks / 1304 blocks, baseline 49,929,672 bits:
+classical 3, ambient 3, electronic 3, control 3. Baseline per block
+is constant OLS-16 (coefficients charged 12 bits each) + optimal
+Rice. This baseline (mid only, no cascade, Rice) is far weaker than
+the shipped decorrelation + OLS/NLMS/sign-sign cascade + bitplane
+coder, so percentages are upper-bound screening numbers, not codec
+claims. Both variants are exact-admission scored, min(baseline,
+variant) + 1 flag bit/block, all side information charged.
+
+#### C1 coefficient-trajectory LPC: below gate, Rosevere niche
+
+Endpoint sets fitted on each half, coefficients linearly
+interpolated across the block, both sets charged in full
+(2x16x12 bits/block):
+
+- Admitted **-0.121%** overall (243/1304 blocks win): classical
+  -0.014%, ambient -0.149%, electronic -0.166%, control -0.202%.
+  No slice reaches the pre-registered >= 0.3% gate; forced
+  trajectory is +0.264% overall, so this is an admission niche,
+  not a general predictor improvement.
+- Per track: Rosevere -0.565% (21/107 wins -- the same sustained-
+  synth niche kind-6 harvests), Monplaisir live -0.348%, Loyalty
+  Freak maxi_metal -0.207%, Arirang -0.189%, Komiku opening
+  -0.176% (47/107 wins, forced -0.065% -- the broadest win
+  pattern), Beethoven +0.002% (0 wins).
+- The extra endpoint set costs 192 bits/block; on winning blocks
+  that is 46.7k of the 60.4k admitted saved bits, so the named
+  deeper variant (delta-charging the second endpoint at half rate)
+  would only reach about -0.17% overall against this weak
+  baseline. Against the shipped cascade, whose NLMS stages already
+  track coefficient drift causally, transfer would be smaller
+  still.
+
+Verdict C1: **do not build as a standalone lane.** Revisit only
+bundled with other archival OLS-stage work, as a delta-charged
+exact-admission variant trialled first on Rosevere/Komiku crops;
+kill below 0.1% exact there. The mechanism is real (drift exists
+and interpolation tracks it) but the shipped adaptation already
+owns most of it.
+
+#### C2 explicit scale-envelope side channel: screening pass, transfer unproven
+
+OLS-16 residuals Rice-coded per sub-block; causal variant uses the
+previous sub-block's optimal k (zero side bits), side-channel
+variant transmits optimal k per sub-block (4 bits each):
+
+- Admitted vs causal: **-0.101% @64, -0.121% @128, -0.179% @256**
+  overall. The >= 0.15% screening gate passes at 256. By slice
+  @256: ambient -0.355%, electronic -0.259%, control -0.187%,
+  classical -0.011%. Rosevere alone is -1.305% @256 (its level
+  envelope moves constantly); Woodward is the @64 outlier
+  (-0.669%), consistent with transient-driven scale jumps.
+- Honest bound: the causal coder already beats a single global k
+  by -0.246% @256, and the side channel beats global by only
+  about -0.42% total. Scale adaptation at 256-sample granularity
+  is worth ~0.4% against this baseline, and the shipped bitplane
+  coder adapts per-bit with contexts and SSE, so it already
+  harvests an unknown -- probably large -- share of both the
+  causal and the side-channel gains. The screening pass therefore
+  does **not** predict a codec gain; it bounds the adaptation-lag
+  tax of a Rice coder, not of the shipped model.
+
+Verdict C2: **passes screening, no format work justified yet.**
+The transferable next step is measuring warm-start scale seeding
+on shipped effort-5/6 residual dumps with the bitplane probability
+proxy (seeded vs cold contexts at block starts, envelope charged);
+only if that survives above ~0.05% is an exact trial worth
+bundling. Classical material shows no lag tax at any granularity
+(-0.011% best), so any trial should target ambient/electronic/
+transient slices.
+
+Combined reading: round 2's two prototypes both found real but
+small screening effects concentrated in the ambient/electronic
+niches, and both fight adaptation the shipped cascade already
+performs. That pushes round-2 priority toward the ideas orthogonal
+to adaptation -- C5 (same-sample stereo mutual information), C7/C8
+(boundary placement / DP segmentation), C4 (outlier separation)
+and C12 (pool coefficient codebook) -- which should be prototyped
+before either C1 or C2 is revisited.
