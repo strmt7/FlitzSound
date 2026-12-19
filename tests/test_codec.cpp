@@ -980,9 +980,10 @@ void test_long_frame_gate_depth() {
     CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
 }
 
-// part 0 = whole group; parts 1-3 partition it for core-linux
+// part 0 = whole group; parts 1-4 partition it for core-linux
 // CI (see test_round_trips). Part 1 keeps the effort-10 encode
-// together with the effort-9 size comparison that needs it.
+// together with the effort-9 size comparison that needs it;
+// part 4 is the short-file corner alone (see below).
 void test_epoch_trial(int part = 0) {
     // Effort 10 archival epoch trial (docs/CODEC.md "Effort 10"):
     // exact frame-partition trials per epoch, nominal header frame =
@@ -1047,7 +1048,7 @@ void test_epoch_trial(int part = 0) {
     CHECK(flitzsound::probe(bytes).frame_samples == 524288);
     CHECK(flitzsound::decode(bytes).planar == audio.planar);
     }
-    if (part == 0 || part == 2) {
+    if (part == 0 || part == 4) {
     // Short-file corner: total <= the e9 auto frame, so a
     // standalone e9 encode is a single frame and builds no section
     // graph, while the e10 trial plans several candidate partitions
@@ -1057,20 +1058,36 @@ void test_epoch_trial(int part = 0) {
     // win on exact charged bytes). At 11025 Hz the e9 auto frame is
     // 65536, so a 65536-sample repeated-section file sits exactly
     // on the corner with a non-empty, attractive section graph.
+    // The length cannot shrink: the section graph needs at least
+    // two 32768-sample blocks, so 65536 is the smallest fixture
+    // that exercises the corner at all. It is mono, and its own
+    // CI shard (epoch:4), because the original stereo fixture in
+    // epoch:2 timed out the 50-minute core-linux test step (run
+    // 50524195688, first run after 6b97dd9): stereo e9/e10 exact-
+    // encodes up to ~9 decorrelation modes x 2 streams per frame
+    // across 5 trial partitions plus the standalone e9, while the
+    // corner logic (planned-frame count, graph asymmetry, bound)
+    // is channel-agnostic and mono exact-encodes one mode x 1
+    // stream. The stereo e10<=e9 bound stays covered by part 1.
     // Full-size only: archival searches are minutes under the
     // sanitizer quick mode.
     if (!quick()) {
-        AudioBuffer repeated = sine_stereo(65536);
-        repeated.sample_rate = 11025;
+        AudioBuffer repeated = make_audio(11025, 1, 16, 65536);
+        const double amp = 32767.0 * 0.8;
+        for (size_t i = 0; i < repeated.frames(); ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            repeated.planar[0][i] = clamp_sample(
+                amp * std::sin(2 * kPi * 440 * t) +
+                    0.3 * amp * std::sin(2 * kPi * 1320 * t),
+                16);
+        }
         std::mt19937 rng(11);
         std::uniform_int_distribution<int> noise(-3000, 3000);
         for (size_t i = 0; i < 32768; ++i)
-            for (int c = 0; c < 2; ++c)
-                repeated.planar[c][i] = clamp_sample(
-                    repeated.planar[c][i] * 0.8 + noise(rng), 16);
+            repeated.planar[0][i] = clamp_sample(
+                repeated.planar[0][i] * 0.8 + noise(rng), 16);
         for (size_t i = 32768; i < repeated.frames(); ++i)
-            for (int c = 0; c < 2; ++c)
-                repeated.planar[c][i] = repeated.planar[c][i - 32768];
+            repeated.planar[0][i] = repeated.planar[0][i - 32768];
         flitzsound::EncodeOptions rep9;
         rep9.effort = 9;
         flitzsound::EncodeOptions rep10;
@@ -1079,6 +1096,15 @@ void test_epoch_trial(int part = 0) {
             flitzsound::encode(repeated, rep9);
         const std::vector<uint8_t> rep_e10 =
             flitzsound::encode(repeated, rep10);
+        // Exactly on the corner: e9 auto frame = total, e10 epoch
+        // nominal = 4x that; standalone e9 built no section graph
+        // (flag clear) while the trial's winning partition did use
+        // section history, so the graph asymmetry is really
+        // exercised, not just planned.
+        CHECK(flitzsound::probe(rep_e9).frame_samples == 65536);
+        CHECK(!flitzsound::probe(rep_e9).section_history);
+        CHECK(flitzsound::probe(rep_e10).frame_samples == 262144);
+        CHECK(flitzsound::probe(rep_e10).section_history);
         CHECK(rep_e10.size() <= rep_e9.size());
         CHECK(flitzsound::decode(rep_e10).planar == repeated.planar);
     }
@@ -1596,6 +1622,7 @@ int main(int argc, char** argv) {
         {"epoch:1", [] { test_epoch_trial(1); }},
         {"epoch:2", [] { test_epoch_trial(2); }},
         {"epoch:3", [] { test_epoch_trial(3); }},
+        {"epoch:4", [] { test_epoch_trial(4); }},
     };
     int ran = 0;
     for (const auto& g : groups) {
