@@ -59,6 +59,13 @@
 //   cfg = name:key=value,key=value,...  (see Cfg fields)
 //   split = train | validation | heldout (eval split; train is
 //   loaded additionally only when a cfg needs fitted tables)
+// Revival stacking (2026-12-19): warm bit 128 = correct key-7
+// cross warm start fitted directly on the 65 key-7 contexts
+// (train only, hierarchical shrinkage toward the parent
+// mag15 x bit frequency); s0_* cfg keys override mixing/soft/
+// rate parameters on stream 0 only (decoder knows the stream,
+// so mode 3 may specialize stream 0, where no cross model
+// exists and the bundle was weakest on mono/classical).
 // Best bundle found (docs/ADAPTATION.md wave-3 section) was NOT
 // integrated: held-out gain -0.133% missed the 0.15% gate. cfg
 // names starting with "final" also print per-track rows.
@@ -92,6 +99,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -234,6 +242,13 @@ struct Cfg {
     int feat_delta = -1, feat_delta2 = -1, feat_delta3 = -1;
     int feat_alpha = 100, feat_cap_milli = 1984, feat_step_milli = 16;
     int p_floor = 1, p_quant = 0, odds_round = 0, combine_delta = 0, odds512 = 0;
+    int delta512 = 0;  // integerize feat/table milli deltas to 1/512 logit
+    // Stream-0 overrides (-1 = same as stream 1 / base cfg).
+    int s0_conf_k = -1, s0_w_primary = -1, s0_w_second = -1,
+        s0_w_isse = -1, s0_soft_pb = -1, s0_soft_pmb = -1,
+        s0_soft_lm = -1, s0_isse_num = -1, s0_ctx_num = -1,
+        s0_early_mult = -1, s0_conf_k_primary = -2,
+        s0_conf_k_second = -2, s0_conf_k_isse = -2;
     bool needs_fit() const {
         return warm || table_mode || feat_delta >= 0 || feat_delta2 >= 0 ||
                feat_delta3 >= 0;
@@ -285,7 +300,11 @@ Cfg parse_cfg(const std::string& spec, std::string& name) {
         S(table_step_milli); S(feat_delta); S(feat_delta2);
         S(feat_delta3); S(feat_alpha); S(feat_cap_milli);
         S(feat_step_milli);
-        S(p_floor); S(p_quant); S(odds_round); S(combine_delta); S(odds512);
+        S(p_floor); S(p_quant); S(odds_round); S(combine_delta); S(odds512); S(delta512);
+        S(s0_conf_k); S(s0_w_primary); S(s0_w_second); S(s0_w_isse);
+        S(s0_soft_pb); S(s0_soft_pmb); S(s0_soft_lm);
+        S(s0_isse_num); S(s0_ctx_num); S(s0_early_mult);
+        S(s0_conf_k_primary); S(s0_conf_k_second); S(s0_conf_k_isse);
 #undef S
         if (!hit) {
             std::fprintf(stderr, "unknown cfg key %s\n", k.c_str());
@@ -294,7 +313,8 @@ Cfg parse_cfg(const std::string& spec, std::string& name) {
         if (k.find("_num") != std::string::npos ||
             (k.find("asym") != std::string::npos &&
              k.find("lr_") == std::string::npos) ||
-            k.rfind("soft_", 0) == 0 || k == "early_visits" ||
+            k.rfind("soft_", 0) == 0 || k == "s0_isse_num" ||
+            k == "s0_ctx_num" || k == "early_visits" ||
             k == "late_visits")
             c.frac = 1;
         if ((k.rfind("cs_", 0) == 0 && k != "cs_warm_k_milli") ||
@@ -435,6 +455,17 @@ inline int odds_scale_512(int p, int d512) {
         (num * 32768) / (num + (uint64_t)(32768 - p) * 65536);
     return (int)std::max<uint64_t>(1, std::min<uint64_t>(32767, out));
 }
+// Milli-logit delta application, optionally integerized to the
+// 1/512-logit odds table (decoder-realizable form).
+inline int odds_scale_delta(int p, int delta_milli, const Cfg& c) {
+    if (c.delta512) {
+        int d512 = delta_milli >= 0
+            ? (delta_milli * 512 + 500) / 1000
+            : -((-delta_milli * 512 + 500) / 1000);
+        return odds_scale_512(p, d512);
+    }
+    return odds_scale_milli(p, delta_milli, c);
+}
 // Mantissa fraction Q8 of v>0: v = 2^(k-1) * (1 + f), f in [0,1).
 inline int mantissa_frac_q8(uint64_t v) {
     if (v == 0) return 0;
@@ -552,6 +583,9 @@ struct FitAgg {
     uint64_t sse_n[24][16] = {}, sse_1[24][16] = {};
     uint64_t isse_n[24][16][8] = {}, isse_1[24][16][8] = {};
     uint64_t cross_n[24][17] = {}, cross_1[24][17] = {};
+    // Key-7 cross contexts: (min(15,mag_raw)*2+bit)*2+self_sig,
+    // 64 = unknown.
+    uint64_t cross7_n[24][65] = {}, cross7_1[24][65] = {};
     double iw0_sum[512] = {}, iw1_sum[512] = {};
     uint64_t iw_leaves[512] = {};
     FitAgg() {
@@ -583,6 +617,8 @@ struct FitAgg {
         addu(&isse_1[0][0][0], &o.isse_1[0][0][0], 24 * 16 * 8);
         addu(&cross_n[0][0], &o.cross_n[0][0], 24 * 17);
         addu(&cross_1[0][0], &o.cross_1[0][0], 24 * 17);
+        addu(&cross7_n[0][0], &o.cross7_n[0][0], 24 * 65);
+        addu(&cross7_1[0][0], &o.cross7_1[0][0], 24 * 65);
         for (int s = 0; s < 512; ++s) {
             iw0_sum[s] += o.iw0_sum[s]; iw1_sum[s] += o.iw1_sum[s];
             iw_leaves[s] += o.iw_leaves[s];
@@ -627,6 +663,7 @@ const std::vector<int>& get_table(const std::string& key,
 struct Warm {
     uint16_t ctx[24][8], ctx2[24][8], sse[24][16], isse[24][16][8],
         cross[24][17];
+    uint16_t cross7[24][65];
     double cs_ctx_freq[24][8], cs_ctx2_freq[24][8];
     int32_t iw0[512], iw1[512];
 };
@@ -708,6 +745,24 @@ const Warm& get_warm(const Cfg& c) {
                                    a_cross, prior, c.warm_strength, 16384);
         }
     }
+    for (int b = 0; b < 24; ++b)
+        for (int j = 0; j < 65; ++j) {
+            // Hierarchical prior: parent mag15 x bit (both sig
+            // classes), itself shrunk toward 0.5 by warm_hier
+            // (default 100 when unset for this table).
+            double prior = 0.5;
+            if (j < 64) {
+                int hier = c.warm_hier > 0 ? c.warm_hier : 100;
+                uint64_t pn = a.cross7_n[b][j & ~1] +
+                              a.cross7_n[b][j | 1];
+                uint64_t p1 = a.cross7_1[b][j & ~1] +
+                              a.cross7_1[b][j | 1];
+                prior = ((double)p1 + hier * 0.5) / (pn + hier);
+            }
+            w.cross7[b][j] = warm_p(a.cross7_n[b][j],
+                                    a.cross7_1[b][j], a_cross, prior,
+                                    c.warm_strength, 16384);
+        }
     for (int s = 0; s < 512; ++s) {
         if (a.iw_leaves[s]) {
             double m0 = a.iw0_sum[s] / a.iw_leaves[s];
@@ -755,16 +810,59 @@ uint64_t hash64_mlp(const std::string& s, uint64_t x) {
     h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33;
     return h;
 }
+// Confidence-weight tables w*visits/(visits+k) (exact same
+// integer formula as the inline computation; probe speed only).
+const std::vector<int>* conf_table(int w, int k, int conf_pow) {
+    if (k <= 0 || conf_pow != 0) return nullptr;
+    static std::mutex mu;
+    static std::map<int64_t, std::vector<int>> cache;
+    int64_t key = ((int64_t)w << 32) | (uint32_t)k;
+    std::lock_guard<std::mutex> lock(mu);
+    auto it = cache.find(key);
+    if (it != cache.end()) return &it->second;
+    std::vector<int> t(65536);
+    for (int v = 0; v < 65536; ++v)
+        t[v] = (int)((int64_t)w * v / (v + k));
+    auto [ins, _] = cache.emplace(key, std::move(t));
+    return &ins->second;
+}
 
 // Exact bitplane bits (27 + payload bytes*8) for one leaf.
 // mode 0 plain, 1 enhanced, 2 enhanced+cross (shipped replication
 // when cfg is default), 3 variant (enhanced on stream 0,
 // enhanced+cross on stream 1). If agg != nullptr, collect
 // train-fit aggregates under the shipped pipeline.
-int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
-                      FitAgg* agg = nullptr,
+int64_t bitplane_bits(const Leaf& lf, const Track* track,
+                      const Cfg& c_in, FitAgg* agg = nullptr,
                       std::vector<DumpRow>* dump = nullptr,
                       int32_t dump_leaf_id = -1) {
+    Cfg c_owned = c_in;
+    if (lf.stream == 0 && !agg) {
+        if (c_owned.s0_conf_k >= 0) c_owned.conf_k = c_owned.s0_conf_k;
+        if (c_owned.s0_w_primary >= 0)
+            c_owned.w_primary = c_owned.s0_w_primary;
+        if (c_owned.s0_w_second >= 0)
+            c_owned.w_second = c_owned.s0_w_second;
+        if (c_owned.s0_w_isse >= 0) c_owned.w_isse = c_owned.s0_w_isse;
+        if (c_owned.s0_soft_pb >= 0)
+            c_owned.soft_pb = c_owned.s0_soft_pb;
+        if (c_owned.s0_soft_pmb >= 0)
+            c_owned.soft_pmb = c_owned.s0_soft_pmb;
+        if (c_owned.s0_soft_lm >= 0)
+            c_owned.soft_lm = c_owned.s0_soft_lm;
+        if (c_owned.s0_isse_num >= 0)
+            c_owned.isse_num = c_owned.s0_isse_num;
+        if (c_owned.s0_ctx_num >= 0) c_owned.ctx_num = c_owned.s0_ctx_num;
+        if (c_owned.s0_early_mult >= 0)
+            c_owned.early_mult = c_owned.s0_early_mult;
+        if (c_owned.s0_conf_k_primary >= -1)
+            c_owned.conf_k_primary = c_owned.s0_conf_k_primary;
+        if (c_owned.s0_conf_k_second >= -1)
+            c_owned.conf_k_second = c_owned.s0_conf_k_second;
+        if (c_owned.s0_conf_k_isse >= -1)
+            c_owned.conf_k_isse = c_owned.s0_conf_k_isse;
+    }
+    const Cfg& c = c_owned;
     const bool enhanced = c.mode >= 1;
     const bool cross_enabled =
         (c.mode == 2 || c.mode == 3) && track && lf.stream == 1;
@@ -829,7 +927,11 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
             for (int pb = 0; pb < 16; ++pb)
                 for (int h = 0; h < 8; ++h)
                     isse[b][pb][h].set_p(warm->isse[b][pb][h]);
-    if (warm && (c.warm & 8))
+    if (warm && (c.warm & 128) && c.cross_key == 7)
+        for (int b = 0; b < 24; ++b)
+            for (int j = 0; j < 65; ++j)
+                cross[b][j].set_p(warm->cross7[b][j]);
+    else if (warm && (c.warm & 8))
         for (int b = 0; b < 24; ++b)
             for (int j = 0; j < 144; ++j) {
                 int src = j < 17 ? j : 16;
@@ -917,6 +1019,30 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
     WindowMax wm;
     const int leaf_class = max_plane <= 10 ? 0 : max_plane <= 13 ? 1
                            : max_plane <= 16 ? 2 : 3;
+    auto tbl_for = [&](int w, int k_override) {
+        int k = k_override >= 0 ? k_override : c.conf_k;
+        return conf_table(w, k, c.conf_pow);
+    };
+    const std::vector<int>* tbl_prim = tbl_for(c.w_primary,
+                                               c.conf_k_primary);
+    const std::vector<int>* tbl_second = tbl_for(c.w_second,
+                                                 c.conf_k_second);
+    const std::vector<int>* tbl_isse = tbl_for(c.w_isse,
+                                               c.conf_k_isse);
+    // Possible cross weights (class overrides), small linear set.
+    struct CrossTbl { int w; const std::vector<int>* t; };
+    CrossTbl cross_tbls[8];
+    int n_cross_tbls = 0;
+    for (int w : {c.w_cross, c.cross_w_maghi, c.cross_w_mag0,
+                  c.cross_w_bit1, c.cross_w_sig1, c.cross_w_hi,
+                  c.cross_w_unknown}) {
+        if (w < 0) continue;
+        bool dup = false;
+        for (int j = 0; j < n_cross_tbls; ++j)
+            if (cross_tbls[j].w == w) dup = true;
+        if (!dup && n_cross_tbls < 8)
+            cross_tbls[n_cross_tbls++] = {w, tbl_for(w, c.conf_k_cross)};
+    }
     for (int plane = max_plane; plane >= 0; --plane) {
         const int bucket = std::min(plane, 23);
         wm.reset(bw, 8);
@@ -1063,9 +1189,12 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                 }
                 int64_t wsum = 0, psum = 0;
                 auto add_comp = [&](int p, int w, uint32_t visits,
-                                    int k_override = -1) {
+                                    int k_override = -1,
+                                    const std::vector<int>* tbl = nullptr) {
                     int k = k_override >= 0 ? k_override : c.conf_k;
-                    if (k > 0) {
+                    if (tbl && visits < tbl->size()) {
+                        w = (*tbl)[visits];
+                    } else if (k > 0) {
                         int64_t num = (int64_t)visits, den = visits + k;
                         if (c.conf_pow == 2) {
                             num = num * num; den = den * den;
@@ -1086,9 +1215,9 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                 uint32_t sec_visits = cs_general
                     ? (uint32_t)(cs_ctx2[bucket][pmb].total_q() >> 8)
                     : (uint32_t)cs_ctx2[bucket][pmb].total();
-                add_comp(p_primary, c.w_primary, prim_visits, c.conf_k_primary);
-                add_comp(p_second, c.w_second, sec_visits, c.conf_k_second);
-                add_comp(p_isse, c.w_isse, isse_prob->visits, c.conf_k_isse);
+                add_comp(p_primary, c.w_primary, prim_visits, c.conf_k_primary, tbl_prim);
+                add_comp(p_second, c.w_second, sec_visits, c.conf_k_second, tbl_second);
+                add_comp(p_isse, c.w_isse, isse_prob->visits, c.conf_k_isse, tbl_isse);
                 if (cross_enabled) {
                     cross_prob = &cross[bucket][cross_ctx_idx];
                     p_cross = (int)cross_prob->p1;
@@ -1116,7 +1245,12 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                         wc = c.cross_w_bit1;
                     if (self_sig && c.cross_w_sig1 >= 0) wc = c.cross_w_sig1;
                     if (bucket >= 12 && c.cross_w_hi >= 0) wc = c.cross_w_hi;
-                    add_comp(p_cross, wc, cross_prob->visits, c.conf_k_cross);
+                    const std::vector<int>* tbl_cross = nullptr;
+                    for (int j = 0; j < n_cross_tbls; ++j)
+                        if (cross_tbls[j].w == wc)
+                            tbl_cross = cross_tbls[j].t;
+                    add_comp(p_cross, wc, cross_prob->visits,
+                             c.conf_k_cross, tbl_cross);
                     if (c.cross_key == 5) {
                         uint64_t lcz = 0;
                         int lcb = 16, rcb = 16;
@@ -1175,12 +1309,12 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                                        std::max(0, wm.cur_max - plane - 1));
                     int idx = (((sc * rt.table_prob + tpb) * 24 + bucket) *
                                2 + self_sig) * rt.table_lm + tlm;
-                    p_final = odds_scale_milli(p_logit,
+                    p_final = odds_scale_delta(p_logit,
                                                (*rt.table)[idx], c);
                 } else if (c.table_mode == 3) {
                     int idx = ((sc * 64 + (p_logit >> 9)) * 24 + bucket) *
                               2 + self_sig;
-                    int p_corr = odds_scale_milli(p_logit,
+                    int p_corr = odds_scale_delta(p_logit,
                                                   (*rt.table)[idx], c);
                     p_final = odds_scale_q(p_corr, d_lm_q);
                 } else if (c.table_mode == 4 || c.table_mode == 5) {
@@ -1189,7 +1323,7 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                                        std::max(0, wm.cur_max - plane - 1));
                     int idx = (((sc * rt.table_prob + tpb) * 24 + bucket) *
                                2 + self_sig) * rt.table_lm + tlm;
-                    p_final = odds_scale_milli(p_corr_shipped,
+                    p_final = odds_scale_delta(p_corr_shipped,
                                                (*rt.table)[idx], c);
                 } else if (c.soft_corr || c.soft_lm || c.combine_delta) {
                     int d_corr_milli = d_corr_q * 125 / 8;
@@ -1318,7 +1452,7 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                     if (fid < 0 || !rt.feat[t]) continue;
                     int idx = (((sc * 32 + pb32) * 24 + bucket) * 2 +
                                self_sig) * kFeatSize[fid] + feat[fid];
-                    p_final = odds_scale_milli(p_final,
+                    p_final = odds_scale_delta(p_final,
                                                (*rt.feat[t])[idx], c);
                 }
                 if (agg) {
@@ -1355,6 +1489,12 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                     if (cross_prob) {
                         agg->cross_n[bucket][cb]++;
                         agg->cross_1[bucket][cb] += bit;
+                        int k7 = cross_known
+                            ? (std::min(15, cross_mag_raw) * 2 +
+                               cross_bit) * 2 + self_sig
+                            : 64;
+                        agg->cross7_n[bucket][k7]++;
+                        agg->cross7_1[bucket][k7] += bit;
                     }
                 }
             }
@@ -1457,11 +1597,17 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
                         return num >= 0 ? (num + den / 2) / den
                                         : -((-num + den / 2) / den);
                     };
-                    iw1[sid] -= (int32_t)divr(err_q12 * 4 * mult,
-                                              (int64_t)c.lr_den * 256);
-                    iw0[sid] -= (int32_t)divr(
-                        err_q12 * ix_q12 * mult,
-                        1024LL * c.lr_den * 256);
+                    if (mult == 256 && c.lr_den == 50 && !c.iw_round) {
+                        iw1[sid] -= (int32_t)(err_q12 * 1024 / 12800);
+                        iw0[sid] -= (int32_t)(err_q12 * ix_q12 * 256 /
+                                              13107200LL);
+                    } else {
+                        iw1[sid] -= (int32_t)divr(err_q12 * 4 * mult,
+                                                  (int64_t)c.lr_den * 256);
+                        iw0[sid] -= (int32_t)divr(
+                            err_q12 * ix_q12 * mult,
+                            1024LL * c.lr_den * 256);
+                    }
                     iw0[sid] = std::max(0, std::min(c.iw_clamp, iw0[sid]));
                     iw1[sid] = std::max(-c.iw_clamp,
                                         std::min(c.iw_clamp, iw1[sid]));

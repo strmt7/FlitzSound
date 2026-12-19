@@ -319,3 +319,109 @@ is revisited: -0.133% exact, never-regressing per leaf, is a real gain
 whose cost is an extra exact encoder trial per leaf and a heavier
 decoder probability model. Speed impact was not measured on physical
 hardware (shared throttled VM only).
+
+## Probability bundle revival: joint stack clears the gate (2026-12-19)
+
+Same probe, splits and exact scoring as the wave-3 section above
+(replication re-verified this round: validation baseline
+23,124,095 bits, held-out baseline 163,818,424 bits, `repl`
+extra 0 bits, best wave-3 bundle F validation -0.5109% /
+held-out -0.1329% / -217,648 bits, all bit-identical).
+Components were screened jointly on validation only (11 tracks);
+a four-row shortlist was confirmed once on held-out. Probe
+extensions this round: correct key-7 warm start (`warm` bit 128,
+fitted directly on the 65 key-7 cross contexts with hierarchical
+shrinkage toward the parent mag15 x bit frequency), stream-0
+overrides (`s0_*`, decoder knows the stream), integerized
+feature/table deltas (`delta512=1`, milli-logit deltas rounded
+to the 1/512-logit odds table), and exact-result speedups
+(confidence-weight tables, constant-divisor ISSE-logit path;
+F reproduced bit-identically after them).
+
+What stacked on validation (extra, vs F -0.5109%):
+
+- Confidence mixing off for ISSE only (`conf_k_isse=0`):
+  -0.5206%, wins 11/11. The single biggest primitive; removing
+  confidence for primary/second instead loses (-0.4959% /
+  -0.5047%). Stream-0 confidence-off alone helps (-0.5140%)
+  but overlaps `conf_k_isse=0` and drops out of the stack.
+- Cross weight for high cross magnitude far beyond the wave-3
+  3072: maghi 6144 -0.5186%, 16384 -0.5235%, 24576 -0.5244%
+  (flattening; 32768 adds only ~0.0005 pp in the joint
+  stack; at mag >= 4 the cross model effectively takes over). With maghi large, base `w_cross`
+  wants to fall: 512 beats 768/1024 in the joint stack, and
+  `cross_w_mag0=512` adds a little. `cross_w_sig1` overrides
+  lose heavily.
+- Per-class rates `cross_num=6, isse_num=4`, `early_visits=128`,
+  `lr_den=40`, `cs_alpha_milli=100`: each +0.0005-0.002 pp,
+  stack partially. Count cap 384 is a leaf-selection artifact
+  (extra up, replace collapses), rejected as before.
+- Correct key-7 warm start: all-components warm with the old
+  mapped cross table -0.5131% on F, correct key-7 table
+  -0.5164% (alpha/strength/hierarchy insensitive). Warm is
+  worth more in the joint stack than on F (below).
+- Significance-density delta (`feat_delta=9`: W8 higher-plane
+  significance density /2, 9 buckets, train-fitted delta table
+  keyed by stream class x prob32 x bucket x self-sig x density,
+  27,648 cells): -0.5263% on F alone, wins 11/11, replace
+  wins 11/11. Other feature deltas screened (cross mag/lag,
+  local-max variants, visit counts) lose or are neutral;
+  feat30 on top of the stack loses.
+- Combined correction/local-max table retrain (`table_mode=2`,
+  prob64 x lm16, 98,304 cells): -0.5211% on F and helps
+  validation in the stack, but **hurts held-out** (below);
+  dropped. Feature/table deltas are fitted on shipped-pipeline
+  aggregates, not on the stacked pipeline; retraining them on
+  the stacked pipeline is a revisit item.
+
+Joint stack (validation extra; H = F + `conf_k_isse=0,
+cross_w_maghi=24576, w_cross=512, cross_num=6, isse_num=4,
+cross_w_mag0=512, early_visits=128, lr_den=40,
+cs_alpha_milli=100`):
+
+| stack | validation | held-out extra | held-out wins |
+|---|---:|---:|---:|
+| F (wave-3 best) | -0.5109% | -0.1329% (-217,648 bits) | 42/46 |
+| H | -0.5464% | -0.1407% (-230,464 bits) | 45/46 |
+| H + warm255 | -0.5588% | — | — |
+| H + feat9 | -0.5660% | — | — |
+| H + warm255 + feat9 | -0.5792% | **-0.1656% (-271,353 bits)** | 45/46 |
+| H + warm255 + feat9 + table2 | -0.5835% | -0.1553% (-254,329 bits) | 45/46 |
+
+Held-out per-track range for H + warm + feat9 is
+[-1.349, +0.000]%; replace is -0.1580% with wins 45/46
+(replace losses 1), so unlike F it is close to a replacement
+for modes 1/2, not only a never-regressing extra slot.
+Integerizing the feat9 deltas to the 1/512-logit odds table
+(`delta512=1`, the decoder-realizable form) is neutral on
+validation (-0.5792%, -133,928 vs -133,936 bits).
+
+### Verdict
+
+**Gate cleared: -0.1656% exact held-out vs the 0.15% gate**
+(F was -0.1329%), with the table2-free stack
+`soft_pb=1,soft_cross=1,soft_pmb=1,soft_lm=1,conf_k=512,
+w_cross=512,odds512=1,cross_key=7,early_visits=128,
+early_mult=512,cross_w_maghi=24576,w_primary=384,w_isse=128,
+conf_k_cross=128,cross_asym0=192,conf_k_isse=0,cross_num=6,
+isse_num=4,cross_w_mag0=512,lr_den=40,cs_alpha_milli=100,
+warm=255,feat_delta=9,delta512=1`. Revival is justified as
+mode 3 (free `u2` slot, per-leaf exact trial, never regresses
+a leaf). Integration cost beyond the wave-3 mode-3 model:
+decoder-known warm tables (~7k values: ctx/ctx2/sse/isse/
+cross7/count-state pseudo-counts/ISSE-logit weights, fitted
+on train only) plus the 27,648-cell int8-scaled feat9 delta
+table and a sliding significance-density count; one extra
+exact encoder trial per leaf. This track's commit scope is
+docs/tools only, so core integration (codec/FORMAT/pydecoder,
+conformance regeneration, table generation from the train
+split, end-to-end byte check) is handed to the coordinator
+with this cfg; the unintegrated wave-3 mode-3 patch in
+scratch is the starting point but predates conf/maghi/rate/
+warm/feat9 changes. Revisit items: retrain feat9 (and warm)
+on the stacked pipeline rather than the shipped pipeline;
+table2 retrained likewise may stop hurting held-out; MLP
+correction stacking on top of this bundle (row-dump support
+landed separately) must be measured jointly, not added.
+Speed impact not measured on physical hardware (shared
+throttled VM only).
