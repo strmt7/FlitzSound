@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <cstdlib>
@@ -1440,28 +1441,38 @@ void test_wav() {
 
 } // namespace
 
-int main() {
-    test_hashes();
-    test_bit_io();
-    test_range_coder();
-    test_round_trips();
-    test_tags_and_corruption();
-    test_decode_range();
-    test_stream_decoder();
-    test_stream_encoder();
-    test_auto_frame();
-    test_long_frame_gate_depth();
-    test_epoch_trial();
-    test_picture();
-    test_residual_dump();
-    test_format_strictness();
-    test_format_hardening();
-    test_crafted_frames();
-    test_sparse_pcm();
-    test_synth_program();
-    test_bar_template();
-    test_section_template();
-    test_wav();
-    std::printf("all %d checks passed\n", g_checks);
+int main(int argc, char** argv) {
+    // Optional shard filter: run only the named groups (used by the
+    // sanitizers CI matrix so ASan/UBSan coverage of the full suite
+    // runs in parallel instead of timing out serially at -O0).
+    // No arguments = full suite (ctest default, unchanged).
+    const struct { const char* name; void (*fn)(); } groups[] = {
+        {"hashes", test_hashes}, {"bit_io", test_bit_io},
+        {"range_coder", test_range_coder}, {"round_trips", test_round_trips},
+        {"tags", test_tags_and_corruption}, {"decode_range", test_decode_range},
+        {"stream_decoder", test_stream_decoder},
+        {"stream_encoder", test_stream_encoder}, {"auto_frame", test_auto_frame},
+        {"long_frame", test_long_frame_gate_depth},
+        {"epoch", test_epoch_trial}, {"picture", test_picture},
+        {"residual_dump", test_residual_dump},
+        {"strictness", test_format_strictness},
+        {"hardening", test_format_hardening},
+        {"crafted", test_crafted_frames}, {"sparse", test_sparse_pcm},
+        {"synth", test_synth_program}, {"bar", test_bar_template},
+        {"section", test_section_template}, {"wav", test_wav},
+    };
+    int ran = 0;
+    for (const auto& g : groups) {
+        bool wanted = argc < 2;
+        for (int i = 1; i < argc; ++i)
+            if (std::strcmp(argv[i], g.name) == 0) wanted = true;
+        if (!wanted) continue;
+        std::printf("[shard] %s\n", g.name);
+        std::fflush(stdout);
+        g.fn();
+        ++ran;
+    }
+    if (ran == 0) { std::fprintf(stderr, "no matching test group\n"); return 2; }
+    std::printf("all %d checks passed (%d groups)\n", g_checks, ran);
     return 0;
 }

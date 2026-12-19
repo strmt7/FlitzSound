@@ -22,20 +22,49 @@ jobs:
       - name: Independent Python decoder conformance
         run: python3 tools/pydecoder.py --check-conformance tests/conformance
 
+  # ASan/UBSan over the FULL suite, sharded across parallel runners.
+  # Previously one Debug (-O0) job ran everything serially and hit
+  # the 360-minute platform timeout without finishing: the suite
+  # includes archival effort-9/10 encode searches, and -O0+ASan is
+  # an order of magnitude slower than the Release core-linux job.
+  # Fixes: -O1 (sanitizer-recommended, keeps instrumentation),
+  # 4 parallel shards by test group (union = full suite, plus the
+  # C API tests and fuzz smoke), and a hard 30-minute job timeout
+  # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: core
+            groups: "hashes bit_io range_coder round_trips"
+          - name: streaming
+            groups: "tags decode_range stream_decoder stream_encoder auto_frame long_frame epoch"
+          - name: format
+            groups: "picture residual_dump strictness hardening crafted wav"
+          - name: lanes
+            groups: "sparse synth bar section"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Configure with ASan/UBSan
+      - name: Configure with ASan/UBSan (-O1)
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
-          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=
+          -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build
         run: cmake --build build -j
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
+      - name: Test shard ${{ matrix.shard.name }}
+        timeout-minutes: 20
+        run: ./build/flitzsound_tests ${{ matrix.shard.groups }}
+      - name: C API tests + fuzz smoke (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 10
+        run: |
+          ./build/flitzsound_c_tests
+          ./build/flitzsound_fuzz_smoke 2000
 
   core-windows:
     runs-on: windows-2025
