@@ -180,7 +180,9 @@ AudioBuffer sine_stereo(size_t frames, int bits = 16) {
 }
 
 void test_round_trips() {
-    for (int effort : quick() ? std::initializer_list<int>{0, 3} : std::initializer_list<int>{0, 3, 6}) {
+    static const int kQuickEfforts[] = {0, 3};
+    static const int kFullEfforts[] = {0, 3, 6};
+    for (int effort : quick() ? kQuickEfforts : kFullEfforts) {
         round_trip(sine_stereo(44100), effort);
         round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.

@@ -48,8 +48,10 @@ jobs:
             groups: "epoch"
           - name: format
             groups: "picture residual_dump strictness hardening crafted wav"
-          - name: lanes
-            groups: "sparse synth"
+          - name: sparse
+            groups: "sparse"
+          - name: synth
+            groups: "synth"
           - name: templates
             groups: "bar section"
     steps:
