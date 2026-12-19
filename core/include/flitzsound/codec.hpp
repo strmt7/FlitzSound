@@ -74,11 +74,15 @@ struct SearchAccelerator {
 };
 
 struct EncodeOptions {
-    // 0 = fastest, 9 = smallest. Effort only changes encoder search; every
-    // effort produces files any conforming decoder can read.
+    // 0 = fastest, 10 = smallest (archival epoch trial, whole-file
+    // encode only). Effort only changes encoder search; every effort
+    // produces files any conforming decoder can read.
     int effort = 6;
     // Samples per channel per independently decodable frame. 0 = automatic
-    // (about 0.25 s, clamped), which balances ratio against seek granularity.
+    // by effort tier (docs/CODEC.md "Long frames"); at effort 10 the
+    // whole-file encoder exact-trials frame partitions per epoch and
+    // frame records may vary in size within the file. An explicit value
+    // always overrides and disables the epoch trial.
     uint32_t frame_samples = 0;
     // Vorbis-comment style tags, UTF-8 "NAME=value" semantics.
     std::vector<std::pair<std::string, std::string>> tags;

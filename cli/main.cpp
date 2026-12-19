@@ -41,7 +41,7 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..9] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] <in.wav> <out.fls>\n"
         << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"

@@ -72,7 +72,7 @@ not add):
 - **Archival**: expensive encoder search (GPU-accelerated), slower decode
   accepted and declared in the file, target 5-8%.
 
-Effort levels 0-9 in the encoder map onto these profiles; effort changes
+Effort levels 0-10 in the encoder map onto these profiles; effort changes
 only encoder search, never what a conforming decoder must implement,
 except where a profile flag in the file declares otherwise.
 
@@ -259,7 +259,8 @@ Known regression: Rosevere ambient (44.1 kHz/16) at e5 is 888,026
 bytes with auto 65536 vs 885,160 at 16384 (+0.32%); sparse/ambient
 material can prefer short frames, as first seen 2026-12-14. An
 exact per-file frame-size trial would bound this but multiplies
-encode cost; not implemented.
+encode cost; implemented at effort 10 as a per-epoch partition
+trial ("Effort 10 archival epoch trial" below), not at e<=9.
 
 ## Long-frame gate depth (implemented 2026-12-16)
 
@@ -513,6 +514,81 @@ unchanged, and the additive construction bounds every frame at
 or below the joint e9 size. That monotonicity is why this
 lands despite the small held-out gain: it can only shrink
 files, at encode-time cost only.
+
+## Effort 10 archival epoch trial (implemented 2026-12-19)
+
+Encoder-only, format unchanged. Effort 9's remaining frame-level
+heuristic was the uniform 262144-sample (~6 s) auto frame: the long-
+frame matrix above shows ~0.1% per doubling past 65536 with
+occasional per-file regressions (Loyalty e8, Rosevere ambient at
+shorter frames), and the adaptation-persistence probe below measured
+-0.116% for carrying adaptation state across leaves/frames, with the
+recorded cheaper revisit being per-file frame-size policy. Effort 10
+is that revisit, at epoch granularity instead of per file:
+
+- **Epoch frame-partition trial.** The whole-file encoder splits the
+  file into epochs of the largest candidate frame size and
+  exact-encodes each epoch under every candidate partition -- the e9
+  auto frame scaled by 1/4, 1/2, 1, 2, 4 (65536..1048576 samples at
+  44.1/48 kHz, epoch ~24 s; scaled with sample rate, capped at the
+  format's 2^20 record limit) -- keeping the partition with the
+  smallest charged bytes (payload + 12-byte record header + 20-byte
+  seek-table entry per frame; ties keep the smaller frame). Longer
+  frames persist decorrelation, wasted-bits and predictor history
+  across what would be frame resets; sparse/ambient epochs can still
+  pick short frames. Frame records already may be any size in
+  1..2^20 with an exact seek table, so decoders, seeking
+  (`decode_range` across partition boundaries is tested) and error
+  containment per record are unchanged; the header nominal frame
+  size declares the epoch size. An explicit `--frame-samples`
+  overrides and disables the trial. The streaming encoder cannot
+  look ahead over an epoch and uses the e10 auto frame (524288,
+  ~12 s, at 44.1/48 kHz).
+- **Search budget.** The in-frame search budget is e9's exactly;
+  the budget scaling at e10 is spent on the partition trial itself
+  (~5x e9 encode CPU). Scaling DDS starts/rounds/prefix was
+  rejected on monotonicity grounds, not just saturation: extra
+  starts refine additively, but they change the incumbent that the
+  incumbent-derived later lanes (archival long sign-sign, fine-mu,
+  coefficient descent, split acceptance, decorrelation choice)
+  build on, so a stronger DDS incumbent can screen out or displace
+  a later-lane win and the final leaf is not a strict superset of
+  e9's. The measured budget curve is also flattening -- joint DDS
+  -0.59% on 16k crops, wave-3 -0.19% on 8k crops but only -0.02%
+  held-out (above). A direct rounds/starts curve (12/24/48 rounds,
+  4/8 starts, Rosevere 8192-sample crop at offset 262144, exact
+  bytes) was attempted 2026-12-19 and not completed: the first e9
+  crop encode exceeded 40 CPU-seconds at the contended VM's
+  ~4 CPU-seconds/minute share for this agent, so the curve is
+  owed, not claimed; it would need an additive-pass construction
+  (extra budget as a separate exact-trialled pass, never replacing
+  the e9 incumbent path) to land without breaking the bound.
+- **Monotonicity.** The e9 uniform partition is one candidate and
+  the in-frame search is exactly e9's, so that candidate is
+  byte-identical to the e9 auto encode and an e10 auto file is
+  never larger than the e9 auto file, epoch by epoch, with
+  seek/record bytes charged. Encode cost is roughly one e9 encode
+  per candidate partition (~5x e9 CPU, parallel across trial
+  frames, memory bounded by encoding waves of epochs); decode cost
+  is unchanged except seek granularity follows the chosen partition
+  (worst case one 2^20-sample frame).
+
+Measured basis, and what is not yet measured: the long-frame matrix
+above (20 s excerpts, exact bytes) gives the frame-size curve up to
+262144 -- at e8, 65536 -> 131072 -> 262144 totals 7,278,001 ->
+7,272,689 -> 7,266,578 (-0.084% for the last doubling), with a
+per-file oracle min over those three sizes of 7,266,379 (-0.003%
+vs uniform 262144; only Loyalty prefers 131072). The epoch trial
+adds the 524288/1048576 partitions the matrix never measured
+(diminishing-returns extrapolation of the matrix trend is roughly
+-0.04%/-0.02% per further doubling -- an estimate, not a claim) and
+per-epoch rather than per-file choice, which is where the
+adaptation-persistence probe's -0.116% total / -0.436% Rosevere
+signal lives. A full-excerpt e10 measurement is owed: at ~5x e9
+encode cost it is a multi-thousand-CPU-second encode per excerpt
+on the contended VM and was not completed 2026-12-19. Until it
+lands, the e10 claim is exactly the monotonicity bound above plus
+the unit-tested never-larger-than-e9 assertion, no corpus ratio.
 
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
@@ -853,7 +929,10 @@ bound regression, but cannot manufacture gain. The one real
 signal is Rosevere-class sparse/ambient material (-0.436%),
 where many small leaves pay repeated cold starts; that is the
 same slice long frames regressed on, so the cheaper revisit is
-per-file frame-size/leaf policy there, not epoch state. Revisit
+per-file frame-size/leaf policy there, not epoch state (landed
+2026-12-19 as the effort-10 per-epoch frame-partition trial,
+which bounds this slice by exact admission instead of carrying
+adaptation state across frames). Revisit
 conditions: a corpus slice where small-leaf material dominates
 and both-carry clears 0.4% on exact complete-file bytes, or a
 pool/archive format (docs/POOL.md direction) where epoch state is

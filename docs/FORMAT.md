@@ -157,8 +157,10 @@ Decoders therefore read frame records to end of input when total is
 0, and range decoding, which needs a known total to bound the
 request, accepts only the empty range at sample 0 for such files),
 `u32 frame_samples` (1..2^20; the encoder's nominal frame size —
-individual frame records may be smaller, e.g. the final frame, and
-decoders accept any record size in 1..2^20), 32-byte SHA-256 of the
+individual frame records may differ from it, e.g. the final frame or
+an effort-10 archival epoch trial partition, and decoders accept any
+record size in 1..2^20; the seek table, when present, declares every
+record's exact size), 32-byte SHA-256 of the
 canonical PCM (all zero = unknown, for streaming encodes; a present
 hash is verified after full decoding, and by streaming decoders at
 end of stream, even when total is 0).
@@ -205,8 +207,11 @@ seek granularity and error-containment unit. The reference encoder's
 auto policy (non-normative; explicit sizes always override) targets
 ~0.37 s frames at effort 0-4, ~1.5 s at effort 5, ~3 s at effort 6-7
 and ~6 s at effort 8-9, scaled with sample rate (65536 / 131072 /
-262144 samples at 44.1-48 kHz for efforts 5 / 6-7 / 8-9); the nominal
-size is declared in StreamInfo and per-frame offsets in the seek table.
+262144 samples at 44.1-48 kHz for efforts 5 / 6-7 / 8-9); effort 10
+whole-file encodes exact-trial frame partitions per ~24 s archival
+epoch (nominal 1048576 at 44.1-48 kHz, records varying within the
+file) and effort 10 streaming uses ~12 s frames. The nominal size is
+declared in StreamInfo and per-frame offsets in the seek table.
 
 ### Frame payload bitstream
 

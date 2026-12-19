@@ -73,7 +73,7 @@ fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sampl
 void fs_free_audio(fs_audio* audio);
 
 /* Encodes planar int32 PCM (channel-major, as in fs_audio) into a
- * complete .fls file. effort 0..9. The result is verified by
+ * complete .fls file. effort 0..10 (10 = archival epoch trial). The result is verified by
  * readback inside the core before it is returned. Free *out_data with
  * fs_free. Tags are "NAME=value" UTF-8 strings, may be NULL when
  * tag_count is 0. */

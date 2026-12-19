@@ -893,7 +893,9 @@ void test_auto_frame() {
         int effort;
         uint32_t frame;
     } cases[] = {{0, 16384}, {4, 16384}, {5, 65536}, {6, 131072},
-                 {7, 131072}, {8, 262144}, {9, 262144}};
+                 {7, 131072}, {8, 262144}, {9, 262144},
+                 // Effort 10 nominal is the archival epoch size.
+                 {10, 1048576}};
     for (const auto& c : cases) {
         flitzsound::EncodeOptions options;
         options.effort = c.effort;
@@ -941,6 +943,66 @@ void test_long_frame_gate_depth() {
          pos = dump.find(key, pos + key.size()))
         segment_total += std::stoll(dump.substr(pos + key.size()));
     CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
+}
+
+void test_epoch_trial() {
+    // Effort 10 archival epoch trial (docs/CODEC.md "Effort 10"):
+    // exact frame-partition trials per epoch, nominal header frame =
+    // epoch size, records may vary, never larger than effort 9 auto,
+    // decode_range across partition boundaries, residual dump
+    // describes only the winning partition, explicit frame_samples
+    // disables the trial, streaming uses the e10 auto frame.
+    AudioBuffer audio = sine_stereo(20000);
+    {
+        std::mt19937 rng(7);
+        std::uniform_int_distribution<int> noise(-2000, 2000);
+        for (size_t i = 0; i < audio.frames(); ++i)
+            for (int c = 0; c < 2; ++c)
+                audio.planar[c][i] = clamp_sample(
+                    audio.planar[c][i] * 0.8 + noise(rng), 16);
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 10;
+    const std::string path = "epoch_trial_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::probe(encoded).frame_samples == 1048576);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    const AudioBuffer range = flitzsound::decode_range(encoded, 15000, 4000);
+    for (int c = 0; c < 2; ++c)
+        for (size_t i = 0; i < 4000; ++i)
+            CHECK(range.planar[c][i] == audio.planar[c][15000 + i]);
+    flitzsound::EncodeOptions e9;
+    e9.effort = 9;
+    CHECK(encoded.size() <= flitzsound::encode(audio, e9).size());
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"depth\":-") == std::string::npos);
+    long long segment_total = 0;
+    const std::string key = "\"segment_len\":";
+    for (size_t pos = dump.find(key); pos != std::string::npos;
+         pos = dump.find(key, pos + key.size()))
+        segment_total += std::stoll(dump.substr(pos + key.size()));
+    CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
+    flitzsound::EncodeOptions explicit_options;
+    explicit_options.effort = 10;
+    explicit_options.frame_samples = 16384;
+    const std::vector<uint8_t> explicit_encoded =
+        flitzsound::encode(audio, explicit_options);
+    CHECK(flitzsound::probe(explicit_encoded).frame_samples == 16384);
+    CHECK(flitzsound::decode(explicit_encoded).planar == audio.planar);
+    flitzsound::EncodeOptions stream_options;
+    stream_options.effort = 10;
+    flitzsound::StreamEncoder encoder(44100, 2, 16, 0, stream_options);
+    std::vector<uint8_t> bytes = encoder.feed(audio.planar, audio.frames());
+    const std::vector<uint8_t> tail = encoder.finish();
+    bytes.insert(bytes.end(), tail.begin(), tail.end());
+    CHECK(flitzsound::probe(bytes).frame_samples == 524288);
+    CHECK(flitzsound::decode(bytes).planar == audio.planar);
 }
 
 // Sparse-PCM pre-transform lane (docs/FORMAT.md): grid512,
@@ -1289,6 +1351,7 @@ int main() {
     test_stream_encoder();
     test_auto_frame();
     test_long_frame_gate_depth();
+    test_epoch_trial();
     test_picture();
     test_residual_dump();
     test_format_strictness();

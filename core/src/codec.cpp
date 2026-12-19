@@ -91,6 +91,9 @@ constexpr size_t kMaxPictureBytes = 2u << 20; // 2 MiB hard limit.
 //   effort 5:   65536 at 44.1/48 kHz (~1.5 s), -0.73% vs 16384 total.
 //   effort 6-7: 131072 (~3 s).
 //   effort 8-9: 262144 (~6 s, archival).
+//   effort 10:  524288 (~12 s) for the streaming encoder, which cannot
+//               look ahead; the whole-file encoder instead exact-trials
+//               frame partitions per archival epoch (see encode()).
 // Tiers scale with sample rate to hold those durations roughly constant,
 // capped at kMaxFrameSamples. Explicit frame_samples always overrides.
 uint32_t auto_frame_samples(int effort, uint32_t sample_rate) {
@@ -99,8 +102,10 @@ uint32_t auto_frame_samples(int effort, uint32_t sample_rate) {
         while (frame < 65536 && frame * 4 < sample_rate) frame *= 2;
         return frame;
     }
-    // Target duration in half-seconds: e5 ~1.5 s, e6-7 ~3 s, e8-9 ~6 s.
-    const uint32_t half_seconds = effort >= 8 ? 12 : effort >= 6 ? 6 : 3;
+    // Target duration in half-seconds: e5 ~1.5 s, e6-7 ~3 s, e8-9 ~6 s,
+    // e10 ~12 s.
+    const uint32_t half_seconds =
+        effort >= 10 ? 24 : effort >= 8 ? 12 : effort >= 6 ? 6 : 3;
     uint32_t frame = 16384;
     while (frame < kMaxFrameSamples &&
            static_cast<uint64_t>(frame) * 2 * 2 <=
@@ -2751,6 +2756,16 @@ EffortParams effort_params(int effort) {
             p.dds_prefix = 32768;
             p.dds_starts = 4;
             p.joint_flags = 255;
+            // Effort 10 keeps the e9 search budget exactly: any
+            // budget change (starts, rounds, prefix) feeds a
+            // different incumbent into the incumbent-derived later
+            // lanes (archival long sign-sign, fine-mu, coefficient
+            // descent, split acceptance), so it is not a strict
+            // superset and could enlarge a leaf. The e10 budget
+            // scaling is the epoch partition trial in encode(),
+            // whose e9-uniform candidate is then byte-identical to
+            // effort 9 and bounds the result exactly
+            // (docs/CODEC.md "Effort 10").
         }
     }
     return p;
@@ -7179,58 +7194,186 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                                                  options.picture->mime, nullptr))
             throw std::invalid_argument(error);
     }
-    const int effort = std::max(0, std::min(9, options.effort));
+    const int effort = std::max(0, std::min(10, options.effort));
+    const uint64_t total = audio.frames();
+    // Effort 10 archival epoch trial (auto frame size only; an explicit
+    // frame_samples always overrides and disables the trial): the file
+    // is split into epochs of the largest candidate frame size, and
+    // each epoch is exact-encoded under every candidate frame
+    // partition -- at 44.1/48 kHz {65536, 131072, 262144, 524288,
+    // 1048576} samples, i.e. the e9 auto frame scaled by 1/4..4 -- and
+    // keeps the partition with the smallest charged bytes (payload +
+    // 12-byte record header + 20-byte seek-table entry per frame).
+    // Longer frames persist decorrelation, wasted-bits and predictor
+    // history across what would be frame resets (the adaptation-
+    // persistence effect measured in docs/CODEC.md), while sparse /
+    // ambient epochs can still pick short frames; because the e9
+    // uniform partition is one of the candidates and the search inside
+    // each frame is exactly the e9 search, an e10
+    // file is never larger than the e9 auto file. The format already
+    // allows any frame record size in 1..2^20 with an exact seek
+    // table, so this is encoder-only; the header nominal frame size
+    // declares the epoch size and individual records may be smaller.
+    // Cost is roughly one encode per candidate partition, parallel
+    // across trial frames. The streaming encoder cannot trial (it
+    // must emit before seeing the epoch) and uses the e10 auto frame.
+    const bool epoch_trial = effort >= 10 && options.frame_samples == 0;
     uint32_t frame_samples = options.frame_samples;
-    if (frame_samples == 0)
+    std::vector<uint32_t> candidates;
+    if (epoch_trial) {
+        const uint32_t base = auto_frame_samples(9, audio.sample_rate);
+        for (int shift = -2; shift <= 2; ++shift) {
+            const uint64_t scaled =
+                shift < 0 ? base >> (-shift)
+                          : static_cast<uint64_t>(base) << shift;
+            const uint32_t candidate = static_cast<uint32_t>(
+                std::min<uint64_t>(scaled, kMaxFrameSamples));
+            if (candidate >= 4096 &&
+                (candidates.empty() || candidates.back() != candidate))
+                candidates.push_back(candidate);
+        }
+        frame_samples = candidates.back(); // Epoch size / nominal.
+    } else if (frame_samples == 0) {
         frame_samples = auto_frame_samples(effort, audio.sample_rate);
+    }
     if (frame_samples > kMaxFrameSamples) throw std::invalid_argument("frame_samples too large");
 
-    const uint64_t total = audio.frames();
     // Encode frames first so the header seek table can carry exact offsets.
     // Frames are independent, so they encode in parallel; assembly order is
     // fixed, making output deterministic regardless of thread scheduling.
-    const size_t frame_count =
-        total == 0 ? 0 : static_cast<size_t>((total + frame_samples - 1) / frame_samples);
-    std::vector<std::vector<uint8_t>> payloads(frame_count);
+    struct PlannedFrame {
+        uint64_t offset;
+        uint32_t len;
+        uint32_t nominal;
+        size_t epoch;
+        size_t candidate;
+    };
+    std::vector<PlannedFrame> planned;
+    // Planned-index range [begin, end) of each epoch (trial only).
+    std::vector<size_t> epoch_begin;
+    if (epoch_trial) {
+        size_t epoch = 0;
+        for (uint64_t epoch_offset = 0; epoch_offset < total;
+             epoch_offset += frame_samples, ++epoch) {
+            epoch_begin.push_back(planned.size());
+            const uint64_t epoch_len =
+                std::min<uint64_t>(frame_samples, total - epoch_offset);
+            for (size_t c = 0; c < candidates.size(); ++c) {
+                for (uint64_t offset = epoch_offset;
+                     offset < epoch_offset + epoch_len;
+                     offset += candidates[c]) {
+                    const uint32_t len = static_cast<uint32_t>(std::min<uint64_t>(
+                        candidates[c], epoch_offset + epoch_len - offset));
+                    planned.push_back({offset, len, candidates[c], epoch, c});
+                }
+            }
+        }
+        epoch_begin.push_back(planned.size());
+    } else {
+        for (uint64_t offset = 0; offset < total; offset += frame_samples) {
+            const uint32_t len = static_cast<uint32_t>(
+                std::min<uint64_t>(frame_samples, total - offset));
+            planned.push_back({offset, len, frame_samples, 0, 0});
+        }
+    }
     const bool dump_residuals = !options.residual_dump_path.empty();
-    std::vector<std::vector<ResidualDumpRecord>> dump_by_frame(frame_count);
-    {
-        const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
-        std::atomic<size_t> next_frame{0};
+    std::vector<std::vector<uint8_t>> payloads(planned.size());
+    std::vector<std::vector<ResidualDumpRecord>> dump_by_planned(planned.size());
+    const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+    // Trial payloads are discarded per epoch after selection, so
+    // encode in waves of epochs to bound memory on long files instead
+    // of holding every candidate partition of the whole file.
+    std::vector<std::pair<size_t, size_t>> waves;
+    if (epoch_trial && epoch_begin.size() > 2) {
+        const size_t epochs = epoch_begin.size() - 1;
+        const size_t wave_epochs = std::max<size_t>(1, threads);
+        for (size_t e = 0; e < epochs; e += wave_epochs)
+            waves.push_back({epoch_begin[e],
+                             epoch_begin[std::min(epochs, e + wave_epochs)]});
+    } else {
+        waves.push_back({0, planned.size()});
+    }
+    std::vector<size_t> chosen; // Planned indices, in file order.
+    std::vector<ResidualDumpRecord> dump_records;
+    std::vector<uint8_t> frames_blob;
+    std::vector<ParsedHeader::SeekEntry> seek_table;
+    for (const auto& [wave_begin, wave_end] : waves) {
+        std::atomic<size_t> next_frame{wave_begin};
         auto worker = [&] {
             for (;;) {
                 const size_t index = next_frame.fetch_add(1);
-                if (index >= frame_count) break;
-                const uint64_t offset = static_cast<uint64_t>(index) * frame_samples;
-                const size_t len =
-                    static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
+                if (index >= wave_end) break;
+                const PlannedFrame& frame = planned[index];
                 payloads[index] = encode_frame(
-                    audio, static_cast<size_t>(offset), len, effort,
-                    dump_residuals ? &dump_by_frame[index] : nullptr, index,
-                    UINT64_MAX, options.accelerator.get(), frame_samples);
+                    audio, static_cast<size_t>(frame.offset), frame.len, effort,
+                    dump_residuals ? &dump_by_planned[index] : nullptr, index,
+                    frame.offset, options.accelerator.get(), frame.nominal);
             }
         };
-        if (threads > 1 && frame_count > 1) {
+        if (threads > 1 && wave_end - wave_begin > 1) {
             std::vector<std::thread> pool;
-            for (unsigned t = 0; t < std::min<unsigned>(threads, static_cast<unsigned>(frame_count)); ++t)
+            for (unsigned t = 0;
+                 t < std::min<unsigned>(threads,
+                                        static_cast<unsigned>(wave_end - wave_begin));
+                 ++t)
                 pool.emplace_back(worker);
             for (auto& thread : pool) thread.join();
         } else {
             worker();
         }
-    }
-    std::vector<uint8_t> frames_blob;
-    std::vector<ParsedHeader::SeekEntry> seek_table;
-    for (size_t index = 0; index < frame_count; ++index) {
-        const uint64_t offset = static_cast<uint64_t>(index) * frame_samples;
-        const size_t len =
-            static_cast<size_t>(std::min<uint64_t>(frame_samples, total - offset));
-        const std::vector<uint8_t>& payload = payloads[index];
-        seek_table.push_back({offset, frames_blob.size(), static_cast<uint32_t>(len)});
-        put_u32(frames_blob, static_cast<uint32_t>(len));
-        put_u32(frames_blob, static_cast<uint32_t>(payload.size()));
-        put_u32(frames_blob, crc32c(payload.data(), payload.size()));
-        frames_blob.insert(frames_blob.end(), payload.begin(), payload.end());
+        // Select this wave's frames: per epoch the smallest charged
+        // partition (ties keep the smaller frame size, the finer seek
+        // granularity at equal bytes); non-trial waves keep everything.
+        std::vector<size_t> wave_chosen;
+        if (epoch_trial) {
+            for (size_t e = 0; e + 1 < epoch_begin.size(); ++e) {
+                if (epoch_begin[e] < wave_begin ||
+                    epoch_begin[e] >= wave_end)
+                    continue;
+                size_t best_candidate = 0;
+                uint64_t best_bytes = UINT64_MAX;
+                for (size_t c = 0; c < candidates.size(); ++c) {
+                    uint64_t bytes = 0;
+                    for (size_t i = epoch_begin[e]; i < epoch_begin[e + 1];
+                         ++i)
+                        if (planned[i].candidate == c)
+                            bytes += 12 + payloads[i].size() + 20;
+                    if (bytes < best_bytes) {
+                        best_bytes = bytes;
+                        best_candidate = c;
+                    }
+                }
+                for (size_t i = epoch_begin[e]; i < epoch_begin[e + 1]; ++i)
+                    if (planned[i].candidate == best_candidate)
+                        wave_chosen.push_back(i);
+            }
+        } else {
+            for (size_t i = wave_begin; i < wave_end; ++i)
+                wave_chosen.push_back(i);
+        }
+        for (const size_t index : wave_chosen) {
+            const PlannedFrame& frame = planned[index];
+            const std::vector<uint8_t>& payload = payloads[index];
+            seek_table.push_back({frame.offset, frames_blob.size(), frame.len});
+            put_u32(frames_blob, frame.len);
+            put_u32(frames_blob, static_cast<uint32_t>(payload.size()));
+            put_u32(frames_blob, crc32c(payload.data(), payload.size()));
+            frames_blob.insert(frames_blob.end(), payload.begin(), payload.end());
+            if (dump_residuals) {
+                for (auto& record : dump_by_planned[index]) {
+                    record.context.frame_index = chosen.size();
+                    dump_records.push_back(std::move(record));
+                }
+            }
+            chosen.push_back(index);
+        }
+        // Release this wave's trial payloads/dumps before the next.
+        for (size_t i = wave_begin; i < wave_end; ++i) {
+            payloads[i].clear();
+            payloads[i].shrink_to_fit();
+            dump_by_planned[i].clear();
+            dump_by_planned[i].shrink_to_fit();
+        }
     }
     if (total == 0) {
         // Zero-length audio still gets a valid header and empty seek table.
@@ -7255,18 +7398,14 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     }
     if (dump_residuals) {
         // Written only after verification, in frame order, so the dump
-        // always describes the exact bytes being returned.
-        std::vector<ResidualDumpRecord> records;
-        for (auto& frame_records : dump_by_frame)
-            records.insert(records.end(),
-                           std::make_move_iterator(frame_records.begin()),
-                           std::make_move_iterator(frame_records.end()));
+        // always describes the exact bytes being returned (epoch-trial
+        // losing partitions never reach the dump).
         write_residual_dump(
             options.residual_dump_path,
             residual_dump_header(audio.sample_rate, audio.channels,
                                  audio.bits_per_sample, effort, frame_samples,
                                  total, true),
-            records, false);
+            dump_records, false);
     }
     return file;
 }
@@ -7576,7 +7715,9 @@ StreamEncoder::StreamEncoder(uint32_t sample_rate, uint8_t channels,
             throw std::invalid_argument(error);
     }
     impl_->options = options;
-    impl_->effort = std::max(0, std::min(9, options.effort));
+    // Effort 10 streaming uses the e10 auto frame (524288 at
+    // 44.1/48 kHz): the epoch trial needs whole-file lookahead.
+    impl_->effort = std::max(0, std::min(10, options.effort));
     impl_->frame_samples = options.frame_samples;
     if (impl_->frame_samples == 0)
         impl_->frame_samples = auto_frame_samples(impl_->effort, sample_rate);
