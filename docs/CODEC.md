@@ -537,10 +537,13 @@ is that revisit, at epoch granularity instead of per file:
   frames persist decorrelation, wasted-bits and predictor history
   across what would be frame resets; sparse/ambient epochs can still
   pick short frames. Frame records already may be any size in
-  1..2^20 with an exact seek table, so decoders, seeking
-  (`decode_range` across partition boundaries is tested) and error
-  containment per record are unchanged; the header nominal frame
-  size declares the epoch size. An explicit `--frame-samples`
+  1..2^20 with an exact seek table, so decoders and seeking
+  (`decode_range` across partition boundaries is tested) are
+  unchanged and error containment follows the chosen record size
+  (subject to the usual section-history exception: a winning
+  section leaf in the chosen partition sets the must-understand
+  flag exactly as at e8/e9); the header nominal frame size
+  declares the epoch size. An explicit `--frame-samples`
   overrides and disables the trial. The streaming encoder cannot
   look ahead over an epoch and uses the e10 auto frame (524288,
   ~12 s, at 44.1/48 kHz).
@@ -567,8 +570,24 @@ is that revisit, at epoch granularity instead of per file:
   the in-frame search is exactly e9's, so that candidate is
   byte-identical to the e9 auto encode and an e10 auto file is
   never larger than the e9 auto file, epoch by epoch, with
-  seek/record bytes charged. Encode cost is roughly one e9 encode
-  per candidate partition (~5x e9 CPU, parallel across trial
+  seek/record bytes charged (header bytes are partition-invariant:
+  the nominal frame size and the section-history flag are
+  fixed-width fields). One corner needed explicit handling
+  (fixed 2026-12-19, wave-5 audit): when the whole file fits in
+  one e9 auto frame, standalone e9 plans a single frame and
+  builds no section graph, while the trial plans several
+  partitions and does; section trials are exact-admission per
+  leaf but a winning section leaf becomes the incumbent later
+  lanes derive from, so graph presence is not a strict superset
+  of the no-graph search. The e9 candidate therefore encodes
+  without the graph in exactly that case, restoring
+  byte-identity; other partitions keep the graph and can only
+  win on exact charged bytes against it. The bound is stated for
+  the same search configuration: with `--gpu`, it additionally
+  assumes the accelerator answers deterministically, as any
+  run-to-run byte-identity claim does. Encode cost is roughly
+  one e9 encode per candidate partition (~5x e9 CPU, parallel
+  across trial
   frames, memory bounded by encoding waves of epochs); decode cost
   is unchanged except seek granularity follows the chosen partition
   (worst case one 2^20-sample frame).

@@ -1047,6 +1047,42 @@ void test_epoch_trial(int part = 0) {
     CHECK(flitzsound::probe(bytes).frame_samples == 524288);
     CHECK(flitzsound::decode(bytes).planar == audio.planar);
     }
+    if (part == 0 || part == 2) {
+    // Short-file corner: total <= the e9 auto frame, so a
+    // standalone e9 encode is a single frame and builds no section
+    // graph, while the e10 trial plans several candidate partitions
+    // and does. The e9 candidate inside the trial must still bound
+    // the result exactly (it is encoded without the graph, matching
+    // standalone e9; other partitions keep the graph and can only
+    // win on exact charged bytes). At 11025 Hz the e9 auto frame is
+    // 65536, so a 65536-sample repeated-section file sits exactly
+    // on the corner with a non-empty, attractive section graph.
+    // Full-size only: archival searches are minutes under the
+    // sanitizer quick mode.
+    if (!quick()) {
+        AudioBuffer repeated = sine_stereo(65536);
+        repeated.sample_rate = 11025;
+        std::mt19937 rng(11);
+        std::uniform_int_distribution<int> noise(-3000, 3000);
+        for (size_t i = 0; i < 32768; ++i)
+            for (int c = 0; c < 2; ++c)
+                repeated.planar[c][i] = clamp_sample(
+                    repeated.planar[c][i] * 0.8 + noise(rng), 16);
+        for (size_t i = 32768; i < repeated.frames(); ++i)
+            for (int c = 0; c < 2; ++c)
+                repeated.planar[c][i] = repeated.planar[c][i - 32768];
+        flitzsound::EncodeOptions rep9;
+        rep9.effort = 9;
+        flitzsound::EncodeOptions rep10;
+        rep10.effort = 10;
+        const std::vector<uint8_t> rep_e9 =
+            flitzsound::encode(repeated, rep9);
+        const std::vector<uint8_t> rep_e10 =
+            flitzsound::encode(repeated, rep10);
+        CHECK(rep_e10.size() <= rep_e9.size());
+        CHECK(flitzsound::decode(rep_e10).planar == repeated.planar);
+    }
+    }
 }
 
 // Sparse-PCM pre-transform lane (docs/FORMAT.md): grid512,

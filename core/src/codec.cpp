@@ -8437,8 +8437,13 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     const bool epoch_trial = effort >= 10 && options.frame_samples == 0;
     uint32_t frame_samples = options.frame_samples;
     std::vector<uint32_t> candidates;
+    // The e9 auto frame and its index in candidates (trial only);
+    // the never-larger bound is charged against that candidate.
+    uint32_t epoch_base = 0;
+    size_t epoch_base_candidate = 0;
     if (epoch_trial) {
         const uint32_t base = auto_frame_samples(9, audio.sample_rate);
+        epoch_base = base;
         for (int shift = -2; shift <= 2; ++shift) {
             const uint64_t scaled =
                 shift < 0 ? base >> (-shift)
@@ -8450,6 +8455,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 candidates.push_back(candidate);
         }
         frame_samples = candidates.back(); // Epoch size / nominal.
+        for (size_t c = 0; c < candidates.size(); ++c)
+            if (candidates[c] == base) epoch_base_candidate = c;
     } else if (frame_samples == 0) {
         frame_samples = auto_frame_samples(effort, audio.sample_rate);
     }
@@ -8501,6 +8508,20 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     // winning leaf actually references history (epoch-trial losing
     // partitions do not count), so material without section repeats
     // keeps the independent-frame guarantee.
+    //
+    // Epoch-trial short-file corner: when total <= the e9 auto
+    // frame, a standalone e9 encode plans one frame and builds no
+    // graph (the planned.size() gate below), while the trial plans
+    // several candidate partitions and does build one. Section
+    // trials are exact-admission per leaf, but a winning section
+    // leaf becomes the incumbent that later lanes (DDS, fine-mu,
+    // coefficient descent, gain-trend, split warm-start) derive
+    // from, so section presence is not a strict superset of the
+    // no-graph search and could in principle enlarge that frame.
+    // The e9 candidate therefore encodes without the graph in
+    // exactly that case, keeping it byte-identical to standalone
+    // e9; every other partition keeps the graph and can only win
+    // on exact charged bytes against that candidate.
     SectionGraph section_graph;
     if (effort >= 8 && planned.size() > 1 && options.section_history)
         section_graph = build_section_graph(audio);
@@ -8533,11 +8554,16 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 if (index >= wave_end) break;
                 const PlannedFrame& frame = planned[index];
                 bool used_section = false;
+                const bool e9_candidate_without_graph =
+                    epoch_trial && total <= epoch_base &&
+                    frame.candidate == epoch_base_candidate;
                 payloads[index] = encode_frame(
                     audio, static_cast<size_t>(frame.offset), frame.len, effort,
                     dump_residuals ? &dump_by_planned[index] : nullptr, index,
                     frame.offset, options.accelerator.get(), frame.nominal,
-                    section_graph.empty() ? nullptr : &section_graph,
+                    section_graph.empty() || e9_candidate_without_graph
+                        ? nullptr
+                        : &section_graph,
                     &used_section);
                 frame_used_section[index] = used_section ? 1 : 0;
             }
