@@ -1321,3 +1321,116 @@ to adaptation -- C5 (same-sample stereo mutual information), C7/C8
 (boundary placement / DP segmentation), C4 (outlier separation)
 and C12 (pool coefficient codebook) -- which should be prototyped
 before either C1 or C2 is revisited.
+
+### C5/C7/C8/C4/C12 prototype results (2026-12-19, wave-5 C)
+
+Frozen performer split extra3+extra4: 45 train / 33 held-out tracks
+(6 held-out performers). C4/C5: effort-5 residual dumps, 3 s crops,
+814 leaves, baseline = shipped entropy portfolio replicated exactly
+(Rice/partitioned/arith/bitplane plain+enhanced+cross, headers
+charged) 112,220,205 bits; variants exact-admission per leaf, all
+side info charged (`tools/brainstorm2_c45_probe.cpp`, self-test OK).
+C7/C8/C12: mid channel 10 s @2 s, OLS-16/Rice screening coder
+(weaker than shipped cascade+bitplane; percentages are headroom vs
+dyadic-greedy segmentation of same coder, 188,928,389 bits, not
+codec claims) (`tools/brainstorm2_c7812_probe.py`, self-test OK;
+`tools/brainstorm2_c7812_fast.cpp` exact-DP/C12 fast path, exact-DP
+totals bit-identical to the python probe on validated tracks).
+
+#### C4 outlier separation: PASS, masked form -0.76% exact
+
+Masked remainder (outlier positions known-zero from bitmap/gaps,
+their bitplane bits not coded and not updating contexts; excess
+values Rice/arith; threshold+syntax charged): admitted -0.7599%
+total (760/814 leaves), forced -0.7584%; transient -0.6154%,
+other -0.8714%; every performer negative (Andy -0.308% ..
+Czech -0.936%, Kimiko -0.933%). Best-of-forms -0.7605%. Zeroed
+(+0.237% forced, 0 wins) and clipped (+0.461%, 0 wins) are dead:
+the win is specifically not coding/updating on outlier positions,
+not the smaller remainder scale. Two thresholds -0.7478% (worse
+than one). Gate >=0.2% transient: cleared 3x. Caveats: threshold
+syntax charged 12 bits (24-bit thresholds may need ~17; +10
+bits/leaf adjustment still -0.753%); admission flag 1 bit/leaf not
+charged (negligible); e5 dumps only, archival e8 interaction
+unmeasured; C4+C5 combined unmeasured. Next: exact trial as new
+entropy method in codec at e5/e8, then FORMAT/pydecoder if it
+holds.
+
+#### C5 joint stereo pair coding: PASS per-leaf regression
+
+Per-leaf conditional-mean regression side' = side -
+round(a*mid/128), a searched per leaf, 8 bits charged, coded
+enhanced+cross: -0.4746% on stream-1 bits = -0.2351% of total
+baseline (242/400 leaves); transient stream-1 -0.9902% (Komiku
+-2.0216%, Jesse -0.9359%), other -0.0880%. Train-fitted global
+alpha -0.0113% stream-1, piecewise-by-|mid| -0.0339%: the
+coefficient is per-leaf material, not global. Direction swap
+-0.0133% total. KT audit contexts (mid mag/sign/exact added to
+prev-mag) all lose (-0.06..-0.21 bps): fragmented KT is not the
+mechanism; shipped cross context itself is worth -0.2839%
+stream-1 vs enhanced-only. Gate >=0.02 bps: per-leaf saves
+0.0476 bps/stream-1 residual. Next: bundle with C4 exact trial
+(interaction unknown), check alpha grid refinement (step 2
+screen, top-2 exact) headroom.
+
+#### C7 onset-aligned boundaries: FAIL, exact costs confirm
+
+Onset DP (detector candidates, 15-bit boundaries, proxy search,
+exact rescore) +0.3941% vs dyadic greedy overall, +0.3999%
+transient, every performer positive; admission/track only
+-0.0066% (4/33 wins). Grid-phase-to-onset +0.8747%. Exact-cost
+onset DP on the 2 s subset (6 tracks) is still +0.0275% vs
+dyadic, while exact lattice DP there is -0.4218%: proxy regret
+is not the gap. Gate >=0.3% transient: sign wrong. Dyadic
+greedy already places splits where exact cost says; onset
+candidates + boundary charge cannot beat it under this coder.
+Do not build; revisit only as candidate generation inside C8's
+DP if archival exact DP needs cheaper candidate sets.
+
+#### C8 DP segmentation: PASS exact, proxy was the bottleneck
+
+Proxy DP (512 lattice, 4-bit lengths, train-calibrated proxy,
+exact rescore): forced -0.0166% overall, admission/track
+-0.1855% (22/33); transient -0.3604%, other +0.2672% (Kimiko
++0.435%). Exact-cost DP over the same lattice, full 33 tracks:
+forced -0.3134%, 33/33 wins, transient -0.4493%, other
+-0.2013%, 16-bit -0.4487%; every performer negative (Komiku
+-0.6888% .. Czech -0.0988%). Inherit-previous-coefficients is a
+separate mechanism: dyadic+inherit -0.1137% (33/33),
+exact-DP+inherit -0.3495%, i.e. -0.2360% admission over
+dyadic+inherit. 2 s subset proxy regret: proxy -0.2564% vs
+exact -0.4218%; joint (boundary, order) proxy DP -0.3545%
+there, still behind exact fixed-order. Gate >=0.2% over
+greedy: cleared by exact DP overall and on both slices.
+Caveats: screening coder (shipped cascade segment costs will
+differ, likely smaller headroom); exact DP evaluates ~7.8k
+segment costs per 10 s track, archival-effort only. Next:
+exact-cost DP trial in the shipped segmenter at e8+ with
+cost-bounded candidate lengths, plus inherit-coefficients
+admission (cheap, all-win screening) at lower efforts.
+
+#### C12 pool coefficient codebook: PASS same-performer pool, FAIL global
+
+4096-blocks, own coefficients charged 192 bits: 190,550,795
+bits held-out (python reference 190,550,950). Global codebook
+from train performers: entry forced +6.94% (k64) to +7.32%
+(k1024), sparse2/4 correction +32..40% forced -- coefficient
+vectors do not cluster across performers and wrong entries are
+catastrophic; admission vs own caps the damage at best
+-0.0090% (k1024 weighted entry) before codebook charge,
++0.0251% at pool-100 accounting, -0.0056% at pool-1000.
+Entry+delta-Rice +0.034..0.046% forced; delta-from-previous
++0.0156%, Rice-coded own coefficients +0.0813%: flat 192 bits
+is already near-optimal globally. 16384-blocks same picture
+(k256 entry adm -0.0076%, +0.0010% pool-100). But
+leave-one-track-out same-performer pool codebooks: k64 entry
+admission -0.2825%, -0.2438% with codebook charged per pool
+track (1.5 KB codebook per performer pool); k256 -0.3125% /
+-0.1755% charged on the 30 tracks with >=256 pool vectors
+(Andy excluded, pool too small). Gate net positive held-out at
+codebook <=64 KB: cleared only in the same-performer pool
+form. Next: per-performer/album codebook inside the pool
+container (delete = rebuild), entry+delta/sparse in LOTO form,
+and interaction with shipped coefficient syntax (screening
+coder charges flat 192 bits; shipped syntax may already price
+coefficients below that, shrinking the headroom).
