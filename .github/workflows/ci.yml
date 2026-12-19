@@ -15,19 +15,73 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Full-size normative suite, sharded across parallel runners.
+  # Previously one serial ctest job: on 0750bd6 (run 50488484284)
+  # core-linux took 92m25s (flitzsound_tests 5440s, fuzz smoke
+  # 60s, C API 0.5s) while every other job finished in <=7m, so
+  # it alone set the wall time for the whole workflow. Unlike the
+  # sanitizers/Windows matrices this stays FULL-SIZE (no
+  # FLITZSOUND_TEST_QUICK): the union of the 13 shards is all 22
+  # test groups exactly once, plus the C API tests, fuzz smoke
+  # 2000 and the Python decoder conformance check on the core
+  # shard -- exactly what the old serial ctest + conformance
+  # steps ran. Heavy archival groups (round_trips, epoch, sparse,
+  # synth, bar, section, gain_trend, long_frame) each get their
+  # own shard so no shard serialises two of them; light groups
+  # are bundled. Hard 60-minute job / 50-minute test timeouts
+  # (was 120/105) so a hang fails fast; tighten once per-shard
+  # timings from the first sharded runs are known.
   core-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: core
+            groups: "hashes bit_io range_coder"
+          - name: roundtrips
+            groups: "round_trips"
+          - name: streaming
+            groups: "tags decode_range stream_decoder stream_encoder"
+          - name: auto-frame
+            groups: "auto_frame"
+          - name: archival
+            groups: "long_frame"
+          - name: epoch
+            groups: "epoch"
+          - name: format
+            groups: "picture residual_dump strictness"
+          - name: hardening
+            groups: "hardening crafted wav"
+          - name: sparse
+            groups: "sparse"
+          - name: synth
+            groups: "synth"
+          - name: bar
+            groups: "bar"
+          - name: section
+            groups: "section"
+          - name: gain-trend
+            groups: "gain_trend"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
+        timeout-minutes: 15
         run: cmake --build build -j
-      - name: Test
-        timeout-minutes: 105
-        run: ctest --test-dir build --output-on-failure
-      - name: Independent Python decoder conformance
+      - name: Test shard ${{ matrix.shard.name }} (full-size)
+        timeout-minutes: 50
+        run: time ./build/flitzsound_tests ${{ matrix.shard.groups }}
+      - name: C API tests + fuzz smoke 2000 (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 10
+        run: |
+          ./build/flitzsound_c_tests
+          time ./build/flitzsound_fuzz_smoke 2000
+      - name: Independent Python decoder conformance (core shard only)
+        if: matrix.shard.name == 'core'
         timeout-minutes: 10
         run: python3 tools/pydecoder.py --check-conformance tests/conformance
 
@@ -37,7 +91,7 @@ jobs:
   # includes archival effort-9/10 encode searches, and -O0+ASan is
   # an order of magnitude slower than the Release core-linux job.
   # Fixes: -O1 (sanitizer-recommended, keeps instrumentation),
-  # 6 parallel shards by test group (union = full suite, plus the
+  # 10 parallel shards by test group (union = full suite, plus the
   # C API tests and fuzz smoke), and a hard 30-minute job timeout
   # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
@@ -65,6 +119,8 @@ jobs:
             groups: "synth"
           - name: templates
             groups: "bar section"
+          - name: gain-trend
+            groups: "gain_trend"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with ASan/UBSan (-O2, quick fixtures)
@@ -87,10 +143,10 @@ jobs:
           ./build/flitzsound_c_tests
           ./build/flitzsound_fuzz_smoke 200
 
-  # Windows core: same 9 shards + quick fixtures as sanitizers.
+  # Windows core: same 10 shards + quick fixtures as sanitizers.
   # Serial full-size ctest here ran >1h45m without finishing
   # (archival e8/9/10 searches); core-linux remains the full-size
-  # normative run. Union of shards = all 21 groups + C API + fuzz.
+  # normative run. Union of shards = all 22 groups + C API + fuzz.
   core-windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -116,6 +172,8 @@ jobs:
             groups: "synth"
           - name: templates
             groups: "bar section"
+          - name: gain-trend
+            groups: "gain_trend"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
