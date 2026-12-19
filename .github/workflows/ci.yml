@@ -43,7 +43,9 @@ jobs:
           - name: streaming
             groups: "tags decode_range stream_decoder stream_encoder auto_frame"
           - name: archival
-            groups: "long_frame epoch"
+            groups: "long_frame"
+          - name: epoch
+            groups: "epoch"
           - name: format
             groups: "picture residual_dump strictness hardening crafted wav"
           - name: lanes
