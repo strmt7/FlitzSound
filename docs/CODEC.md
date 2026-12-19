@@ -1600,3 +1600,72 @@ the level-based w sequence there; the doubled side bits eat
 the finer quotient) -- it stays as an exact-admission trial
 for material quantized on a genuinely finer period, with no
 claim beyond zero regression.
+
+## Section template lane (B12, implemented 2026-12-19)
+
+The B12 section-graph probe (docs/LIBRARY_MODEL.md prototype 5)
+measured -3.986% within-track long-lag saving on structured
+material against a weak LPC-16 + Rice baseline, cross-track ~0,
+edit-script DP within 0.0016 pp of the per-block oracle. The
+in-codec generalization keeps that shape and discards the pool:
+kind 7 (bar template) now also codes a 32768-sample section as a
+gain-scaled copy of decoded PCM up to 2^23 samples earlier, with
+LPC-16 on the correction and the incumbent NLMS/sign-sign cascade
+inherited, admitted per leaf by exact coded size against the full
+stack at effort >= 8. Per-leaf admission is the edit script:
+consecutive leaves at one lag are a COPY run, a lag change is a
+jump, an ordinary leaf is an insert; the probe's DP-vs-oracle gap
+says explicit op syntax would buy nothing measurable.
+
+Format (docs/FORMAT.md "Section history"): must-understand bit 0,
+set only when a winning leaf actually references positions before
+its frame, so unflagged files keep independent frame decodability
+and pre-flag decoders refuse flagged files at the header. The
+template sample is defined in the current frame's stream
+coordinates (its decorrelation mode/coefficient and wasted-bits
+shift applied to decoded PCM history), which makes the reference
+meaningful across frames that chose different decorrelation.
+Flagged files decode frames in order with a bounded retained
+history (2^23 + 64 samples/channel in the reference decoder),
+range decoding decodes forward from the first frame, streaming
+retains the same history, and sparse-PCM inner frames stay
+frame-local. `--no-section-history` / `EncodeOptions` opt out;
+streaming encodes never set the flag.
+
+Encoder search: a whole-track section graph (quarter-block
+spectral fingerprints, cosine retrieval with diversity
+suppression, shift-refined waveform correlation, diagonal
+propagation of the previous block's lag as COPY continuation)
+proposes at most two lags per 32768-sample block at |corr| >= 0.6,
+alongside the in-frame bar-template lag. Long leaves are trialled
+only when the copy run covers the whole node; split exploration
+is forced down to block size along candidate paths so edit
+boundaries are priced exactly. Frames still encode in parallel:
+candidates and template materialization read the original PCM.
+
+Exact in-codec trial (effort 8, auto 262144-sample frames,
+complete-file bytes, verified lossless; section vs
+`--no-section-history` on the same binary). Full-track encodes
+repeatedly died to VM OOM/restarts under swarm contention, so the
+receipt is 1048576-sample crops chosen from the probe's diagonal
+runs; the full 13-track slice remains to be measured on a quiet
+machine and no full-track percentage is claimed here:
+
+| crop | no-section | section | delta |
+| --- | ---: | ---: | ---: |
+| 76 Komiku blocks 10-41 (repeat lag 10 blocks, corr 0.987) | 1,656,448 | 1,504,741 | -151,707 (-9.159%) |
+| 41 Loyalty Freak blocks 0-31 (repeat lag 10 blocks, corr 0.688) | 2,011,451 | 2,011,451 (no flag, byte-identical) | 0 |
+| 63 Zabriskie control blocks 0-31 | 1,790,584 | 1,790,584 (no flag, byte-identical) | 0 |
+
+Reading: where the repeat is near-identical the lane converts
+the probe's gross saving into exact bytes at a scale no local
+predictor reaches; where correlation is moderate (41 crop) no
+section leaf beat the full stack and the file stayed unflagged,
+matching the probe's concentration (four fifths of gross saving
+at |corr| >= 0.95). Exact admission bounds the downside at zero
+bytes per leaf; the costs are encoder search time, the flagged
+file's seek/error-containment semantics above, and decoder
+history memory. Revisit: 16384-sample section leaves, corr-gate
+and top-k tuning against the full slice, warp (probe: shift+gain
+captured nearly all), DDS base moves for section leaves at
+effort 9/10, and the full-track measurement itself.

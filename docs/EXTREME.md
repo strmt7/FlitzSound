@@ -607,6 +607,17 @@ coding. Test: self-similarity section segmentation on pop/electronic,
 edit-aligned residual bits. Gate: >= 0.3% on structured material.
 Deeper variant: cross-track section graph inside a pool.
 
+Implemented 2026-12-19 as the section template lane (kind 7
+generalized across frames, must-understand bit 0, exact per-leaf
+admission; docs/CODEC.md "Section template lane"). Probe:
+-3.986% within-track long-lag vs weak baseline, cross-track ~0
+(B15 closed). Exact crop receipt: Komiku 76 blocks 10-41
+-9.159% complete-file bytes at effort 8 vs `--no-section-history`;
+moderate-correlation and control crops exactly 0 (byte-identical,
+unflagged). Full 13-track slice measurement outstanding (VM
+OOM/restarts under swarm contention killed full-track encodes);
+no full-track percentage claimed yet.
+
 ### B13. Quantization-history forensics
 Hypothesis: much real material carries a hidden grid (lossy decode,
 16-in-24 padding, sample-rate conversion, limiter ceiling);

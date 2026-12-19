@@ -802,6 +802,20 @@ prep and `--json rows.json` for per-track rows incl. diagonal runs
 and correlation buckets; rerunning with the same `--json` resumes
 from checkpointed rows).
 
+Update 2026-12-19: the in-codec lane is implemented (kind 7
+generalized across frames, must-understand bit 0, exact per-leaf
+admission at effort >= 8; docs/CODEC.md "Section template lane",
+docs/FORMAT.md "Section history"). Exact crop receipts so far:
+Komiku 76 blocks 10-41 -9.159% complete-file bytes vs
+`--no-section-history`; Loyalty Freak 41 blocks 0-31 exactly 0
+(byte-identical, unflagged) at moderate correlation. The full
+13-track + control slice measurement is still outstanding --
+full-track effort-8 encodes repeatedly died to VM OOM/restarts
+under swarm contention -- so the >=0.3% structured-slice gate is
+supported by the crop evidence and the probe, not yet by the
+full slice itself. Cross-track references remain unimplemented
+(B15 closed above).
+
 ## Prototype 6: stem-atom NMF dictionary (B3, 2026-12-18, negative)
 
 Owner direction (EXTREME.md B3): a pool shares component atoms (kick,
