@@ -1487,3 +1487,179 @@ measured -0.001%; revisit only if a future entropy model
 removes the correction/local-max tables the GRU would then
 replace, or with training at a scale where the MLP line
 (-0.16% held-out int8, 2026-12-18) also clears the gate.
+
+## mlp32 integer inference, seed variance, bundle union (2026-12-19)
+
+Candidate from the distill section: mlp32x2, 3,104 MACs/row,
+train-only ep12 checkpoint (validation -0.1880% float /
+-0.1877% int8 fake-quant; held-out eval leaves -0.1582%
+fake-quant). Four questions: exact integer inference (int8
+was fake-quant with float activations), seed variance,
+joint measurement with the wave-3 probability-primitives
+bundle (-0.1329% held-out exact, docs/ADAPTATION.md; never
+add percentages), and the integration decision vs the
+0.25% gate with an exact admission design. Same frozen
+performer split, real licence-verified data only, clean-room.
+Two VM restarts killed runs mid-flight (seed training at
+ep5/ep6, first full-population extraction and exact pass);
+relaunched/resumed as declared below, partial results never
+silently completed.
+
+### Integer inference is exact and free
+
+Normative integer form (`tools/ai_mlp_int_export.py` spec,
+`tools/ai_int_mlp_eval.cpp` evaluator): int8
+per-output-channel weights; int32 MAC accumulators
+(worst-case bounds 1,040,384 / 33,292,288 / 33,292,288;
+observed maxima on the full held-out population 60,491 /
+1,944,526 / 1,985,837); int64 requant multipliers (65/row
+against 3,104 MACs/row); Q12 pre-activations; GELU LUT over
+[-8,8] step 1/256 with linear interpolation, Q10 hidden
+units; output delta in 1/512-logit units clamped to
++-2048 (clamp hits 16,206 / 224.4M full-population rows,
+0.007%); shipped integer odds scaling with an
+exp(delta/512) table. No floating point at decode; weights
+3.1 KB, tables ~24 KB. Verification: an independent NumPy
+integer reference in the exporter reproduces the C++
+evaluator's delta_q9 bit-for-bit on 200,000 validation rows
+(0 mismatches), and the evaluator's exact range-encoded
+bundle payload total reproduces the wave3 probe's exact
+variant total bit-for-bit (163,652,967 bits, full held-out
+population).
+
+Measured (per-leaf exact admission, ideal bits unless
+stated; flag28 = model flag +1 bit/leaf as before, mode3 =
+free mode-3 u2 slot, 27-bit header):
+
+| population | integer | float / fake-quant |
+|---|---:|---:|
+| validation flag28 | -0.1879% (11/11) | -0.1880 / -0.1877% |
+| validation mode3 | -0.1881% | -- |
+| validation exact mode3 | -0.1871% | -- |
+| held-out eval leaves flag28 | -0.1584% (45/47) | -0.1582% fake-quant |
+| held-out eval leaves mode3 | -0.1587% | -- |
+| held-out full leaves flag28 | -0.1542% (47/47) | not measured |
+| held-out full leaves mode3 | -0.1545% | -- |
+| held-out full exact mode3 | -0.1532% | -- |
+
+The integer pipeline costs at most 0.0002 pp against float
+and is slightly better than fake-quant on held-out; exact
+range coding costs ~0.001 pp against ideal bits. The
+full-leaf population (507 leaves, 47 tracks, 224.4M rows,
+extractor `--eval-cap-res` raised so every leaf is emitted)
+gains a little less than the hash-selected eval subset
+(-0.154% vs -0.159%): subset numbers in this line of work
+overstate by ~0.005 pp for the MLP and much more for the
+bundle (below).
+
+### Seed variance
+
+Two more runs (seeds 7 and 123, same recipe: train-only,
+ep12, lr 2.8e-3, bs 16384; both killed by VM restarts at
+ep6 and resumed for the remaining 5 epochs at lr 1.4e-3
+OneCycle, a declared schedule change against seed 42's
+clean 12-epoch cosine) evaluated on validation:
+
+| run | float | int8 fake-quant | integer flag28 |
+|---|---:|---:|---:|
+| seed 42 (clean) | -0.1880% | -0.1877% | -0.1879% |
+| seed 7 (resumed) | -0.1863% | -0.1867% | -0.1869% |
+| seed 123 (resumed) | -0.1860% | -0.1860% | -0.1862% |
+
+All 11/11 tracks. Run-to-run range is 0.0020 pp float /
+0.0017 pp integer -- small against the 0.19% gain and
+against the gate margin below; the resumed runs sit
+~0.002 pp behind the clean run, which may be schedule
+rather than seed. Seed variance does not threaten the
+candidate; it also cannot rescue the gate decision.
+
+Caveat found while running this: `ai_distill_train.py`
+creates the model before `train_chunked` calls
+`manual_seed(seed)`, so `--seed` controls data order only;
+initialization is uncontrolled per-process randomness.
+Run-to-run variance below is therefore real, but seed
+labels do not reproduce initialization. Not fixed here
+(fixing changes the recipe against the seed-42 numbers);
+fix before any final-model training run.
+
+### Bundle stack fails; bundle union is the design
+
+Bundle per-row probabilities were dumped for the MLP rows
+(wave3 probe `WAVE3_DUMP` / `WAVE3_DUMP_ALL`, leaf identity
+verified against leaves.csv by track/ordinal/stream/n, bit
+alignment verified on every matched row: 0 mismatches).
+Baseline and bundle replicate exactly (163,818,424 adm
+bits; bundle extra -0.1329%, -217,648 bits). One held-out
+track (28_michael_dubruiel_emergence) has MLP rows but no
+probe dump, so bundle populations are 501 leaves / 46
+tracks. Ideal bits, mode-3 header 27 (union 28 with its
+submode bit):
+
+| variant | eval leaves (102) | full leaves (501) |
+|---|---:|---:|
+| mlp32 integer | -0.1565% (44/46) | -0.1537% (46/46) |
+| bundle | -0.1852% (24/46) | -0.1328% (44/46) |
+| stack: odds_scale(p_bundle, delta) | -0.1028% (42/46) | -0.1156% (46/46) |
+| union: per-leaf min(bundle, mlp) | -0.3070% (46/46) | -0.2514% (46/46) |
+
+- **Stacking double-counts.** Applying the MLP delta
+  (trained to correct the shipped probability) on top of
+  the bundle probability is worse than either alone on
+  both populations: the bundle already absorbs much of the
+  correction the delta encodes. A scaled-delta stack
+  (alpha < 1) or retraining on bundle features might do
+  better; neither was measured, and union already captures
+  most of the joint gain, so stack is not the design.
+- **Union gains are nearly additive**: singles sum to
+  -0.2865% full-population, union -0.2514%, overlap only
+  0.035 pp. The two models correct largely disjoint leaf
+  populations (bundle wins concentrate in stereo/speech,
+  MLP wins are broad: 46/46 tracks).
+- **Eval subsets overstate the bundle badly** (-0.185%
+  eval vs -0.133% full): the hash-selected cap-35k leaves
+  overweight the tracks where soft contexts win. Any future
+  gate measurement in this area must use full leaf
+  populations.
+- **Exact union: -0.2478%** (163,412,512 exact bits vs
+  163,818,424 exact current admission bits, full
+  population; per-leaf min(current, 28 + exact payload)
+  over bundle/MLP, real BinaryRangeEncoder payloads).
+  Ideal-bits union was -0.2514%; exact accounting costs
+  0.004 pp.
+
+### Admission design and decision
+
+Exact admission design if integrated: bitplane mode 3
+(the free u2 slot) plus a u1 submode {bundle, mlp32};
+27-bit mode-3 header + 1 submode bit charged per leaf;
+encoder exact-trials complete payloads (range-encoded
+bytes) for both submodes against Rice / partitioned Rice /
+plain / enhanced / enhanced+cross and keeps the smallest,
+so no leaf can regress. Decoder cost is the honest
+blocker: both probability models must be implemented
+(bundle soft contexts / confidence mixing / key-7 cross
+contexts, plus the shipped enhanced(+cross) state running
+in parallel because the 64 MLP features are defined on
+shipped probabilities and components), feature extraction
+per row (unmeasured), and 3,104 MACs/row
+(~40k MACs/sample/channel at 13.3 rows/residual
+full-population; int8 dot products vectorize well on
+VNNI/NEON-dotprod hardware but no physical-hardware number
+exists). Encoder cost: two extra exact trials per leaf at
+archival efforts.
+
+**Decision: not integrated.** The measured candidate
+(train-only mlp32, no train+validation final) reaches
+-0.2478% exact full-population union, just below the
+0.25% gate, at the highest decoder cost of any candidate
+in this round. The margin is within the range a
+train+validation final mlp32 could plausibly close (the
+mlp64 final gained +0.028 pp from longer training plus
+train+validation; mlp32 has had neither), so the revisit
+condition is concrete: train the mlp32 final
+(train+validation, ep12, init seeding fixed), re-measure
+exact union on the full held-out population, and integrate
+only if it clears 0.25% exact with the admission design
+above. Until then mode 3 stays refused and neither model
+ships alone (mlp32 -0.154%, bundle -0.133%, both below
+their gates).
