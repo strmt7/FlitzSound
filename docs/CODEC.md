@@ -587,8 +587,8 @@ is that revisit, at epoch granularity instead of per file:
   assumes the accelerator answers deterministically, as any
   run-to-run byte-identity claim does. Encode cost is roughly
   one e9 encode per candidate partition (~5x e9 CPU, parallel
-  across trial
-  frames, memory bounded by encoding waves of epochs); decode cost
+  across trial frames, memory bounded by encoding waves of
+  epochs); decode cost
   is unchanged except seek granularity follows the chosen partition
   (worst case one 2^20-sample frame).
 
@@ -603,11 +603,25 @@ adds the 524288/1048576 partitions the matrix never measured
 -0.04%/-0.02% per further doubling -- an estimate, not a claim) and
 per-epoch rather than per-file choice, which is where the
 adaptation-persistence probe's -0.116% total / -0.436% Rosevere
-signal lives. A full-excerpt e10 measurement is owed: at ~5x e9
-encode cost it is a multi-thousand-CPU-second encode per excerpt
-on the contended VM and was not completed 2026-12-19. Until it
-lands, the e10 claim is exactly the monotonicity bound above plus
-the unit-tested never-larger-than-e9 assertion, no corpus ratio.
+signal lives. Exact e10-vs-e9 measurement so far is one crop
+(2026-12-19, wave-5 audit, Release build of the fixed tree,
+contended VM so wall times are indicative only; CPU is rusage):
+LibriSpeech 18_librispeech_422-122949-0013, first 32768 samples
+(16 kHz mono 16-bit; e9 auto frame 65536, candidates
+16384..262144) -- e9 34,957 B at 93.4 CPU-s, e10 34,957 B at
+422.8 CPU-s (4.52x), both verified bit-exact on decode; the e10
+file differs from the e9 file in exactly one byte (the nominal
+frame-size field), i.e. the e9 partition won and no candidate
+partition gained on this crop. Stereo 32768-sample crops at e9
+alone exceed 300 CPU-s each on this VM (decorrelation-mode
+trials multiply the segment search), so a diverse stereo /
+full-excerpt e10 measurement is still owed: at ~5x e9 encode
+cost it is a multi-thousand-CPU-second encode per excerpt and
+was not completed 2026-12-19 (two VM restarts killed the
+in-flight encodes). Until it lands, the e10 claim is exactly
+the monotonicity bound above, the unit-tested
+never-larger-than-e9 assertions, and the one exact crop above
+-- no corpus ratio.
 
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
