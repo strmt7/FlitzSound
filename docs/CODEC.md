@@ -1669,3 +1669,83 @@ history memory. Revisit: 16384-sample section leaves, corr-gate
 and top-k tuning against the full slice, warp (probe: shift+gain
 captured nearly all), DDS base moves for section leaves at
 effort 9/10, and the full-track measurement itself.
+
+## Gain-trend coefficient refits (B14, implemented 2026-12-19)
+
+Follow-up to the B14 screening result (docs/EXTREME.md "B14 + B8
+prototype result"): decay-LPC admitted -2.41% on the ambient
+slice against a weak autocorrelation-LPC-32 + Rice baseline, as
+generic amplitude-trend stationarization, not a reverb-tail
+effect. The exact in-codec form needs no format change and no
+charged parameter. The screening de-decay transform
+y = x*exp(+a*n/N) with LPC fitted in the flattened domain is
+algebraically exponentially time-weighted OLS of the ordinary
+coefficients (weights exp(2*a*n/N)) plus a per-lag taper
+exp(-a*(i+1)/N), so a gain-trend variant is just a different
+quantized coefficient set in the existing leaf header; the
+decoder is untouched and older decoders read the files.
+
+Encoder admission is additive exact trials off the incumbent
+leaf (like DDS and fine-mu): once a leaf is final (including
+the effort-9 split-acceptance comparison), the incumbent
+predictor (kinds 3/4/5/6/7, same kind/order/shift/cascade) is
+refitted under exponential weights for total trends of
++-{2, 3.5, 5.5, 8, 12, 18, 24, 36, 48, 60, 90, 120} dB across
+the segment, screened by primary-residual partitioned-Rice size
+plus coefficient header bits, and the five best-screened
+variants get a complete exact encode, admitted only when
+strictly smaller. Effort >= 6, segments >= 8192 samples. The
+lane therefore cannot enlarge a file. A local-energy-weighted
+refit (weights 1/smoothed local energy, the nonparametric
+relative-error form) rode in the same pool during measurement
+and never screened into the exact trials; it is not shipped.
+
+Exact complete-file bytes, verified lossless, 262144-sample
+crops at 2 s offset from the licence-verified excerpts, effort
+6, base = the full shipped stack at a24e72e (after the B12
+section lane and effort-10 epoch trial landed) without the
+lane; re-measured on that base, every file byte-identical to
+the first measurement on the pre-B12 base. A lane file also
+decodes bit-exactly with the base binary (Rosevere crop
+checked), as the no-format-change design requires:
+
+| crop | base | + lane | delta |
+| --- | ---: | ---: | ---: |
+| pop game_on (44.1k/16) | 261,361 | 261,194 | -167 (-0.064%) |
+| Komiku we_need_a_plan (44.1k/16) | 439,387 | 436,757 | -2,630 (-0.599%) |
+| Haydn lark quartet (48k/24) | 744,870 | 744,719 | -151 (-0.020%) |
+| Rosevere curiousity (44.1k/16) | 256,427 | 252,419 | -4,008 (-1.563%) |
+| Cohen gazing (24-bit) | 683,071 | 682,285 | -786 (-0.115%) |
+| Zabriskie body/brains (24-bit) | 482,766 | 481,973 | -793 (-0.164%) |
+| Zabriskie march_to_the_sky (24-bit) | 542,321 | 541,796 | -525 (-0.097%) |
+| Zabriskie another_version_of_you | 292,735 | 292,650 | -85 (-0.029%) |
+| Dubruiel emergence | 546,912 | 546,794 | -118 (-0.022%) |
+| ambient slice (last six) | 2,804,232 | 2,797,917 | -6,315 (-0.225%) |
+| total | 4,249,850 | 4,240,587 | -9,263 (-0.218%) |
+
+Every crop wins. The screening number does not transfer as
+stated -- the ambient slice is -0.225% exact, not -2.41% --
+because the shipped cascade already harvests most trend
+stationarization; what survives is concentrated where the
+screening said it would be (Rosevere -1.56%, Komiku -0.60%).
+Grid extent matters more than the screening suggested: its
+chosen decay sat at the +-12 dB grid edge in over half the
+blocks, and on the Rosevere crop the exact gain grew with the
+grid (-0.64% at +-36 dB with 3 exact trials, -1.28% at +-60,
+-1.56% at +-120 with 5 trials), with winning trends spread
+across the whole grid including both extremes. At extreme
+|trend| the weight ratio across the segment is enormous and
+the fit effectively prices one end of the leaf -- a subset-fit
+coefficient portfolio that keeps cascade continuity, unlike a
+split, which resets the cascade and pays a second header. That
+is the honest mechanism at the extremes; the small-|trend|
+wins are the screening's stationarization. Cost is encode time
+only (24 screened refits plus up to five exact encodes per
+final leaf; pop crop sequential wall 19.1 s -> 37.2 s on the
+measurement VM, roughly 2x at effort 6); decode cost and
+format are unchanged. Section-history kind-7 incumbents refit
+against their materialized template, exactly as their
+residuals are computed. Revisit:
+middle-window subset fits (the grid only prices the ends),
+wider grids, more/better-screened exact trials, and
+cascade re-optimization after a lane win.

@@ -1455,6 +1455,38 @@ void test_wav() {
     CHECK_THROWS(flitzsound::read_wav(std::vector<uint8_t>(100, 0)));
 }
 
+void test_gain_trend() {
+    // Gain-trend refits (docs/CODEC.md "Gain-trend coefficient
+    // refits"): a tonal signal with a strong amplitude trend (decay
+    // then crescendo) exercises the exponentially weighted refit
+    // candidates at effort >= 6. Encoder-only lane -- the stream is
+    // ordinary coefficients -- so the contract is bit-exact
+    // round-trip plus sane compression.
+    AudioBuffer audio =
+        make_audio(44100, 2, 16, quick() ? 32768 : 65536);
+    for (size_t i = 0; i < audio.frames(); ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        const double frac =
+            static_cast<double>(i) / static_cast<double>(audio.frames());
+        const double env = frac < 0.5 ? std::exp(-4.0 * frac)
+                                      : std::exp(-2.0 + 4.0 * (frac - 0.5));
+        const double v = 12000.0 * env *
+                         (std::sin(2 * kPi * 440 * t) +
+                          0.5 * std::sin(2 * kPi * 1108 * t + 0.3));
+        audio.planar[0][i] = clamp_sample(v, 16);
+        audio.planar[1][i] = clamp_sample(0.8 * v, 16);
+    }
+    for (int effort : {6, 8}) {
+        flitzsound::EncodeOptions options;
+        options.effort = effort;
+        const std::vector<uint8_t> encoded =
+            flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(encoded.size() < audio.frames()); // < 4 bits/sample/ch.
+    }
+}
+
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1475,7 +1507,8 @@ int main(int argc, char** argv) {
         {"hardening", test_format_hardening},
         {"crafted", test_crafted_frames}, {"sparse", test_sparse_pcm},
         {"synth", test_synth_program}, {"bar", test_bar_template},
-        {"section", test_section_template}, {"wav", test_wav},
+        {"section", test_section_template}, {"gain_trend", test_gain_trend},
+        {"wav", test_wav},
     };
     int ran = 0;
     for (const auto& g : groups) {

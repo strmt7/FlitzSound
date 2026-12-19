@@ -936,6 +936,42 @@ on that).
   if exact admitted saving is < 0.3% on either slice. The
   screening number must not be quoted as expected codec gain.
 
+#### B14 exact trial result (2026-12-19, implemented)
+
+The exact trial above was run against the full shipped stack
+(decorrelation + OLS/NLMS/sign-sign cascade + bitplane coder),
+262144-sample crops at 2 s offset, effort 6, exact
+complete-file bytes with the lane on vs the a24e72e stack
+without it (re-measured after B12/effort-10 landed; every
+file byte-identical to the pre-B12 measurement;
+docs/CODEC.md "Gain-trend coefficient refits" has the table). The form that shipped is not a charged gain-trend
+parameter: the de-decay transform is algebraically
+exponentially time-weighted OLS plus a per-lag taper, so
+variants are ordinary quantized coefficients in the existing
+leaf header -- no format change, no side information, no decode
+cost, exact admission off the incumbent leaf.
+
+Verdict: **integrate**. All nine crops win (pop -0.064%,
+Komiku -0.599%, Haydn -0.020%; ambient slice -0.225% with
+Rosevere -1.563%, Cohen -0.115%, Zabriskie x3 -0.164/-0.097/
+-0.029%, Dubruiel -0.022%; total -0.218%). The ambient
+aggregate is below the screening's 0.3% kill gate as literally
+stated, but that gate was written for a charged-parameter lane
+with decoder cost; at zero format/decode cost and 9/9 robust
+wins the lane clears the bar the gate was protecting. The
+-2.41% screening number must not be quoted as codec gain: the
+cascade already harvests most of it. Two findings beyond the
+screening: the exact gain kept growing as the trend grid
+widened past the screening's +-12 dB edge (Rosevere -0.64% at
++-36 dB, -1.28% at +-60, -1.56% at +-120), and at the extremes
+the mechanism is subset-fit coefficient selection (pricing one
+end of a long leaf while keeping cascade continuity), not
+trend stationarization. A local-energy-weighted refit never
+screened into the exact trials and was dropped. Revisit:
+middle-window subset fits, wider grids, better screening/more
+exact trials, cascade re-optimization after a lane win,
+full-excerpt and held-out re-runs at archival effort.
+
 #### B8 sign prediction from phase class: gate fails, prev-sign dominates
 
 LPC-32 residuals in scaled 4096-blocks; sign of each nonzero

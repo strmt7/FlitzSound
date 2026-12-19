@@ -2785,6 +2785,7 @@ struct EffortParams {
     // Section-template trials (B12): non-null only for whole-file
     // encodes at effort >= 8 where a section graph was built.
     const SectionStreamContext* section = nullptr;
+    bool try_gain_trend = false; // Effort >= 6: B14 gain-trend refits.
     bool dds_search = false; // Effort >= 8: per-segment cascade DDS.
     // Effort 9 extreme DDS: steepest descent over cascade + base
     // predictor dimensions, several distinct starts, terminal
@@ -2881,6 +2882,7 @@ EffortParams effort_params(int effort) {
             // (docs/CODEC.md "Effort 10").
         }
     }
+    p.try_gain_trend = effort >= 6;
     return p;
 }
 
@@ -5173,6 +5175,359 @@ SectionGraph build_section_graph(const AudioBuffer& audio) {
     return graph;
 }
 
+// ---------------------------------------------------------------------------
+// Gain-trend lane (B14, docs/EXTREME.md). The screening probe's de-decay
+// transform y[n] = x[n]*exp(+a*n/N) with LPC fit in the flattened domain
+// and residuals mapped back is algebraically an exponentially
+// time-weighted OLS fit of the ordinary LPC coefficients (weights
+// exp(2*a*n/N) over the segment) plus a per-lag taper exp(-a*(i+1)/N):
+// minimizing sum_n exp(2*a*n/N) (x[n] - sum_i c_i x[n-1-i])^2 is OLS on
+// y with coefficients d_i = c_i*exp(a*(i+1)/N). The weighted fit prices
+// relative prediction error across an amplitude trend instead of letting
+// the loudest part of a long leaf dominate the unweighted fit, which is
+// what the entropy coder (local-scale contexts) actually charges for.
+// Because the result is just different quantized coefficients in the
+// existing leaf header, the lane needs no format change, no charged
+// parameter and no decode cost: variants of the incumbent leaf (same
+// kind/order/shift/cascade, refit coefficients) are screened by
+// partitioned-Rice size of the primary residuals and the best few are
+// admitted only by complete exact coded size against the full stack, so
+// the lane can never enlarge a file or crowd out a portfolio trial.
+// A local-energy-weighted refit (the nonparametric form of the same
+// relative-error objective) was trialled in the same pool and never
+// screened into the exact trials; it is not shipped. Encoder-only
+// floating point; the decoder sees ordinary coefficients.
+// ---------------------------------------------------------------------------
+
+// OLS on a double signal y indexed [base, hi), rows [begin, hi),
+// features y[n-1-i]. Lag-prefix Gram construction, O(len*order), the
+// double analogue of ols_coefficients.
+bool ols_double(const std::vector<double>& y, size_t base, size_t begin,
+                size_t hi, int order, std::vector<double>& coeffs) {
+    if (order < 1 || begin < base + static_cast<size_t>(order) ||
+        hi <= begin + 8)
+        return false;
+    const size_t lo = begin - static_cast<size_t>(order);
+    const size_t span = hi - lo;
+    // prefix[d][m] = sum_{t<m} y[lo+t] * y[lo+t+d], d = 0..order.
+    std::vector<double> prefix(static_cast<size_t>(order + 1) * (span + 1),
+                               0.0);
+    for (int d = 0; d <= order; ++d) {
+        double* pref = prefix.data() + static_cast<size_t>(d) * (span + 1);
+        for (size_t m = 0; m < span; ++m) {
+            const size_t idx = lo + m;
+            const double term =
+                idx + static_cast<size_t>(d) < hi
+                    ? y[idx - base] * y[idx + static_cast<size_t>(d) - base]
+                    : 0.0;
+            pref[m + 1] = pref[m] + term;
+        }
+    }
+    auto lag_sum = [&](int d, size_t m_begin, size_t m_end) {
+        const double* pref =
+            prefix.data() + static_cast<size_t>(d) * (span + 1);
+        return pref[m_end - lo] - pref[m_begin - lo];
+    };
+    std::vector<std::vector<double>> matrix(
+        static_cast<size_t>(order),
+        std::vector<double>(static_cast<size_t>(order), 0.0));
+    std::vector<double> rhs(static_cast<size_t>(order), 0.0);
+    for (int i = 0; i < order; ++i) {
+        rhs[static_cast<size_t>(i)] =
+            lag_sum(i + 1, begin - 1 - static_cast<size_t>(i),
+                    hi - 1 - static_cast<size_t>(i));
+        for (int j = 0; j < order; ++j) {
+            const int d = i >= j ? i - j : j - i;
+            const int later = std::max(i, j);
+            matrix[static_cast<size_t>(i)][static_cast<size_t>(j)] =
+                lag_sum(d, begin - 1 - static_cast<size_t>(later),
+                        hi - 1 - static_cast<size_t>(later));
+        }
+    }
+    double trace = 0;
+    for (int i = 0; i < order; ++i)
+        trace += matrix[static_cast<size_t>(i)][static_cast<size_t>(i)];
+    const double lambda = trace / static_cast<double>(order) * 1e-7 + 1.0;
+    for (int i = 0; i < order; ++i)
+        matrix[static_cast<size_t>(i)][static_cast<size_t>(i)] += lambda;
+    return solve_linear(matrix, rhs, coeffs);
+}
+
+// Joint OLS on double signals for kind 5: own history (order taps on y)
+// plus 8 cross taps on ry at lags 0..7, rows [begin, hi). Every Gram
+// block is a lag/shift prefix sum, so the cost stays O(len*order)
+// instead of joint_ols_coefficients' O(len*p^2).
+bool joint_ols_double(const std::vector<double>& y,
+                      const std::vector<double>& ry, size_t base,
+                      size_t begin, size_t hi, int order,
+                      std::vector<double>& coeffs) {
+    const int cross = 8;
+    const int p = order + cross;
+    if (order < 1 || begin < base + static_cast<size_t>(order) ||
+        hi <= begin + 64)
+        return false;
+    const size_t lo = begin - static_cast<size_t>(order);
+    const size_t span = hi - lo;
+    // Shift prefixes: for shift t, pref[m] = sum_{s<m} u[lo+s]*v[lo+s+t]
+    // with out-of-range terms zero. Own lags d=0..order (u=v=y), ref
+    // lags d=0..cross (u=v=ry), cross shifts t=-cross..order (u=y,v=ry).
+    auto build = [&](const std::vector<double>& u,
+                     const std::vector<double>& v, int t_min, int t_max) {
+        const int count = t_max - t_min + 1;
+        std::vector<double> pref(static_cast<size_t>(count) * (span + 1),
+                                 0.0);
+        for (int t = t_min; t <= t_max; ++t) {
+            double* row =
+                pref.data() + static_cast<size_t>(t - t_min) * (span + 1);
+            for (size_t m = 0; m < span; ++m) {
+                const int64_t idx = static_cast<int64_t>(lo + m);
+                const int64_t jdx = idx + t;
+                double term = 0.0;
+                if (jdx >= static_cast<int64_t>(base) &&
+                    jdx < static_cast<int64_t>(hi))
+                    term = u[static_cast<size_t>(idx) - base] *
+                           v[static_cast<size_t>(jdx) - base];
+                row[m + 1] = row[m] + term;
+            }
+        }
+        return pref;
+    };
+    const std::vector<double> own_pref = build(y, y, 0, order);
+    const std::vector<double> ref_pref = build(ry, ry, 0, cross);
+    const std::vector<double> cross_pref = build(y, ry, -cross, order);
+    auto range_sum = [&](const std::vector<double>& pref, int t, int t_min,
+                         size_t m_begin, size_t m_end) {
+        const double* row =
+            pref.data() + static_cast<size_t>(t - t_min) * (span + 1);
+        return row[m_end - lo] - row[m_begin - lo];
+    };
+    std::vector<std::vector<double>> gram(
+        static_cast<size_t>(p),
+        std::vector<double>(static_cast<size_t>(p), 0.0));
+    std::vector<double> rhs(static_cast<size_t>(p), 0.0);
+    for (int i = 0; i < order; ++i) {
+        rhs[static_cast<size_t>(i)] =
+            range_sum(own_pref, i + 1, 0, begin - 1 - static_cast<size_t>(i),
+                      hi - 1 - static_cast<size_t>(i));
+        for (int j = 0; j < order; ++j) {
+            const int d = i >= j ? i - j : j - i;
+            const int later = std::max(i, j);
+            gram[static_cast<size_t>(i)][static_cast<size_t>(j)] = range_sum(
+                own_pref, d, 0, begin - 1 - static_cast<size_t>(later),
+                hi - 1 - static_cast<size_t>(later));
+        }
+        for (int j = 0; j < cross; ++j) {
+            // sum_n y[n-1-i] * ry[n-j]; m = n-1-i, shift 1+i-j.
+            const double v = range_sum(cross_pref, 1 + i - j, -cross,
+                                       begin - 1 - static_cast<size_t>(i),
+                                       hi - 1 - static_cast<size_t>(i));
+            gram[static_cast<size_t>(i)][static_cast<size_t>(order + j)] = v;
+            gram[static_cast<size_t>(order + j)][static_cast<size_t>(i)] = v;
+        }
+    }
+    for (int j = 0; j < cross; ++j) {
+        // sum_n y[n] * ry[n-j]: m = n, shift -j.
+        rhs[static_cast<size_t>(order + j)] =
+            range_sum(cross_pref, -j, -cross, begin, hi);
+        for (int k = 0; k < cross; ++k) {
+            const int d = j >= k ? j - k : k - j;
+            const int later = std::max(j, k);
+            gram[static_cast<size_t>(order + j)]
+                [static_cast<size_t>(order + k)] =
+                range_sum(ref_pref, d, 0,
+                          begin - static_cast<size_t>(later),
+                          hi - static_cast<size_t>(later));
+        }
+    }
+    double trace = 0;
+    for (int i = 0; i < p; ++i)
+        trace += gram[static_cast<size_t>(i)][static_cast<size_t>(i)];
+    const double lambda = trace / static_cast<double>(p) * 1e-7 + 1.0;
+    for (int i = 0; i < p; ++i)
+        gram[static_cast<size_t>(i)][static_cast<size_t>(i)] += lambda;
+    return solve_linear(gram, rhs, coeffs);
+}
+
+struct GainTrendVariant {
+    PredictorSpec spec;
+    size_t screen_bits = SIZE_MAX;
+};
+
+// Partitioned-Rice size of primary residuals (1024-sample blocks, the
+// screening metric of docs/EXTREME.md B14) plus coefficient header bits.
+size_t gain_trend_screen_bits(const std::vector<int64_t>& residuals,
+                              const PredictorSpec& spec) {
+    size_t bits = 0;
+    for (int32_t q : spec.coeffs) {
+        const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q)
+                                    : static_cast<uint64_t>(-(q + 1)) + 1;
+        const int mag_bits = std::bit_width(mag);
+        bits += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
+    }
+    for (int32_t q : spec.cross_coeffs) {
+        const uint64_t mag = q >= 0 ? static_cast<uint64_t>(q)
+                                    : static_cast<uint64_t>(-(q + 1)) + 1;
+        const int mag_bits = std::bit_width(mag);
+        bits += 3 + 2 * static_cast<size_t>(mag_bits > 0 ? mag_bits - 1 : 0);
+    }
+    const size_t block = 1024;
+    for (size_t begin = 0; begin < residuals.size(); begin += block) {
+        const size_t count = std::min(block, residuals.size() - begin);
+        int k = 0;
+        bits += 5 + best_rice_bits(residuals.data() + begin, count, k);
+    }
+    return bits;
+}
+
+// Refit variants of the incumbent leaf under exponential gain-trend
+// weights (total trend in dB over the segment, both signs: positive
+// emphasizes the segment end, negative the start). Same
+// kind/order/shift/cascade; only the quantized coefficients change.
+std::vector<GainTrendVariant> gain_trend_variants(
+    const std::vector<int64_t>& stream, size_t offset, size_t len,
+    const PredictorSpec& incumbent,
+    const std::vector<int64_t>* reference) {
+    std::vector<GainTrendVariant> out;
+    const int order = incumbent.order;
+    if (order < 1 || len < 8192) return out;
+    if (incumbent.kind != 3 && incumbent.kind != 4 &&
+        incumbent.kind != 5 && incumbent.kind != 6 &&
+        incumbent.kind != 7)
+        return out;
+    if (incumbent.kind == 5 && !reference) return out;
+    if (incumbent.kind == 6 && !incumbent.synth_blocks) return out;
+    const size_t hi = offset + len;
+    const size_t base =
+        offset > static_cast<size_t>(order) ? offset - order : 0;
+    const size_t begin = std::max(offset, static_cast<size_t>(order));
+    if (hi <= begin + 64) return out;
+    // Signal the incumbent LPC predicts: the stream itself (kinds 3/5),
+    // the pitch/template correction (kinds 4/7, zero before the lag as
+    // in candidate generation; section-history leaves read their
+    // materialized template/x-prefix through template_at/stream_x_at,
+    // exactly as compute_residuals does), or the synth-model residual
+    // (kind 6, plain stream history before the segment, as in
+    // compute_residuals).
+    std::vector<double> signal(hi - base, 0.0);
+    if (incumbent.kind == 4 || incumbent.kind == 7) {
+        const size_t lag = static_cast<size_t>(incumbent.pitch_lag);
+        for (size_t n = base; n < hi; ++n) {
+            if (!incumbent.template_values && n < lag) continue;
+            signal[n - base] =
+                static_cast<double>(stream_x_at(
+                    incumbent, stream, offset, static_cast<int64_t>(n))) -
+                static_cast<double>(floor_div_pow2(
+                    static_cast<int64_t>(incumbent.pitch_gain_q10) *
+                            template_at(incumbent, stream, offset,
+                                        static_cast<int64_t>(n)) +
+                        512,
+                    10));
+        }
+    } else if (incumbent.kind == 6) {
+        const std::vector<int64_t> model = synth_model_segment(
+            incumbent.synth_block, *incumbent.synth_blocks, len);
+        for (size_t n = base; n < hi; ++n)
+            signal[n - base] = static_cast<double>(
+                stream[n] - (n >= offset ? model[n - offset] : 0));
+    } else {
+        for (size_t n = base; n < hi; ++n)
+            signal[n - base] = static_cast<double>(stream[n]);
+    }
+    std::vector<double> ref_signal;
+    if (incumbent.kind == 5) {
+        ref_signal.assign(hi - base, 0.0);
+        for (size_t n = base; n < hi && n < reference->size(); ++n)
+            ref_signal[n - base] = static_cast<double>((*reference)[n]);
+    }
+
+    auto make_variant = [&](const std::vector<double>& y,
+                            const std::vector<double>& ry, double taper_a) {
+        std::vector<double> coeffs;
+        const bool ok =
+            incumbent.kind == 5
+                ? joint_ols_double(y, ry, base, begin, hi, order, coeffs)
+                : ols_double(y, base, begin, hi, order, coeffs);
+        if (!ok) return;
+        // Map fitted coefficients back to the original domain: own tap
+        // i scales by exp(-a*(i+1)/len), cross tap j by exp(-a*j/len).
+        {
+
+            const double step =
+                std::exp(-taper_a / static_cast<double>(len));
+            double scale = step;
+            for (int i = 0; i < order; ++i) {
+                coeffs[static_cast<size_t>(i)] *= scale;
+                scale *= step;
+            }
+            scale = 1.0;
+            for (size_t j = order; j < coeffs.size(); ++j) {
+                coeffs[j] *= scale;
+                scale *= step;
+            }
+        }
+        GainTrendVariant variant;
+        variant.spec = incumbent;
+        variant.spec.cached_residuals.reset();
+        std::vector<double> own(coeffs.begin(), coeffs.begin() + order);
+        if (!quantize_coefficients(own, incumbent.shift,
+                                   variant.spec.coeffs))
+            return;
+        if (incumbent.kind == 5) {
+            std::vector<double> cross(coeffs.begin() + order, coeffs.end());
+            if (!quantize_coefficients(cross, incumbent.shift,
+                                       variant.spec.cross_coeffs))
+                return;
+            int64_t combined = 0;
+            for (int32_t q : variant.spec.coeffs)
+                combined += q >= 0 ? q : -static_cast<int64_t>(q);
+            for (int32_t q : variant.spec.cross_coeffs)
+                combined += q >= 0 ? q : -static_cast<int64_t>(q);
+            if (combined > (64ll << incumbent.shift) ||
+                combined > (1 << 22))
+                return;
+        }
+        if (variant.spec.coeffs == incumbent.coeffs &&
+            variant.spec.cross_coeffs == incumbent.cross_coeffs)
+            return;
+        const std::vector<int64_t>& residuals = compute_residuals(
+            stream, offset, len, variant.spec, reference);
+        variant.screen_bits =
+            gain_trend_screen_bits(residuals, variant.spec);
+        out.push_back(std::move(variant));
+    };
+
+    // Exponential gain-trend grid. The screening probe's chosen decay
+    // sat at its +-12 dB grid edge in over half the blocks, and exact
+    // in-codec trials kept improving as the grid widened (Rosevere
+    // 262144-sample crop at effort 6: -0.64% at +-36 dB, -1.28% at
+    // +-60, -1.56% at +-120), so the grid runs to +-120 dB. At the
+    // extremes the weight ratio across the segment is enormous and
+    // the fit effectively prices one end of the leaf -- a subset fit
+    // that keeps cascade continuity, unlike a split.
+    static constexpr double kDecayDbGrid[] = {
+        -120, -90, -60, -48, -36, -24, -18, -12, -8,  -5.5, -3.5, -2,
+        2,    3.5, 5.5, 8,   12,  18,  24,  36,  48,  60,   90,   120};
+    std::vector<double> y(signal.size()), ry(ref_signal.size());
+    for (double decay_db : kDecayDbGrid) {
+        const double a = decay_db * std::log(10.0) / 20.0;
+        const double step = std::exp(a / static_cast<double>(len));
+        double gain = std::exp(a * (static_cast<double>(base) -
+                                     static_cast<double>(offset)) /
+                               static_cast<double>(len));
+        for (size_t i = 0; i < signal.size(); ++i) {
+            y[i] = signal[i] * gain;
+            if (!ry.empty()) ry[i] = ref_signal[i] * gain;
+            gain *= step;
+        }
+        make_variant(y, ry, a);
+    }
+    std::sort(out.begin(), out.end(),
+              [](const GainTrendVariant& a, const GainTrendVariant& b) {
+                  return a.screen_bits < b.screen_bits;
+              });
+    return out;
+}
+
 // Encodes one segment tree node, returning the smallest complete encoding.
 // When dump_context is non-null, the winning leaf/leaves are also
 // recorded for the residual dump; losing trials are discarded with
@@ -5367,6 +5722,34 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             if (ranked[j].second == i) tried = true;
         if (!tried) try_exact(specs[i]);
     }
+    // Gain-trend refit trials (B14): additive exact trials derived
+    // from the incumbent leaf, run once the leaf is final (after
+    // DDS/fine-mu/coefficient descent, and before the effort-9
+    // split-acceptance comparison) so they compete with the fully
+    // searched stack and can never crowd out a portfolio candidate.
+    // Variants are screened by primary-residual partitioned-Rice
+    // size; only the best few pay a complete exact encode.
+    bool gain_trend_done = false;
+    auto run_gain_trend = [&]() {
+        if (gain_trend_done || !params.try_gain_trend ||
+            !have_best_spec || len < 8192)
+            return;
+        gain_trend_done = true;
+        const PredictorSpec incumbent = best_spec;
+        std::vector<GainTrendVariant> variants = gain_trend_variants(
+            stream, offset, len, incumbent, reference);
+        if (variants.empty()) return;
+        const size_t exact_trials =
+            std::min<size_t>(variants.size(), 5);
+        for (size_t i = 0; i < exact_trials; ++i) {
+            BitWriter w;
+            w.write_bit(0); // Not split.
+            write_leaf(w, stream, offset, len, stream_bits,
+                       variants[i].spec, params.allow_arith, reference,
+                       cross);
+            if (w.bit_count() < best_bits) try_exact(variants[i].spec);
+        }
+    };
     // DDS-refined specs as extra exact trials (see
     // dds_refine_cascade), so the meta-search can only add
     // candidates, never crowd one out. Effort 8: one start (the
@@ -6319,6 +6702,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                     run_fine_mu(best_spec);
                     run_coeff_descent(best_spec);
                 }
+                run_gain_trend();
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
@@ -6350,6 +6734,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     if (have_pre_joint && !same_spec(pre_joint_incumbent, best_spec) &&
         pre_joint_bits <= best_bits + best_bits / 200)
         run_coeff_descent(pre_joint_incumbent);
+    run_gain_trend();
     return best_leaf;
 }
 
