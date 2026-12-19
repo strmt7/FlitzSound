@@ -180,11 +180,22 @@ AudioBuffer sine_stereo(size_t frames, int bits = 16) {
     return audio;
 }
 
-void test_round_trips() {
+// part 0 = whole group (ctest, sanitizers, Windows). Parts 1-6
+// partition the group for the full-size core-linux CI matrix:
+// measured on run 50507742831, round_trips + epoch alone were
+// ~85m of the ~90m serial suite while every other group shard
+// finished in <=4.3m, so group-level sharding left them as the
+// wall. Union of parts 1-6 is exactly part 0.
+void test_round_trips(int part = 0) {
     static const int kQuickEfforts[] = {0, 3};
     static const int kFullEfforts[] = {0, 3, 6};
     for (int effort : std::span<const int>(quick() ? kQuickEfforts : kFullEfforts,
                                            quick() ? 2u : 3u)) {
+        // Part 1: lower loop efforts; part 2: highest loop effort.
+        const bool highest = effort == (quick() ? 3 : 6);
+        if (part == 1 && highest) continue;
+        if (part == 2 && !highest) continue;
+        if (part > 2) break;
         round_trip(sine_stereo(quick() ? 16384 : 44100), effort);
         round_trip(make_audio(44100, 2, 16, quick() ? 16384 : 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
@@ -193,6 +204,8 @@ void test_round_trips() {
         round_trip(sine_stereo(quick() ? 16384 : 50000, 32), effort);           // 32-bit.
         round_trip(sine_stereo(quick() ? 16384 : 50000, 8), effort);            // 8-bit.
     }
+    // Part 3: effort-9 shapes.
+    if (part == 0 || part == 3) {
     // Effort 9 is the archival search tier (joint/wave-3 DDS,
     // decorrelation coordinate trials): the same shapes at sizes
     // that still exercise every search layer (all >= 8192 samples
@@ -206,6 +219,9 @@ void test_round_trips() {
     if (!quick()) round_trip(sine_stereo(quick() ? 8191 : 16383, 24), 9);          // 24-bit, odd length.
     if (!quick()) round_trip(sine_stereo(quick() ? 8192 : 16384, 32), 9);          // 32-bit.
     if (!quick()) round_trip(sine_stereo(quick() ? 8192 : 16384, 8), 9);           // 8-bit.
+    }
+    // Part 4: noise / decorrelation / wasted-bits / multichannel.
+    if (part == 0 || part == 4) {
     // White noise must round-trip and must not expand catastrophically.
     {
         AudioBuffer audio = make_audio(44100, 2, 16, 44100);
@@ -249,6 +265,8 @@ void test_round_trips() {
                     24);
         round_trip(audio, quick() ? 3 : 6);
     }
+    }
+    // Parts 5/6: the two music-like effort-9 encodes, one each.
     // Music-like: chord arpeggio + noise bursts + silence gaps.
     {
         AudioBuffer audio = make_audio(44100, 2, 16, quick() ? 8192 : 44100);
@@ -264,12 +282,14 @@ void test_round_trips() {
             audio.planar[0][i] = clamp_sample(v, 16);
             audio.planar[1][i] = clamp_sample(v * 0.9, 16);
         }
-        if (!quick()) round_trip(audio, 9);
-        flitzsound::EncodeOptions options;
-        options.effort = 9;
-        const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
-        // Tonal material must compress well below PCM size.
-        if (!quick()) CHECK(encoded.size() < audio.frames() * 4 * 0.6);
+        if ((part == 0 || part == 5) && !quick()) round_trip(audio, 9);
+        if (part == 0 || part == 6) {
+            flitzsound::EncodeOptions options;
+            options.effort = 9;
+            const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+            // Tonal material must compress well below PCM size.
+            if (!quick()) CHECK(encoded.size() < audio.frames() * 4 * 0.6);
+        }
     }
 }
 
@@ -960,7 +980,10 @@ void test_long_frame_gate_depth() {
     CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
 }
 
-void test_epoch_trial() {
+// part 0 = whole group; parts 1-3 partition it for core-linux
+// CI (see test_round_trips). Part 1 keeps the effort-10 encode
+// together with the effort-9 size comparison that needs it.
+void test_epoch_trial(int part = 0) {
     // Effort 10 archival epoch trial (docs/CODEC.md "Effort 10"):
     // exact frame-partition trials per epoch, nominal header frame =
     // epoch size, records may vary, never larger than effort 9 auto,
@@ -976,6 +999,7 @@ void test_epoch_trial() {
                 audio.planar[c][i] = clamp_sample(
                     audio.planar[c][i] * 0.8 + noise(rng), 16);
     }
+    if (part == 0 || part == 1) {
     flitzsound::EncodeOptions options;
     options.effort = 10;
     const std::string path = "epoch_trial_dump_test.jsonl";
@@ -1003,6 +1027,8 @@ void test_epoch_trial() {
          pos = dump.find(key, pos + key.size()))
         segment_total += std::stoll(dump.substr(pos + key.size()));
     CHECK(segment_total == static_cast<long long>(audio.frames()) * 2);
+    }
+    if (part == 0 || part == 2) {
     flitzsound::EncodeOptions explicit_options;
     explicit_options.effort = 10;
     explicit_options.frame_samples = 16384;
@@ -1010,6 +1036,8 @@ void test_epoch_trial() {
         flitzsound::encode(audio, explicit_options);
     CHECK(flitzsound::probe(explicit_encoded).frame_samples == 16384);
     CHECK(flitzsound::decode(explicit_encoded).planar == audio.planar);
+    }
+    if (part == 0 || part == 3) {
     flitzsound::EncodeOptions stream_options;
     stream_options.effort = 10;
     flitzsound::StreamEncoder encoder(44100, 2, 16, 0, stream_options);
@@ -1018,6 +1046,7 @@ void test_epoch_trial() {
     bytes.insert(bytes.end(), tail.begin(), tail.end());
     CHECK(flitzsound::probe(bytes).frame_samples == 524288);
     CHECK(flitzsound::decode(bytes).planar == audio.planar);
+    }
 }
 
 // Sparse-PCM pre-transform lane (docs/FORMAT.md): grid512,
@@ -1496,12 +1525,12 @@ int main(int argc, char** argv) {
     // No arguments = full suite (ctest default, unchanged).
     const struct { const char* name; void (*fn)(); } groups[] = {
         {"hashes", test_hashes}, {"bit_io", test_bit_io},
-        {"range_coder", test_range_coder}, {"round_trips", test_round_trips},
+        {"range_coder", test_range_coder}, {"round_trips", [] { test_round_trips(0); }},
         {"tags", test_tags_and_corruption}, {"decode_range", test_decode_range},
         {"stream_decoder", test_stream_decoder},
         {"stream_encoder", test_stream_encoder}, {"auto_frame", test_auto_frame},
         {"long_frame", test_long_frame_gate_depth},
-        {"epoch", test_epoch_trial}, {"picture", test_picture},
+        {"epoch", [] { test_epoch_trial(0); }}, {"picture", test_picture},
         {"residual_dump", test_residual_dump},
         {"strictness", test_format_strictness},
         {"hardening", test_format_hardening},
@@ -1509,10 +1538,22 @@ int main(int argc, char** argv) {
         {"synth", test_synth_program}, {"bar", test_bar_template},
         {"section", test_section_template}, {"gain_trend", test_gain_trend},
         {"wav", test_wav},
+        // Sub-shards of the two heavy groups (core-linux CI only;
+        // never run by the default no-argument suite, which runs
+        // the whole groups above exactly once).
+        {"round_trips:1", [] { test_round_trips(1); }},
+        {"round_trips:2", [] { test_round_trips(2); }},
+        {"round_trips:3", [] { test_round_trips(3); }},
+        {"round_trips:4", [] { test_round_trips(4); }},
+        {"round_trips:5", [] { test_round_trips(5); }},
+        {"round_trips:6", [] { test_round_trips(6); }},
+        {"epoch:1", [] { test_epoch_trial(1); }},
+        {"epoch:2", [] { test_epoch_trial(2); }},
+        {"epoch:3", [] { test_epoch_trial(3); }},
     };
     int ran = 0;
     for (const auto& g : groups) {
-        bool wanted = argc < 2;
+        bool wanted = argc < 2 && std::strchr(g.name, ':') == nullptr;
         for (int i = 1; i < argc; ++i)
             if (std::strcmp(argv[i], g.name) == 0) wanted = true;
         if (!wanted) continue;
