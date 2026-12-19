@@ -1385,7 +1385,7 @@ weight 2 against the mlp64 teacher) helps at equal epochs
 ep12 (-0.1707%) still beats distilled ep8, and held-out
 distilled ep8 (-0.1363%) does not beat plain ep12
 (-0.1373%): distillation is a training-speed trick here, not
-a better student. A distilled ep12 run was killed twice by VM restarts (ep1 checkpoint -0.0956% validation) and resumed; its result is not in this record and no claim rests on it. The additive LUT student
+a better student. Distilled mlp16 resumed to ~ep12 total (declared schedule change: ep1 checkpoint + 10 epochs at lr1.4e-3) measures -0.1686% (int8 -0.1687%) validation, still not beating plain ep12 -0.1707%. The additive LUT student
 (8,249 entries, 1-D + selected pair tables, int8 deltas at
 1/1024 logit; 1/64 measured too coarse) keeps only ~42% of
 the teacher gain at 0 MACs/row. mlp32 is the efficient
@@ -1402,14 +1402,12 @@ fixed mid/side + LPC16 + NLMS32 predictor over full tracks
 proxy enhanced bits/residual +1.9% vs real e5 on the probe
 track, so it is a different residual population, declared.
 mlp16 pretrained 4 epochs on proxy full-track rows, then
-fine-tuned on real crop rows: partial checkpoints measure
--0.1242% (int8 -0.1239%, ~ep3 of an 8-epoch schedule) and
--0.1180% (int8 -0.1183%, ep2 of the clean rerun) validation,
-vs plain mlp16 ep8 -0.1574% / ep12 -0.1707%. The clean
-8-epoch fine-tune was still running at this record (per-epoch
-checkpoints durable); on the partials, proxy full-track
-pretraining does not beat plain longer training on real
-crops, and no held-out claim is made for it.
+fine-tuned 8 epochs on real crop rows: -0.1402%
+(int8 -0.1409%, 11/11) validation, vs plain mlp16 ep8
+-0.1574% / ep12 -0.1707%. Proxy full-track pretraining
+hurts: the proxy residual population is different enough
+that its features mislead the correction model, and no
+held-out claim is made for it.
 
 Fine-tuning: per-profile (decoder-known bits x stream, no
 signalling) fine-tune of mlp64 ep12 hurts or ties
