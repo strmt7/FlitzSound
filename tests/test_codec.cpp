@@ -199,13 +199,13 @@ void test_round_trips() {
     // where the layers engage) without making the suite an
     // encode benchmark. Full-size e9 behaviour is covered by the
     // crop measurements in docs/CODEC.md.
-    round_trip(sine_stereo(16384), 9);
-    round_trip(make_audio(44100, 2, 16, 16384), 9); // Silence.
+    round_trip(sine_stereo(quick() ? 8192 : 16384), 9);
+    round_trip(make_audio(44100, 2, 16, quick() ? 8192 : 16384), 9); // Silence.
     round_trip(make_audio(48000, 1, 16, 1), 9);     // One sample.
     round_trip(make_audio(48000, 1, 16, 0), 9);     // Empty.
-    round_trip(sine_stereo(16383, 24), 9);          // 24-bit, odd length.
-    round_trip(sine_stereo(16384, 32), 9);          // 32-bit.
-    round_trip(sine_stereo(16384, 8), 9);           // 8-bit.
+    round_trip(sine_stereo(quick() ? 8191 : 16383, 24), 9);          // 24-bit, odd length.
+    round_trip(sine_stereo(quick() ? 8192 : 16384, 32), 9);          // 32-bit.
+    round_trip(sine_stereo(quick() ? 8192 : 16384, 8), 9);           // 8-bit.
     // White noise must round-trip and must not expand catastrophically.
     {
         AudioBuffer audio = make_audio(44100, 2, 16, 44100);
@@ -251,7 +251,7 @@ void test_round_trips() {
     }
     // Music-like: chord arpeggio + noise bursts + silence gaps.
     {
-        AudioBuffer audio = make_audio(44100, 2, 16, quick() ? 16384 : 44100);
+        AudioBuffer audio = make_audio(44100, 2, 16, quick() ? 8192 : 44100);
         std::mt19937 rng(42);
         std::uniform_int_distribution<int> noise(-2000, 2000);
         const double notes[] = {261.63, 329.63, 392.0, 523.25, 392.0, 329.63};
@@ -264,7 +264,7 @@ void test_round_trips() {
             audio.planar[0][i] = clamp_sample(v, 16);
             audio.planar[1][i] = clamp_sample(v * 0.9, 16);
         }
-        round_trip(audio, 9);
+        if (!quick()) round_trip(audio, 9);
         flitzsound::EncodeOptions options;
         options.effort = 9;
         const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
@@ -1034,7 +1034,7 @@ int first_frame_mode(const std::vector<uint8_t>& encoded) {
 }
 
 void test_sparse_pcm() {
-    const size_t frames = quick() ? 16384 : 65536;
+    const size_t frames = quick() ? 8192 : 65536;
     // Grid: smooth signal + noise, block-quantized with w varying
     // per 512-block (lossyWAV-style). Must admit mode 5 and shrink
     // well below the clean encode of the same signal.
