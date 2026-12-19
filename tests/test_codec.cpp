@@ -1092,19 +1092,33 @@ void test_epoch_trial(int part = 0) {
         rep9.effort = 9;
         flitzsound::EncodeOptions rep10;
         rep10.effort = 10;
+        const std::string rep_dump_path = "epoch_corner_dump_test.jsonl";
+        rep10.residual_dump_path = rep_dump_path;
         const std::vector<uint8_t> rep_e9 =
             flitzsound::encode(repeated, rep9);
         const std::vector<uint8_t> rep_e10 =
             flitzsound::encode(repeated, rep10);
         // Exactly on the corner: e9 auto frame = total, e10 epoch
-        // nominal = 4x that; standalone e9 built no section graph
-        // (flag clear) while the trial's winning partition did use
-        // section history, so the graph asymmetry is really
-        // exercised, not just planned.
+        // nominal = 4x that, and standalone e9 built no section
+        // graph (flag clear). The dump proves the repeated section
+        // really was priced and chosen as a kind-7 leaf at lag
+        // 32768 in the winning partition, so the graph asymmetry
+        // is exercised, not just planned. (The section-history
+        // flag itself need not set: a winning single-frame
+        // partition references the repeat within its own frame.)
         CHECK(flitzsound::probe(rep_e9).frame_samples == 65536);
         CHECK(!flitzsound::probe(rep_e9).section_history);
         CHECK(flitzsound::probe(rep_e10).frame_samples == 262144);
-        CHECK(flitzsound::probe(rep_e10).section_history);
+        {
+            std::ifstream in(rep_dump_path);
+            CHECK(in.good());
+            std::stringstream buffer;
+            buffer << in.rdbuf();
+            const std::string dump = buffer.str();
+            std::remove(rep_dump_path.c_str());
+            CHECK(dump.find("\"predictor_kind\":7") != std::string::npos);
+            CHECK(dump.find("\"pitch_lag\":32768") != std::string::npos);
+        }
         CHECK(rep_e10.size() <= rep_e9.size());
         CHECK(flitzsound::decode(rep_e10).planar == repeated.planar);
     }
