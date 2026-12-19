@@ -1549,6 +1549,16 @@ void test_gain_trend() {
         CHECK(flitzsound::decode(encoded).planar == audio.planar);
         CHECK(encoded.size() < audio.frames()); // < 4 bits/sample/ch.
     }
+    // Regression (CI sanitizers round_trips, 2026-12-19): this
+    // 8192-frame two-tone stereo music fixture at effort 9 lets
+    // DDS step a kind-5 cross-channel incumbent below order 7,
+    // and the gain-trend refit then read reference history from
+    // before joint_ols_double's prefix window
+    // (heap-buffer-overflow). Same size in quick mode -- 8192 is
+    // the smallest segment the gain-trend lane engages on, and
+    // the exact shape that crashed. Bit-exact round-trip is the
+    // contract; ASan/UBSan in CI is the detector.
+    round_trip(sine_stereo(8192), 9);
 }
 
 

@@ -5263,10 +5263,20 @@ bool joint_ols_double(const std::vector<double>& y,
                       std::vector<double>& coeffs) {
     const int cross = 8;
     const int p = order + cross;
-    if (order < 1 || begin < base + static_cast<size_t>(order) ||
-        hi <= begin + 64)
+    // The prefix window starts max(order, cross-1) before begin:
+    // the reference Gram reads ry[n-j] for j up to cross-1 at rows
+    // n >= begin, so its range sums start at begin-(cross-1),
+    // which precedes begin-order once DDS has stepped a kind-5
+    // incumbent below order 7. With lo = begin-order that range
+    // start underflowed the prefix row (ASan heap-buffer-overflow,
+    // CI sanitizers round_trips 2026-12-19). The caller must
+    // materialize history back to lo (base <= lo).
+    const size_t history =
+        static_cast<size_t>(std::max(order, cross - 1));
+    const size_t lo = begin > history ? begin - history : 0;
+    if (order < 1 || base > lo ||
+        begin < base + static_cast<size_t>(order) || hi <= begin + 64)
         return false;
-    const size_t lo = begin - static_cast<size_t>(order);
     const size_t span = hi - lo;
     // Shift prefixes: for shift t, pref[m] = sum_{s<m} u[lo+s]*v[lo+s+t]
     // with out-of-range terms zero. Own lags d=0..order (u=v=y), ref
@@ -5332,10 +5342,17 @@ bool joint_ols_double(const std::vector<double>& y,
         for (int k = 0; k < cross; ++k) {
             const int d = j >= k ? j - k : k - j;
             const int later = std::max(j, k);
+            // Rows n < later have a negative reference index (zero
+            // term in the prefix), so clamp the range start at 0
+            // (== lo whenever the clamp engages) instead of
+            // underflowing when begin < later.
+            const size_t start =
+                begin > static_cast<size_t>(later)
+                    ? begin - static_cast<size_t>(later)
+                    : 0;
             gram[static_cast<size_t>(order + j)]
                 [static_cast<size_t>(order + k)] =
-                range_sum(ref_pref, d, 0,
-                          begin - static_cast<size_t>(later),
+                range_sum(ref_pref, d, 0, std::max(start, lo),
                           hi - static_cast<size_t>(later));
         }
     }
@@ -5397,9 +5414,15 @@ std::vector<GainTrendVariant> gain_trend_variants(
     if (incumbent.kind == 5 && !reference) return out;
     if (incumbent.kind == 6 && !incumbent.synth_blocks) return out;
     const size_t hi = offset + len;
-    const size_t base =
-        offset > static_cast<size_t>(order) ? offset - order : 0;
     const size_t begin = std::max(offset, static_cast<size_t>(order));
+    // Kind 5 cross taps read the reference up to 7 samples before
+    // the first fitted row, so its window starts max(order, 7)
+    // before begin (joint_ols_double requires base at or before
+    // that start); other kinds need only their own order of
+    // history. Clamped at 0 for segments at the stream start.
+    const size_t history = static_cast<size_t>(
+        incumbent.kind == 5 ? std::max(order, 7) : order);
+    const size_t base = begin > history ? begin - history : 0;
     if (hi <= begin + 64) return out;
     // Signal the incumbent LPC predicts: the stream itself (kinds 3/5),
     // the pitch/template correction (kinds 4/7, zero before the lag as
