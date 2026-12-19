@@ -432,6 +432,51 @@ Jamendo match, Irish items with lossy files only, and Commons
 Swiss/EU public-domain-project recordings from 1928-1954 that are
 not US public domain under the 100-year recording term.
 
+## Corpus round 9, 62 tracks (2026-12-19, manifest only, no ratio claim)
+
+`docs/corpus/extra9-manifest.json`: files 327-388, 42 new performer
+strings, corpus 325 -> 387 tracks. Gap-targeted: the audit before
+this round found modern opera/choir/big-band/bluegrass/flamenco/
+tango/bossa/afrobeat slices thin or missing and only 19/325 tracks
+at 48 kHz. 40 Jamendo CC BY 3.0 tracks (20 albums x2; licence
+verified three ways per album: IA Jamendo Albums Collection exact
+creator+album match, IA PandaCD FLAC item, embedded FLAC licence
+tag) - the Jamendo/PandaCD CC BY 3.0 pool itself contains no
+gap-genre albums (subject search of all 599 BY items), so gaps
+come from 16 historical pre-1926 public-domain transfers (opera
+aria/duet/chorus, Sistine Chapel Choir Palestrina, spiritual and
+hymn choirs, three tango orchestras/bands, big-band/dance and
+swing/dixieland bands, concert band, bluegrass/old-time fiddle,
+appalachian string band, hawaiian steel guitar; 1908-1925) and
+6 modern Wikimedia Commons tracks (reinsamba samba batucada field
+recording CC BY 4.0, SGaola Galician bagpipes CC BY 4.0 48/24
+stereo, Michael Laucke nouveau flamenco CC0 with VRTS permission
+confirmed, Sven Forsen Swedish folk accordion CC0 institutional
+release 96/24 mono, Daniel William Lawrence own-work CC0
+blues/folk album 48/16 stereo, Darkvibezz own-work CC0 48/16
+stereo labelled afrobeats-adjacent, not verified afrobeat - no
+licence-verified modern afrobeat or bossa nova lossless source
+was found). 48 kHz stereo corpus count 18 -> 21 tracks. Audio
+and 20 s excerpts are local only, not committed. No codec
+measurement was run on this round in this change; no ratio claim.
+
+Frozen performer split (`tools/corpus_splits.py`, rule unchanged):
+round 9 train/validation/heldout = 33/9/20; corpus total
+387 tracks = train 212 / validation 64 / heldout 111. All
+performers are new (duplicate checks caught and replaced a
+round-6 Lavanya Kothandaraman file with identical sha256 and an
+Enrico Caruso performer repeat); no track changed split.
+Validation remains the deliberately slice/bucket-selected set
+disclosed in round 8, not a random draw.
+
+Rejected this round (detail in manifest note): 23 of 65
+Jamendo/PandaCD candidate albums with no exact Jamendo match,
+Commons PDP-CH Swiss/EU public-domain-project opera recordings
+(not US public domain under the 100-year term), Vocaloid
+synthetic a-cappella, IA opensource_audio CC BY/CC0 gap-genre
+uploader claims with no corroboration, historical items with
+lossy files only, and ccMixter remix provenance.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).

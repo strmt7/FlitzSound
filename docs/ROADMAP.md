@@ -15,7 +15,7 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
   **-2.46% vs FLAC-8, -0.69% vs WavPack-5**.
 - Frozen performer-disjoint held-out split, 33 tracks, effort 5:
   **-2.28% vs FLAC-8, -0.05% vs WavPack-5** — the honest
-  generalization estimate. Corpus 325 licence-verified tracks (rounds 1-8 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only).
+  generalization estimate. Corpus 387 licence-verified tracks (rounds 1-9 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only).
 - File extension is `.fls` (players also accept legacy `.flsound`).
 - Honest gaps: encoder is archival-slow at high effort (tens of
   seconds to minutes per 20 s excerpt on a throttled VM), decode
@@ -58,7 +58,7 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 
 ## M1 — Codec competitiveness (in progress)
 
-- [x] Corpus 325 licence-verified tracks (rounds 1-8 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only) with manifests in
+- [x] Corpus 387 licence-verified tracks (rounds 1-9 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only) with manifests in
       docs/corpus/, frozen performer-disjoint splits
       (tools/corpus_splits.py)
 - [x] Cross-channel FIR prediction (delay search measured negative)

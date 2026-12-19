@@ -1681,3 +1681,21 @@ modern opera/choir/a-cappella/big-band/bluegrass/flamenco/tango/
 bossa/afrobeat slices still thin or missing; MusicNet (CC BY 4.0,
 classical chamber) and Common Voice (CC0 multilingual speech,
 mp3-derived short clips) remain deferred candidates.
+
+## Corpus round 9 training readiness (2026-12-19)
+
+Corpus after round 9: 387 tracks, 219 performer strings,
+24.53 h total; train 212 tracks / 115 performers /
+13.67 h, validation 64 / 49 / 3.95 h, heldout
+111 / 55 / 6.91 h (performer-disjoint frozen hash
+buckets). Round 9 (62 tracks, files 327-388) targeted the
+round-8 gaps: historical opera/choir/tango/big-band/swing/
+bluegrass transfers and modern samba/flamenco/folk Commons
+material, plus 3 new 48 kHz stereo tracks (corpus 48 kHz
+stereo 18 -> 21). Still missing/thin: verified modern
+afrobeat and bossa nova lossless, modern opera/choir/big-band/
+bluegrass (historical transfers only), multichannel, 8-bit
+and 32-bit-integer real material; MusicNet (CC BY 4.0) and
+Common Voice (CC0) remain deferred candidates. The 53-minute
+Daniel William Lawrence full-album WAV (file 387, heldout)
+must be cropped, not used as a single training sequence.
