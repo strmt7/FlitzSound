@@ -2896,17 +2896,22 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
     reader = BitReader(payload)
     reader.read(3)
     lane = reader.read(3)
-    if lane > 3:
+    if lane > 6:
         raise FlsError("invalid sparse-PCM lane")
     grid_w: list[int] = []
+    grid_block = SPARSE_GRID_BLOCK
     decim_mode = 0
     tlen = frame_samples
-    if lane == 0:
-        blocks = (frame_samples + SPARSE_GRID_BLOCK - 1) // SPARSE_GRID_BLOCK
+    if lane in (0, 6):
+        grid_block = SPARSE_GRID_BLOCK if lane == 0 else 256
+        blocks = (frame_samples + grid_block - 1) // grid_block
         grid_w = [reader.read(4) for _ in range(blocks)]
     elif lane in (1, 2):
         if bits != 16:
             raise FlsError("companding lane in non-16-bit stream")
+    elif lane in (4, 5):
+        if bits <= 16:
+            raise FlsError("scaled companding lane in <=16-bit stream")
     else:
         decim_mode = reader.read(2)
         factor = 4 if decim_mode == 1 else 2
@@ -2929,14 +2934,14 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
     for q in transformed:
         channel: list[int] = []
         for i in range(frame_samples):
-            if lane == 0:
-                value = q[i] << grid_w[i // SPARSE_GRID_BLOCK]
-            elif lane in (1, 2):
-                levels = MULAW_LEVELS if lane == 1 else ALAW_LEVELS
+            if lane in (0, 6):
+                value = q[i] << grid_w[i // grid_block]
+            elif lane in (1, 2, 4, 5):
+                levels = MULAW_LEVELS if lane in (1, 4) else ALAW_LEVELS
                 index = q[i] + len(levels) // 2
                 if index < 0 or index >= len(levels):
                     raise FlsError("companding index out of range")
-                value = levels[index]
+                value = levels[index] << (bits - 16)
             elif decim_mode == 0:
                 value = q[i // 2]
             elif decim_mode == 1:

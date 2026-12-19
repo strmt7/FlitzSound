@@ -1054,6 +1054,62 @@ void test_sparse_pcm() {
         CHECK(first_frame_mode(encoded) == 5);
     }
 
+    // Scaled companding: G.711 levels stored in a 24-bit
+    // container (lanes 4/5) must round-trip and admit mode 5.
+    {
+        std::vector<int32_t> levels;
+        for (int code = 0; code < 256; ++code) {
+            const int u = ~code & 0xFF;
+            const int magnitude =
+                ((((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
+            levels.push_back((u & 0x80) ? -magnitude : magnitude);
+        }
+        std::sort(levels.begin(), levels.end());
+        levels.erase(std::unique(levels.begin(), levels.end()),
+                     levels.end());
+        AudioBuffer audio = make_audio(8000, 2, 24, frames);
+        const int center = static_cast<int>(levels.size()) / 2;
+        for (size_t i = 0; i < frames; ++i) {
+            const double t = static_cast<double>(i) / 8000.0;
+            const int idx = center + static_cast<int>(std::llround(
+                100.0 * std::sin(2 * kPi * 440 * t)));
+            audio.planar[0][i] = levels[static_cast<size_t>(idx)] << 8;
+            audio.planar[1][i] = levels[static_cast<size_t>(
+                center + static_cast<int>(std::llround(
+                    90.0 * std::sin(2 * kPi * 440 * t + 0.3))))] << 8;
+        }
+        const std::vector<uint8_t> encoded =
+            flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(first_frame_mode(encoded) == 5);
+    }
+
+    // Grid256 (lane 6, effort 9): material quantized on a
+    // 256-sample block period must round-trip and admit mode 5.
+    {
+        AudioBuffer audio = sine_stereo(32768);
+        std::mt19937 rng(31);
+        std::uniform_int_distribution<int> noise(-3000, 3000);
+        for (size_t i = 0; i < 32768; ++i)
+            for (int c = 0; c < 2; ++c)
+                audio.planar[c][i] = clamp_sample(
+                    audio.planar[c][i] * 0.7 + noise(rng), 16);
+        for (size_t b = 0; b < 32768 / 256; ++b) {
+            const int w = static_cast<int>(b % 7);
+            if (w == 0) continue;
+            for (size_t i = b * 256; i < (b + 1) * 256; ++i)
+                for (int c = 0; c < 2; ++c)
+                    audio.planar[c][i] =
+                        (audio.planar[c][i] >> w) << w;
+        }
+        flitzsound::EncodeOptions opt9;
+        opt9.effort = 9;
+        const std::vector<uint8_t> encoded =
+            flitzsound::encode(audio, opt9);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(first_frame_mode(encoded) == 5);
+    }
+
     // Clean control: dense PCM must stay plain (mode 0-4), so its
     // bytes are exactly the pre-lane format's.
     {
@@ -1118,6 +1174,11 @@ void test_sparse_pcm() {
         CHECK_THROWS(flitzsound::decode(splice(payload_of(
             [](flitzsound::BitWriter& w) {
                 w.write_bits(5, 3); w.write_bits(1, 3);
+            }))));
+        // Scaled companding lane in a 16-bit stream.
+        CHECK_THROWS(flitzsound::decode(splice(payload_of(
+            [](flitzsound::BitWriter& w) {
+                w.write_bits(5, 3); w.write_bits(4, 3);
             }))));
     }
 }

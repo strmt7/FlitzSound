@@ -4979,9 +4979,13 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         // Archival dense long sign-sign / combiner lane (effort 9
         // only): exact-flagged trials replacing the incumbent
         // leaf's sign-sign stage with a 512/1024-tap dense filter
-        // (step 1, the gap-3/sparse-revisit screening winner) or
-        // the {order/16, order/4, order} combiner at base step 4
-        // (sub-steps {16,8,4}, combiner step 64). Additive exact
+        // or the {order/16, order/4, order} combiner. The trial
+        // set covers every step the format admits at these orders
+        // except dense step 8 (dense steps {1,2,4}, combiner base
+        // steps {2,4,8}; the original four settings first, so the
+        // screen threshold tightens as winners land and later
+        // variants must beat a stronger incumbent to earn an exact
+        // encode). Additive exact
         // trials like DDS itself: a variant is admitted only when
         // its complete leaf encoding is strictly smaller, so the
         // lane can never enlarge a file; its cost is encode time
@@ -4994,7 +4998,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             const PredictorSpec incumbent = best_spec;
             for (auto [order, mode, step] :
                  {std::tuple{512, 0, 1}, std::tuple{1024, 0, 1},
-                  std::tuple{512, 1, 4}, std::tuple{1024, 1, 4}}) {
+                  std::tuple{512, 1, 4}, std::tuple{1024, 1, 4},
+                  std::tuple{1024, 0, 2}, std::tuple{512, 0, 2},
+                  std::tuple{1024, 1, 2}, std::tuple{512, 1, 2},
+                  std::tuple{1024, 1, 8}, std::tuple{512, 1, 8},
+                  std::tuple{1024, 0, 4}, std::tuple{512, 0, 4}}) {
                 PredictorSpec variant = incumbent;
                 variant.cached_residuals.reset();
                 variant.use_signsign = true;
@@ -6502,8 +6510,11 @@ const std::vector<int32_t>& g711_levels(bool mulaw) {
 }
 
 struct SparseCandidate {
-    int lane = -1; // 0 grid512, 1 mu-law, 2 A-law, 3 decimation.
-    std::vector<int> grid_w; // Lane 0: u4 per 512-block.
+    // 0 grid512, 1 mu-law, 2 A-law, 3 decimation, 4 mu-law scaled
+    // to >16-bit depth, 5 A-law scaled, 6 grid256.
+    int lane = -1;
+    int grid_block = kSparseGridBlock; // Lanes 0/6: block size.
+    std::vector<int> grid_w; // Lanes 0/6: u4 per block.
     int decim_mode = 0;      // Lane 3: 0 repeat2, 1 repeat4, 2 zero2, 3 interp2.
     AudioBuffer transformed;
 };
@@ -6522,7 +6533,8 @@ AudioBuffer sparse_shell(const AudioBuffer& audio, size_t tlen) {
 // verify-by-readback encode path); applicability is structural, and
 // admission is by exact wrapped size in encode_frame below.
 std::vector<SparseCandidate> sparse_candidates(const AudioBuffer& audio,
-                                               size_t offset, size_t len) {
+                                               size_t offset, size_t len,
+                                               int effort) {
     std::vector<SparseCandidate> out;
     const size_t channels = audio.channels;
 
@@ -6576,12 +6588,19 @@ std::vector<SparseCandidate> sparse_candidates(const AudioBuffer& audio,
         break; // One decimation mode per frame is enough.
     }
 
-    // Companding index: 16-bit PCM whose every sample is a G.711
-    // level. Coded as (level index - level_count/2), a smooth
-    // small-range signal, instead of the nonuniform-step PCM.
-    if (audio.bits_per_sample == 16) {
-        for (int lane = 1; lane <= 2; ++lane) {
-            const std::vector<int32_t>& levels = g711_levels(lane == 1);
+    // Companding index: PCM whose every sample is a G.711 level
+    // (16-bit, lanes 1/2) or a G.711 level scaled by
+    // 2^(bits-16) (>16-bit, lanes 4/5 -- a companded source
+    // stored in a 24/32-bit container, where the grid lane can
+    // only recover the level, not the smooth index). Coded as
+    // (level index - level_count/2), a smooth small-range signal,
+    // instead of the nonuniform-step PCM.
+    if (audio.bits_per_sample >= 16) {
+        const int scale_shift = audio.bits_per_sample - 16;
+        const int lane0 = scale_shift == 0 ? 1 : 4;
+        for (int lane = lane0; lane <= lane0 + 1; ++lane) {
+            const std::vector<int32_t>& levels =
+                g711_levels(lane == 1 || lane == 4);
             const int center = static_cast<int>(levels.size()) / 2;
             SparseCandidate cand;
             cand.lane = lane;
@@ -6590,9 +6609,18 @@ std::vector<SparseCandidate> sparse_candidates(const AudioBuffer& audio,
             for (size_t c = 0; c < channels && ok; ++c) {
                 for (size_t i = 0; i < len; ++i) {
                     const int32_t v = audio.planar[c][offset + i];
-                    const auto it =
-                        std::lower_bound(levels.begin(), levels.end(), v);
-                    if (it == levels.end() || *it != v) { ok = false; break; }
+                    if (scale_shift > 0 &&
+                        (v & ((1 << scale_shift) - 1)) != 0) {
+                        ok = false;
+                        break;
+                    }
+                    const int32_t level = v >> scale_shift;
+                    const auto it = std::lower_bound(
+                        levels.begin(), levels.end(), level);
+                    if (it == levels.end() || *it != level) {
+                        ok = false;
+                        break;
+                    }
                     cand.transformed.planar[c][i] =
                         static_cast<int32_t>(it - levels.begin()) - center;
                 }
@@ -6604,21 +6632,33 @@ std::vector<SparseCandidate> sparse_candidates(const AudioBuffer& audio,
         }
     }
 
-    // Block grid: per-512-block common trailing-zero count w (all
+    // Block grid: per-block common trailing-zero count w (all
     // channels jointly, so decorrelation is undamaged), capped at
     // 15; code the quotients. A uniform w is already extracted by
     // frame wasted-bits, so the lane trials only when w varies
-    // across blocks with mean at least 0.5 -- the block-quantized
-    // signature, rare on clean material, which bounds the extra
-    // exact-trial encode to frames that can plausibly win.
-    {
-        const size_t blocks = (len + kSparseGridBlock - 1) / kSparseGridBlock;
+    // across blocks -- with mean at least 0.5 below effort 9 (the
+    // block-quantized signature, rare on clean material, which
+    // bounds the extra exact-trial encode to frames that can
+    // plausibly win). At effort 9 the gate relaxes to any varying
+    // w with a positive sum (sparse quantization: a few strongly
+    // quantized blocks among clean ones, mean < 0.5), and a
+    // 256-sample grid (lane 6) is trialled as well for material
+    // quantized on a finer block period than 512; admission is
+    // exact either way, so the cost is encode time only.
+    const struct {
+        int lane;
+        int block;
+    } grid_lanes[] = {{0, kSparseGridBlock}, {6, 256}};
+    for (const auto& gl : grid_lanes) {
+        if (gl.lane == 6 && effort < 9) continue;
+        const size_t block = static_cast<size_t>(gl.block);
+        const size_t blocks = (len + block - 1) / block;
         std::vector<int> w(blocks, 0);
         int w_min = kSparseGridMaxW, w_max = 0;
         int64_t w_sum = 0;
         for (size_t b = 0; b < blocks; ++b) {
-            const size_t begin = b * kSparseGridBlock;
-            const size_t end = std::min(len, begin + kSparseGridBlock);
+            const size_t begin = b * block;
+            const size_t end = std::min(len, begin + block);
             uint64_t or_all = 0;
             for (size_t c = 0; c < channels; ++c)
                 for (size_t i = begin; i < end; ++i)
@@ -6632,16 +6672,20 @@ std::vector<SparseCandidate> sparse_candidates(const AudioBuffer& audio,
             w_max = std::max(w_max, wb);
             w_sum += wb;
         }
-        if (blocks >= 2 && w_max > w_min &&
-            2 * w_sum >= static_cast<int64_t>(blocks)) {
+        const bool gate = blocks >= 2 && w_max > w_min &&
+                          (effort >= 9
+                               ? w_sum > 0
+                               : 2 * w_sum >= static_cast<int64_t>(blocks));
+        if (gate) {
             SparseCandidate cand;
-            cand.lane = 0;
+            cand.lane = gl.lane;
+            cand.grid_block = gl.block;
             cand.grid_w = w;
             cand.transformed = sparse_shell(audio, len);
             for (size_t c = 0; c < channels; ++c)
                 for (size_t i = 0; i < len; ++i)
                     cand.transformed.planar[c][i] =
-                        audio.planar[c][offset + i] >> w[i / kSparseGridBlock];
+                        audio.planar[c][offset + i] >> w[i / block];
             out.push_back(std::move(cand));
         }
     }
@@ -6666,7 +6710,7 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
     // when the complete wrapped payload is strictly smaller. The
     // residual dump, when requested, describes the winning payload's
     // coded residuals (transformed domain for a lane win).
-    for (SparseCandidate& cand : sparse_candidates(audio, offset, len)) {
+    for (SparseCandidate& cand : sparse_candidates(audio, offset, len, effort)) {
         const size_t tlen = cand.transformed.frames();
         const size_t nominal =
             nominal_frame_samples == 0
@@ -6681,7 +6725,7 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         BitWriter w;
         w.write_bits(5, 3); // Sparse-PCM pre-transform wrapper.
         w.write_bits(static_cast<uint64_t>(cand.lane), 3);
-        if (cand.lane == 0)
+        if (cand.lane == 0 || cand.lane == 6)
             for (int wb : cand.grid_w) w.write_bits(static_cast<uint64_t>(wb), 4);
         if (cand.lane == 3)
             w.write_bits(static_cast<uint64_t>(cand.decim_mode), 2);
@@ -6712,12 +6756,15 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
     }
     if (mode > 5) throw std::runtime_error("flsound: invalid decorrelation mode");
     const int lane = static_cast<int>(reader.read_bits(3));
-    if (lane > 3) throw std::runtime_error("flsound: invalid sparse-PCM lane");
+    if (lane > 6) throw std::runtime_error("flsound: invalid sparse-PCM lane");
     std::vector<int> grid_w;
+    int grid_block = kSparseGridBlock;
     int decim_mode = 0;
     size_t tlen = len;
-    if (lane == 0) {
-        const size_t blocks = (len + kSparseGridBlock - 1) / kSparseGridBlock;
+    if (lane == 0 || lane == 6) {
+        grid_block = lane == 0 ? kSparseGridBlock : 256;
+        const size_t block = static_cast<size_t>(grid_block);
+        const size_t blocks = (len + block - 1) / block;
         grid_w.reserve(blocks);
         for (size_t b = 0; b < blocks; ++b)
             grid_w.push_back(static_cast<int>(reader.read_bits(4)));
@@ -6725,6 +6772,10 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
         if (audio.bits_per_sample != 16)
             throw std::runtime_error(
                 "flsound: companding lane in non-16-bit stream");
+    } else if (lane == 4 || lane == 5) {
+        if (audio.bits_per_sample <= 16)
+            throw std::runtime_error(
+                "flsound: scaled companding lane in <=16-bit stream");
     } else {
         decim_mode = static_cast<int>(reader.read_bits(2));
         const size_t factor = decim_mode == 1 ? 4 : 2;
@@ -6756,12 +6807,16 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
             int64_t v = 0;
             switch (lane) {
                 case 0:
-                    v = static_cast<int64_t>(q[i]) << grid_w[i / kSparseGridBlock];
+                case 6:
+                    v = static_cast<int64_t>(q[i])
+                        << grid_w[i / static_cast<size_t>(grid_block)];
                     break;
                 case 1:
-                case 2: {
+                case 2:
+                case 4:
+                case 5: {
                     const std::vector<int32_t>& levels =
-                        g711_levels(lane == 1);
+                        g711_levels(lane == 1 || lane == 4);
                     const int64_t index =
                         static_cast<int64_t>(q[i]) +
                         static_cast<int64_t>(levels.size()) / 2;
@@ -6769,7 +6824,9 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
                         index >= static_cast<int64_t>(levels.size()))
                         throw std::runtime_error(
                             "flsound: companding index out of range");
-                    v = levels[static_cast<size_t>(index)];
+                    v = static_cast<int64_t>(
+                            levels[static_cast<size_t>(index)])
+                        << (audio.bits_per_sample - 16);
                     break;
                 }
                 default:

@@ -1446,3 +1446,44 @@ in a restart and was not used), eval-leaf subset population,
 3 s crops for the real rows, ideal-bits CE accounting,
 students held-out are train-only, proxy full-track residuals
 are not portfolio residuals.
+
+## Tiny GRU correction, archival exact-admission revisit (2026-12-18, negative)
+
+Re-ask of the 2026-12-16 tiny-GRU result against the current
+enhanced bitplane model (ICM + ISSE logit stage + correction
+table + local-max table, replicated exactly in C from
+BitplaneModel, non-cross mode), at archival exact-admission
+terms: the GRU would occupy the currently-refused bitplane
+mode 3, so no extra flag bit is charged. Tool:
+`tools/gru_archival_probe.py`. Protocol: effort-5 residual
+dumps over the diverse corpus, performer-disjoint split
+(train 82 tracks / 103 stream-0 leaves / 738,304 residuals as
+8192-residual windows, 8.83M bit-rows; held-out 46 tracks /
+57 leaves / 393,148 residuals, 4.83M bit-rows). GRU hidden 8
+(489 parameters) over coding-order bit rows, 10 decoder-causal
+features (current logit, plane bucket, significance triple,
+local-max and prev-magnitude buckets, same-plane lag bits,
+relative plane), output a tanh-bounded logit delta initialized
+at zero (starts exactly at the current coder); 400 Adam steps,
+batch 8 x 128 rows after 64 warm-up rows, seed 7. Held-out
+evaluation is stream-0 only (no cross-channel mode, so the
+current-coder baseline is exact): ideal bits, Q15-quantized
+probabilities, per-leaf admission against
+min(Rice, partitioned Rice, current bitplane) with headers
+charged.
+
+Result: current 9.7509 bits/residual held-out; GRU-admitted
+9.7509 (**-0.001%** float, **-0.001%** int8 fake-quantized;
+bitplane-only +0.002% both). The sequence state adds nothing
+measurable on top of the current model -- two orders of
+magnitude below the 0.25% integration gate, and below even
+the -0.013% subset figure from before the local-max table
+absorbed the remaining correction signal. Not integrated; no
+format change (mode 3 stays refused). The archival exact-
+admission construction would bound the downside at zero
+bytes, but a shipped GRU costs ~500 parameters of decoder
+state machinery and sequential per-bit inference for a
+measured -0.001%; revisit only if a future entropy model
+removes the correction/local-max tables the GRU would then
+replace, or with training at a scale where the MLP line
+(-0.16% held-out int8, 2026-12-18) also clears the gate.

@@ -262,7 +262,9 @@ companded, or upsampled material, where plain LPC prediction wastes
 bits on grid noise (measured slice wins and the exact-admission
 rule are in docs/CODEC.md, "Sparse-PCM lane"). Layout:
 
-- `u3` mode = 5, then `u3` lane (values 4-7 must be refused):
+- `u3` mode = 5, then `u3` lane (value 7 must be refused;
+  lanes 4-6 added 2026-12-18, decoders predating them refuse
+  lanes above 3, failing closed):
   - 0: block grid. `ceil(frame_samples / 512)` `u4` values `w[b]`,
     one per consecutive 512-sample block (the last block may be
     short). The inner payload codes quotients `q = x / 2^w[b]` for
@@ -291,6 +293,15 @@ rule are in docs/CODEC.md, "Sparse-PCM lane"). Layout:
     if `exp = 1`, else `((mant << 4) + 0x108) << (exp - 1)`, with
     the same sign rule. The table is the sorted set of levels over
     all 256 codes.
+  - 4: mu-law index scaled, 5: A-law index scaled. As lanes 1/2
+    but valid only for bit depths above 16 (decoders must refuse
+    these lanes at 16 bits or below); decoding reconstructs
+    `x = levels[q + floor(N/2)] * 2^(bits-16)` — a companded
+    source stored in a 24/32-bit container.
+  - 6: block grid, 256-sample blocks. As lane 0 with
+    `ceil(frame_samples / 256)` `u4` values, one per consecutive
+    256-sample block, for material quantized on a finer block
+    period than 512.
   - 3: decimation. `u2` mode (all four values are valid):
     0 = repeat-by-2 (`x[2j] = x[2j+1] = q[j]`), 1 = repeat-by-4
     (`x[4j..4j+3] = q[j]`), 2 = zero-stuffed-by-2 (`x[2j] = q[j]`,
@@ -307,7 +318,7 @@ rule are in docs/CODEC.md, "Sparse-PCM lane"). Layout:
   not verified, as elsewhere), then the inner payload: a complete
   plain frame payload (mode 0-4) coding the transformed PCM at the
   same channel count and bit depth, with `frame_samples` samples
-  for lanes 0-2 and `tlen` (plus the extra final-odd sample for
+  for lanes 0-2 and 4-6 and `tlen` (plus the extra final-odd sample for
   decimation mode 3) for lane 3. A nested mode 5 inside the
   inner payload must be refused (it is not a plain mode). An empty
   inner payload must be refused. Unconsumed bits at the end of the

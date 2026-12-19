@@ -1443,3 +1443,81 @@ suggested. Costs are encode time (prefix screens plus up to
 two exact encodes per final NLMS leaf) and 4 header bits on
 escape leaves; decode cost is unchanged (same NLMS stage, a
 different mu constant).
+
+## Archival lanes deepened: long-stage steps, sparse lanes 4-6 (2026-12-18)
+
+Three archival-tier follow-ups, all exact-admission so none can
+enlarge a file; costs are encode time (and, for the sparse lanes,
+a format extension older decoders refuse, failing closed).
+
+**Dense long sign-sign / combiner, deeper trial set.** The
+effort-9 lane above trialled only {dense 512/1024 step 1,
+combiner 512/1024 base 4}. It now trials every step the format
+admits at those orders except dense step 8 -- dense steps
+{1,2,4} and combiner base steps {2,4,8} at both orders, twelve
+variants, the original four first so the Rice screen threshold
+tightens as winners land. No format change. Exact complete-file
+bytes, effort 9, verified lossless, base = same head without the
+expanded set (short crops; adaptation warm-up dominates, so
+these are a lower bound on the per-leaf effect, not a
+full-excerpt claim -- do not pool with the 20 s figures):
+
+| crop | base e9 | + deeper set | delta |
+| --- | ---: | ---: | ---: |
+| pop 8192 | 7,613 | 7,613 | 0 (identical) |
+| Komiku 8192 | 23,518 | 23,517 | -1 |
+| Haydn 8192 | 26,928 | 26,928 | 0 (identical) |
+| Rosevere 8192 | 6,600 | 6,600 | 0 (identical) |
+| pop 16384 | 14,815 | 14,815 | 0 (identical) |
+| Komiku 16384 | 46,001 | 46,001 | 0 (identical) |
+| Haydn 16384 | 52,705 | 52,705 | 0 (identical) |
+| Rosevere 16384 | 12,867 | 12,863 | -4 (-0.031%) |
+
+Reading: at crop lengths the extra steps are nearly free of
+effect -- the original four settings already capture almost all
+of the lane's win, and the joint DDS now also steps long
+orders/steps within their own tables (2026-12-18 hardening
+fix). The expanded set is kept because exact admission bounds
+the downside at zero bytes and longer leaves (where the lane
+earns its -0.14% at 32768) are exactly where step choice has
+room to matter; the honest claim is "no regression, -1 to -4 B
+on these crops", not a ratio improvement.
+
+**Sparse-PCM refinements (lanes 4-6, relaxed grid gate).**
+Format extension in docs/FORMAT.md: lane 4/5 are mu-law/A-law
+index for >16-bit containers (levels scaled by 2^(bits-16) --
+a companded source stored at 24/32 bits, where the grid lane
+could only recover the level, not the smooth index); lane 6 is
+the block grid at 256-sample blocks; and at effort 9 the grid
+gate relaxes from mean w >= 0.5 to any varying w with positive
+sum (sparse quantization: a few strongly quantized blocks among
+clean ones). Lane 6 and the relaxed gate are effort-9 trials
+only; scaled companding trials at every effort like lanes 1/2.
+The independent Python decoder implements lanes 4-6 and
+reproduced a lane-4 file bit-exactly; crafted scaled-lane-in-
+16-bit wrappers are refused in tests.
+
+Exact complete-file bytes on derived slices (documented
+processing of real excerpts only; 8192-sample crops unless
+noted), verified lossless:
+
+| slice | base | + refinements | delta |
+| --- | ---: | ---: | ---: |
+| Rosevere mu-law levels in 24-bit, e9 | 28,625 | 2,800 | -25,825 (-90.2%) |
+| Rosevere mu-law levels in 24-bit, e5 16384 | 14,516 | 5,082 | -9,434 (-65.0%) |
+| Rosevere mu-law 16-bit control, e5 16384 | 5,066 | 5,066 | 0 (identical) |
+| Rosevere grid512 control, e5 16384 | 5,043 | 5,043 | 0 (identical) |
+| Komiku sparse-quantized (w=4 every 16th 512-block, mean w 0.25), e9 | 23,518 | 23,192 | -326 (-1.39%) |
+| Rosevere grid256-quantized, e9 | 2,985 | 2,985 | 0 (identical) |
+
+Reading: scaled companding is the large win -- plain coding of
+mu-law levels in a 24-bit container is near-incompressible
+(28,625 B for 8192 stereo samples, worse than the clean
+excerpt), and the index lane recovers the 16-bit index size.
+The relaxed gate wins -1.39% on its target slice, which the
+mean-w gate previously refused to trial at all. Lane 6 did not
+win on the grid256 slice (the 512 quotient already captures
+the level-based w sequence there; the doubled side bits eat
+the finer quotient) -- it stays as an exact-admission trial
+for material quantized on a genuinely finer period, with no
+claim beyond zero regression.
