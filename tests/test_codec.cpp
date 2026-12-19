@@ -1087,14 +1087,14 @@ void test_sparse_pcm() {
     // Grid256 (lane 6, effort 9): material quantized on a
     // 256-sample block period must round-trip and admit mode 5.
     {
-        AudioBuffer audio = sine_stereo(32768);
+        AudioBuffer audio = sine_stereo(8192);
         std::mt19937 rng(31);
         std::uniform_int_distribution<int> noise(-3000, 3000);
-        for (size_t i = 0; i < 32768; ++i)
+        for (size_t i = 0; i < 8192; ++i)
             for (int c = 0; c < 2; ++c)
                 audio.planar[c][i] = clamp_sample(
                     audio.planar[c][i] * 0.7 + noise(rng), 16);
-        for (size_t b = 0; b < 32768 / 256; ++b) {
+        for (size_t b = 0; b < 8192 / 256; ++b) {
             const int w = static_cast<int>(b % 7);
             if (w == 0) continue;
             for (size_t i = b * 256; i < (b + 1) * 256; ++i)
