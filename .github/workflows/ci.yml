@@ -8,9 +8,16 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes older runs on the same ref: cancel them
+# instead of stacking full matrices that report on stale heads.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core-linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
@@ -18,8 +25,10 @@ jobs:
       - name: Build
         run: cmake --build build -j
       - name: Test
+        timeout-minutes: 105
         run: ctest --test-dir build --output-on-failure
       - name: Independent Python decoder conformance
+        timeout-minutes: 10
         run: python3 tools/pydecoder.py --check-conformance tests/conformance
 
   # ASan/UBSan over the FULL suite, sharded across parallel runners.
@@ -78,18 +87,56 @@ jobs:
           ./build/flitzsound_c_tests
           ./build/flitzsound_fuzz_smoke 200
 
+  # Windows core: same 9 shards + quick fixtures as sanitizers.
+  # Serial full-size ctest here ran >1h45m without finishing
+  # (archival e8/9/10 searches); core-linux remains the full-size
+  # normative run. Union of shards = all 21 groups + C API + fuzz.
   core-windows:
     runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: core
+            groups: "hashes bit_io range_coder"
+          - name: roundtrips
+            groups: "round_trips"
+          - name: streaming
+            groups: "tags decode_range stream_decoder stream_encoder auto_frame"
+          - name: archival
+            groups: "long_frame"
+          - name: epoch
+            groups: "epoch"
+          - name: format
+            groups: "picture residual_dump strictness hardening crafted wav"
+          - name: sparse
+            groups: "sparse"
+          - name: synth
+            groups: "synth"
+          - name: templates
+            groups: "bar section"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build
+        timeout-minutes: 15
         run: cmake --build build --config Release -j
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test shard ${{ matrix.shard.name }}
+        timeout-minutes: 15
+        env:
+          FLITZSOUND_TEST_QUICK: "1"
+        run: .\build\Release\flitzsound_tests.exe ${{ matrix.shard.groups }}
+      - name: C API tests + fuzz smoke (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 10
+        run: |
+          .\build\Release\flitzsound_c_tests.exe
+          .\build\Release\flitzsound_fuzz_smoke.exe 200
 
   core-android:
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -105,6 +152,7 @@ jobs:
           cmake --build build-android -j
 
   app-windows:
+    timeout-minutes: 45
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -129,6 +177,7 @@ jobs:
           Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
 
   app-android:
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -144,6 +193,7 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug bundleRelease --stacktrace
 
   gpu-linux:
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
