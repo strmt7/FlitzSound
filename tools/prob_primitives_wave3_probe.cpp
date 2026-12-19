@@ -62,6 +62,19 @@
 // Best bundle found (docs/ADAPTATION.md wave-3 section) was NOT
 // integrated: held-out gain -0.133% missed the 0.15% gate. cfg
 // names starting with "final" also print per-track rows.
+// Row dump (for stacking tests against the MLP correction
+// candidate, docs/NEURAL.md): with WAVE3_DUMP=<path> and
+// WAVE3_LEAVES=<ai-diverse leaves.csv> set, a cfg named
+// "dump..." additionally writes per-row variant probabilities
+// for the MLP eval leaves (hash-selected, cap 35k residuals per
+// track, exactly as tools/ai_diverse_extract.cpp) as
+// {uint16 p; uint8 bit; uint8 pad; int32 leaf_id} in track /
+// leaf-ordinal / coding order, plus <path>.leaves.csv with
+// per-leaf exact baseline/variant bits for every leaf. Leaf
+// identity is verified against leaves.csv (track, ordinal,
+// stream, n) and the run aborts on any mismatch.
+// WAVE3_DUMP_ALL=1 dumps every leaf >= 256 residuals instead
+// of only the MLP eval leaves (full-population stack/union).
 #include "flitzsound/correction_table.hpp"
 #include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
@@ -730,13 +743,28 @@ int apply_mults(int num, int asym_q8, uint32_t visits, const Cfg& c) {
     return (int)std::max<int64_t>(1, std::min<int64_t>(96, n));
 }
 
+struct DumpRow {
+    uint16_t p;
+    uint8_t bit, pad;
+    int32_t leaf_id;
+};
+static_assert(sizeof(DumpRow) == 8);
+uint64_t hash64_mlp(const std::string& s, uint64_t x) {
+    uint64_t h = 1469598103934665603ull ^ x * 1099511628211ull;
+    for (char c : s) { h ^= (uint8_t)c; h *= 1099511628211ull; }
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33;
+    return h;
+}
+
 // Exact bitplane bits (27 + payload bytes*8) for one leaf.
 // mode 0 plain, 1 enhanced, 2 enhanced+cross (shipped replication
 // when cfg is default), 3 variant (enhanced on stream 0,
 // enhanced+cross on stream 1). If agg != nullptr, collect
 // train-fit aggregates under the shipped pipeline.
 int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
-                      FitAgg* agg = nullptr) {
+                      FitAgg* agg = nullptr,
+                      std::vector<DumpRow>* dump = nullptr,
+                      int32_t dump_leaf_id = -1) {
     const bool enhanced = c.mode >= 1;
     const bool cross_enabled =
         (c.mode == 2 || c.mode == 3) && track && lf.stream == 1;
@@ -1335,6 +1363,9 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track, const Cfg& c,
             p_final = std::max(c.p_floor,
                                std::min(32768 - c.p_floor, p_final));
             enc.encode_bit(bit, (uint32_t)p_final);
+            if (dump)
+                dump->push_back({(uint16_t)p_final, (uint8_t)bit, 0,
+                                 dump_leaf_id});
             // ---- updates ----
             const int asym0 = c.asym0, asym1 = c.asym1;
             if (c.frac) {
@@ -1795,22 +1826,141 @@ int main(int argc, char** argv) {
                 (unsigned long long)residuals, (long long)base_total,
                 (double)base_total / residuals);
     std::fflush(stdout);
+    // Optional row dump for stacking tests (see header).
+    const char* dump_path = std::getenv("WAVE3_DUMP");
+    const char* leaves_path = std::getenv("WAVE3_LEAVES");
+    // Per track, per leaf ordinal: leaf_id or -2 (not an MLP
+    // eval leaf); empty when dumping is off.
+    std::vector<std::vector<int32_t>> dump_leaf_id(tracks.size());
+    std::vector<std::vector<char>> dump_is_eval(tracks.size());
+    const bool dump_all = std::getenv("WAVE3_DUMP_ALL") != nullptr;
+    if (dump_path && leaves_path) {
+        struct Meta { int32_t id; int stream; long n; };
+        std::map<std::string, std::vector<Meta>> by_track;
+        std::ifstream lf(leaves_path);
+        std::string line;
+        std::getline(lf, line);
+        while (std::getline(lf, line)) {
+            // leaf_id,track,split,stream,n,...
+            std::vector<std::string> f;
+            size_t pos = 0;
+            while (f.size() < 5) {
+                size_t q = line.find(',', pos);
+                f.push_back(line.substr(pos, q - pos));
+                pos = q + 1;
+            }
+            if (f[2] != split) continue;
+            by_track[f[1]].push_back(
+                {std::stoi(f[0]), std::stoi(f[3]), std::stol(f[4])});
+        }
+        for (size_t ti = 0; ti < tracks.size(); ++ti) {
+            auto& tr = tracks[ti];
+            auto it = by_track.find(tr.name);
+            if (it == by_track.end() ||
+                it->second.size() != tr.leaves.size()) {
+                std::fprintf(stderr,
+                             "dump leaf mismatch track %s\n",
+                             tr.name.c_str());
+                return 1;
+            }
+            dump_leaf_id[ti].assign(tr.leaves.size(), -2);
+            dump_is_eval[ti].assign(tr.leaves.size(), 0);
+            for (size_t li = 0; li < tr.leaves.size(); ++li) {
+                dump_leaf_id[ti][li] = it->second[li].id;
+                if (it->second[li].stream != tr.leaves[li].stream ||
+                    it->second[li].n != (long)tr.leaves[li].r.size()) {
+                    std::fprintf(stderr,
+                                 "dump leaf mismatch %s ordinal "
+                                 "%zu\n", tr.name.c_str(), li);
+                    return 1;
+                }
+            }
+            std::vector<int> order(tr.leaves.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = (int)i;
+            std::sort(order.begin(), order.end(), [&](int a, int b) {
+                return hash64_mlp(tr.name, a) <
+                       hash64_mlp(tr.name, b);
+            });
+            size_t eval_res = 0;
+            for (int idx : order) {
+                const auto& meta = it->second[idx];
+                const auto& leaf = tr.leaves[idx];
+                if (meta.stream != leaf.stream ||
+                    meta.n != (long)leaf.r.size()) {
+                    std::fprintf(stderr,
+                                 "dump leaf mismatch %s ordinal "
+                                 "%d\n", tr.name.c_str(), idx);
+                    return 1;
+                }
+                if (leaf.r.size() < 256) continue;
+                if (eval_res >= 35000) break;
+                dump_is_eval[ti][idx] = 1;
+                eval_res += leaf.r.size();
+            }
+        }
+        std::fprintf(stderr, "dump leaf identity verified\n");
+    }
     for (auto& [name, c] : cfgs) {
         if (name == "baseline") continue;
+        const bool dumping = dump_path && leaves_path &&
+                             name.rfind("dump", 0) == 0;
         std::vector<std::array<int64_t, 3>> per(tracks.size());
+        std::vector<std::vector<DumpRow>> dump_rows(tracks.size());
+        std::vector<std::vector<int64_t>> dump_var(tracks.size());
 #pragma omp parallel for schedule(dynamic)
         for (size_t ti = 0; ti < tracks.size(); ++ti) {
             int64_t extra = 0, replace = 0, var_only = 0;
-            for (auto& lf : tracks[ti].leaves) {
+            if (dumping) dump_var[ti].assign(
+                tracks[ti].leaves.size(), INT64_MAX / 4);
+            for (size_t li = 0; li < tracks[ti].leaves.size();
+                 ++li) {
+                auto& lf = tracks[ti].leaves[li];
                 int64_t var = INT64_MAX / 4;
-                if (lf.r.size() >= 256)
-                    var = bitplane_bits(lf, &tracks[ti], c);
+                if (lf.r.size() >= 256) {
+                    bool want = dumping &&
+                                (dump_all || dump_is_eval[ti][li]);
+                    var = bitplane_bits(
+                        lf, &tracks[ti], c, nullptr,
+                        want ? &dump_rows[ti] : nullptr,
+                        want ? dump_leaf_id[ti][li] : -1);
+                }
+                if (dumping) dump_var[ti][li] = var;
                 int64_t others = std::min(lf.other, lf.bp[0]);
                 replace += std::min(others, var);
                 extra += std::min(lf.adm, var);
                 var_only += var >= INT64_MAX / 8 ? lf.adm : var;
             }
             per[ti] = {extra, replace, var_only};
+        }
+        if (dumping) {
+            FILE* df = std::fopen(dump_path, "wb");
+            std::string csv_path = std::string(dump_path) +
+                                   ".leaves.csv";
+            FILE* cf = std::fopen(csv_path.c_str(), "w");
+            std::fprintf(cf, "leaf_id,track,ordinal,stream,n,adm,"
+                             "var,eval\n");
+            int64_t rows_written = 0;
+            for (size_t ti = 0; ti < tracks.size(); ++ti) {
+                if (!dump_rows[ti].empty())
+                    std::fwrite(dump_rows[ti].data(), sizeof(DumpRow),
+                                dump_rows[ti].size(), df);
+                rows_written += (int64_t)dump_rows[ti].size();
+                for (size_t li = 0;
+                     li < tracks[ti].leaves.size(); ++li) {
+                    const auto& lf = tracks[ti].leaves[li];
+                    std::fprintf(
+                        cf, "%d,%s,%zu,%d,%zu,%lld,%lld,%d\n",
+                        dump_leaf_id[ti][li], tracks[ti].name.c_str(),
+                        li, lf.stream, lf.r.size(),
+                        (long long)lf.adm,
+                        (long long)dump_var[ti][li],
+                        dump_is_eval[ti][li] ? 1 : 0);
+                }
+            }
+            std::fclose(df);
+            std::fclose(cf);
+            std::fprintf(stderr, "dump wrote %lld rows to %s\n",
+                         (long long)rows_written, dump_path);
         }
         int64_t extra = 0, replace = 0, var_only = 0;
         int wins = 0, losses = 0, repl_wins = 0;
