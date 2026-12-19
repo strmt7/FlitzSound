@@ -814,7 +814,18 @@ full-track effort-8 encodes repeatedly died to VM OOM/restarts
 under swarm contention -- so the >=0.3% structured-slice gate is
 supported by the crop evidence and the probe, not yet by the
 full slice itself. Cross-track references remain unimplemented
-(B15 closed above).
+(B15 closed above). Wave-5 update (2026-12-19): the exact
+full-track instrument (`flitzsound section-measure`, per-frame
+with/without payload bytes, candidate-frame identity proof and
+effort-8 segment memoization; docs/CODEC.md "Section template
+lane") is in-tree and test-asserted against `encode()` file
+sizes, graph density over the slice is primary 397/422 candidate
+frames / 2484/3321 gated blocks vs control 165/277 / 539/2188,
+and seek semantics on the flagged crop verify exactly as
+specified (forward decode, fail-closed tamper/corruption,
+unflagged independence). The checkpointed per-frame slice run
+remains outstanding under VM contention; no full-track
+percentage is claimed until it completes.
 
 ## Prototype 6: stem-atom NMF dictionary (B3, 2026-12-18, negative)
 

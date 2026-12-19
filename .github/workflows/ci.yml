@@ -85,7 +85,7 @@ jobs:
           - name: bar
             groups: "bar"
           - name: section
-            groups: "section"
+            groups: "section section_measure"
           - name: gain-trend
             groups: "gain_trend"
     steps:
@@ -142,7 +142,7 @@ jobs:
           - name: synth
             groups: "synth"
           - name: templates
-            groups: "bar section"
+            groups: "bar section section_measure"
           - name: gain-trend
             groups: "gain_trend"
     steps:
@@ -195,7 +195,7 @@ jobs:
           - name: synth
             groups: "synth"
           - name: templates
-            groups: "bar section"
+            groups: "bar section section_measure"
           - name: gain-trend
             groups: "gain_trend"
     steps:

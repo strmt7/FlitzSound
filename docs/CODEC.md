@@ -1703,6 +1703,55 @@ and top-k tuning against the full slice, warp (probe: shift+gain
 captured nearly all), DDS base moves for section leaves at
 effort 9/10, and the full-track measurement itself.
 
+Full-track slice measurement (wave 5, 2026-12-19): the exact
+instrument is now in-tree -- `measure_section_history` /
+`flitzsound section-measure --effort 8` reports per-frame payload
+bytes with and without section history; the complete-file delta is
+exactly the sum of per-frame deltas (header size is
+variant-independent, frame records carry the same 12-byte
+overhead). Frames with no gated candidate (|corr| >= 0.6 in any
+32768-sample block) encode byte-identically in both variants --
+the graph reaches the search only through candidate lag trials
+(len >= 32768) and candidate-forced split exploration
+(len > 32768) -- so candidate-only runs give the exact delta, and
+non-candidate frames need one encode for the denominator. At
+effort 8 the without-section encode also memoizes segment subtrees
+whose search is provably identical in both variants (nodes shorter
+than a section block, or with no gated block in range; stream 1
+additionally requires identical cross-residual buckets), so the
+with-section encode re-searches only candidate paths. The
+`section_measure` test asserts the measured delta and full totals
+equal `encode()` complete-file sizes with and without section
+history on stereo material with a winning section leaf. Graph
+density over the full probe slice (13 primary + 6 control tracks,
+full length): primary 397/422 candidate frames and 2484/3321
+gated blocks (74.8%); control 165/277 candidate frames and
+539/2188 gated blocks (24.6%) -- candidate-only skipping saves
+little on structured material, as the density says. The exact
+per-frame slice run itself is checkpointed/resumable per frame
+but still outstanding under VM swarm contention (effort-8 frame
+pairs are hundreds of CPU-seconds; the contended VM gives each
+worker a few percent of a core), so no full-track percentage is
+claimed yet; the crop receipt above and the probe remain the
+gate evidence.
+
+Seek verdict (2026-12-19, flagged Komiku 76 crop file vs its
+unflagged twin, reference-decoder API): full decode, streaming
+decode, and range decodes at frame boundaries, inside the repeat,
+at the tail, empty, and a large unaligned range are all
+bit-exact for both files; out-of-bounds ranges throw. Clearing
+the must-understand flag on the flagged file makes full and
+repeat range decodes throw (no silent wrong audio); an unknown
+must-understand bit is refused at probe and decode; corrupting
+the tail frame leaves an early range exact but full decode
+throws; corrupting frame 0 blocks a later range in the flagged
+file (decode-forward dependency honoured) while the unflagged
+file's later range stays exact (frame independence preserved).
+Verdict: seek semantics are as specified -- flagged files seek
+by decoding forward with bounded history, unflagged files keep
+independent frames, and every tamper/corruption path fails
+closed.
+
 ## Gain-trend coefficient refits (B14, implemented 2026-12-19)
 
 Follow-up to the B14 screening result (docs/EXTREME.md "B14 + B8

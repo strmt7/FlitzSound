@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,6 +44,7 @@ void usage() {
         << "Usage:\n"
         << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] <in.wav> <out.fls>\n"
         << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
+        << "  flitzsound section-measure [--effort 8|9] [--candidate-only] [--trust-noncandidate] [--graph-only] [--threads N] [--frames i,j,...] <in.wav>   (exact per-frame section-history A/B, JSON lines)\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"
         << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n";
@@ -120,6 +122,96 @@ int main(int argc, char** argv) {
                         positional[1].c_str(), encoded.size(),
                         pcm_bytes > 0 ? 100.0 * static_cast<double>(encoded.size()) / pcm_bytes : 0.0,
                         options.effort);
+            return 0;
+        }
+        if (command == "section-measure") {
+            flitzsound::SectionHistoryMeasureOptions options;
+            std::vector<std::string> positional;
+            for (int i = 2; i < argc; ++i) {
+                const std::string arg = argv[i];
+                if (arg == "--effort" && i + 1 < argc) {
+                    options.effort = std::stoi(argv[++i]);
+                } else if (arg == "--candidate-only") {
+                    options.candidate_frames_only = true;
+                } else if (arg == "--trust-noncandidate") {
+                    options.trust_noncandidate_identity = true;
+                } else if (arg == "--graph-only") {
+                    options.graph_only = true;
+                } else if (arg == "--threads" && i + 1 < argc) {
+                    options.threads =
+                        static_cast<unsigned>(std::stoul(argv[++i]));
+                } else if (arg == "--frames" && i + 1 < argc) {
+                    const std::string list = argv[++i];
+                    size_t pos = 0;
+                    while (pos < list.size()) {
+                        const size_t comma = list.find(',', pos);
+                        options.frame_indices.push_back(static_cast<size_t>(
+                            std::stoul(list.substr(pos, comma - pos))));
+                        if (comma == std::string::npos) break;
+                        pos = comma + 1;
+                    }
+                } else {
+                    positional.push_back(arg);
+                }
+            }
+            if (positional.size() != 1) {
+                usage();
+                return 2;
+            }
+            const flitzsound::AudioBuffer audio =
+                flitzsound::read_wav(read_file(positional[0]));
+            std::mutex print_mutex;
+            options.on_frame = [&](size_t index,
+                                   const flitzsound::SectionHistoryFrameMeasure& f) {
+                std::lock_guard<std::mutex> lock(print_mutex);
+                std::printf("{\"frame\":%zu,\"offset\":%llu,\"len\":%u,"
+                            "\"candidate\":%s,\"used_section\":%s,"
+                            "\"with\":%llu,\"without\":%llu,\"secs\":%.1f}\n",
+                            index,
+                            static_cast<unsigned long long>(f.offset), f.len,
+                            f.has_gated_candidate ? "true" : "false",
+                            f.used_section_history ? "true" : "false",
+                            static_cast<unsigned long long>(
+                                f.payload_bytes_with_section),
+                            static_cast<unsigned long long>(
+                                f.payload_bytes_without_section),
+                            f.encode_seconds);
+                std::fflush(stdout);
+            };
+            const flitzsound::SectionHistoryMeasure measure =
+                flitzsound::measure_section_history(audio, options);
+            uint64_t candidate_frames = 0, encoded_frames = 0;
+            uint64_t with_sum = 0, without_sum = 0;
+            bool any_used = false;
+            for (const auto& f : measure.frames) {
+                if (f.has_gated_candidate) ++candidate_frames;
+                if (f.encoded) {
+                    ++encoded_frames;
+                    with_sum += f.payload_bytes_with_section;
+                    without_sum += f.payload_bytes_without_section;
+                    any_used = any_used || f.used_section_history;
+                }
+            }
+            std::printf("{\"summary\":true,\"frames\":%zu,"
+                        "\"candidate_frames\":%llu,\"encoded_frames\":%llu,"
+                        "\"frame_samples\":%u,\"header_bytes\":%llu,"
+                        "\"encoded_with\":%llu,\"encoded_without\":%llu,"
+                        "\"delta\":%lld,\"any_used_section\":%s,"
+                        "\"gated_blocks\":%llu,\"total_blocks\":%llu}\n",
+                        measure.frames.size(),
+                        static_cast<unsigned long long>(candidate_frames),
+                        static_cast<unsigned long long>(encoded_frames),
+                        measure.frame_samples,
+                        static_cast<unsigned long long>(measure.header_bytes),
+                        static_cast<unsigned long long>(with_sum),
+                        static_cast<unsigned long long>(without_sum),
+                        static_cast<long long>(with_sum) -
+                            static_cast<long long>(without_sum),
+                        any_used ? "true" : "false",
+                        static_cast<unsigned long long>(
+                            measure.gated_blocks),
+                        static_cast<unsigned long long>(
+                            measure.total_blocks));
             return 0;
         }
         if (command == "gpu-info" && argc == 2) {

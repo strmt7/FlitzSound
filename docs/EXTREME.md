@@ -616,7 +616,13 @@ admission; docs/CODEC.md "Section template lane"). Probe:
 moderate-correlation and control crops exactly 0 (byte-identical,
 unflagged). Full 13-track slice measurement outstanding (VM
 OOM/restarts under swarm contention killed full-track encodes);
-no full-track percentage claimed yet.
+no full-track percentage claimed yet. Wave 5 (2026-12-19): exact
+per-frame measurement instrument in-tree (`section-measure`,
+candidate identity + segment memoization, test-asserted vs
+`encode()` sizes), slice graph density primary 397/422 candidate
+frames / 2484/3321 gated blocks vs control 165/277 / 539/2188,
+seek semantics verified exact/fail-closed on the flagged crop;
+checkpointed slice run still outstanding under contention.
 
 ### B13. Quantization-history forensics
 Hypothesis: much real material carries a hidden grid (lossy decode,

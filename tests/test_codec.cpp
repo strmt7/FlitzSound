@@ -1549,6 +1549,111 @@ void test_section_template() {
     if (!quick()) CHECK(encoded.size() < plain.size());
 }
 
+void test_section_measure() {
+    // measure_section_history must reproduce the exact complete-file
+    // sizes of encode() with and without section history, and the
+    // candidate-frames-only delta must equal the full delta (frames
+    // without a gated candidate encode byte-identically either way).
+    // Stereo, so the cross-residual memo path is exercised; the last
+    // section is a near-repeat of the first, so the section lane
+    // must actually win somewhere (non-trivial delta).
+    const size_t section = quick() ? 32768 : 65536;
+    const size_t sections = quick() ? 2 : 3;
+    const size_t frames = sections * section;
+    AudioBuffer audio = make_audio(44100, 2, 16, frames);
+    auto fill = [&](size_t start, double f1, double f2, int seed) {
+        std::mt19937 rng(static_cast<unsigned>(seed));
+        std::uniform_int_distribution<int> noise(-2500, 2500);
+        for (size_t i = 0; i < section; ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            const double env = 0.6 + 0.4 * std::sin(2 * kPi * 0.7 * t);
+            audio.planar[0][start + i] = clamp_sample(
+                env * (9000 * std::sin(2 * kPi * f1 * t) +
+                       5000 * std::sin(2 * kPi * f2 * t + 0.7)) +
+                    noise(rng),
+                16);
+            audio.planar[1][start + i] = clamp_sample(
+                env * (7000 * std::sin(2 * kPi * f1 * t + 0.3) +
+                       6000 * std::sin(2 * kPi * f2 * 0.5 * t)) +
+                    noise(rng),
+                16);
+        }
+    };
+    fill(0, 220.0, 554.37, 7);
+    if (sections == 3) fill(section, 164.8, 329.9, 23);
+    for (size_t c = 0; c < 2; ++c)
+        for (size_t i = 0; i < section; ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            audio.planar[c][(sections - 1) * section + i] =
+                clamp_sample(audio.planar[c][i] * 0.95 +
+                                 700 * std::sin(2 * kPi * 880.0 * t),
+                             16);
+        }
+    flitzsound::EncodeOptions options;
+    options.effort = 8;
+    options.frame_samples = static_cast<uint32_t>(section);
+    const std::vector<uint8_t> with_section =
+        flitzsound::encode(audio, options);
+    options.section_history = false;
+    const std::vector<uint8_t> without_section =
+        flitzsound::encode(audio, options);
+    CHECK(with_section.size() < without_section.size());
+    CHECK(flitzsound::probe(with_section).section_history);
+
+    flitzsound::SectionHistoryMeasureOptions measure_options;
+    measure_options.effort = 8;
+    measure_options.frame_samples = static_cast<uint32_t>(section);
+    measure_options.candidate_frames_only = true;
+    measure_options.threads = 4;
+    const auto candidate_only =
+        flitzsound::measure_section_history(audio, measure_options);
+    int64_t delta = 0;
+    bool any_used = false;
+    bool any_candidate = false;
+    for (const auto& frame : candidate_only.frames) {
+        if (!frame.encoded) {
+            CHECK(!frame.has_gated_candidate);
+            continue;
+        }
+        any_candidate = true;
+        delta += static_cast<int64_t>(frame.payload_bytes_with_section) -
+                 static_cast<int64_t>(
+                     frame.payload_bytes_without_section);
+        any_used = any_used || frame.used_section_history;
+    }
+    CHECK(any_candidate);
+    CHECK(delta == static_cast<int64_t>(with_section.size()) -
+                       static_cast<int64_t>(without_section.size()));
+    CHECK(any_used);
+
+    // Graph-only: candidate accounting without encoding.
+    measure_options.graph_only = true;
+    const auto graph =
+        flitzsound::measure_section_history(audio, measure_options);
+    CHECK(graph.gated_blocks > 0);
+    CHECK(graph.total_blocks == frames / 32768);
+    for (const auto& frame : graph.frames) CHECK(!frame.encoded);
+    measure_options.graph_only = false;
+
+    if (!quick()) {
+        measure_options.candidate_frames_only = false;
+        const auto full =
+            flitzsound::measure_section_history(audio, measure_options);
+        uint64_t total_with = full.header_bytes;
+        uint64_t total_without = full.header_bytes;
+        for (const auto& frame : full.frames) {
+            CHECK(frame.encoded);
+            if (!frame.has_gated_candidate)
+                CHECK(frame.payload_bytes_with_section ==
+                      frame.payload_bytes_without_section);
+            total_with += 12 + frame.payload_bytes_with_section;
+            total_without += 12 + frame.payload_bytes_without_section;
+        }
+        CHECK(total_with == with_section.size());
+        CHECK(total_without == without_section.size());
+    }
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -1622,7 +1727,9 @@ int main(int argc, char** argv) {
         {"hardening", test_format_hardening},
         {"crafted", test_crafted_frames}, {"sparse", test_sparse_pcm},
         {"synth", test_synth_program}, {"bar", test_bar_template},
-        {"section", test_section_template}, {"gain_trend", test_gain_trend},
+        {"section", test_section_template},
+        {"section_measure", test_section_measure},
+        {"gain_trend", test_gain_trend},
         {"wav", test_wav},
         // Sub-shards of the two heavy groups (core-linux CI only;
         // never run by the default no-argument suite, which runs

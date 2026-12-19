@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -149,6 +150,74 @@ struct StreamInfo {
 // Encodes planar PCM into a complete .fls file. Throws std::exception
 // subclasses on invalid input or verification failure.
 std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& options = {});
+
+// Exact section-history A/B measurement (B12): per-frame payload sizes
+// for the same audio encoded with and without section-history template
+// references, at effort 8 or 9 with a uniform frame partition (the
+// effort-10 epoch trial is not measured; an explicit frame_samples
+// matches encode() with the same value). The two complete-file sizes
+// are header_bytes + sum(12 + payload) over frames: the header is the
+// same size in both variants (the must-understand flag is one bit in a
+// fixed field, seek entries are fixed-size), and frame records carry
+// the same 12-byte overhead, so the file-size delta is exactly the sum
+// of per-frame payload deltas.
+//
+// A frame with no gated section candidate (|corr| >= 0.6 in any of its
+// 32768-sample blocks) encodes byte-identically in both variants: the
+// section graph reaches the frame search only through candidate lag
+// trials and candidate-forced split exploration, both of which require
+// such a candidate in the frame. With candidate_frames_only set, those
+// frames are not encoded and their payload fields are 0, while the
+// delta over the encoded candidate frames remains the exact
+// complete-file delta. used_section_history reports whether the
+// with-section frame actually references PCM before the frame (the
+// header flag condition); it is false for skipped frames, which by the
+// argument above cannot reference history.
+struct SectionHistoryFrameMeasure {
+    uint64_t offset = 0;
+    uint32_t len = 0;
+    bool has_gated_candidate = false;
+    bool encoded = false;
+    bool used_section_history = false;
+    double encode_seconds = 0; // Both variants, wall time.
+    uint64_t payload_bytes_with_section = 0;
+    uint64_t payload_bytes_without_section = 0;
+};
+struct SectionHistoryMeasure {
+    uint32_t frame_samples = 0;
+    uint64_t header_bytes = 0;
+    // Section-graph density: 32768-sample blocks carrying a gated
+    // candidate (|corr| >= 0.6), out of all blocks.
+    uint64_t gated_blocks = 0;
+    uint64_t total_blocks = 0;
+    std::vector<SectionHistoryFrameMeasure> frames;
+};
+struct SectionHistoryMeasureOptions {
+    int effort = 8;            // 8 or 9 (section search is archival).
+    uint32_t frame_samples = 0; // 0 = automatic by effort, as encode().
+    bool candidate_frames_only = false;
+    // Encode non-candidate frames once (with-section) and report that
+    // size for both variants, per the byte-identity argument above.
+    // Candidate frames are still encoded both ways.
+    bool trust_noncandidate_identity = false;
+    // Restrict encoding to these frame indices (empty = all frames);
+    // other frames are returned unencoded. For resumable measurement
+    // runs that checkpoint per frame.
+    std::vector<size_t> frame_indices;
+    // Worker threads (frame encodes are memory-heavy; measurement
+    // runs that shard frames across processes set this to 1).
+    unsigned threads = 2;
+    // Build the section graph and report candidate frames/blocks
+    // without encoding anything.
+    bool graph_only = false;
+    // Called as each frame finishes (from worker threads; the
+    // callback must synchronize itself). Skipped frames are not
+    // reported.
+    std::function<void(size_t, const SectionHistoryFrameMeasure&)>
+        on_frame;
+};
+SectionHistoryMeasure measure_section_history(
+    const AudioBuffer& audio, const SectionHistoryMeasureOptions& options = {});
 
 // Decodes a complete .fls file, verifying every frame CRC and, when
 // present, the SHA-256 of the canonical PCM. Throws on any corruption:

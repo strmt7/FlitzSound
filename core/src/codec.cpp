@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstring>
@@ -2820,6 +2821,13 @@ struct EffortParams {
     // Optional GPU search accelerator; null = pure CPU (identical
     // output). Only widens the portfolio; see SearchAccelerator.
     const SearchAccelerator* accelerator = nullptr;
+    // Section-history A/B measurement memo (measure_section_history,
+    // effort 8 only): segment results from the without-section encode
+    // of a frame, reused in the with-section encode at nodes whose
+    // search is provably identical in both variants (see
+    // SegmentMeasureCache). Null in every production encode.
+    struct SegmentMeasureCache* measure_cache = nullptr;
+    uint64_t measure_prefix = 0; // Mode/stream identity for cache keys.
 };
 
 EffortParams effort_params(int effort) {
@@ -3649,6 +3657,56 @@ struct SegmentResult {
     // A winning leaf references PCM history before its frame, so the
     // file header must carry the section-history flag.
     bool used_section_history = false;
+};
+
+// Memo for measure_section_history (effort 8 only, where segment
+// warm-starts and the effort-9 joint/DDS-extreme paths are inactive,
+// so a segment result depends only on stream, offset, length,
+// reference stream and cross-residual buckets). The without-section
+// encode of a frame populates it; the with-section encode reuses a
+// node when its search cannot differ between variants: either the
+// node is shorter than the 32768-sample section block (no section
+// lag trial, which needs len >= 32768, and no candidate-forced split
+// exploration, which needs len > 32768), or no gated section
+// candidate lies in the node's range (no lag trial at the node or
+// below it, no forced split). For the second stereo stream the
+// cross-residual buckets over the node must also match the
+// without-section encode, since stream 0's chosen residuals feed
+// stream 1's entropy contexts. Reuse is therefore exact, not an
+// approximation: the reused bytes are what the with-section search
+// would have produced at that node.
+struct SegmentMeasureCache {
+    uint64_t frame_abs = 0;
+    std::vector<char> gated_block; // By absolute 32768-sample block.
+    bool reuse_phase = false;      // False: populate. True: reuse.
+    std::map<std::tuple<uint64_t, size_t, size_t>, SegmentResult>
+        entries;
+    std::map<uint64_t, CrossResiduals> first_cross; // By prefix.
+
+    bool eligible(size_t offset, size_t len,
+                  const CrossResiduals* cross, uint64_t prefix) const {
+        if (len >= SectionGraph::kBlock) {
+            const size_t first = static_cast<size_t>(
+                (frame_abs + offset) / SectionGraph::kBlock);
+            const size_t last = static_cast<size_t>(
+                (frame_abs + offset + len - 1) / SectionGraph::kBlock);
+            for (size_t b = first; b <= last; ++b)
+                if (b < gated_block.size() && gated_block[b])
+                    return false;
+        }
+        if (reuse_phase && cross) {
+            const auto it = first_cross.find(prefix);
+            if (it == first_cross.end()) return false;
+            const CrossResiduals& first = it->second;
+            if (first.z.size() != cross->z.size()) return false;
+            for (size_t i = offset; i < offset + len && i < cross->z.size();
+                 ++i)
+                if (first.known[i] != cross->known[i] ||
+                    first.z[i] != cross->z[i])
+                    return false;
+        }
+        return true;
+    }
 };
 
 // Per-segment DDS meta-parameter search (gap 2, effort >= 8):
@@ -5551,11 +5609,19 @@ std::vector<GainTrendVariant> gain_trend_variants(
     return out;
 }
 
+SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
+                             size_t len, int stream_bits,
+                             const EffortParams& params, int depth,
+                             const std::vector<int64_t>* reference = nullptr,
+                             const ResidualDumpContext* dump_context = nullptr,
+                             const CrossResiduals* cross = nullptr,
+                             const PredictorSpec* warm = nullptr);
+
 // Encodes one segment tree node, returning the smallest complete encoding.
 // When dump_context is non-null, the winning leaf/leaves are also
 // recorded for the residual dump; losing trials are discarded with
 // their bitstreams, so the dump always describes the published file.
-SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, size_t len,
+SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t offset, size_t len,
                              int stream_bits, const EffortParams& params, int depth,
                              const std::vector<int64_t>* reference = nullptr,
                              const ResidualDumpContext* dump_context = nullptr,
@@ -6761,6 +6827,37 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     return best_leaf;
 }
 
+// Segment entry point: production encodes go straight to the search;
+// section-history measurement (params.measure_cache, effort 8) may
+// reuse/store exact node results across the two variants of a frame
+// (SegmentMeasureCache documents why reuse is exact).
+SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
+                             size_t len, int stream_bits,
+                             const EffortParams& params, int depth,
+                             const std::vector<int64_t>* reference,
+                             const ResidualDumpContext* dump_context,
+                             const CrossResiduals* cross,
+                             const PredictorSpec* warm) {
+    SegmentMeasureCache* cache = params.measure_cache;
+    if (!cache)
+        return encode_segment_search(stream, offset, len, stream_bits,
+                                     params, depth, reference,
+                                     dump_context, cross, warm);
+    const auto key = std::make_tuple(params.measure_prefix, offset, len);
+    const bool eligible =
+        cache->eligible(offset, len, cross, params.measure_prefix);
+    if (eligible && cache->reuse_phase) {
+        const auto it = cache->entries.find(key);
+        if (it != cache->entries.end()) return it->second;
+    }
+    SegmentResult result = encode_segment_search(
+        stream, offset, len, stream_bits, params, depth, reference,
+        dump_context, cross, warm);
+    if (eligible && !cache->reuse_phase)
+        cache->entries.emplace(key, result);
+    return result;
+}
+
 void validate_spec(const PredictorSpec& spec) {
     if (spec.kind < 0 || spec.kind > 7) throw std::runtime_error("flsound: invalid predictor kind");
     if (spec.kind == 6) {
@@ -7325,8 +7422,10 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                   const SearchAccelerator* accelerator = nullptr,
                                   size_t nominal_frame_samples = 0,
                                   const SectionGraph* section_graph = nullptr,
-                                  bool* used_section_history = nullptr) {
+                                  bool* used_section_history = nullptr,
+                                  SegmentMeasureCache* measure_cache = nullptr) {
     EffortParams params = effort_params(effort);
+    params.measure_cache = measure_cache;
     params.sample_rate = audio.sample_rate;
     params.accelerator = accelerator;
     if (nominal_frame_samples == 0) nominal_frame_samples = len;
@@ -7511,6 +7610,23 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                 params.section = &section_ctx;
             } else {
                 params.section = nullptr;
+            }
+            if (measure_cache) {
+                // Cache identity: everything the segment search reads
+                // besides offset/length (stream content is fixed by
+                // mode/k/wasted for this frame).
+                params.measure_prefix =
+                    (static_cast<uint64_t>(frame.mode) << 56) ^
+                    (static_cast<uint64_t>(
+                         static_cast<uint32_t>(frame.generalized_k))
+                     << 24) ^
+                    (static_cast<uint64_t>(s) << 16) ^
+                    (static_cast<uint64_t>(wasted) << 8) ^
+                    static_cast<uint64_t>(frame.stream_bits[s]);
+                if (s == 1 && frame.streams.size() == 2 &&
+                    !measure_cache->reuse_phase)
+                    measure_cache->first_cross[params.measure_prefix] =
+                        cross;
             }
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
@@ -7940,13 +8056,14 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                   const SearchAccelerator* accelerator = nullptr,
                                   size_t nominal_frame_samples = 0,
                                   const SectionGraph* section_graph = nullptr,
-                                  bool* used_section_history = nullptr) {
+                                  bool* used_section_history = nullptr,
+                                  SegmentMeasureCache* measure_cache = nullptr) {
     std::vector<ResidualDumpRecord> best_records;
     bool best_used_section = false;
     std::vector<uint8_t> best = encode_frame_plain(
         audio, offset, len, effort, dump_records ? &best_records : nullptr,
         frame_index, dump_frame_offset, accelerator, nominal_frame_samples,
-        section_graph, &best_used_section);
+        section_graph, &best_used_section, measure_cache);
     // Exact admission: each applicable lane's transformed PCM is
     // encoded with the same plain frame codec at the same effort and
     // wrapped (mode 5 + lane + parameters, byte-aligned, then the
@@ -8693,6 +8810,157 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             dump_records, false);
     }
     return file;
+}
+
+SectionHistoryMeasure measure_section_history(
+    const AudioBuffer& audio, const SectionHistoryMeasureOptions& options) {
+    validate_audio(audio);
+    if (options.effort < 8 || options.effort > 9)
+        throw std::invalid_argument(
+            "measure_section_history: effort must be 8 or 9 (section "
+            "search is archival; the effort-10 epoch trial is not "
+            "measured)");
+    const int effort = options.effort;
+    const uint64_t total = audio.frames();
+    uint32_t frame_samples = options.frame_samples;
+    if (frame_samples == 0)
+        frame_samples = auto_frame_samples(effort, audio.sample_rate);
+    if (frame_samples > kMaxFrameSamples)
+        throw std::invalid_argument("frame_samples too large");
+
+    SectionHistoryMeasure result;
+    result.frame_samples = frame_samples;
+    for (uint64_t offset = 0; offset < total; offset += frame_samples) {
+        SectionHistoryFrameMeasure frame;
+        frame.offset = offset;
+        frame.len = static_cast<uint32_t>(
+            std::min<uint64_t>(frame_samples, total - offset));
+        result.frames.push_back(frame);
+    }
+    // Header size is variant-independent (flag bit in a fixed field,
+    // fixed-size seek entries, no tags/picture in this measurement);
+    // build it once with a dummy seek table of the right count.
+    {
+        std::vector<ParsedHeader::SeekEntry> seek_table;
+        for (const auto& frame : result.frames)
+            seek_table.push_back({frame.offset, 0, frame.len});
+        const std::array<uint8_t, 32> zero_digest{};
+        result.header_bytes = build_header(
+            audio.sample_rate, audio.channels, audio.bits_per_sample,
+            audio.channel_mask, total, frame_samples, zero_digest, {},
+            &seek_table, std::nullopt, 0).size();
+    }
+
+    SectionGraph section_graph;
+    if (result.frames.size() > 1)
+        section_graph = build_section_graph(audio);
+    result.total_blocks =
+        (total + SectionGraph::kBlock - 1) / SectionGraph::kBlock;
+    for (const auto& block : section_graph.by_block)
+        for (const SectionCandidate& cand : block)
+            if (std::fabs(cand.corr) >= 0.6) {
+                ++result.gated_blocks;
+                break;
+            }
+    for (auto& frame : result.frames) {
+        const size_t first_block =
+            static_cast<size_t>(frame.offset / SectionGraph::kBlock);
+        const size_t last_block = static_cast<size_t>(
+            (frame.offset + frame.len - 1) / SectionGraph::kBlock);
+        for (size_t b = first_block;
+             b <= last_block && b < section_graph.by_block.size(); ++b)
+            for (const SectionCandidate& cand : section_graph.by_block[b])
+                if (std::fabs(cand.corr) >= 0.6)
+                    frame.has_gated_candidate = true;
+    }
+
+    std::atomic<size_t> next_frame{0};
+    std::exception_ptr first_error;
+    std::atomic<bool> failed{false};
+    auto worker = [&] {
+        for (;;) {
+            if (failed.load()) return;
+            const size_t index = next_frame.fetch_add(1);
+            if (index >= result.frames.size()) return;
+            SectionHistoryFrameMeasure& frame = result.frames[index];
+            if (options.candidate_frames_only &&
+                !frame.has_gated_candidate)
+                continue;
+            if (!options.frame_indices.empty() &&
+                std::find(options.frame_indices.begin(),
+                          options.frame_indices.end(),
+                          index) == options.frame_indices.end())
+                continue;
+            if (options.graph_only) continue;
+            const auto frame_t0 = std::chrono::steady_clock::now();
+            try {
+                // Without-section first: at effort 8 its segment
+                // results memoize exact subtrees for the with-section
+                // encode (SegmentMeasureCache).
+                SegmentMeasureCache cache;
+                SegmentMeasureCache* cache_ptr = nullptr;
+                if (effort == 8 && frame.has_gated_candidate) {
+                    cache.frame_abs = frame.offset;
+                    cache.gated_block.assign(
+                        section_graph.by_block.size(), 0);
+                    for (size_t b = 0; b < section_graph.by_block.size();
+                         ++b)
+                        for (const SectionCandidate& cand :
+                             section_graph.by_block[b])
+                            if (std::fabs(cand.corr) >= 0.6)
+                                cache.gated_block[b] = 1;
+                    cache_ptr = &cache;
+                }
+                const std::vector<uint8_t> without_section = encode_frame(
+                    audio, static_cast<size_t>(frame.offset), frame.len,
+                    effort, nullptr, index, frame.offset, nullptr,
+                    frame_samples, nullptr, nullptr, cache_ptr);
+                bool used_section = false;
+                cache.reuse_phase = true;
+                const std::vector<uint8_t> with_section =
+                    options.trust_noncandidate_identity &&
+                            !frame.has_gated_candidate
+                        ? without_section
+                        : encode_frame(
+                              audio, static_cast<size_t>(frame.offset),
+                              frame.len, effort, nullptr, index,
+                              frame.offset, nullptr, frame_samples,
+                              section_graph.empty() ? nullptr
+                                                    : &section_graph,
+                              &used_section, cache_ptr);
+                frame.encode_seconds =
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - frame_t0)
+                        .count();
+                frame.encoded = true;
+                frame.used_section_history = used_section;
+                frame.payload_bytes_with_section = with_section.size();
+                frame.payload_bytes_without_section =
+                    without_section.size();
+                if (options.on_frame) options.on_frame(index, frame);
+            } catch (...) {
+                if (!failed.exchange(true))
+                    first_error = std::current_exception();
+                return;
+            }
+        }
+    };
+    // Two workers: frame encodes are memory-heavy and measurement
+    // runs share the machine; more threads buy contention, not time.
+    const unsigned threads = std::max(
+        1u, std::min<unsigned>({options.threads,
+                                std::thread::hardware_concurrency(),
+                                static_cast<unsigned>(
+                                    result.frames.size())}));
+    if (threads <= 1) {
+        worker();
+    } else {
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < threads; ++t) pool.emplace_back(worker);
+        for (auto& thread : pool) thread.join();
+    }
+    if (first_error) std::rethrow_exception(first_error);
+    return result;
 }
 
 AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
