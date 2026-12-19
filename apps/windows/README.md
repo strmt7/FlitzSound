@@ -2,9 +2,11 @@
 
 WinUI 3 / Windows App SDK shell over the shared C++ core
 (see ../../docs/ARCHITECTURE.md). Milestone M3 in ../../docs/ROADMAP.md:
-library/albums/artists/playlists, now playing, gapless PCM pipeline with
-Media Foundation + FFmpeg-fallback decoders, WASAPI shared/exclusive
-output, SMTC, MSIX packaging.
+library/albums/artists/playlists, now playing, gapless PCM pipeline,
+WASAPI shared output with an exclusive-mode capability probe (the
+exclusive renderer is not implemented), SMTC, MSIX packaging.
+(Media Foundation + FFmpeg-fallback decoders and exclusive output
+are milestone goals, not current state.)
 
 .fls playback streams through a MediaStreamSource that decodes
 bounded PCM chunks on demand via the core's fs_decode_range
@@ -20,7 +22,10 @@ artist; clicking a group shows its tracks and queues exactly that
 list. Playlists persist in LocalSettings (created from the current
 library; missing/inaccessible tracks are counted and reported on
 play, never silently dropped). SMTC carries title/artist/album/
-track number/artwork for .fls. Compile-verified in CI only.
+track number/artwork for .fls. Compile-verified in CI only
+(app-windows job: WinUI build + unsigned MSIX); no real Windows 11
+runtime test yet — exact remaining steps in
+../../docs/PLAYER_OUTPUT.md.
 
 ## Gapless queue advance
 
@@ -60,11 +65,14 @@ fallback. Common formats would additionally need decoding outside
 MediaPlayer (e.g. Media Foundation source reader) to feed it.
 
 Current state, plainly: playback is shared-mode. The
-"WASAPI exclusive (experimental)" toggle runs a capability probe
+"WASAPI exclusive probe (experimental)" toggle runs a capability probe
 (WasapiExclusiveProbe.cs) that asks the default multimedia render
 endpoint, via IAudioClient::IsFormatSupported with
 AUDCLNT_SHAREMODE_EXCLUSIVE, whether it accepts the current .fls
-track's exact PCM format or a lossless container variant
+track's exact PCM format (with no .fls track loaded it probes an
+assumed 48 kHz/16-bit/stereo format and labels it as assumed; the
+probe re-runs on track change while the toggle is on) or a
+lossless container variant
 (24-in-32, 16-in-32, 8-in-16, plain PCM — each reported as the
 variant it is), and reads the endpoint default/minimum device
 period via GetDevicePeriod. The probe never calls Initialize, so

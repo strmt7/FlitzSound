@@ -3,8 +3,11 @@
 Kotlin + Jetpack Compose Material 3 + Media3 shell over the shared C++
 core via JNI (see ../../docs/ARCHITECTURE.md). Milestone M4 in
 ../../docs/ROADMAP.md: MediaSessionService background playback, custom
-Media3 FlitzSound extractor/decoder, MediaStore + SAF library, USB-DAC
-bit-perfect output on Android 14+.
+Media3 FlitzSound extractor/decoder, MediaStore + SAF library, and
+USB-DAC output reporting on Android 14+ ("bit-perfect preferred"
+only on an exact mixer + direct-sink match; never verified in-app
+and not yet verified on hardware — see the checklist in
+../../docs/PLAYER_OUTPUT.md).
 
 Implemented so far: MediaSessionService playback with the custom .fls
 extractor at native depth (tags/picture surfaced as metadata),
@@ -54,7 +57,10 @@ Honest limitations, by design:
   AudioTrack will not open at native depth the sink falls back to
   DefaultAudioSink (float output: 16-bit exact, 24-bit values
   exact, 32-bit float-rounded) and the claim drops with it.
-- Compile-verified in CI only; no USB DAC/device runtime test yet.
+- Compile- and unit-test-verified in CI only (app-android job:
+  `gradle testDebugUnitTest assembleDebug bundleRelease`); no
+  emulator, device, or USB DAC runtime test yet. Exact remaining
+  hardware steps: ../../docs/PLAYER_OUTPUT.md.
 - Pure packing/selection/status/library logic is unit-tested
   (`NativePcmTest`, `UsbOutputLogicTest`, `LibraryLogicTest`; CI
   runs `gradle testDebugUnitTest`).

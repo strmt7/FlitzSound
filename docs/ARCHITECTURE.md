@@ -44,7 +44,9 @@ The same ABI is wrapped by JNI on Android and P/Invoke on Windows.
 - One PCM pipeline: decoder backends (FlitzSound core / Media Foundation
   / FFmpeg fallback) → gapless queue with trim metadata → optional
   DSP/ReplayGain/resampler → WASAPI shared mode by default, exclusive
-  mode as an explicit audiophile option.
+  mode as an explicit audiophile option. (Current state: shared
+  MediaPlayer playback plus an exclusive capability probe only;
+  the exclusive renderer is designed in PLAYER_OUTPUT.md, not built.)
 - Media Foundation covers MP3, AAC/M4A, FLAC, ALAC, WMA, WAV. It does
   not cover Opus/Vorbis reliably, hence the FFmpeg fallback.
 - Manual SMTC integration (media keys, volume-flyout controls, artwork),
@@ -64,8 +66,10 @@ The same ABI is wrapped by JNI on Android and P/Invoke on Windows.
   (≤48 kHz), so hi-res must not rely on it.
 - MediaStore for library discovery + Storage Access Framework for
   user-chosen folders; no broad storage permission.
-- Android 14+ preferred mixer attributes for USB-DAC bit-perfect output
-  where supported; the UI always shows the actual output path honestly.
+- Android 14+ preferred mixer attributes for USB-DAC output where
+  supported; the UI shows at most "bit-perfect preferred" (exact
+  mixer + direct native-depth sink) and otherwise mixed output.
+  Hardware-unverified; claim rules and checklist in PLAYER_OUTPUT.md.
 - AAB for Play (arm64-v8a primary, x86_64 for emulators/Chromebooks),
   16 KB page-size aligned native libraries.
 

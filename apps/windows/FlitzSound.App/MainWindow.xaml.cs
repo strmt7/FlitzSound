@@ -628,6 +628,7 @@ public sealed partial class MainWindow : Window
         _player.Play();
         _playing = true;
         StatusText.Text = track.Status;
+        RefreshExclusiveProbeIfEnabled();
         await UpdateSmtcMetadataAsync(track);
         UpdateTransport();
         StartPreloadNext(generation);
@@ -701,6 +702,7 @@ public sealed partial class MainWindow : Window
             if (args.Reason == MediaPlaybackItemChangedReason.EndOfStream)
                 _playing = true; // gapless advance keeps playing
             StatusText.Text = track.Status;
+            RefreshExclusiveProbeIfEnabled();
             await UpdateSmtcMetadataAsync(track);
             PruneListWindow();
             UpdateTransport();
@@ -900,6 +902,15 @@ public sealed partial class MainWindow : Window
             OutputText.Text = "Output: WASAPI shared (MediaPlayer).";
     }
 
+    // A probe result is only about the track/endpoint it ran on;
+    // re-run on track change so the text never describes the
+    // previous track's format as current.
+    private void RefreshExclusiveProbeIfEnabled()
+    {
+        if (ExclusiveToggle.IsOn)
+            RunExclusiveProbe();
+    }
+
     private void RunExclusiveProbe()
     {
         PreparedTrack? current = FindInList(_queueIndex);
@@ -914,8 +925,17 @@ public sealed partial class MainWindow : Window
               (result.MinPeriodMs is double minMs
                   ? $", {minMs:0.0} ms minimum." : ".")
             : "";
+        // With no .fls track format known (nothing loaded, or a
+        // common-format track whose PCM format the shell does not
+        // know) the probe above ran on an assumed format; say so,
+        // or the result reads as a claim about the current track.
+        string assumed = haveTrackFormat
+            ? ""
+            : " (assumed 48000 Hz, 2 ch, 16-bit; no .fls track " +
+              "format loaded)";
         OutputText.Text =
-            $"Exclusive probe: {result.Message}.{period} Playback " +
-            "remains shared until the exclusive render pipeline lands.";
+            $"Exclusive probe: {result.Message}{assumed}.{period} " +
+            "Playback remains shared until the exclusive render " +
+            "pipeline lands.";
     }
 }

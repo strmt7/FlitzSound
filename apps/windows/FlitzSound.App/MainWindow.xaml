@@ -72,9 +72,9 @@
                                 Click="OnNextClicked" />
                     </StackPanel>
                     <ToggleSwitch x:Name="ExclusiveToggle"
-                                  Header="WASAPI exclusive (experimental)"
+                                  Header="WASAPI exclusive probe (experimental)"
                                   OffContent="Shared"
-                                  OnContent="Exclusive probe"
+                                  OnContent="Probe only"
                                   HorizontalAlignment="Center"
                                   Toggled="OnExclusiveToggled" />
                     <TextBlock x:Name="OutputText"

@@ -118,6 +118,8 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [ ] WASAPI exclusive render pipeline; inspector; drag-and-drop;
       file activation; signed/Store packaging; unknown-length
       .fls playback via fs_decoder feeding; real-device tests
+      (exact probe/gapless/SMTC/library hardware checklist in
+      docs/PLAYER_OUTPUT.md — none of it run yet)
 
 ## M4 — Android player (basic end-to-end)
 
@@ -137,7 +139,9 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
       required, honest mixed-output reporting otherwise;
       docs/PLAYER_OUTPUT.md)
 - [ ] Queue UI; emulator/device instrumented playback tests and
-      real DAC verification; signed AAB
+      real DAC verification (exact native-depth sink / USB mixer /
+      library hardware checklist in docs/PLAYER_OUTPUT.md — none
+      of it run yet); signed AAB
 
 ## M5 — Format freeze and release readiness (not started)
 

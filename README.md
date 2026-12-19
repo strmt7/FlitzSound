@@ -17,7 +17,13 @@ OptimFROG/SAC remain ahead, the encoder is archival-slow at high
 effort, and no release exists yet. Both players play `.fls`
 end-to-end at a basic level (Android library/queue/now-playing,
 Windows queue/SMTC/library, unsigned AAB/MSIX in CI) and common
-formats via OS decoders. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+formats via OS decoders. The players are compile/unit-test-verified
+in CI only: no real Android device/USB DAC or Windows 11 runtime
+verification yet, so no bit-perfect or WASAPI-exclusive claim is
+made (Android shows at most "bit-perfect preferred" on an exact
+match; Windows exclusive is probe-only). Remaining hardware steps
+are listed in [docs/PLAYER_OUTPUT.md](docs/PLAYER_OUTPUT.md).
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 for methodology/receipts and [docs/ROADMAP.md](docs/ROADMAP.md) for
 milestone state and remaining gaps.
 

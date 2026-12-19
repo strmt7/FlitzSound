@@ -465,9 +465,16 @@ class NativeAudioSink(
         // pauses and USB scheduling, shallow enough that seek/flush
         // latency and memory stay bounded (~1.2 MB at 24/192 stereo).
         val frameSize = frameSizeBytes(format)
-        val targetBytes = (format.sampleRate.toLong() * frameSize * 3 / 4)
-            .coerceIn(minBuffer.toLong(), 4L * 1024 * 1024)
-            .toInt()
+        // Frame-aligned, at least the device minimum (which wins
+        // over the 4 MiB cap: coerceIn would throw if a device
+        // reported a minimum above the cap).
+        val minFrames = (minBuffer + frameSize - 1) / frameSize
+        val targetFrames = maxOf(
+            minFrames.toLong(),
+            minOf(format.sampleRate.toLong() * 3 / 4,
+                4L * 1024 * 1024 / frameSize),
+        )
+        val targetBytes = (targetFrames * frameSize).toInt()
         val attributes = super.getAudioAttributes()
         val androidAttributes = AndroidAudioAttributes.Builder()
             .setUsage(attributes?.usage ?: AndroidAudioAttributes.USAGE_MEDIA)

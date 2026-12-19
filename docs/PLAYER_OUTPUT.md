@@ -1,10 +1,17 @@
 # Player output paths: honest bit-perfect design
 
-Status: Android native-depth chain implemented, compile-verified in
-CI only (no device/DAC run yet). Windows WASAPI exclusive is
-probe-only; the render pipeline below is the design it probes for,
-not shipped code. No bit-perfect or exclusive claim is made anywhere
-in the UI beyond what this document's rules allow.
+Status (2026-12-19, after be7da30 + 4f757ea + 52ba82c): Android
+native-depth chain and albums/artists/playlists implemented;
+Windows albums/artists/playlists implemented, WASAPI exclusive
+probe-only (the render pipeline below is the design it probes for,
+not shipped code). Evidence so far is CI only: the app-android job
+(unit tests + debug APK + unsigned release AAB) and app-windows job
+(WinUI build + unsigned MSIX) passed on 52ba82c and on c7a5390.
+No emulator, Android device, USB DAC, or Windows 11 runtime run
+exists yet, so every hardware behaviour below is unverified and
+no bit-perfect or exclusive claim is made anywhere in the UI
+beyond what this document's rules allow. The exact remaining
+hardware verification steps are the checklist at the end.
 
 ## The claim rule (both platforms)
 
@@ -73,8 +80,14 @@ Sink details and limits:
 - 8-bit and multichannel material use the delegate and are never
   claimed (no Android channel mask is guessed from the WAVE mask).
 - Gapless: same-format track transitions keep the AudioTrack and
-  frame accounting; format changes reopen it. The mixer preference
-  is re-evaluated per track by the monitor.
+  frame accounting. A format change is deferred until queued audio
+  has drained (the renderer retries the new track's first buffer),
+  then the AudioTrack is reopened — the previous track's tail is
+  not cut, but the transition is not sample-exact gapless across
+  formats and the mixer preference is re-evaluated per track by
+  the monitor, so the claim drops during the change and must be
+  re-earned. Whether Media3's renderer/sink contract actually
+  behaves this way on a device is checklist item A6.
 
 ## Windows: WASAPI exclusive design (probe shipped, renderer not)
 
@@ -135,23 +148,126 @@ it cannot attach to MediaPlayer:
    rendered, ended event) behind the same queue logic the
    MediaPlaybackList path uses today.
 
-Hardware verification matrix before any claim ships: USB DAC
-(24/96, 16/44.1, format-change album), onboard HDMI, Bluetooth
-(exclusive usually unavailable — must report, not fail), device
-unplug mid-track, another app holding exclusive mode, exclusive
-disallowed in endpoint settings. Each with the endpoint's reported
-format/period recorded.
 
 ## Albums / artists / playlists (both platforms)
 
 Grouping keys: albums by (album artist, album) with disc/track
-ordering, artists by track artist. Metadata sources: .fls tags,
-MediaStore columns (Android), shell music properties (Windows
-common formats). SAF folder scans have filename titles only and
-group as Unknown artist/album — shown as such, never inferred from
-folder names. Playlists persist locally (Android
+ordering, artists by track artist; blank fields group as
+Unknown artist/album. Metadata sources differ by platform and
+must not be overstated: Windows library scans read .fls header
+tags and shell music properties for common formats; Android
+library grouping uses MediaStore columns only (.fls tags surface
+in now-playing metadata via the extractor, not in library
+grouping), and SAF folder scans have filename titles only and
+group as Unknown artist/album — shown as such, never inferred
+from folder names. Playlists persist locally (Android
 SharedPreferences, Windows LocalSettings) as length-prefixed
 id/path lists; tracks that no longer resolve are counted and
 reported, never silently dropped. Playlist creation is currently
 "from library" plus add-track on Android; renaming/reordering is
 future UI work.
+
+## Hardware verification checklist (none run yet)
+
+Record a receipt per run: date, app commit, device/PC model, OS
+build, DAC/endpoint model + firmware/driver, track format
+(rate/depth/channels, .fls or common format), the exact UI output
+string, and pass/fail per item. A claim may only be strengthened
+for the named device/endpoint combinations actually measured;
+one passing DAC proves nothing about another vendor's HAL.
+
+### A. Android native-depth sink + USB mixer
+
+- A1. Install the CI debug APK on (i) an API < 34 device,
+  (ii) an API 34+ device whose USB DAC offers no BIT_PERFECT
+  mixer, (iii) an API 34+ device + DAC that does. Expected UI:
+  "bit-perfect USB needs Android 14+", "offers no bit-perfect
+  mixer, using mixed output", and only on (iii) with an exact
+  format match "bit-perfect preferred (exact … match, direct
+  sink)". Any other wording is a failure.
+- A2. Format matrix on (iii), .fls and FLAC/WAV equivalents:
+  16/44.1, 16/48, 24/96, 24/192, 32/48, mono 16/44.1, 8-bit,
+  multichannel, and a rate the DAC does not offer. Exact-match
+  PCM16/24/32 mono/stereo may show "preferred"; 8-bit,
+  multichannel, float and no-match rates must show mixed output
+  and still play audibly correct (no pitch/speed error, no
+  truncation artefacts on 24/32-bit material through the float
+  delegate).
+- A3. DAC-side evidence: DAC rate/depth display must show the
+  track's native rate/depth while "preferred" is shown, and must
+  change with the track. Stronger: capture the USB audio stream
+  (USB analyser or a second interface with digital loopback),
+  align to the source PCM, and compare sample-for-sample
+  (hash of the aligned region); record any leading/trailing
+  silence padding separately — padding is not a mismatch, altered
+  samples are. Repeat at unity and at non-unity app volume:
+  non-unity must drop the UI claim before capture comparison.
+- A4. Processing drops the claim: non-unity volume, speed/pitch
+  != 1, aux effect, skip-silence — each must flip the UI to mixed
+  output without stopping playback; restoring unity re-earns
+  "preferred" only on the next evaluation, never retroactively.
+- A5. Device lifecycle: unplug DAC mid-track (playback reroutes
+  or pauses per system policy, claim drops, no crash/ANR),
+  replug (preference re-evaluated, not assumed), plug a second
+  USB audio device, switch output in system settings mid-track
+  (system-changed state, app must not fight it), another app
+  takes the DAC, incoming call/notification ducking, screen off
+  + background playback, headset-button/media-session controls.
+- A6. Sink behaviour: gapless same-format album (no click/gap),
+  format-change album 16/44.1 -> 24/96 -> 16/44.1 (previous tail
+  not cut, no overlap, position/seek bar correct across the
+  change), seek/pause/resume in direct and delegate paths,
+  long track > 1 h (position from playbackHeadPosition, no
+  drift vs wall clock beyond DAC clock tolerance), underrun
+  behaviour under CPU load (known simplification: underruns are
+  not reported to the renderer — confirm this is inaudible or
+  fix it), AudioTrack refusing native depth (force via a DAC
+  with a restricted format list: delegate fallback + mixed
+  output, playback continues).
+- A7. Library on device: large MediaStore library (scroll,
+  grouping of compilations/multi-disc/same-named albums),
+  SAF folder grant + revoke + re-grant, .fls in SAF (Unknown
+  grouping, correct now-playing tags/artwork), playlist create/
+  add, force-stop + relaunch (persistence), delete a playlist
+  track's file (counted/reported, not silently dropped).
+
+### B. Windows WASAPI probe now, exclusive renderer later
+
+- B1. Probe truthfulness on real Windows 11: for USB DAC,
+  onboard, HDMI and Bluetooth endpoints (set each as default
+  multimedia endpoint in turn), toggle the probe with .fls
+  tracks at 16/44.1, 24/96, 24/192, 32/48, mono and multichannel;
+  the reported accepted variant (exact vs 24-in-32 etc.) and
+  device period must agree with the endpoint's supported-format
+  list in Sound settings / driver panel. Playback must remain
+  audibly shared throughout: system sounds and a second app
+  must still be heard while the probe toggle is on (the probe
+  never calls Initialize — verify it never seizes the device).
+- B2. Probe edge states: no track loaded and a common-format
+  track loaded (assumed 48 kHz/16-bit/stereo format must be
+  labelled as assumed), track change with toggle on (probe
+  re-runs for the new format), default endpoint changed while
+  toggle on, exclusive mode disallowed in endpoint properties
+  (must report, not fail), another app holding exclusive mode,
+  endpoint unplugged mid-probe. Stale probe text for a previous
+  track/endpoint is a failure.
+- B3. Shared-mode playback reality: gapless same-format and
+  format-change albums via MediaPlaybackList, seek, SMTC
+  keys/flyout/artwork, queue advance past a corrupt file,
+  unknown-length .fls error path, library/albums/artists/
+  playlists with a large folder (header-tag + shell-property
+  metadata, compilations, multi-disc), playlist persistence
+  across restart, missing playlist files counted/reported,
+  MSIX install/upgrade/uninstall of the unsigned package
+  (sideload) on a clean machine.
+- B4. Only after the exclusive renderer is built, before any
+  "exclusive"/bit-perfect wording ships: Initialize success/
+  failure per format variant on the B1 endpoint matrix,
+  AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED retry, device-in-use and
+  exclusive-not-allowed fallbacks to shared at the correct
+  position, unplug/invalidation mid-track, format-change album
+  (device reopen announced, gap measured), pause/stop relinquish
+  (system sounds return), non-unity app volume drops the claim,
+  DAC display + digital capture sample comparison as in A3.
+  Until B4 passes on named hardware the UI wording stays
+  "exclusive probe" + "playback remains shared".
