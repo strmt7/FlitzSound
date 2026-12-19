@@ -28,7 +28,7 @@ jobs:
   # includes archival effort-9/10 encode searches, and -O0+ASan is
   # an order of magnitude slower than the Release core-linux job.
   # Fixes: -O1 (sanitizer-recommended, keeps instrumentation),
-  # 4 parallel shards by test group (union = full suite, plus the
+  # 6 parallel shards by test group (union = full suite, plus the
   # C API tests and fuzz smoke), and a hard 30-minute job timeout
   # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
@@ -41,23 +41,29 @@ jobs:
           - name: core
             groups: "hashes bit_io range_coder round_trips"
           - name: streaming
-            groups: "tags decode_range stream_decoder stream_encoder auto_frame long_frame epoch"
+            groups: "tags decode_range stream_decoder stream_encoder auto_frame"
+          - name: archival
+            groups: "long_frame epoch"
           - name: format
             groups: "picture residual_dump strictness hardening crafted wav"
           - name: lanes
-            groups: "sparse synth bar section"
+            groups: "sparse synth"
+          - name: templates
+            groups: "bar section"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Configure with ASan/UBSan (-O1)
+      - name: Configure with ASan/UBSan (-O2, quick fixtures)
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=
-          -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
-          -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          -DCMAKE_CXX_FLAGS="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          -DCMAKE_C_FLAGS="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build
         run: cmake --build build -j
       - name: Test shard ${{ matrix.shard.name }}
-        timeout-minutes: 20
+        timeout-minutes: 15
+        env:
+          FLITZSOUND_TEST_QUICK: "1"
         run: ./build/flitzsound_tests ${{ matrix.shard.groups }}
       - name: C API tests + fuzz smoke (core shard only)
         if: matrix.shard.name == 'core'

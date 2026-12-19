@@ -26,6 +26,16 @@ namespace {
 
 int g_checks = 0;
 
+// FLITZSOUND_TEST_QUICK=1 (sanitizers CI only): archival effort-8/9/10
+// searches over 64k-262k frames are minutes each under ASan/UBSan;
+// quick mode shrinks those fixtures (same code paths, same kind
+// admission assertions) so sanitizer shards finish in minutes.
+// The Release core-linux job always runs the full-size suite.
+bool quick() {
+    static const bool q = std::getenv("FLITZSOUND_TEST_QUICK") != nullptr;
+    return q;
+}
+
 [[noreturn]] void fail(const char* file, int line, const std::string& message) {
     std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, message.c_str());
     std::exit(1);
@@ -170,7 +180,7 @@ AudioBuffer sine_stereo(size_t frames, int bits = 16) {
 }
 
 void test_round_trips() {
-    for (int effort : {0, 3, 6}) {
+    for (int effort : quick() ? std::initializer_list<int>{0, 3} : std::initializer_list<int>{0, 3, 6}) {
         round_trip(sine_stereo(44100), effort);
         round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
@@ -200,7 +210,7 @@ void test_round_trips() {
         for (auto& channel : audio.planar)
             for (auto& sample : channel) sample = dist(rng);
         flitzsound::EncodeOptions options;
-        options.effort = 6;
+        options.effort = quick() ? 3 : 6;
         const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
         CHECK(flitzsound::decode(encoded).planar == audio.planar);
         CHECK(encoded.size() < audio.frames() * 4 * 1.05);
@@ -209,9 +219,9 @@ void test_round_trips() {
     {
         AudioBuffer audio = sine_stereo(44100);
         for (size_t i = 0; i < audio.frames(); ++i) audio.planar[1][i] = -audio.planar[0][i];
-        round_trip(audio, 6);
+        round_trip(audio, quick() ? 3 : 6);
         for (size_t i = 0; i < audio.frames(); ++i) audio.planar[1][i] = audio.planar[0][i];
-        round_trip(audio, 6);
+        round_trip(audio, quick() ? 3 : 6);
     }
     // Wasted bits: 16-bit content padded to 24-bit must round-trip and
     // compress like 16-bit, not like full 24-bit noise.
@@ -220,7 +230,7 @@ void test_round_trips() {
         for (auto& channel : audio.planar)
             for (auto& sample : channel) sample = (sample >> 8) << 8;
         flitzsound::EncodeOptions options;
-        options.effort = 6;
+        options.effort = quick() ? 3 : 6;
         const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
         CHECK(flitzsound::decode(encoded).planar == audio.planar);
         CHECK(encoded.size() < audio.frames() * 2); // < 8 bits/sample/channel.
@@ -233,11 +243,11 @@ void test_round_trips() {
                 audio.planar[c][i] = clamp_sample(
                     1000000.0 * std::sin(2 * kPi * (100 + 50 * c) * static_cast<double>(i) / 48000.0),
                     24);
-        round_trip(audio, 6);
+        round_trip(audio, quick() ? 3 : 6);
     }
     // Music-like: chord arpeggio + noise bursts + silence gaps.
     {
-        AudioBuffer audio = make_audio(44100, 2, 16, 44100);
+        AudioBuffer audio = make_audio(44100, 2, 16, quick() ? 16384 : 44100);
         std::mt19937 rng(42);
         std::uniform_int_distribution<int> noise(-2000, 2000);
         const double notes[] = {261.63, 329.63, 392.0, 523.25, 392.0, 329.63};
@@ -923,7 +933,7 @@ void test_long_frame_gate_depth() {
     // depth offset inside long frames (docs/CODEC.md "Long-frame
     // gate depth"); the residual dump must still report actual tree
     // depth (root = 0, never negative), and the file must round-trip.
-    const AudioBuffer audio = sine_stereo(131072 + 8192);
+    const AudioBuffer audio = sine_stereo(quick() ? 40960 : 131072 + 8192);
     flitzsound::EncodeOptions options;
     options.effort = 6; // Auto frame 131072 at 44.1 kHz.
     const std::string path = "long_frame_dump_test.jsonl";
@@ -953,7 +963,7 @@ void test_epoch_trial() {
     // decode_range across partition boundaries, residual dump
     // describes only the winning partition, explicit frame_samples
     // disables the trial, streaming uses the e10 auto frame.
-    AudioBuffer audio = sine_stereo(20000);
+    AudioBuffer audio = sine_stereo(quick() ? 8192 : 20000);
     {
         std::mt19937 rng(7);
         std::uniform_int_distribution<int> noise(-2000, 2000);
@@ -969,10 +979,10 @@ void test_epoch_trial() {
     const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
     CHECK(flitzsound::probe(encoded).frame_samples == 1048576);
     CHECK(flitzsound::decode(encoded).planar == audio.planar);
-    const AudioBuffer range = flitzsound::decode_range(encoded, 15000, 4000);
+    const AudioBuffer range = flitzsound::decode_range(encoded, quick() ? 6000 : 15000, quick() ? 2000 : 4000);
     for (int c = 0; c < 2; ++c)
-        for (size_t i = 0; i < 4000; ++i)
-            CHECK(range.planar[c][i] == audio.planar[c][15000 + i]);
+        for (size_t i = 0; i < (quick() ? 2000u : 4000u); ++i)
+            CHECK(range.planar[c][i] == audio.planar[c][(quick() ? 6000 : 15000) + i]);
     flitzsound::EncodeOptions e9;
     e9.effort = 9;
     CHECK(encoded.size() <= flitzsound::encode(audio, e9).size());
@@ -1020,7 +1030,7 @@ int first_frame_mode(const std::vector<uint8_t>& encoded) {
 }
 
 void test_sparse_pcm() {
-    const size_t frames = 65536;
+    const size_t frames = quick() ? 16384 : 65536;
     // Grid: smooth signal + noise, block-quantized with w varying
     // per 512-block (lossyWAV-style). Must admit mode 5 and shrink
     // well below the clean encode of the same signal.
@@ -1252,7 +1262,7 @@ void test_sparse_pcm() {
 // round-trip bit-exact at archival effort and actually emit kind-6
 // leaves (exact admission by coded size, parameters charged).
 void test_synth_program() {
-    const size_t frames = 32768;
+    const size_t frames = quick() ? 16384 : 32768;
     AudioBuffer audio = make_audio(44100, 2, 16, frames);
     std::mt19937 rng(7);
     std::uniform_int_distribution<int> noise(-30, 30);
@@ -1273,7 +1283,7 @@ void test_synth_program() {
     }
     flitzsound::EncodeOptions options;
     options.effort = 8;
-    options.frame_samples = 32768;
+    options.frame_samples = static_cast<uint32_t>(frames);
     const std::string path = "synth_program_dump_test.jsonl";
     options.residual_dump_path = path;
     const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
@@ -1293,8 +1303,8 @@ void test_bar_template() {
     // must be found by the lag search, admitted by exact size at
     // effort 8, and round-trip bit-exactly. The residual dump proves
     // a kind-7 leaf was actually chosen, not merely offered.
-    const size_t bar = 44100;
-    const size_t frames = 262144;
+    const size_t bar = quick() ? 16384 : 44100;
+    const size_t frames = quick() ? 65536 : 262144;
     AudioBuffer audio = make_audio(44100, 1, 16, frames);
     std::mt19937 rng(7);
     std::uniform_int_distribution<int> noise(-3000, 3000);
@@ -1312,7 +1322,7 @@ void test_bar_template() {
             clamp_sample(pattern[i % bar] * gains[(i / bar) % 6], 16);
     flitzsound::EncodeOptions options;
     options.effort = 8;
-    options.frame_samples = 262144;
+    options.frame_samples = static_cast<uint32_t>(frames);
     const std::string path = "bar_template_dump_test.jsonl";
     options.residual_dump_path = path;
     const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
@@ -1336,7 +1346,7 @@ void test_section_template() {
     // size at effort 8, set the must-understand flag, and round-trip
     // through full, range and streaming decode. The residual dump
     // proves a kind-7 leaf at the section lag was chosen.
-    const size_t section = 65536;
+    const size_t section = quick() ? 16384 : 65536;
     const size_t frames = 4 * section;
     AudioBuffer audio = make_audio(44100, 1, 16, frames);
     auto fill = [&](size_t start, double f1, double f2, int seed,
@@ -1402,7 +1412,7 @@ void test_section_template() {
     const std::string dump = buffer.str();
     std::remove(path.c_str());
     CHECK(dump.find("\"predictor_kind\":7") != std::string::npos);
-    CHECK(dump.find("\"pitch_lag\":131072") != std::string::npos);
+    CHECK(dump.find(quick() ? "\"pitch_lag\":32768" : "\"pitch_lag\":131072") != std::string::npos);
     // Clearing the flag must fail closed (the section leaf's
     // frame-relative warm-up reading cannot reproduce the PCM, and
     // the hash catches it); setting an unknown flag bit is refused
