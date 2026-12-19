@@ -316,6 +316,27 @@ Encoder job-seconds 25,745/56,279 under heavy
 parallel-agent contention and repeated runtime restarts
 (ratios only, not named-hardware speed).
 
+Re-run with enhanced ICM/ISSE+local-max and cross-channel
+entropy (binary pinned at main 5ae8512, which also carries
+e9 DDS; e8 measured here), same frozen 33 excerpts, tagless,
+decode SHA-256 verified 33/33: e8 **90,763,381 (-4.99% vs
+FLAC-8 95,527,523, -322,844 / -0.35% vs the gate-depth e8)**.
+E8 beats Monkey's -c5000 total (91,320,084) by 556,703
+bytes (-0.61%), wins 25/33 tracks vs it (median -0.67%);
+33/33 vs FLAC-8 (median -4.77%) and WavPack-5 (median
+-2.57%). Vs OptimFROG max (89,387,325) still behind:
+1,376,056 bytes (1.54%) larger overall, 2/33 wins, median
++1.12%. 16-bit slice: e8 43,807,960 (-7.11%) vs Monkey's
+43,995,110 (-6.72%, e8 now ahead), OptimFROG 42,881,483
+(-9.08%), Sac --high 40,877,591 (-13.33%). 24-bit slice:
+e8 46,955,421 (-2.91%) vs Monkey's 47,324,974 (-2.15%),
+OptimFROG 46,505,842 (-3.84%). Encoder job-seconds 111,496
+under extreme parallel-agent contention and repeated
+runtime restarts (not a speed measurement). E9 subset
+(11 stratified excerpts) still encoding at this writing;
+only 100_andy_g_cohen_bumbler verified so far
+(1,525,556 vs e8 1,525,868, -312 bytes).
+
 16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
 Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
 41,075,846 (-12.91%), OptimFROG max 42,881,483 (-9.08%),
