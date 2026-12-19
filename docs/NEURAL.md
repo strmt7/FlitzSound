@@ -1663,3 +1663,21 @@ only if it clears 0.25% exact with the admission design
 above. Until then mode 3 stays refused and neither model
 ships alone (mlp32 -0.154%, bundle -0.133%, both below
 their gates).
+
+## Corpus round 8 training readiness (2026-12-19)
+
+Corpus after round 8: 325 tracks, 177 performer strings,
+19.99 h total; train 179 tracks / 94 performers /
+11.40 h, validation 55 / 41 / 3.50 h, heldout
+91 / 42 / 5.10 h (performer-disjoint frozen hash
+buckets). That is enough performer diversity to retrain correction
+tables / tiny models with a real validation split for model
+selection instead of tuning on heldout, provided training uses
+full tracks or many crops per track (20 s excerpts alone are
+~1.8 h total) and speech/historical/lossy-derived slices are
+labelled or excluded per experiment. Remaining gaps: no
+multichannel, 8-bit or 32-bit-integer real material; 48 kHz and
+modern opera/choir/a-cappella/big-band/bluegrass/flamenco/tango/
+bossa/afrobeat slices still thin or missing; MusicNet (CC BY 4.0,
+classical chamber) and Common Voice (CC0 multilingual speech,
+mp3-derived short clips) remain deferred candidates.

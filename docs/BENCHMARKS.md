@@ -401,6 +401,37 @@ This round also caught a real bug: kind-5 own+cross combined L1
 validation gap made Monplaisir encode fail verify-by-readback;
 fixed and regression-covered by the corpus excerpt.
 
+## Corpus round 8, 67 tracks (2026-12-19, manifest only, no ratio claim)
+
+`docs/corpus/extra8-manifest.json`: files 260-326, 47 new performer
+strings, corpus 258 -> 325 tracks. 40 Jamendo CC BY 3.0 tracks
+(20 albums x2; licence verified three ways per album: IA Jamendo
+Albums Collection exact creator+album match, IA PandaCD FLAC item,
+embedded FLAC licence tag), 16 historical pre-1926 public-domain
+transfers (1906-1925), 3 modern Commons/IA tracks (Louie Zong
+CC BY 4.0 city-pop/jazz, U.S. Military Academy Band PD federal
+wind band labelled possibly lossy-derived, Cactus Ronin CC0 Tuvan
+throat singing), 8 LibriSpeech dev-clean CC BY 4.0 speech
+utterances (next speakers after round 7, labelled lossy-derived).
+Audio and 20 s excerpts are local only, not committed. No codec
+measurement was run on this round in this change; no ratio claim.
+
+Frozen performer split (`tools/corpus_splits.py`, rule unchanged):
+round 8 train/validation/heldout = 21/29/17; corpus total
+325 tracks = train 179 / validation 55 / heldout 91. Validation was only 26/258 (10%) before
+this round, so round-8 candidate performers were deliberately
+weighted toward the validation bucket; all performers are new and
+no track changed split, but validation is a deliberately
+slice/bucket-selected set, not a random draw, and must not be
+quoted as one.
+
+Rejected this round (detail in manifest note): Blue Dot Sessions
+(official site CC BY-NC 4.0 contradicts Jamendo BY claim), VENDOR
+(duplicate BY-ND/BY album ids), 24 PandaCD albums with no exact
+Jamendo match, Irish items with lossy files only, and Commons
+Swiss/EU public-domain-project recordings from 1928-1954 that are
+not US public domain under the 100-year recording term.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).
