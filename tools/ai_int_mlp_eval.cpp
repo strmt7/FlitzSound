@@ -249,6 +249,7 @@ int main(int argc, char** argv) {
         rows = (const Row*)mmap(nullptr, (size_t)st.st_size,
                                 PROT_READ, MAP_PRIVATE, fd, 0);
         if (rows == MAP_FAILED) { std::perror("mmap"); return 1; }
+        madvise((void*)rows, (size_t)st.st_size, MADV_SEQUENTIAL);
     }
     // Bundle dump: mmap + per-leaf offsets.
     const BundleRow* bundle_rows = nullptr;
@@ -264,6 +265,8 @@ int main(int argc, char** argv) {
             nullptr, (size_t)st.st_size, PROT_READ, MAP_PRIVATE,
             fd, 0);
         if (bundle_rows == MAP_FAILED) { std::perror("mmap"); return 1; }
+        madvise((void*)bundle_rows, (size_t)st.st_size,
+                MADV_SEQUENTIAL);
         for (size_t i = 0; i < bundle_n; ++i) {
             int32_t lid = bundle_rows[i].leaf;
             if (i == 0 || lid != bundle_rows[i - 1].leaf) {
@@ -304,13 +307,18 @@ int main(int argc, char** argv) {
         double ce = 0, ce_bundle = 0, ce_stack = 0;
         bool has_bundle = false;
         int64_t exact_bits = -1, exact_stack_bits = -1;
+        int64_t exact_bundle_bits = -1;
     };
     std::unordered_map<int32_t, Acc> per;
     Stats stats;
     long total = (long)rows_n;
     int64_t align_bad = 0;
-    std::vector<std::vector<std::pair<uint8_t, uint16_t>>>
-        seg_exact(segments.size()), seg_exact_stack(segments.size());
+    // Exact mode range-encodes per segment on the fly (no
+    // row buffering; a leaf with multiple segments would pay
+    // one encoder finish per segment -- eval files have one
+    // segment per leaf, verified by segments == leaves).
+    std::vector<std::array<int64_t, 3>> seg_exact_bits(
+        segments.size(), {-1, -1, -1});
 #pragma omp parallel
     {
         std::unordered_map<int32_t, Acc> local;
@@ -320,6 +328,8 @@ int main(int argc, char** argv) {
         for (size_t si = 0; si < segments.size(); ++si) {
             const Segment& seg = segments[si];
             Acc& a = local[seg.leaf];
+            flitzsound::BinaryRangeEncoder enc_mlp, enc_stack,
+                enc_bundle;
             auto bit_it = bundle_off.find(seg.leaf);
             bool has_b = bundle_rows && bit_it != bundle_off.end();
             if (has_b) a.has_bundle = true;
@@ -329,9 +339,7 @@ int main(int argc, char** argv) {
                 int32_t d = delta_q9(model, r.feat, &lst);
                 int p_int = odds_scale(model, r.p, d);
                 a.ce += logcost[p_int][r.bit];
-                if (exact)
-                    seg_exact[si].push_back(
-                        {r.bit, (uint16_t)p_int});
+                if (exact) enc_mlp.encode_bit(r.bit, p_int);
                 if (has_b) {
                     size_t within = i - leaf_base;
                     if (within >= bundle_len[seg.leaf]) {
@@ -346,9 +354,20 @@ int main(int argc, char** argv) {
                     a.ce_bundle += logcost[pb][r.bit];
                     int ps = odds_scale(model, pb, d);
                     a.ce_stack += logcost[ps][r.bit];
-                    if (exact)
-                        seg_exact_stack[si].push_back(
-                            {r.bit, (uint16_t)ps});
+                    if (exact) {
+                        enc_stack.encode_bit(r.bit, ps);
+                        enc_bundle.encode_bit(r.bit, pb);
+                    }
+                }
+            }
+            if (exact) {
+                seg_exact_bits[si][0] =
+                    (int64_t)enc_mlp.finish().size() * 8;
+                if (has_b) {
+                    seg_exact_bits[si][1] =
+                        (int64_t)enc_stack.finish().size() * 8;
+                    seg_exact_bits[si][2] =
+                        (int64_t)enc_bundle.finish().size() * 8;
                 }
             }
         }
@@ -383,37 +402,23 @@ int main(int argc, char** argv) {
             }
         }
     }
-    std::unordered_map<int32_t,
-                       std::vector<std::pair<uint8_t, uint16_t>>>
-        exact_buf, exact_stack_buf;
     if (exact) {
         for (size_t si = 0; si < segments.size(); ++si) {
-            auto& g = exact_buf[segments[si].leaf];
-            g.insert(g.end(), seg_exact[si].begin(),
-                     seg_exact[si].end());
-            auto& gs = exact_stack_buf[segments[si].leaf];
-            gs.insert(gs.end(), seg_exact_stack[si].begin(),
-                      seg_exact_stack[si].end());
+            Acc& a = per[segments[si].leaf];
+            auto add = [](int64_t& dst, int64_t v) {
+                if (v >= 0) dst = (dst < 0 ? v : dst + v);
+            };
+            add(a.exact_bits, seg_exact_bits[si][0]);
+            add(a.exact_stack_bits, seg_exact_bits[si][1]);
+            add(a.exact_bundle_bits, seg_exact_bits[si][2]);
         }
-    }
-    auto exact_bits_of =
-        [](std::vector<std::pair<uint8_t, uint16_t>>& v) {
-            flitzsound::BinaryRangeEncoder enc;
-            for (auto& [bit, p] : v) enc.encode_bit(bit, p);
-            auto bytes = enc.finish();
-            return (int64_t)bytes.size() * 8;
-        };
-    if (exact) {
-        for (auto& [id, v] : exact_buf)
-            per[id].exact_bits = exact_bits_of(v);
-        for (auto& [id, v] : exact_stack_buf)
-            per[id].exact_stack_bits = exact_bits_of(v);
     }
     double cur = 0, adm28 = 0, adm27 = 0, adm_bundle = 0,
            adm_stack = 0, adm_union = 0, adm_exact = 0,
            adm_exact_stack = 0;
     // Bundle intersection population (own denominator).
     double cur_b = 0, adm27_b = 0;
+    int64_t union_exact_bits = 0, bundle_exact_var_bits = 0;
     long res = 0, res_b = 0;
     size_t leaves_b = 0;
     std::map<std::string, std::array<double, 6>> per_track;
@@ -449,6 +454,17 @@ int main(int argc, char** argv) {
             adm_bundle += vb; adm_stack += vs; adm_union += vu;
             adm_exact_stack += ves;
             res_b += it->second.n; ++leaves_b;
+            if (exact && a.exact_bundle_bits >= 0) {
+                // Exact union: mode-3 header 27 + 1 submode
+                // bit + exact range-coded payload, per leaf
+                // against ideal current (mixed; exact current
+                // total is printed by the wave3 probe).
+                double vu_exact = std::min(
+                    {c, 28.0 + (double)a.exact_bits,
+                     28.0 + (double)a.exact_bundle_bits});
+                union_exact_bits += (int64_t)std::llround(vu_exact);
+                bundle_exact_var_bits += 27 + a.exact_bundle_bits;
+            }
             auto& tb = per_track_b[it->second.track];
             tb[0] += c; tb[1] += v27; tb[2] += vb; tb[3] += vs;
             tb[4] += vu; tb[5] += v28;
@@ -501,6 +517,14 @@ int main(int argc, char** argv) {
                         "mixed accounting)\n",
                         split.c_str(),
                         (adm_exact_stack / cur_b - 1) * 100);
+        if (exact)
+            std::printf("RESULT union_exact_bits %lld "
+                        "bundle_exact_var_bits %lld "
+                        "ideal_current_bits %.0f "
+                        "union_exact_vs_ideal %+.4f%%\n",
+                        (long long)union_exact_bits,
+                        (long long)bundle_exact_var_bits, cur_b,
+                        (union_exact_bits / cur_b - 1) * 100);
         std::printf("ALIGN bundle mismatches %lld\n",
                     (long long)align_bad);
     }
