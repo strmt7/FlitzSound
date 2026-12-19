@@ -12,6 +12,7 @@
 #include <sstream>
 #include <cstdlib>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -182,7 +183,8 @@ AudioBuffer sine_stereo(size_t frames, int bits = 16) {
 void test_round_trips() {
     static const int kQuickEfforts[] = {0, 3};
     static const int kFullEfforts[] = {0, 3, 6};
-    for (int effort : quick() ? kQuickEfforts : kFullEfforts) {
+    for (int effort : std::span<const int>(quick() ? kQuickEfforts : kFullEfforts,
+                                           quick() ? 2u : 3u)) {
         round_trip(sine_stereo(44100), effort);
         round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
