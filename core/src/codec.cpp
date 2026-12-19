@@ -54,6 +54,19 @@ constexpr int kMaxPitchLag = 4096;
 // decodable and seekable exactly as before.
 constexpr int kMinTemplateLag = 4097;
 constexpr int kMaxTemplateLag = 1 << 20;
+// Section template (B12 generalization of kind 7, docs/FORMAT.md
+// "Section history"): when the header must-understand bit 0 is set, a
+// kind-7 leaf may reference decoded PCM history before its frame, at
+// lags up to 2^23 samples (~190 s at 44.1 kHz). The template sample
+// is the stream-coordinate value at the referenced absolute position
+// under the current frame's decorrelation mode/coefficient and
+// wasted-bits shift, so the reference is well-defined across frames
+// whose decorrelation choices differ. Files without the flag keep
+// the original frame-local kind-7 semantics exactly (lag <= 2^20,
+// warm-up rule frame-relative), and decoders predating the flag
+// refuse flagged files at the header, failing closed.
+constexpr int kMaxSectionLag = 1 << 23;
+constexpr uint32_t kMustUnderstandSectionHistory = 1u << 0;
 
 // Hard cap on one frame record's payload, normative in
 // docs/FORMAT.md: PCM bytes plus one byte per sample per channel of
@@ -985,6 +998,23 @@ struct PredictorSpec {
     std::vector<int32_t> coeffs; // Quantized LPC coefficients, Q(shift).
     int pitch_lag = 0;
     int32_t pitch_gain_q10 = 0;
+    // Section history (kind 7 only): when section_history is set the
+    // leaf's warm-up rule is absolute (segment_abs is the segment's
+    // first sample position in the file) and its template may reach
+    // into decoded PCM before the frame. template_values/x_prefix
+    // are encoder-only materializations of the template samples and
+    // of the stream-coordinate values just before the segment, both
+    // aligned to segment positions [offset-32, offset+len) and
+    // [offset-32, offset) respectively (32 = max LPC order, so any
+    // order's e-history is covered); they are never serialized --
+    // the decoder recomputes the same values from PCM history.
+    // uses_section_history records that the leaf actually references
+    // positions before its frame (encoder header-flag accounting).
+    bool section_history = false;
+    uint64_t segment_abs = 0;
+    bool uses_section_history = false;
+    std::shared_ptr<const std::vector<int64_t>> template_values;
+    std::shared_ptr<const std::vector<int64_t>> x_prefix;
     // Encoder-only provenance of the base coefficients (0 unknown,
     // 1 OLS/joint-OLS, 2 autocorrelation, 3 GPU autocorrelation).
     // Effort-9 DDS uses it as a searchable dimension; never serialized.
@@ -1283,8 +1313,37 @@ size_t warmup_count(const PredictorSpec& spec, size_t segment_offset, size_t seg
         need = static_cast<size_t>(spec.order);
     if (spec.kind == 4 || spec.kind == 7)
         need = static_cast<size_t>(spec.pitch_lag + spec.order);
-    if (segment_offset >= need) return 0;
-    return std::min(segment_len, need - segment_offset);
+    // Section-history kind 7: history reaches to absolute position 0,
+    // so the warm-up rule is measured from the segment's absolute
+    // position, not its frame offset. Every other kind (and kind 7
+    // without the header flag) keeps the frame-relative rule.
+    const uint64_t base = (spec.kind == 7 && spec.section_history)
+                              ? spec.segment_abs
+                              : static_cast<uint64_t>(segment_offset);
+    if (base >= need) return 0;
+    return std::min(segment_len, need - static_cast<size_t>(base));
+}
+
+// Encoder-side accessors for kind-4/7 template arithmetic at
+// frame-relative position n (n may be negative for e-history before
+// a segment at the frame start, which only section leaves have).
+// With materialized section values the template/x samples come from
+// the spec; otherwise they are decoded-history stream values.
+int64_t template_at(const PredictorSpec& spec,
+                    const std::vector<int64_t>& stream, size_t offset,
+                    int64_t n) {
+    if (spec.template_values)
+        return (*spec.template_values)[static_cast<size_t>(
+            n - (static_cast<int64_t>(offset) - 32))];
+    return stream[static_cast<size_t>(n - spec.pitch_lag)];
+}
+int64_t stream_x_at(const PredictorSpec& spec,
+                    const std::vector<int64_t>& stream, size_t offset,
+                    int64_t n) {
+    if (spec.x_prefix && n < static_cast<int64_t>(offset))
+        return (*spec.x_prefix)[static_cast<size_t>(
+            n - (static_cast<int64_t>(offset) - 32))];
+    return stream[static_cast<size_t>(n)];
 }
 
 int64_t fixed_predict(const std::vector<int64_t>& x, size_t n, int order) {
@@ -2015,19 +2074,37 @@ const std::vector<int64_t>& compute_residuals(const std::vector<int64_t>& stream
         // e history before the segment is recomputed from stream history,
         // exactly as the decoder recomputes it from decoded history.
         const size_t begin = offset + warm;
-        std::vector<int64_t> e(stream.size(), 0);
-        const size_t e_begin = begin > static_cast<size_t>(spec.order)
-                                   ? begin - static_cast<size_t>(spec.order)
-                                   : 0;
-        for (size_t n = e_begin; n < offset + len; ++n) {
-            const int64_t pitch_pred =
-                floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
-                                   stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
-                               10);
-            e[n] = stream[n] - pitch_pred;
+        // e over [begin-order, offset+len), indexed from e_begin
+        // (signed: a section leaf at the frame start seeds its
+        // e-history from PCM history before the frame). Values are
+        // identical to the whole-frame form; only the buffer shrank.
+        const int64_t e_begin =
+            static_cast<int64_t>(begin) - spec.order;
+        std::vector<int64_t> e(
+            static_cast<size_t>(static_cast<int64_t>(offset + len) -
+                                e_begin),
+            0);
+        for (int64_t n = e_begin;
+             n < static_cast<int64_t>(offset + len); ++n) {
+            const int64_t pitch_pred = floor_div_pow2(
+                static_cast<int64_t>(spec.pitch_gain_q10) *
+                        template_at(spec, stream, offset, n) +
+                    512,
+                10);
+            e[static_cast<size_t>(n - e_begin)] =
+                stream_x_at(spec, stream, offset, n) - pitch_pred;
         }
-        for (size_t n = begin; n < offset + len; ++n)
-            residuals.push_back(e[n] - lpc_predict(e, n, spec));
+        for (size_t n = begin; n < offset + len; ++n) {
+            int64_t acc = 0;
+            const size_t idx = static_cast<size_t>(
+                static_cast<int64_t>(n) - e_begin);
+            for (int i = 0; i < spec.order; ++i)
+                acc += static_cast<int64_t>(
+                           spec.coeffs[static_cast<size_t>(i)]) *
+                       e[idx - 1 - static_cast<size_t>(i)];
+            if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
+            residuals.push_back(e[idx] - floor_div_pow2(acc, spec.shift));
+        }
         spec.cached_residuals =
             std::make_shared<const std::vector<int64_t>>(std::move(residuals));
         spec.cached_offset = offset;
@@ -2658,6 +2735,39 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
                            cross, offset + warm);
 }
 
+// Section graph (B12, encoder only): candidate copy lags per
+// 32768-sample target block, from spectral-fingerprint retrieval
+// over the whole track plus shift-refined waveform correlation
+// screening (build_section_graph below). A candidate lag is a COPY
+// op in edit-script terms: consecutive leaves at the same lag are a
+// contiguous copy run, a lag change is a jump (DELETE), and an
+// ordinary leaf is an INSERT; exact admission per leaf against the
+// full stack decides the script, so no op syntax is stored beyond
+// the kind-7 lag/gain fields themselves. The graph is search state,
+// never stored format state.
+struct SectionCandidate {
+    int lag = 0;
+    double corr = 0.0; // Signed waveform correlation at the lag.
+};
+struct SectionGraph {
+    static constexpr size_t kBlock = 32768;
+    std::vector<std::vector<SectionCandidate>> by_block;
+    bool empty() const { return by_block.empty(); }
+};
+// Per-stream section context for one frame encode: everything needed
+// to materialize template samples in this stream's coordinates from
+// the original PCM (the decoder recomputes them from decoded PCM
+// history under the same mode/coefficient/wasted-bits rules).
+struct SectionStreamContext {
+    const SectionGraph* graph = nullptr;
+    const AudioBuffer* audio = nullptr;
+    uint64_t frame_abs = 0;
+    int mode = 0;
+    int32_t generalized_k = 0;
+    int wasted = 0;
+    int stream_index = 0;
+};
+
 struct EffortParams {
     std::vector<int> lpc_orders;
     std::vector<int> lpc_shifts;
@@ -2672,6 +2782,9 @@ struct EffortParams {
     double synth_margin = 0.015;
     uint32_t sample_rate = 44100;
     bool try_template = false; // Effort >= 8: kind 7 bar-template trials.
+    // Section-template trials (B12): non-null only for whole-file
+    // encodes at effort >= 8 where a section graph was built.
+    const SectionStreamContext* section = nullptr;
     bool dds_search = false; // Effort >= 8: per-segment cascade DDS.
     // Effort 9 extreme DDS: steepest descent over cascade + base
     // predictor dimensions, several distinct starts, terminal
@@ -3531,6 +3644,9 @@ struct SegmentResult {
     PredictorSpec winning_spec;
     bool has_winning_spec = false;
     size_t winning_len = 0;
+    // A winning leaf references PCM history before its frame, so the
+    // file header must carry the section-history flag.
+    bool used_section_history = false;
 };
 
 // Per-segment DDS meta-parameter search (gap 2, effort >= 8):
@@ -3666,14 +3782,13 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                         .first->second;
         }
         if (s.kind == 4 || s.kind == 7) {
-            const size_t e_begin = begin - static_cast<size_t>(s.order);
-            std::vector<int64_t> e(offset + samples - e_begin, 0);
-            for (size_t n = e_begin; n < offset + samples; ++n) {
-                e[n - e_begin] =
-                    stream[n] -
+            const int64_t e_begin = static_cast<int64_t>(begin) - s.order;
+            std::vector<int64_t> e(static_cast<size_t>(static_cast<int64_t>(offset + samples) - e_begin), 0);
+            for (int64_t n = e_begin; n < static_cast<int64_t>(offset + samples); ++n) {
+                e[static_cast<size_t>(n - e_begin)] =
+                    stream_x_at(s, stream, offset, n) -
                     floor_div_pow2(static_cast<int64_t>(s.pitch_gain_q10) *
-                                           stream[n - static_cast<size_t>(
-                                                          s.pitch_lag)] +
+                                           template_at(s, stream, offset, n) +
                                        512,
                                    10);
             }
@@ -3685,9 +3800,9 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                 for (int i = 0; i < s.order; ++i)
                     acc += static_cast<int64_t>(
                                s.coeffs[static_cast<size_t>(i)]) *
-                           e[n - 1 - static_cast<size_t>(i) - e_begin];
+                           e[static_cast<size_t>(static_cast<int64_t>(n) - 1 - i - e_begin)];
                 if (s.shift > 0) acc += 1ll << (s.shift - 1);
-                residuals.push_back(e[n - e_begin] - (acc >> s.shift));
+                residuals.push_back(e[static_cast<size_t>(static_cast<int64_t>(n) - e_begin)] - (acc >> s.shift));
             }
         } else {
             for (size_t n = begin; n < offset + samples; ++n) {
@@ -4092,8 +4207,10 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                     return true;
                 });
             }
-            if (extreme) {
-                // Base-predictor dimensions.
+            if (extreme && !best.template_values) {
+                // Base-predictor dimensions. (Section-template
+                // leaves skip base moves: their template samples are
+                // materialized for the searched lag.)
                 auto add_base = [&](int kind, int order, int shift,
                                     int source, int lag, int32_t gain) {
                     PredictorSpec s;
@@ -4179,7 +4296,9 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                         const int lag_lo =
                             kind == 4 ? 16 : kMinTemplateLag;
                         const int lag_hi =
-                            kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
+                            kind == 4 ? kMaxPitchLag
+                            : best.section_history ? kMaxSectionLag
+                                                   : kMaxTemplateLag;
                         static constexpr int kLagStepsWave3[] = {
                             -32, -16, -12, -8, -6, -3, -2, -1,
                             1,   2,   3,   6,  8,  12, 16, 32};
@@ -4338,7 +4457,7 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
     // The RNG is seeded from the segment identity: encoding stays
     // deterministic and frame-parallel.
     if (wave3 && (params.joint_flags & 16) && best.use_nlms &&
-        best.kind >= 2 && best.kind != 6) {
+        best.kind >= 2 && best.kind != 6 && !best.template_values) {
         static constexpr int kSsOrders[] = {8, 16, 32, 64,
                                             128, 256, 512, 1024};
         static constexpr int kBaseOrders[] = {4, 6, 8, 10, 12, 14,
@@ -4691,6 +4810,369 @@ bool find_template(const std::vector<int64_t>& stream, size_t offset,
     return true;
 }
 
+
+// Stream-coordinate value at absolute position pos under a section
+// context's decorrelation mode/coefficient, arithmetic-shifted by
+// the current frame's wasted-bits count. This is the normative
+// template-sample definition (docs/FORMAT.md "Section history"):
+// for positions inside the current frame it equals the shifted
+// stream value exactly (the wasted-bits count is the stream's
+// common trailing-zero count), and for earlier positions the
+// decoder recomputes it from decoded PCM history identically.
+int64_t section_coord(const SectionStreamContext& ctx, uint64_t pos) {
+    const AudioBuffer& audio = *ctx.audio;
+    int64_t v = 0;
+    if (audio.channels != 2 || ctx.mode == 0) {
+        v = audio.planar[static_cast<size_t>(ctx.stream_index)]
+                        [static_cast<size_t>(pos)];
+    } else {
+        const int64_t l = audio.planar[0][static_cast<size_t>(pos)];
+        const int64_t r = audio.planar[1][static_cast<size_t>(pos)];
+        const int64_t side =
+            ctx.mode == 4
+                ? l - floor_div_pow2(
+                          static_cast<int64_t>(ctx.generalized_k) * r, 10)
+                : l - r;
+        if (ctx.stream_index == 1) {
+            v = side;
+        } else if (ctx.mode == 2) {
+            v = l;
+        } else if (ctx.mode == 3) {
+            v = r;
+        } else { // Modes 1 and 4: mid.
+            v = r + floor_div_pow2(side, 1);
+        }
+    }
+    return floor_div_pow2(v, ctx.wasted);
+}
+
+// Section-graph candidate generation (B12, encoder only, effort
+// >= 8 whole-file encodes). Repeated sections recur tens of seconds
+// apart, far beyond any in-frame FFT search, so candidates come
+// from a fingerprint index over the whole track -- the mechanism
+// the B12 probe (tools/section_graph_probe.py, docs/LIBRARY_MODEL.md
+// prototype 5) measured at -3.99% against a weak baseline on
+// structured material, with cross-track sources adding ~0:
+//   * Each 8192-sample quarter gets a normalized log-band spectral
+//     vector (10 bands); a source window is 4 consecutive quarters
+//     (32768 samples) starting every quarter.
+//   * Each 32768-sample target block retrieves its best cosine-
+//     similarity source windows that end at or before the target
+//     starts (causal, non-overlapping, lag within the format cap),
+//     diversity-suppressed so one repeat cannot fill the list.
+//   * Each retrieved candidate is screened by shift-refined
+//     waveform correlation (box-decimated mono, FFT correlation
+//     over +-4096 samples on the loudest half, full-rate refinement
+//     over +-8 on the loudest quarter), yielding an exact integer
+//     lag and a signed correlation.
+//   * Diagonal propagation: the previous block's best lag is also
+//     offered to the next block (COPY continuation in edit-script
+//     terms), screened by exact-lag correlation, so a copy run
+//     survives a block whose fingerprint retrieval missed.
+// Floating point is encoder-only; the chosen lags are ordinary
+// kind-7 fields and admission is by exact coded size per leaf.
+SectionGraph build_section_graph(const AudioBuffer& audio) {
+    SectionGraph graph;
+    const size_t total = static_cast<size_t>(audio.frames());
+    constexpr size_t kBlock = SectionGraph::kBlock;
+    constexpr size_t kQuarter = kBlock / 4;
+    if (total < 2 * kBlock || audio.channels == 0) return graph;
+    const size_t nblocks = total / kBlock;
+    const size_t nquarters = total / kQuarter;
+    graph.by_block.assign(nblocks, {});
+
+    // Mono mix, normalized to roughly [-1, 1].
+    const double scale =
+        1.0 / (static_cast<double>(audio.channels) *
+               static_cast<double>(1ll << (audio.bits_per_sample - 1)));
+    std::vector<float> mono(total, 0.0f);
+    for (size_t c = 0; c < audio.channels; ++c)
+        for (size_t i = 0; i < total; ++i)
+            mono[i] += static_cast<float>(audio.planar[c][i] * scale);
+
+    // Quarter fingerprints: Hann-windowed FFT, mean magnitude in 10
+    // log-spaced bands, log-compressed, mean-removed, normalized.
+    // Near-silent quarters get the zero vector (no fingerprint).
+    constexpr int kBands = 10;
+    std::vector<std::array<float, kBands>> qfeat(nquarters);
+    std::vector<double> qrms(nquarters, 0.0);
+    {
+        const double sr = static_cast<double>(audio.sample_rate);
+        const double hi_edge = std::min(14000.0, sr * 0.45);
+        const double lo_edge = std::min(60.0, hi_edge / 4.0);
+        int bins[kBands + 1];
+        for (int i = 0; i <= kBands; ++i) {
+            const double edge =
+                lo_edge * std::pow(hi_edge / lo_edge,
+                                   static_cast<double>(i) / kBands);
+            bins[i] = static_cast<int>(std::clamp(
+                edge * static_cast<double>(kQuarter) / sr, 1.0,
+                static_cast<double>(kQuarter / 2)));
+        }
+        std::vector<double> re(kQuarter), im(kQuarter);
+        for (size_t q = 0; q < nquarters; ++q) {
+            double energy = 0;
+            for (size_t i = 0; i < kQuarter; ++i) {
+                const double v = mono[q * kQuarter + i];
+                energy += v * v;
+                const double hann =
+                    0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 *
+                                         static_cast<double>(i) /
+                                         static_cast<double>(kQuarter - 1));
+                re[i] = v * hann;
+                im[i] = 0.0;
+            }
+            qrms[q] = std::sqrt(energy / static_cast<double>(kQuarter));
+            qfeat[q].fill(0.0f);
+            if (qrms[q] < 0.0015) continue; // Near-silence.
+            fft_inplace(re, im, false);
+            double bands[kBands];
+            double mean = 0;
+            for (int b = 0; b < kBands; ++b) {
+                const int lo = bins[b];
+                const int hi = std::max(bins[b + 1], lo + 1);
+                double sum = 0;
+                for (int bin = lo; bin < hi && bin <= static_cast<int>(kQuarter / 2); ++bin)
+                    sum += std::sqrt(re[static_cast<size_t>(bin)] *
+                                         re[static_cast<size_t>(bin)] +
+                                     im[static_cast<size_t>(bin)] *
+                                         im[static_cast<size_t>(bin)]);
+                bands[b] = std::log1p(sum / (hi - lo) * 40.0);
+                mean += bands[b];
+            }
+            mean /= kBands;
+            double norm = 0;
+            for (int b = 0; b < kBands; ++b) {
+                bands[b] -= mean;
+                norm += bands[b] * bands[b];
+            }
+            norm = std::sqrt(norm);
+            if (norm < 1e-9) continue;
+            for (int b = 0; b < kBands; ++b)
+                qfeat[q][static_cast<size_t>(b)] =
+                    static_cast<float>(bands[b] / norm);
+        }
+    }
+    // Source-window features: 4 quarters concatenated, normalized.
+    const size_t nwindows = nquarters >= 4 ? nquarters - 3 : 0;
+    std::vector<std::array<float, 4 * kBands>> winfeat(nwindows);
+    for (size_t w = 0; w < nwindows; ++w) {
+        double norm = 0;
+        for (int i = 0; i < 4; ++i)
+            for (int b = 0; b < kBands; ++b) {
+                const float v =
+                    qfeat[w + static_cast<size_t>(i)][static_cast<size_t>(b)];
+                winfeat[w][static_cast<size_t>(i * kBands + b)] = v;
+                norm += static_cast<double>(v) * v;
+            }
+        norm = std::sqrt(norm);
+        if (norm > 1e-9)
+            for (float& v : winfeat[w])
+                v = static_cast<float>(v / norm);
+    }
+
+    // Box-decimated mono (x8) for shift screening.
+    const size_t mono8_len = total / 8;
+    std::vector<float> mono8(mono8_len, 0.0f);
+    for (size_t i = 0; i < mono8_len; ++i) {
+        double sum = 0;
+        for (int k = 0; k < 8; ++k) sum += mono[i * 8 + k];
+        mono8[i] = static_cast<float>(sum * 0.125);
+    }
+    auto corr_at_lag = [&](size_t target_start, size_t quarter_off,
+                           int64_t lag) -> double {
+        // Full-rate mono correlation over one quarter at an exact lag.
+        const int64_t src =
+            static_cast<int64_t>(target_start + quarter_off) - lag;
+        if (src < 0 ||
+            src + static_cast<int64_t>(kQuarter) >
+                static_cast<int64_t>(total))
+            return 0.0;
+        double num = 0, ea = 0, eb = 0;
+        for (size_t i = 0; i < kQuarter; ++i) {
+            const double a = mono[target_start + quarter_off + i];
+            const double b = mono[static_cast<size_t>(src) + i];
+            num += a * b;
+            ea += a * a;
+            eb += b * b;
+        }
+        if (ea <= 0 || eb <= 0) return 0.0;
+        return num / std::sqrt(ea * eb);
+    };
+
+    // Retrieval + screening per target block.
+    std::vector<std::pair<double, size_t>> scored;
+    scored.reserve(nwindows);
+    for (size_t block = 1; block < nblocks; ++block) {
+        const size_t tstart = block * kBlock;
+        const auto& target = winfeat[block * 4];
+        bool target_zero = true;
+        for (float v : target)
+            if (v != 0.0f) target_zero = false;
+        if (target_zero) continue;
+        scored.clear();
+        for (size_t w = 0; w < nwindows; ++w) {
+            const size_t sstart = w * kQuarter;
+            if (sstart + kBlock > tstart) break;
+            if (tstart - sstart > static_cast<size_t>(kMaxSectionLag))
+                continue;
+            double sim = 0;
+            for (int i = 0; i < 4 * kBands; ++i)
+                sim += static_cast<double>(target[static_cast<size_t>(i)]) *
+                       winfeat[w][static_cast<size_t>(i)];
+            if (sim >= 0.82) scored.emplace_back(sim, w);
+        }
+        if (scored.empty()) continue;
+        std::sort(scored.begin(), scored.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        // Diversity suppression: one repeat, one candidate.
+        std::vector<size_t> kept_src;
+        for (const auto& [sim, w] : scored) {
+            (void)sim;
+            const size_t sstart = w * kQuarter;
+            bool near_kept = false;
+            for (size_t kept : kept_src)
+                if (sstart >= kept ? sstart - kept < kBlock
+                                   : kept - sstart < kBlock)
+                    near_kept = true;
+            if (near_kept) continue;
+            kept_src.push_back(sstart);
+            if (kept_src.size() >= 6) break;
+        }
+        // Loudest half/quarter of the target block for screening.
+        const size_t half_off =
+            (qrms[block * 4] + qrms[block * 4 + 1] >=
+             qrms[block * 4 + 2] + qrms[block * 4 + 3])
+                ? 0
+                : 2 * kQuarter;
+        size_t loud_quarter = 0;
+        for (size_t i = 1; i < 4; ++i)
+            if (qrms[block * 4 + i] > qrms[block * 4 + loud_quarter])
+                loud_quarter = i;
+        std::vector<SectionCandidate> candidates;
+        for (size_t sstart : kept_src) {
+            // Coarse shift search: FFT correlation of the decimated
+            // loudest target half against the decimated source span
+            // widened by +-4096 samples.
+            constexpr size_t kHalf = kBlock / 2;
+            constexpr size_t kHalfD = kHalf / 8;         // 2048
+            constexpr size_t kSpanD = (kHalf + 8192) / 8; // 3072
+            constexpr size_t kFftN = 8192;
+            std::vector<double> re(kFftN, 0.0), im(kFftN, 0.0);
+            std::vector<double> re2(kFftN, 0.0), im2(kFftN, 0.0);
+            const size_t tgt_d = (tstart + half_off) / 8;
+            for (size_t i = 0; i < kHalfD; ++i)
+                re2[i] = mono8[tgt_d + kHalfD - 1 - i];
+            const int64_t src_base =
+                static_cast<int64_t>(sstart + half_off) - 4096;
+            for (size_t i = 0; i < kSpanD; ++i) {
+                const int64_t pos = src_base + static_cast<int64_t>(i * 8);
+                if (pos >= 0 && pos / 8 < static_cast<int64_t>(mono8_len))
+                    re[i] = mono8[static_cast<size_t>(pos / 8)];
+            }
+            fft_inplace(re, im, false);
+            fft_inplace(re2, im2, false);
+            for (size_t i = 0; i < kFftN; ++i) {
+                const double tr = re[i] * re2[i] - im[i] * im2[i];
+                im[i] = re[i] * im2[i] + im[i] * re2[i];
+                re[i] = tr;
+            }
+            fft_inplace(re, im, true);
+            // re[kHalfD-1+o] = sum_i src[o+i]*tgt[i] for decimated
+            // source offset o in [0, 1024] (shift (o-512)*8).
+            std::vector<double> prefix(kSpanD + 1, 0.0);
+            // Source energies from the decimated span directly.
+            std::vector<double> span(kSpanD, 0.0);
+            for (size_t i = 0; i < kSpanD; ++i) {
+                const int64_t pos = src_base + static_cast<int64_t>(i * 8);
+                if (pos >= 0 && pos / 8 < static_cast<int64_t>(mono8_len))
+                    span[i] = mono8[static_cast<size_t>(pos / 8)];
+                prefix[i + 1] = prefix[i] + span[i] * span[i];
+            }
+            double tgt_energy = 0;
+            for (size_t i = 0; i < kHalfD; ++i) {
+                const double v = mono8[tgt_d + i];
+                tgt_energy += v * v;
+            }
+            if (tgt_energy <= 0) continue;
+            double best_corr = 0.0;
+            int best_shift = 0;
+            for (int o = 0; o <= 1024; ++o) {
+                const double src_energy =
+                    prefix[static_cast<size_t>(o) + kHalfD] -
+                    prefix[static_cast<size_t>(o)];
+                if (src_energy <= 0) continue;
+                const double corr =
+                    re[kHalfD - 1 + static_cast<size_t>(o)] /
+                    std::sqrt(tgt_energy * src_energy);
+                if (std::fabs(corr) > std::fabs(best_corr)) {
+                    best_corr = corr;
+                    best_shift = (o - 512) * 8;
+                }
+            }
+            if (std::fabs(best_corr) < 0.3) continue;
+            // Full-rate refinement over +-8 around the coarse shift,
+            // on the loudest quarter.
+            const int64_t coarse_lag = static_cast<int64_t>(tstart) -
+                                       static_cast<int64_t>(sstart) -
+                                       best_shift;
+            double refined_corr = 0.0;
+            int64_t refined_lag = coarse_lag;
+            for (int64_t d = -8; d <= 8; ++d) {
+                const double corr = corr_at_lag(
+                    tstart, loud_quarter * kQuarter, coarse_lag + d);
+                if (std::fabs(corr) > std::fabs(refined_corr)) {
+                    refined_corr = corr;
+                    refined_lag = coarse_lag + d;
+                }
+            }
+            if (std::fabs(refined_corr) < 0.5 ||
+                refined_lag < kMinTemplateLag ||
+                refined_lag > kMaxSectionLag)
+                continue;
+            candidates.push_back(
+                {static_cast<int>(refined_lag), refined_corr});
+        }
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const SectionCandidate& a, const SectionCandidate& b) {
+                      return std::fabs(a.corr) > std::fabs(b.corr);
+                  });
+        std::vector<SectionCandidate> kept;
+        for (const SectionCandidate& cand : candidates) {
+            bool near_kept = false;
+            for (const SectionCandidate& other : kept)
+                if (std::abs(cand.lag - other.lag) <= 4096)
+                    near_kept = true;
+            if (!near_kept) kept.push_back(cand);
+            if (kept.size() >= 3) break;
+        }
+        graph.by_block[block] = std::move(kept);
+    }
+    // Diagonal propagation (COPY continuation): offer the previous
+    // block's best lag to this block when retrieval missed it.
+    for (size_t block = 2; block < nblocks; ++block) {
+        const auto& prev = graph.by_block[block - 1];
+        if (prev.empty() || std::fabs(prev.front().corr) < 0.75)
+            continue;
+        const int lag = prev.front().lag;
+        const size_t tstart = block * kBlock;
+        if (static_cast<int64_t>(tstart) - lag < 0) continue;
+        bool present = false;
+        for (const SectionCandidate& cand : graph.by_block[block])
+            if (std::abs(cand.lag - lag) <= 4096) present = true;
+        if (present) continue;
+        size_t loud_quarter = 0;
+        for (size_t i = 1; i < 4; ++i)
+            if (qrms[block * 4 + i] > qrms[block * 4 + loud_quarter])
+                loud_quarter = i;
+        const double corr =
+            corr_at_lag(tstart, loud_quarter * kQuarter, lag);
+        if (std::fabs(corr) >= 0.5)
+            graph.by_block[block].push_back({lag, corr});
+    }
+    return graph;
+}
+
 // Encodes one segment tree node, returning the smallest complete encoding.
 // When dump_context is non-null, the winning leaf/leaves are also
 // recorded for the residual dump; losing trials are discarded with
@@ -4840,6 +5322,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             best_spec.cached_residuals.reset();
             have_best_spec = true;
             best_leaf.writer = std::move(w);
+            best_leaf.used_section_history = spec.uses_section_history;
             best_leaf.records.clear();
             best_leaf.winning_spec = best_spec;
             best_leaf.has_winning_spec = true;
@@ -4940,7 +5423,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         // candidate, so they cannot enlarge the file.
         const bool warm_ok = warm && (params.joint_flags & 8) &&
                              params.dds_extreme && warm->kind >= 2 &&
-                             warm->kind != 6 &&
+                             warm->kind != 6 && !warm->template_values &&
                              (warm->kind != 5 || reference);
         if (warm_ok && !joint_pass) {
             PredictorSpec warm_spec = *warm;
@@ -5202,27 +5685,32 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             if (primary.size() < 2048) return;
             // Pitch/template history signal e (empty otherwise).
             std::vector<int64_t> e;
-            size_t e_begin = 0;
+            int64_t e_begin = 0;
             if (incumbent.kind == 4 || incumbent.kind == 7) {
-                e_begin = begin > static_cast<size_t>(incumbent.order)
-                              ? begin - static_cast<size_t>(incumbent.order)
-                              : 0;
-                e.assign(offset + len - e_begin, 0);
-                for (size_t n = e_begin; n < offset + len; ++n) {
-                    if (n < static_cast<size_t>(incumbent.pitch_lag))
+                e_begin = static_cast<int64_t>(begin) - incumbent.order;
+                e.assign(static_cast<size_t>(
+                             static_cast<int64_t>(offset + len) - e_begin),
+                         0);
+                for (int64_t n = e_begin;
+                     n < static_cast<int64_t>(offset + len); ++n) {
+                    if (!incumbent.template_values &&
+                        n < incumbent.pitch_lag)
                         continue;
-                    e[n - e_begin] =
-                        stream[n] -
+                    e[static_cast<size_t>(n - e_begin)] =
+                        stream_x_at(incumbent, stream, offset, n) -
                         floor_div_pow2(
                             static_cast<int64_t>(incumbent.pitch_gain_q10) *
-                                    stream[n - static_cast<size_t>(
-                                                   incumbent.pitch_lag)] +
+                                    template_at(incumbent, stream, offset,
+                                                n) +
                                 512,
                             10);
                 }
             }
             auto y_at = [&](size_t n) {
-                return e.empty() ? stream[n] : e[n - e_begin];
+                return e.empty()
+                           ? stream[n]
+                           : e[static_cast<size_t>(
+                                 static_cast<int64_t>(n) - e_begin)];
             };
             const int total_coeffs =
                 static_cast<int>(incumbent.coeffs.size() +
@@ -5230,7 +5718,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             auto hist_at = [&](int idx, size_t n) -> int64_t {
                 if (idx < incumbent.order) {
                     if (!e.empty())
-                        return e[n - 1 - static_cast<size_t>(idx) - e_begin];
+                        return e[static_cast<size_t>(static_cast<int64_t>(n) - 1 - idx - e_begin)];
                     return stream[n - 1 - static_cast<size_t>(idx)];
                 }
                 const size_t lag =
@@ -5287,8 +5775,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
                 if (cand.gain_delta != 0)
                     r -= floor_div_pow2(
                         static_cast<int64_t>(cand.gain_delta) *
-                                stream[n - static_cast<size_t>(
-                                               incumbent.pitch_lag)] +
+                                template_at(incumbent, stream, offset,
+                                            static_cast<int64_t>(n)) +
                             512,
                         10);
                 return r;
@@ -5468,7 +5956,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         depth + params.depth_offset <= 2 && len >= 8192)
         run_dds(0);
 
-    // Bar-template exact trials (kind 7, effort >= 8): extra trials
+    // Template exact trials (kind 7, effort >= 8): extra trials
     // after the portfolio/DDS incumbent is known and before the split
     // decision, so the template leaf competes with both the full
     // stack leaf and the split, and can never crowd out a stack
@@ -5477,87 +5965,238 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
     // pre-screen with the same 8% margin as the exact-trial loop
     // above keeps hopeless segments (the Haydn control) from paying
     // full exact encodes.
-    if (params.try_template && len >= 32768 && offset >= 8192) {
-        int template_lag = 0;
-        int32_t template_gain = 0;
-        if (find_template(stream, offset, len, template_lag,
-                          template_gain)) {
-            const size_t history = 16;
-            const size_t base = offset > history ? offset - history : 0;
-            std::vector<int64_t> e(offset + len - base, 0);
-            for (size_t n = base; n < offset + len; ++n) {
-                if (n < static_cast<size_t>(template_lag)) continue;
-                e[n - base] =
-                    stream[n] -
-                    floor_div_pow2(static_cast<int64_t>(template_gain) *
-                                           stream[n - static_cast<size_t>(
-                                                          template_lag)] +
-                                       512,
-                                   10);
+    //
+    // Two lag sources, one leaf form: the bar-template FFT search
+    // over in-frame history (docs/BEAT_GRID.md), and the section
+    // graph (B12): fingerprint-retrieved copy lags reaching back
+    // over the whole track, materialized in this stream's
+    // coordinates from the original PCM. Section lags are trialled
+    // at any segment offset (including the frame start, where the
+    // copy source is necessarily in an earlier frame) and are
+    // gated on screened waveform correlation: below |corr| 0.6 the
+    // correction residual cannot beat the cascade stack (the B12
+    // probe's sub-0.5 buckets held 0.5% of the gross saving).
+    if (params.try_template && len >= 32768) {
+        struct LagTrial {
+            int lag;
+            bool section; // Materialize template from PCM history.
+        };
+        std::vector<LagTrial> lag_trials;
+        const uint64_t segment_abs =
+            params.section ? params.section->frame_abs + offset : offset;
+        if (params.section && params.section->graph &&
+            !params.section->graph->empty()) {
+            const size_t block =
+                static_cast<size_t>(segment_abs / SectionGraph::kBlock);
+            if (block < params.section->graph->by_block.size()) {
+                for (const SectionCandidate& cand :
+                     params.section->graph->by_block[block]) {
+                    if (std::fabs(cand.corr) < 0.6) continue;
+                    // No segment_abs >= lag gate: the absolute
+                    // warm-up rule stores leading samples verbatim
+                    // exactly when the template would reach before
+                    // position 0, so a repeat of the file's opening
+                    // section (lag == segment_abs) is admissible.
+                    if (cand.lag < kMinTemplateLag ||
+                        cand.lag > kMaxSectionLag)
+                        continue;
+                    // A long section leaf only pays when the copy
+                    // run covers the whole node: every 32768 block
+                    // in the node must carry a candidate at (nearly)
+                    // the same lag. Otherwise the children price
+                    // the edit boundary exactly and the ancestor
+                    // trial is wasted search.
+                    if (len > SectionGraph::kBlock) {
+                        if (segment_abs % SectionGraph::kBlock != 0 ||
+                            len % SectionGraph::kBlock != 0)
+                            continue;
+                        bool covers = true;
+                        const size_t node_blocks =
+                            len / SectionGraph::kBlock;
+                        for (size_t b = 0; b < node_blocks && covers;
+                             ++b) {
+                            const size_t blk = block + b;
+                            bool found = false;
+                            if (blk < params.section->graph->by_block
+                                          .size())
+                                for (const SectionCandidate& other :
+                                     params.section->graph
+                                         ->by_block[blk])
+                                    if (std::fabs(other.corr) >= 0.6 &&
+                                        std::abs(other.lag - cand.lag) <=
+                                            4096)
+                                        found = true;
+                            if (!found) covers = false;
+                        }
+                        if (!covers) continue;
+                    }
+                    lag_trials.push_back({cand.lag, true});
+                    if (lag_trials.size() >= 2) break;
+                }
+            }
+        }
+        if (offset >= 8192) {
+            int bar_lag = 0;
+            int32_t bar_gain = 0;
+            if (find_template(stream, offset, len, bar_lag, bar_gain)) {
+                bool duplicate = false;
+                for (const LagTrial& trial : lag_trials)
+                    if (trial.lag == bar_lag) duplicate = true;
+                if (!duplicate) lag_trials.push_back({bar_lag, false});
+            }
+        }
+        for (const LagTrial& trial : lag_trials) {
+            const int template_lag = trial.lag;
+            PredictorSpec plain;
+            plain.kind = 7;
+            plain.order = 16;
+            plain.shift = 13;
+            plain.lpc_source = 1;
+            plain.pitch_lag = template_lag;
+            if (trial.section) {
+                // Materialize template samples (aligned to segment
+                // positions [offset-32, offset+len)) and the
+                // stream-coordinate prefix before the segment, in
+                // this frame's decorrelation coordinates.
+                auto values = std::make_shared<std::vector<int64_t>>(
+                    len + 32, 0);
+                for (size_t i = 0; i < len + 32; ++i) {
+                    const int64_t pos =
+                        static_cast<int64_t>(segment_abs) - 32 +
+                        static_cast<int64_t>(i) - template_lag;
+                    // Positions before 0 are never referenced (the
+                    // warm-up rule covers them); store 0 rather
+                    // than reading outside the PCM.
+                    (*values)[i] =
+                        pos < 0
+                            ? 0
+                            : section_coord(
+                                  *params.section,
+                                  static_cast<uint64_t>(pos));
+                }
+                auto prefix =
+                    std::make_shared<std::vector<int64_t>>(32, 0);
+                for (size_t i = 0; i < 32; ++i) {
+                    const int64_t pos =
+                        static_cast<int64_t>(segment_abs) - 32 +
+                        static_cast<int64_t>(i);
+                    (*prefix)[i] =
+                        pos < 0 ? 0
+                        : pos < static_cast<int64_t>(
+                                    params.section->frame_abs)
+                            ? section_coord(
+                                  *params.section,
+                                  static_cast<uint64_t>(pos))
+                            : stream[static_cast<size_t>(
+                                  pos - static_cast<int64_t>(
+                                            params.section->frame_abs))];
+                }
+                plain.template_values = values;
+                plain.x_prefix = prefix;
+                plain.section_history = true;
+                plain.segment_abs = segment_abs;
+                // First referenced absolute position: e-history
+                // seeding reaches warm-16-lag from the segment
+                // start (warm = absolute warm-up count, order 16).
+                {
+                    const int64_t need =
+                        static_cast<int64_t>(template_lag) + 16;
+                    const int64_t warm_count =
+                        need > static_cast<int64_t>(segment_abs)
+                            ? std::min<int64_t>(
+                                  need - static_cast<int64_t>(
+                                             segment_abs),
+                                  static_cast<int64_t>(len))
+                            : 0;
+                    plain.uses_section_history =
+                        static_cast<int64_t>(segment_abs) + warm_count - 16 -
+                            template_lag <
+                        static_cast<int64_t>(
+                            params.section->frame_abs);
+                }
+            }
+            // Least-squares gain over the segment (exact copies give
+            // gain exactly 1024: the sums are integers below 2^53).
+            double num = 0, tpl_energy = 0;
+            for (size_t n = offset; n < offset + len; ++n) {
+                const double a = static_cast<double>(stream[n]);
+                const double b = static_cast<double>(template_at(
+                    plain, stream, offset, static_cast<int64_t>(n)));
+                num += a * b;
+                tpl_energy += b * b;
+            }
+            if (tpl_energy <= 0) continue;
+            const double gain =
+                std::max(-2.0, std::min(2.0, num / tpl_energy));
+            const int32_t template_gain = static_cast<int32_t>(
+                std::llround(gain * 1024.0));
+            if (template_gain < 128 && template_gain > -128) continue;
+            plain.pitch_gain_q10 = template_gain;
+            // Correction signal e over [offset-16, offset+len) for
+            // the OLS LPC fit on the correction.
+            std::vector<int64_t> e(len + 16, 0);
+            for (size_t i = 0; i < len + 16; ++i) {
+                const int64_t n =
+                    static_cast<int64_t>(offset) - 16 +
+                    static_cast<int64_t>(i);
+                if (!plain.template_values && n < template_lag) continue;
+                e[i] = stream_x_at(plain, stream, offset, n) -
+                       floor_div_pow2(
+                           static_cast<int64_t>(template_gain) *
+                                   template_at(plain, stream, offset, n) +
+                               512,
+                           10);
             }
             std::vector<double> coeffs;
-            if (ols_coefficients(e, offset - base, len, 16, coeffs)) {
-                PredictorSpec plain;
-                plain.kind = 7;
-                plain.order = 16;
-                plain.shift = 13;
-                plain.lpc_source = 1;
-                plain.pitch_lag = template_lag;
-                plain.pitch_gain_q10 = template_gain;
-                if (quantize_coefficients(coeffs, plain.shift,
-                                          plain.coeffs)) {
-                    std::vector<PredictorSpec> template_specs;
-                    template_specs.push_back(plain);
-                    // Inherit the best-ranked cascade configuration:
-                    // the correction residual gets the same adaptive
-                    // stack the incumbent leaf uses.
-                    for (const auto& [estimate, index] : ranked) {
-                        (void)estimate;
-                        if (!specs[index].use_nlms) continue;
-                        PredictorSpec cascaded = plain;
-                        cascaded.use_nlms = true;
-                        cascaded.nlms_order = specs[index].nlms_order;
-                        cascaded.nlms_mu_q14 = specs[index].nlms_mu_q14;
-                        cascaded.use_nlms2 = specs[index].use_nlms2;
-                        cascaded.nlms2_order = specs[index].nlms2_order;
-                        cascaded.nlms2_mu_q14 =
-                            specs[index].nlms2_mu_q14;
-                        cascaded.use_signsign = specs[index].use_signsign;
-                        cascaded.signsig_order =
-                            specs[index].signsig_order;
-                        cascaded.signsig_step = specs[index].signsig_step;
-                        cascaded.signsig_mode = specs[index].signsig_mode;
-                        template_specs.push_back(cascaded);
-                        break;
-                    }
-                    const size_t bits_before = best_bits;
-                    for (const PredictorSpec& spec : template_specs) {
-                        const size_t estimate = estimate_leaf_bits(
-                            stream, offset, len, stream_bits, spec,
-                            reference);
-                        if (estimate > best_bits + best_bits / 12)
-                            continue;
-                        try_exact(spec);
-                    }
-                    // Effort 9: a template leaf that actually wins
-                    // gets the same DDS meta-search as stack leaves,
-                    // at the baseline, joint and wave-3 settings, so
-                    // each pass can only add a candidate.
-                    if (params.dds_extreme && best_bits < bits_before &&
-                        template_specs.size() > 1) {
-                        const int passes[3] = {
-                            0, (params.joint_flags & 4) ? 1 : -1,
-                            (params.joint_flags & 16) ? 2 : -1};
-                        for (int pass : passes) {
-                            if (pass < 0) continue;
-                            PredictorSpec refined = dds_refine_cascade(
-                                stream, offset, len, template_specs.back(),
-                                reference, params, stream_bits, cross,
-                                pass >= 1, pass == 2);
-                            if (!same_spec(refined, template_specs.back()))
-                                try_exact(refined);
-                        }
-                    }
+            if (!ols_coefficients(e, 16, len, 16, coeffs)) continue;
+            if (!quantize_coefficients(coeffs, plain.shift, plain.coeffs))
+                continue;
+            std::vector<PredictorSpec> template_specs;
+            template_specs.push_back(plain);
+            // Inherit the best-ranked cascade configuration: the
+            // correction residual gets the same adaptive stack the
+            // incumbent leaf uses.
+            for (const auto& [estimate, index] : ranked) {
+                (void)estimate;
+                if (!specs[index].use_nlms) continue;
+                PredictorSpec cascaded = plain;
+                cascaded.use_nlms = true;
+                cascaded.nlms_order = specs[index].nlms_order;
+                cascaded.nlms_mu_q14 = specs[index].nlms_mu_q14;
+                cascaded.use_nlms2 = specs[index].use_nlms2;
+                cascaded.nlms2_order = specs[index].nlms2_order;
+                cascaded.nlms2_mu_q14 = specs[index].nlms2_mu_q14;
+                cascaded.use_signsign = specs[index].use_signsign;
+                cascaded.signsig_order = specs[index].signsig_order;
+                cascaded.signsig_step = specs[index].signsig_step;
+                cascaded.signsig_mode = specs[index].signsig_mode;
+                template_specs.push_back(cascaded);
+                break;
+            }
+            const size_t bits_before = best_bits;
+            for (const PredictorSpec& spec : template_specs) {
+                const size_t estimate = estimate_leaf_bits(
+                    stream, offset, len, stream_bits, spec, reference);
+                if (estimate > best_bits + best_bits / 12) continue;
+                try_exact(spec);
+            }
+            // Effort 9: a template leaf that actually wins gets the
+            // same DDS meta-search as stack leaves, at the baseline,
+            // joint and wave-3 settings, so each pass can only add
+            // a candidate.
+            if (params.dds_extreme && best_bits < bits_before &&
+                template_specs.size() > 1) {
+                const int passes[3] = {
+                    0, (params.joint_flags & 4) ? 1 : -1,
+                    (params.joint_flags & 16) ? 2 : -1};
+                for (int pass : passes) {
+                    if (pass < 0) continue;
+                    PredictorSpec refined = dds_refine_cascade(
+                        stream, offset, len, template_specs.back(),
+                        reference, params, stream_bits, cross,
+                        pass >= 1, pass == 2);
+                    if (!same_spec(refined, template_specs.back()))
+                        try_exact(refined);
                 }
             }
         }
@@ -5600,6 +6239,28 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
         if (params.dds_extreme && (params.joint_flags & 128) &&
             len >= 8192)
             explore_split = true;
+        // Section graph (B12): a copy candidate inside this node
+        // can only be priced at 32768-sample leaves (the graph's
+        // block size) or at this node with the first block's lag;
+        // an edit boundary inside the node (copy run ending, lag
+        // jump) is invisible to the energy gate when the repeated
+        // material is stationary, so explore the split down to
+        // block-size children whenever a gated candidate exists in
+        // the node's range. Exact comparison still decides.
+        if (!explore_split && params.section && params.section->graph &&
+            len > SectionGraph::kBlock) {
+            const uint64_t node_abs = params.section->frame_abs + offset;
+            const size_t first_block =
+                static_cast<size_t>(node_abs / SectionGraph::kBlock);
+            const size_t last_block = static_cast<size_t>(
+                (node_abs + len - 1) / SectionGraph::kBlock);
+            const auto& by_block = params.section->graph->by_block;
+            for (size_t b = first_block;
+                 b <= last_block && b < by_block.size() && !explore_split;
+                 ++b)
+                for (const SectionCandidate& cand : by_block[b])
+                    if (std::fabs(cand.corr) >= 0.6) explore_split = true;
+        }
     }
     if (explore_split) {
         const size_t half = len / 2;
@@ -5620,6 +6281,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset, 
             split.writer.write_bit(1);
             append_writer(split.writer, left.writer);
             append_writer(split.writer, right.writer);
+            split.used_section_history = left.used_section_history ||
+                                         right.used_section_history;
             split.records = std::move(left.records);
             split.records.insert(split.records.end(),
                                  std::make_move_iterator(right.records.begin()),
@@ -5753,8 +6416,9 @@ void validate_spec(const PredictorSpec& spec) {
     }
     if (spec.kind == 4 || spec.kind == 7) {
         const int lag_lo = spec.kind == 4 ? 16 : kMinTemplateLag;
-        const int lag_hi =
-            spec.kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
+        const int lag_hi = spec.kind == 4 ? kMaxPitchLag
+                           : spec.section_history ? kMaxSectionLag
+                                                  : kMaxTemplateLag;
         if (spec.pitch_lag < lag_lo || spec.pitch_lag > lag_hi)
             throw std::runtime_error("flsound: invalid pitch lag");
         if (spec.pitch_gain_q10 < -2048 || spec.pitch_gain_q10 > 2048)
@@ -5762,19 +6426,97 @@ void validate_spec(const PredictorSpec& spec) {
     }
 }
 
+// Decoded PCM history for section-template references (B12). When
+// the header must-understand section-history flag is set, kind-7
+// leaves may reference stream-coordinate values at absolute
+// positions before their frame; the decoder retains the last
+// kMaxSectionLag+64 PCM samples per channel (the lag cap plus
+// e-history slack) and recomputes coordinates under the current
+// frame's mode/coefficient/wasted-bits rules, exactly as the
+// encoder materialized them. Without the flag no history is
+// retained and cross-frame references are refused.
+struct SectionHistoryStorage {
+    uint64_t start_abs = 0;  // Absolute position of planar[*][0].
+    std::vector<std::vector<int32_t>> planar;
+
+    void append_frame(const AudioBuffer& frame, uint64_t abs_pos) {
+        if (planar.size() != frame.channels)
+            planar.assign(frame.channels, {});
+        if (planar.empty() || planar[0].empty()) start_abs = abs_pos;
+        for (size_t c = 0; c < frame.channels; ++c)
+            planar[c].insert(planar[c].end(), frame.planar[c].begin(),
+                             frame.planar[c].end());
+        const size_t keep = static_cast<size_t>(kMaxSectionLag) + 64;
+        if (!planar.empty() && planar[0].size() > keep) {
+            const size_t drop = planar[0].size() - keep;
+            for (auto& channel : planar)
+                channel.erase(channel.begin(),
+                              channel.begin() +
+                                  static_cast<std::ptrdiff_t>(drop));
+            start_abs += drop;
+        }
+    }
+};
+struct SectionHistory {
+    bool declared = false;
+    uint64_t frame_abs = 0;  // Absolute position of current frame.
+    const SectionHistoryStorage* storage = nullptr;
+    // Per-frame/stream coordinate parameters (set by
+    // decode_frame_plain on a copy for each stream).
+    int mode = 0;
+    int32_t generalized_k = 0;
+    int wasted = 0;
+    int stream_index = 0;
+
+    // Stream-coordinate value at absolute position pos (< frame_abs).
+    int64_t coord_at(uint64_t pos) const {
+        if (!storage || pos < storage->start_abs || pos >= frame_abs ||
+            storage->planar.empty() ||
+            pos - storage->start_abs >= storage->planar[0].size())
+            throw std::runtime_error(
+                "flsound: section template reference outside retained "
+                "history");
+        const size_t idx =
+            static_cast<size_t>(pos - storage->start_abs);
+        const auto& planar = storage->planar;
+        int64_t v = 0;
+        if (planar.size() != 2 || mode == 0) {
+            v = planar[static_cast<size_t>(stream_index)][idx];
+        } else {
+            const int64_t l = planar[0][idx];
+            const int64_t r = planar[1][idx];
+            const int64_t side =
+                mode == 4
+                    ? l - floor_div_pow2(
+                              static_cast<int64_t>(generalized_k) * r, 10)
+                    : l - r;
+            if (stream_index == 1)
+                v = side;
+            else if (mode == 2)
+                v = l;
+            else if (mode == 3)
+                v = r;
+            else
+                v = r + floor_div_pow2(side, 1);
+        }
+        return floor_div_pow2(v, wasted);
+    }
+};
+
 void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offset, size_t len,
                     int stream_bits, int depth,
                     const std::vector<int64_t>* reference = nullptr,
                     const CrossResiduals* cross = nullptr,
-                    CrossResiduals* capture = nullptr) {
+                    CrossResiduals* capture = nullptr,
+                    const SectionHistory* section = nullptr) {
     if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
     if (reader.read_bit() == 1) {
         if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
         const size_t half = len / 2;
         decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference,
-                       cross, capture);
+                       cross, capture, section);
         decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1,
-                       reference, cross, capture);
+                       reference, cross, capture, section);
         return;
     }
     PredictorSpec spec;
@@ -5841,7 +6583,9 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
             // casting first would let crafted values wrap into range.
             const int lag_base = spec.kind == 4 ? 16 : kMinTemplateLag;
             const int lag_max =
-                spec.kind == 4 ? kMaxPitchLag : kMaxTemplateLag;
+                spec.kind == 4 ? kMaxPitchLag
+                : (section && section->declared) ? kMaxSectionLag
+                                                 : kMaxTemplateLag;
             const uint64_t lag_code = reader.read_ue();
             if (lag_code > static_cast<uint64_t>(lag_max - lag_base))
                 throw std::runtime_error("flsound: invalid pitch lag");
@@ -5926,6 +6670,10 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
             }
         }
     }
+    if (spec.kind == 7 && section && section->declared) {
+        spec.section_history = true;
+        spec.segment_abs = section->frame_abs + offset;
+    }
     validate_spec(spec);
     // Reconstructed values must fit the effective (post-wasted-bits)
     // stream width. Checking per sample keeps predictor history
@@ -5950,26 +6698,61 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     if (spec.kind == 4 || spec.kind == 7) {
         // Warm-up can cover the whole segment (crafted lag far beyond
         // the segment): then there is no e history to seed, and
-        // seeding it would read stream[n - lag] for n < lag.
+        // seeding it would read before the available history.
         if (residuals.empty()) return;
-        std::vector<int64_t> e(stream.size(), 0);
-        const size_t e_begin = begin - static_cast<size_t>(spec.order);
-        for (size_t n = e_begin; n < begin; ++n) {
-            e[n] = stream[n] - floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
-                                                      stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
-                                              10);
+        // Coordinate accessor over absolute positions: in-frame
+        // positions are decoded stream values; earlier positions
+        // (section-history files only) are recomputed from retained
+        // PCM history. The template sample at n-lag and the
+        // e-history x samples use the same accessor, which is the
+        // normative definition. Without the header flag the warm-up
+        // rule keeps every referenced position inside the frame.
+        const uint64_t frame_abs =
+            (section && section->declared) ? section->frame_abs : 0;
+        auto coord_at = [&](uint64_t pos) -> int64_t {
+            if (pos >= frame_abs)
+                return stream[static_cast<size_t>(pos - frame_abs)];
+            return section->coord_at(pos);
+        };
+        const uint64_t begin_abs = frame_abs + begin;
+        // e over [begin_abs-order, begin_abs+residuals.size()).
+        std::vector<int64_t> e(
+            static_cast<size_t>(spec.order) + residuals.size(), 0);
+        for (int i = 0; i < spec.order; ++i) {
+            const uint64_t m =
+                begin_abs - static_cast<uint64_t>(spec.order) +
+                static_cast<uint64_t>(i);
+            e[static_cast<size_t>(i)] =
+                coord_at(m) -
+                floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
+                                       coord_at(m - static_cast<uint64_t>(
+                                                        spec.pitch_lag)) +
+                                   512,
+                               10);
         }
         for (size_t i = 0; i < residuals.size(); ++i) {
-            const size_t n = begin + i;
-            e[n] = residuals[i] + lpc_predict(e, n, spec);
-            // e = x - pitch prediction, with x in stream range and
-            // |gain| <= 2: |e| stays far below this bound legitimately.
-            if (e[n] > (1ll << 40) || e[n] < -(1ll << 40))
+            const size_t idx = static_cast<size_t>(spec.order) + i;
+            int64_t acc = 0;
+            for (int j = 0; j < spec.order; ++j)
+                acc += static_cast<int64_t>(
+                           spec.coeffs[static_cast<size_t>(j)]) *
+                       e[idx - 1 - static_cast<size_t>(j)];
+            if (spec.shift > 0) acc += 1ll << (spec.shift - 1);
+            e[idx] = residuals[i] + floor_div_pow2(acc, spec.shift);
+            // e = x - template prediction, with x in stream range
+            // and |gain| <= 2: |e| stays far below this bound
+            // legitimately.
+            if (e[idx] > (1ll << 40) || e[idx] < -(1ll << 40))
                 throw std::runtime_error("flsound: decoded stream value out of range");
-            stream[n] = checked_stream_value(
-                e[n] + floor_div_pow2(static_cast<int64_t>(spec.pitch_gain_q10) *
-                                              stream[n - static_cast<size_t>(spec.pitch_lag)] + 512,
-                                      10));
+            const uint64_t n_abs = begin_abs + i;
+            stream[begin + i] = checked_stream_value(
+                e[idx] +
+                floor_div_pow2(
+                    static_cast<int64_t>(spec.pitch_gain_q10) *
+                            coord_at(n_abs - static_cast<uint64_t>(
+                                                 spec.pitch_lag)) +
+                        512,
+                    10));
         }
         return;
     }
@@ -6132,7 +6915,9 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                   uint64_t frame_index = 0,
                                   uint64_t dump_frame_offset = UINT64_MAX,
                                   const SearchAccelerator* accelerator = nullptr,
-                                  size_t nominal_frame_samples = 0) {
+                                  size_t nominal_frame_samples = 0,
+                                  const SectionGraph* section_graph = nullptr,
+                                  bool* used_section_history = nullptr) {
     EffortParams params = effort_params(effort);
     params.sample_rate = audio.sample_rate;
     params.accelerator = accelerator;
@@ -6244,6 +7029,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
 
     struct ModeResult {
         std::vector<uint8_t> payload;
+        bool used_section_history = false;
         std::vector<ResidualDumpRecord> records;
         // Winning leaf spec per stream, for warm-starting the
         // wave-3 decorrelation coordinate trials.
@@ -6305,11 +7091,27 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                         (*warm_specs)[s].kind >= 2
                     ? &(*warm_specs)[s]
                     : nullptr;
+            SectionStreamContext section_ctx;
+            if (section_graph && !section_graph->empty()) {
+                section_ctx.graph = section_graph;
+                section_ctx.audio = &audio;
+                section_ctx.frame_abs = offset;
+                section_ctx.mode = frame.mode;
+                section_ctx.generalized_k = frame.generalized_k;
+                section_ctx.wasted = wasted;
+                section_ctx.stream_index = static_cast<int>(s);
+                params.section = &section_ctx;
+            } else {
+                params.section = nullptr;
+            }
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
                 reference, collect_records ? &dump_context : nullptr,
                 s == 1 && frame.streams.size() == 2 ? &cross : nullptr,
                 warm_spec);
+            params.section = nullptr;
+            result.used_section_history =
+                result.used_section_history || segment.used_section_history;
             if (segment.has_winning_spec)
                 result.winning_specs[s] = segment.winning_spec;
             if (s == 0) {
@@ -6332,6 +7134,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     };
 
     std::vector<uint8_t> best;
+    bool best_used_section = false;
     std::vector<ResidualDumpRecord> best_records;
     std::pair<int, int32_t> best_mode{0, 0};
     std::vector<PredictorSpec> best_winning;
@@ -6344,6 +7147,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             mode, k, warm_start && !best_winning.empty() ? &best_winning
                                                          : nullptr);
         if (best.empty() || result.payload.size() < best.size()) {
+            best_used_section = result.used_section_history;
             best = std::move(result.payload);
             best_records = std::move(result.records);
             best_mode = {mode, k};
@@ -6409,12 +7213,14 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             }
         }
     }
+    if (used_section_history) *used_section_history = best_used_section;
     if (dump_records) *dump_records = std::move(best_records);
     return best;
 }
 
 void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer& audio,
-                  size_t offset, size_t len) {
+                  size_t offset, size_t len,
+                  const SectionHistory* section = nullptr) {
     BitReader reader(payload, payload_size);
     FrameStreams frame;
     frame.mode = static_cast<int>(reader.read_bits(3));
@@ -6451,10 +7257,21 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
             throw std::runtime_error("flsound: wasted-bits count out of range");
         const std::vector<int64_t>* reference =
             (s == 1 && stream_count == 2) ? &frame.streams[0] : nullptr;
+        SectionHistory stream_section;
+        const SectionHistory* section_ptr = nullptr;
+        if (section && section->declared) {
+            stream_section = *section;
+            stream_section.mode = frame.mode;
+            stream_section.generalized_k = frame.generalized_k;
+            stream_section.wasted = wasted;
+            stream_section.stream_index = static_cast<int>(s);
+            section_ptr = &stream_section;
+        }
         decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
                        reference,
                        s == 1 && stream_count == 2 ? &cross : nullptr,
-                       s == 0 && stream_count == 2 ? &cross : nullptr);
+                       s == 0 && stream_count == 2 ? &cross : nullptr,
+                       section_ptr);
         if (s == 0 && stream_count == 2) {
             wasted_first = wasted;
         } else if (wasted > 0) {
@@ -6713,11 +7530,15 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                   uint64_t frame_index = 0,
                                   uint64_t dump_frame_offset = UINT64_MAX,
                                   const SearchAccelerator* accelerator = nullptr,
-                                  size_t nominal_frame_samples = 0) {
+                                  size_t nominal_frame_samples = 0,
+                                  const SectionGraph* section_graph = nullptr,
+                                  bool* used_section_history = nullptr) {
     std::vector<ResidualDumpRecord> best_records;
+    bool best_used_section = false;
     std::vector<uint8_t> best = encode_frame_plain(
         audio, offset, len, effort, dump_records ? &best_records : nullptr,
-        frame_index, dump_frame_offset, accelerator, nominal_frame_samples);
+        frame_index, dump_frame_offset, accelerator, nominal_frame_samples,
+        section_graph, &best_used_section);
     // Exact admission: each applicable lane's transformed PCM is
     // encoded with the same plain frame codec at the same effort and
     // wrapped (mode 5 + lane + parameters, byte-aligned, then the
@@ -6749,6 +7570,10 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         std::vector<uint8_t> wrapped = w.finish();
         if (wrapped.size() < best.size()) {
             best = std::move(wrapped);
+            // Sparse-lane inner frames are frame-local by definition
+            // (transformed-domain history is not defined across
+            // frames), so a lane win never uses section history.
+            best_used_section = false;
             best_records = std::move(lane_records);
         }
     }
@@ -6757,16 +7582,18 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                         static_cast<uint32_t>(len)))
         throw std::runtime_error(
             "flsound: encoder produced oversize frame payload (internal bug)");
+    if (used_section_history) *used_section_history = best_used_section;
     if (dump_records) *dump_records = std::move(best_records);
     return best;
 }
 
 void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audio,
-                  size_t offset, size_t len) {
+                  size_t offset, size_t len,
+                  const SectionHistory* section = nullptr) {
     BitReader reader(payload, payload_size);
     const int mode = static_cast<int>(reader.read_bits(3));
     if (mode < 5) {
-        decode_frame_plain(payload, payload_size, audio, offset, len);
+        decode_frame_plain(payload, payload_size, audio, offset, len, section);
         return;
     }
     if (mode > 5) throw std::runtime_error("flsound: invalid decorrelation mode");
@@ -6871,6 +7698,7 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
 
 struct ParsedHeader {
     StreamInfo info;
+    bool section_history = false;
     std::array<uint8_t, 32> pcm_sha256{};
     bool has_pcm_hash = false;
     size_t frames_offset = 0;
@@ -6912,8 +7740,11 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     const uint32_t header_len = get_u32(bytes.data() + 20);
     if (parsed.info.format_major != kFormatMajor)
         throw std::runtime_error("flsound: unsupported format major version");
-    if (must_understand != 0)
+    if (must_understand & ~kMustUnderstandSectionHistory)
         throw std::runtime_error("flsound: unknown must-understand feature flags");
+    parsed.section_history =
+        (must_understand & kMustUnderstandSectionHistory) != 0;
+    parsed.info.section_history = parsed.section_history;
     // 64 MiB header cap, matching StreamDecoder: metadata (tags,
     // picture <= 2 MiB, seek table) never legitimately approaches it,
     // and the cap bounds allocation before any length is trusted.
@@ -7094,12 +7925,13 @@ std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
                                   const std::array<uint8_t, 32>& digest,
                                   const std::vector<std::pair<std::string, std::string>>& tags,
                                   const std::vector<ParsedHeader::SeekEntry>* seek_table,
-                                  const std::optional<Picture>& picture = std::nullopt) {
+                                  const std::optional<Picture>& picture = std::nullopt,
+                                  uint32_t must_understand = 0) {
     std::vector<uint8_t> header;
     header.insert(header.end(), kMagic, kMagic + 8);
     put_u16(header, kFormatMajor);
     put_u16(header, kFormatMinor);
-    put_u32(header, 0);
+    put_u32(header, must_understand);
     put_u32(header, 0);
     put_u32(header, 0);
     std::vector<uint8_t> stream_info;
@@ -7276,6 +8108,17 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             planned.push_back({offset, len, frame_samples, 0, 0});
         }
     }
+    std::vector<char> frame_used_section(planned.size(), 0);
+    // Section graph (B12): whole-file candidate search at archival
+    // effort. Frames still encode in parallel -- candidates and
+    // template materialization read the original PCM, not decoded
+    // frames -- and the header flag is set only if a chosen frame's
+    // winning leaf actually references history (epoch-trial losing
+    // partitions do not count), so material without section repeats
+    // keeps the independent-frame guarantee.
+    SectionGraph section_graph;
+    if (effort >= 8 && planned.size() > 1 && options.section_history)
+        section_graph = build_section_graph(audio);
     const bool dump_residuals = !options.residual_dump_path.empty();
     std::vector<std::vector<uint8_t>> payloads(planned.size());
     std::vector<std::vector<ResidualDumpRecord>> dump_by_planned(planned.size());
@@ -7304,10 +8147,14 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 const size_t index = next_frame.fetch_add(1);
                 if (index >= wave_end) break;
                 const PlannedFrame& frame = planned[index];
+                bool used_section = false;
                 payloads[index] = encode_frame(
                     audio, static_cast<size_t>(frame.offset), frame.len, effort,
                     dump_residuals ? &dump_by_planned[index] : nullptr, index,
-                    frame.offset, options.accelerator.get(), frame.nominal);
+                    frame.offset, options.accelerator.get(), frame.nominal,
+                    section_graph.empty() ? nullptr : &section_graph,
+                    &used_section);
+                frame_used_section[index] = used_section ? 1 : 0;
             }
         };
         if (threads > 1 && wave_end - wave_begin > 1) {
@@ -7382,9 +8229,13 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
     const std::array<uint8_t, 32> digest = sha256(pcm.data(), pcm.size());
 
+    bool used_section = false;
+    for (const size_t index : chosen)
+        if (frame_used_section[index]) used_section = true;
     std::vector<uint8_t> header = build_header(
         audio.sample_rate, audio.channels, audio.bits_per_sample, audio.channel_mask,
-        total, frame_samples, digest, options.tags, &seek_table, options.picture);
+        total, frame_samples, digest, options.tags, &seek_table, options.picture,
+        used_section ? kMustUnderstandSectionHistory : 0);
 
     std::vector<uint8_t> file = header;
     file.insert(file.end(), frames_blob.begin(), frames_blob.end());
@@ -7478,6 +8329,32 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     }
 
     std::vector<AudioBuffer> decoded(records.size());
+    if (parsed.section_history) {
+        // Section references make frames depend on decoded history:
+        // decode sequentially, retaining the bounded PCM history.
+        SectionHistoryStorage storage;
+        for (size_t index = 0; index < records.size(); ++index) {
+            const FrameRecord& rec = records[index];
+            const uint8_t* payload = file_bytes.data() + rec.payload_pos;
+            if (crc32c(payload, rec.payload_len) != rec.expected_crc)
+                throw std::runtime_error(
+                    "flsound: frame CRC mismatch (file is corrupted)");
+            AudioBuffer& frame = decoded[index];
+            frame.sample_rate = audio.sample_rate;
+            frame.channels = audio.channels;
+            frame.bits_per_sample = audio.bits_per_sample;
+            frame.channel_mask = audio.channel_mask;
+            frame.planar.assign(audio.channels,
+                                std::vector<int32_t>(rec.frame_len, 0));
+            SectionHistory section;
+            section.declared = true;
+            section.frame_abs = rec.sample_pos;
+            section.storage = &storage;
+            decode_frame(payload, rec.payload_len, frame, 0,
+                         rec.frame_len, &section);
+            storage.append_frame(frame, rec.sample_pos);
+        }
+    } else {
     std::atomic<size_t> next_frame{0};
     std::exception_ptr first_error;
     std::atomic<bool> failed{false};
@@ -7517,6 +8394,7 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
         for (auto& th : pool) th.join();
     }
     if (first_error) std::rethrow_exception(first_error);
+    }
 
     audio.planar.assign(audio.channels, {});
     for (auto& channel : audio.planar)
@@ -7591,8 +8469,14 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
                 throw std::runtime_error(
                     "flsound: seek table does not match frame records");
         }
+        // Section-history files: frames in the range may reference
+        // any earlier decoded PCM, so every frame from the start
+        // through the range end is a dependency and must decode
+        // (seeking is decode-forward; docs/FORMAT.md). Other files
+        // decode only the overlapping frames, as before.
         if (sample_count > 0 && sample_pos < end_sample &&
-            sample_pos + frame_len > start_sample)
+            (sample_pos + frame_len > start_sample ||
+             parsed.section_history))
             overlapping.push_back(
                 {pos + 12, payload_len, frame_len, expected_crc, sample_pos});
         pos += 12 + payload_len;
@@ -7612,7 +8496,9 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
     // the range has CRC-verified and decoded, so its size is backed
     // by real decoded samples, never by header claims alone.
     std::vector<AudioBuffer> decoded;
+    std::vector<RangeRecord> decoded_records;
     decoded.reserve(overlapping.size());
+    SectionHistoryStorage storage;
     for (const RangeRecord& rec : overlapping) {
         const uint8_t* payload = file_bytes.data() + rec.payload_pos;
         if (crc32c(payload, rec.payload_len) != rec.expected_crc)
@@ -7623,8 +8509,21 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
         frame.bits_per_sample = parsed.info.bits_per_sample;
         frame.channel_mask = parsed.info.channel_mask;
         frame.planar.assign(frame.channels, std::vector<int32_t>(rec.frame_len, 0));
-        decode_frame(payload, rec.payload_len, frame, 0, rec.frame_len);
-        decoded.push_back(std::move(frame));
+        if (parsed.section_history) {
+            SectionHistory section;
+            section.declared = true;
+            section.frame_abs = rec.sample_pos;
+            section.storage = &storage;
+            decode_frame(payload, rec.payload_len, frame, 0,
+                         rec.frame_len, &section);
+            storage.append_frame(frame, rec.sample_pos);
+        } else {
+            decode_frame(payload, rec.payload_len, frame, 0, rec.frame_len);
+        }
+        if (rec.sample_pos + rec.frame_len > start_sample) {
+            decoded.push_back(std::move(frame));
+            decoded_records.push_back(rec);
+        }
     }
 
     AudioBuffer out;
@@ -7634,8 +8533,8 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
     out.channel_mask = parsed.info.channel_mask;
     out.planar.assign(out.channels,
                       std::vector<int32_t>(static_cast<size_t>(sample_count), 0));
-    for (size_t i = 0; i < overlapping.size(); ++i) {
-        const RangeRecord& rec = overlapping[i];
+    for (size_t i = 0; i < decoded_records.size(); ++i) {
+        const RangeRecord& rec = decoded_records[i];
         const uint64_t copy_begin = std::max(start_sample, rec.sample_pos);
         const uint64_t copy_end =
             std::min(end_sample, rec.sample_pos + rec.frame_len);
@@ -7787,6 +8686,9 @@ struct StreamDecoder::Impl {
     std::vector<uint8_t> buffer;
     bool header_done = false;
     ParsedHeader parsed;
+    // Retained only for section-history files (bounded by the lag
+    // cap); ordinary streams retain nothing.
+    SectionHistoryStorage section_storage;
     uint64_t sample_pos = 0;
     uint64_t byte_pos = 0; // Frame-record offset from frames_offset.
     size_t frame_index = 0;
@@ -7852,7 +8754,18 @@ std::vector<AudioBuffer> StreamDecoder::feed(const uint8_t* data, size_t size) {
         frame.bits_per_sample = impl_->parsed.info.bits_per_sample;
         frame.channel_mask = impl_->parsed.info.channel_mask;
         frame.planar.assign(frame.channels, std::vector<int32_t>(frame_len, 0));
-        decode_frame(payload, payload_len, frame, 0, frame_len);
+        if (impl_->parsed.section_history) {
+            SectionHistory section;
+            section.declared = true;
+            section.frame_abs = impl_->sample_pos;
+            section.storage = &impl_->section_storage;
+            decode_frame(payload, payload_len, frame, 0, frame_len,
+                         &section);
+            impl_->section_storage.append_frame(frame,
+                                                impl_->sample_pos);
+        } else {
+            decode_frame(payload, payload_len, frame, 0, frame_len);
+        }
         const std::vector<uint8_t> pcm = canonical_pcm_bytes(frame);
         impl_->pcm_hash.update(pcm.data(), pcm.size());
         impl_->sample_pos += frame_len;

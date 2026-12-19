@@ -67,13 +67,18 @@ fs_status fs_decode(const uint8_t* data, size_t size, fs_audio* out_audio);
  * (seek). Requires a known total_samples; for a total_samples == 0
  * file only the empty range at 0 succeeds. Frame CRCs verified;
  * whole-file PCM hash cannot be verified for a partial range. Same
- * ownership as fs_decode. */
+ * ownership as fs_decode. Section-history files (must-understand
+ * bit 0, docs/FORMAT.md) decode forward from the first frame, so a
+ * late range costs a decode of everything before it. */
 fs_status fs_decode_range(const uint8_t* data, size_t size, uint64_t start_sample,
                           uint64_t sample_count, fs_audio* out_audio);
 void fs_free_audio(fs_audio* audio);
 
 /* Encodes planar int32 PCM (channel-major, as in fs_audio) into a
- * complete .fls file. effort 0..10 (10 = archival epoch trial). The result is verified by
+ * complete .fls file. effort 0..10 (10 = archival epoch trial); at
+ * effort >= 8 repeated sections may be coded against earlier PCM
+ * (section history, docs/FORMAT.md), giving up independent frame
+ * decodability for those files. The result is verified by
  * readback inside the core before it is returned. Free *out_data with
  * fs_free. Tags are "NAME=value" UTF-8 strings, may be NULL when
  * tag_count is 0. */

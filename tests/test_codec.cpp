@@ -1327,6 +1327,106 @@ void test_bar_template() {
     CHECK(encoded.size() < frames * 2 * 0.45);
 }
 
+void test_section_template() {
+    // B12 section template (docs/FORMAT.md "Section history"): a
+    // 65536-sample section repeated two frames later (lag 131072,
+    // beyond the 65536-sample frame) with a gain change and an added
+    // layer must be found by the section graph, admitted by exact
+    // size at effort 8, set the must-understand flag, and round-trip
+    // through full, range and streaming decode. The residual dump
+    // proves a kind-7 leaf at the section lag was chosen.
+    const size_t section = 65536;
+    const size_t frames = 4 * section;
+    AudioBuffer audio = make_audio(44100, 1, 16, frames);
+    auto fill = [&](size_t start, double f1, double f2, int seed,
+                    double gain) {
+        std::mt19937 rng(static_cast<unsigned>(seed));
+        std::uniform_int_distribution<int> noise(-2500, 2500);
+        for (size_t i = 0; i < section; ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            const double env = 0.6 + 0.4 * std::sin(2 * kPi * 0.7 * t);
+            const double v =
+                gain * env *
+                    (9000 * std::sin(2 * kPi * f1 * t) +
+                     5000 * std::sin(2 * kPi * f2 * t + 0.7)) +
+                noise(rng);
+            audio.planar[0][start + i] = clamp_sample(v, 16);
+        }
+    };
+    fill(0, 196.0, 392.7, 11, 1.0);            // Intro.
+    fill(section, 220.0, 554.37, 7, 1.0);      // Section.
+    fill(2 * section, 164.8, 329.9, 23, 1.0);  // Bridge.
+    // Section repeat: same waveform at 0.95 gain plus a quiet added
+    // layer (the edit), so the correction residual is small but
+    // nonzero and the gain is not exactly 1.
+    for (size_t i = 0; i < section; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        const double added = 700 * std::sin(2 * kPi * 880.0 * t);
+        audio.planar[0][3 * section + i] = clamp_sample(
+            audio.planar[0][section + i] * 0.95 + added, 16);
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 8;
+    options.frame_samples = static_cast<uint32_t>(section);
+    const std::string path = "section_template_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::probe(encoded).section_history);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    // Range decode into the repeated section (decode-forward).
+    const AudioBuffer range =
+        flitzsound::decode_range(encoded, 3 * section + 1000, 5000);
+    for (size_t i = 0; i < 5000; ++i)
+        CHECK(range.planar[0][i] ==
+              audio.planar[0][3 * section + 1000 + i]);
+    // Streaming decode in odd-sized chunks.
+    {
+        flitzsound::StreamDecoder decoder;
+        std::vector<int32_t> streamed;
+        for (size_t pos = 0; pos < encoded.size(); pos += 997) {
+            const size_t chunk =
+                std::min<size_t>(997, encoded.size() - pos);
+            for (const AudioBuffer& frame :
+                 decoder.feed(encoded.data() + pos, chunk))
+                streamed.insert(streamed.end(), frame.planar[0].begin(),
+                                frame.planar[0].end());
+        }
+        decoder.finish();
+        CHECK(streamed == audio.planar[0]);
+    }
+    std::ifstream in(path);
+    CHECK(in.good());
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string dump = buffer.str();
+    std::remove(path.c_str());
+    CHECK(dump.find("\"predictor_kind\":7") != std::string::npos);
+    CHECK(dump.find("\"pitch_lag\":131072") != std::string::npos);
+    // Clearing the flag must fail closed (the section leaf's
+    // frame-relative warm-up reading cannot reproduce the PCM, and
+    // the hash catches it); setting an unknown flag bit is refused
+    // at the header.
+    {
+        std::vector<uint8_t> bad = encoded;
+        bad[12] = 0;
+        CHECK_THROWS(flitzsound::decode(bad));
+        bad = encoded;
+        bad[12] = 2;
+        CHECK_THROWS(flitzsound::decode(bad));
+        CHECK_THROWS(flitzsound::probe(bad));
+    }
+    // Effort 7 never sets the flag (section search is archival).
+    options.effort = 7;
+    options.residual_dump_path.clear();
+    const std::vector<uint8_t> plain = flitzsound::encode(audio, options);
+    CHECK(!flitzsound::probe(plain).section_history);
+    CHECK(flitzsound::decode(plain).planar == audio.planar);
+    // The section file must be materially smaller than effort 7's
+    // frame-local coding of the repeat (exact admission already
+    // guarantees it beats the effort-8 stack without the leaf).
+    CHECK(encoded.size() < plain.size());
+}
+
 void test_wav() {
     for (int bits : {8, 16, 24, 32}) {
         AudioBuffer audio = sine_stereo(12345, bits);
@@ -1360,6 +1460,7 @@ int main() {
     test_sparse_pcm();
     test_synth_program();
     test_bar_template();
+    test_section_template();
     test_wav();
     std::printf("all %d checks passed\n", g_checks);
     return 0;

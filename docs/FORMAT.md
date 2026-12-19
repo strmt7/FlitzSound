@@ -30,8 +30,11 @@ Design rules, learned from FLAC (RFC 9639), Ogg/Opus (RFC 7845) and
 Matroska (RFC 9559):
 
 - Explicit versioning with must-understand vs may-ignore feature flags.
-- Frames are independently decodable and self-describing; the seek table
-  is an optimization, never the sole key to the audio.
+- Frames are independently decodable and self-describing, except in
+  section-history files (must-understand bit 0, "Section history"
+  below), whose kind-7 leaves may reference decoded PCM before their
+  frame; the seek table is an optimization, never the sole key to
+  the audio.
 - Integer-only, fully specified decoding: bit-exact PCM on every platform.
 - Fail closed: corruption is detected (CRC-32C per frame, SHA-256 of the
   canonical PCM) and reported, never silently decoded into wrong samples.
@@ -76,13 +79,15 @@ smaller integer type (crafted values must not wrap into range).
 | 0 | 8 | Magic: `46 4C 53 4E 44 00 00 01` ("FLSND\0\0\1") |
 | 8 | 2 | Format major version (0) |
 | 10 | 2 | Format minor version (1) |
-| 12 | 4 | Must-understand feature flags (0 in 0.1; unknown bits = refuse) |
+| 12 | 4 | Must-understand feature flags (bit 0 = section history, below; unknown bits = refuse) |
 | 16 | 4 | May-ignore feature flags (0 in 0.1) |
 | 20 | 4 | Header length in bytes, including this fixed part |
 | 24 | ... | Metadata blocks (TLV) up to header length |
 
-Decoders refuse any major version other than 0 and any nonzero
-must-understand flags. The minor version and the may-ignore flags are
+Decoders refuse any major version other than 0 and any unknown
+must-understand flag bits. Bit 0 is section history (below): a
+decoder that does not implement it must refuse the file at the
+header, before decoding any frame. The minor version and the may-ignore flags are
 currently ignored by the reference decoder (any value is accepted);
 their semantics must be pinned down at freeze. Header length must be
 at least 24 and at most 64 MiB; decoders must refuse larger headers
@@ -203,7 +208,14 @@ covered, is refused.
 Frames are independently decodable: prediction history never crosses a
 frame boundary, so seeking is decode-from-frame-start and discard, and a
 damaged frame never poisons its neighbours. Frame size is therefore the
-seek granularity and error-containment unit. The reference encoder's
+seek granularity and error-containment unit. The one exception is a
+section-history file (must-understand bit 0): its kind-7 leaves may
+reference decoded PCM up to 2^23 samples before their frame, so frames
+decode in order with a bounded retained history, seeking decodes
+forward from the start of the file, and a damaged frame can poison
+later section references. Encoders set the flag only when a winning
+leaf actually references history, so ordinary files keep the
+independent-frame guarantee byte-for-byte. The reference encoder's
 auto policy (non-normative; explicit sizes always override) targets
 ~0.37 s frames at effort 0-4, ~1.5 s at effort 5, ~3 s at effort 6-7
 and ~6 s at effort 8-9, scaled with sample rate (65536 / 131072 /
@@ -367,16 +379,20 @@ effort >= 8). If 0, a leaf:
   must be refused), signed Exp-Golomb gain (Q10, -2048..2048), then
   LPC fields as above. The pitch residual
   `e[n] = x[n] - floor((gain * x[n-lag] + 512) / 1024)` is LPC-predicted.
-- Bar template + LPC (kind 7): unsigned Exp-Golomb `lag-4097` (lag
-  4097-1048576; larger lags must be refused), signed Exp-Golomb gain
-  (Q10, -2048..2048), then LPC fields as above. Identical
-  reconstruction to kind 4 with the longer lag: the template sample
+- Bar/section template + LPC (kind 7): unsigned Exp-Golomb
+  `lag-4097`, signed Exp-Golomb gain (Q10, -2048..2048), then LPC
+  fields as above. Identical reconstruction to kind 4 with the
+  longer lag. Without the section-history flag the lag is
+  4097-1048576 (larger lags must be refused) and the template sample
   `x[n-lag]` is already-decoded history in the same frame (the
   warm-up rule below covers segments whose history would reach
   before the frame start), so frames remain independently decodable.
-  Encoders emit kind 7 only at effort >= 8, admitted per leaf by
-  exact coded size; decoders must accept it at any position the
-  warm-up rule makes well-defined.
+  With the flag the lag may reach 8388608 (2^23) and the template
+  sample is the stream-coordinate value at absolute position
+  `n-lag` as defined under "Section history" below, which may lie
+  in an earlier frame. Encoders emit kind 7 only at effort >= 8,
+  admitted per leaf by exact coded size; decoders must accept it at
+  any position the warm-up rule makes well-defined.
 - Cross-channel FIR + LPC (kind 5): LPC fields as above, then 8 signed
   Exp-Golomb cross coefficients. Prediction adds
   `sum c_i * ref[n-i]` (i = 0..7) inside the same shifted sum, where
@@ -436,7 +452,12 @@ effort >= 8). If 0, a leaf:
   stream bit width). Count is `max(0, min(len, need - segment_offset))` where `need`
   is the predictor order (kinds 2/3/5/6) or `lag + order` (kinds 4/7). Segments
   not at the frame start normally store no warm-up: history comes from
-  already-decoded samples in the same frame.
+  already-decoded samples in the same frame. The one exception is a
+  kind-7 leaf in a section-history file: its count is
+  `max(0, min(len, need - segment_absolute_position))`, because its
+  history reaches back to absolute position 0, not to the frame
+  start. All other kinds keep the frame-relative rule even in
+  section-history files.
 - Residuals for the remaining samples, entropy coded (below). The
   entropy header is present even when warm-up covers the whole
   segment and zero residuals remain. (Constant and verbatim leaves
@@ -464,7 +485,59 @@ already-decoded `x` (the warm-up rule guarantees those positions
 are at or after `lag`), then for each coded sample reconstructs
 `e[n]` as LPC prediction plus primary residual and
 `x[n] = floor((gain*x[n-lag] + 512) / 1024) + e[n]`, checking `x[n]`
-against the effective width as above.
+against the effective width as above. In a section-history file,
+positions in these formulas are absolute file positions and `x[p]`
+for a position `p` before the current frame is the
+stream-coordinate value defined below; the warm-up rule then
+guarantees every referenced position is at or after 0.
+
+#### Section history (must-understand bit 0)
+
+Added 2026-12-19 (B12 section graph, docs/LIBRARY_MODEL.md
+prototype 5): verse/chorus sections repeat tens of seconds apart,
+beyond any frame, so kind 7 generalizes from a bar template inside
+one frame to a section template over the whole track. When
+must-understand bit 0 is set:
+
+- A kind-7 lag may be up to 2^23 samples. The template sample for
+  absolute position `p = n - lag`, and the `x[m]` samples seeding
+  the `e` history, are stream-coordinate values: if `p` lies inside
+  the current frame, the already-decoded wasted-bit-shifted stream
+  value; if `p` lies before the frame, the value the current
+  frame's decorrelation mode (and generalized coefficient `k`, for
+  mode 4) would produce from the decoded PCM at `p`, arithmetic-
+  shifted right by the current stream's wasted-bits count
+  (`floor(coord / 2^w)`). The two cases agree on the boundary: for
+  in-frame positions the coordinate is a multiple of `2^w` by the
+  wasted-bits definition, so the shifted coordinate is exactly the
+  stream value. Defining the template in the current frame's
+  coordinates is what makes the reference meaningful when the
+  source frame chose a different decorrelation mode.
+- Decoders retain decoded PCM history of at least the last
+  `2^23 + 32` samples per channel (the lag cap plus the maximum
+  LPC order, for `e`-history seeding) and decode frames in order.
+  A reference reaching before the retained history or before
+  absolute position 0 must be refused; the warm-up rule already
+  excludes the latter for any leaf with coded residuals.
+- Seeking/range decoding decodes forward from the first frame
+  through the end of the requested range (every earlier frame is a
+  potential dependency and is CRC-verified and decoded); streaming
+  decoders retain the same bounded history. The seek table still
+  describes the record chain exactly, but it no longer makes
+  frames independently decodable.
+- Sparse-PCM (mode 5) inner frames are frame-local even in
+  section-history files: their kind-7 leaves use the frame-relative
+  warm-up rule and the 2^20 lag cap, because transformed-domain
+  history is not defined across frames.
+- Encoders set the flag only when an admitted leaf actually
+  references positions before its frame, and emit section
+  references only at effort >= 8 in whole-file encodes (streaming
+  encodes never set it). Material with no admitted section
+  reference therefore keeps the independent-frame guarantee (and
+  material with no section candidate at all encodes
+  byte-identically to the pre-section format), and decoders
+  predating the flag refuse flagged files at the header instead of
+  misdecoding them.
 
 #### Synth model (kind 6)
 

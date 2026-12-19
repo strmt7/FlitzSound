@@ -94,6 +94,16 @@ struct EncodeOptions {
     // and is on by default; a failed verification is an encoder bug and
     // throws instead of publishing a bad file.
     bool verify_after_encode = true;
+    // Section-history template references (effort >= 8 whole-file
+    // encodes): repeated sections may be coded as kind-7 copies of
+    // decoded PCM up to 2^23 samples earlier, setting the header
+    // must-understand flag and giving up independent frame
+    // decodability for those files (docs/FORMAT.md). Set false to
+    // keep every frame independently decodable. The flag is set
+    // only when a section leaf actually wins, so unflagged files
+    // keep the independent-frame guarantee. Streaming
+    // encodes never use section history.
+    bool section_history = true;
     // Encoder-side training-data dump (AI round 0, docs/NEURAL.md):
     // when non-empty, encode() also writes a JSONL file at this path
     // with one record per chosen segment leaf: coded residuals (the
@@ -126,6 +136,11 @@ struct StreamInfo {
     uint64_t total_samples = 0;
     uint32_t frame_samples = 0;
     std::vector<std::pair<std::string, std::string>> tags;
+    // Must-understand section-history flag: kind-7 leaves may
+    // reference decoded PCM before their frame (archival profile;
+    // frames are then not independently decodable and seeking
+    // decodes forward from the start, docs/FORMAT.md).
+    bool section_history = false;
     bool has_picture = false;
     std::string picture_mime;    // Empty when has_picture is false.
     uint32_t picture_size = 0;   // Image bytes, excluding block overhead.

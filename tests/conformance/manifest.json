@@ -124,6 +124,17 @@
       "bytes": 1760
     },
     {
+      "file": "section-repeat-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 1,
+      "bits": 16,
+      "samples": 98304,
+      "pcm_sha256": "142ae2f5393268eb6689863f368157cd23d0aa8569626c5997ef1f95f3bc0234",
+      "file_sha256": "c440a0ab633b8dd88b2a8197df5cde8a1dd7607156630ce3ce6214a26f5ea07e",
+      "bytes": 112694
+    },
+    {
       "file": "invalid-frame-crc.fls",
       "valid": false,
       "why": "frame payload byte flipped: CRC mismatch",

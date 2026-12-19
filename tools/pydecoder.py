@@ -2501,7 +2501,8 @@ def _check_l1(coeffs: list[int], shift: int) -> None:
 
 
 class _FrameContext:
-    __slots__ = ("channels", "reference", "cross")
+    __slots__ = ("channels", "reference", "cross", "section_history",
+                 "frame_abs", "history", "mode", "k", "wasted")
 
     def __init__(self, channels: int):
         self.channels = channels
@@ -2509,6 +2510,43 @@ class _FrameContext:
         # Stream 0 coded residuals (zigzag) by sample index,
         # None where unknown; feeds method-3 mode 2 in stream 1.
         self.cross: list[int | None] | None = None
+        # Section history (must-understand bit 0): decoded PCM
+        # before this frame (planar, absolute positions
+        # [0, frame_abs)) plus the current frame's coordinate
+        # parameters, set per stream by _decode_frame_plain.
+        self.section_history = False
+        self.frame_abs = 0
+        self.history: list[list[int]] | None = None
+        self.mode = 0
+        self.k = 0
+        self.wasted = 0
+
+    def coord_at(self, stream: list[int], stream_index: int,
+                 pos: int) -> int:
+        """Stream-coordinate value at absolute position pos."""
+        if pos >= self.frame_abs:
+            return stream[pos - self.frame_abs]
+        if not self.section_history or self.history is None or pos < 0:
+            raise FlsError(
+                "section template reference outside retained history")
+        if self.channels != 2 or self.mode == 0:
+            value = self.history[stream_index][pos]
+        else:
+            left = self.history[0][pos]
+            right = self.history[1][pos]
+            if self.mode == 4:
+                side = left - (self.k * right) // 1024
+            else:
+                side = left - right
+            if stream_index == 1:
+                value = side
+            elif self.mode == 2:
+                value = left
+            elif self.mode == 3:
+                value = right
+            else:
+                value = right + side // 2
+        return value >> self.wasted
 
 
 _CORDIC_ATAN = (536870912, 316933406, 167458907, 85004756, 42667331,
@@ -2619,10 +2657,12 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         _check_l1(coeffs, shift)
         need = order
     elif kind in (4, 7):
-        # Kind 4 pitch lag 16..4096; kind 7 bar-template lag
-        # 4097..2^20 (template is decoded history in the same frame).
+        # Kind 4 pitch lag 16..4096; kind 7 template lag
+        # 4097..2^20, or ..2^23 in section-history files (template
+        # may reference decoded PCM before the frame).
         lag_base = 16 if kind == 4 else 4097
-        lag_max = 4096 if kind == 4 else 1 << 20
+        lag_max = 4096 if kind == 4 else (
+            (1 << 23) if context.section_history else (1 << 20))
         lag = reader.read_ue() + lag_base
         if lag > lag_max:
             raise FlsError("pitch/template lag out of range")
@@ -2632,6 +2672,9 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         order, shift, coeffs = _read_lpc(reader)
         _check_l1(coeffs, shift)
         need = lag + order
+        if kind == 7 and context.section_history:
+            # Absolute warm-up rule: history reaches to position 0.
+            need -= context.frame_abs
     elif kind == 5:
         order, shift, coeffs = _read_lpc(reader)
         cross_coeffs = [reader.read_se() for _ in range(8)]
@@ -2740,14 +2783,20 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         # Pitch/template residuals e[n] = x[n] - floor((gain*x[n-lag]+512)/1024)
         # are LPC-predicted.  Seed the e history from the `order`
         # positions before the first coded sample (all >= lag, by
-        # the warm-up rule).
+        # the warm-up rule).  Positions are absolute in
+        # section-history files: x[p] before the frame is the
+        # stream-coordinate value recomputed from PCM history.
         if not residuals:
             # Warm-up covered the whole segment; no e history to seed
-            # (seeding would index stream[m - lag] for m < lag).
+            # (seeding would index before the available history).
             return
         first = offset + warm
+        frame_abs = context.frame_abs if (
+            kind == 7 and context.section_history) else 0
         e_history = [
-            stream[m] - ((gain * stream[m - lag] + 512) // 1024)
+            context.coord_at(stream, stream_index, frame_abs + m) -
+            ((gain * context.coord_at(stream, stream_index,
+                                      frame_abs + m - lag) + 512) // 1024)
             for m in range(first - order, first)
         ]
         for index, residual in enumerate(residuals):
@@ -2756,7 +2805,9 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
             past_e.reverse()
             e_value = ((sum(map(mul, coeffs, past_e)) + rounding) >> shift
                        ) + residual
-            value = ((gain * stream[n - lag] + 512) // 1024) + e_value
+            value = ((gain * context.coord_at(
+                stream, stream_index, frame_abs + n - lag) + 512)
+                     // 1024) + e_value
             if value < lo or value > hi:
                 raise FlsError("stream value outside effective width")
             stream[n] = value
@@ -2811,7 +2862,10 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
 
 
 def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
-                        bits: int) -> list[list[int]]:
+                        bits: int, section_history: bool = False,
+                        frame_abs: int = 0,
+                        history: list[list[int]] | None = None
+                        ) -> list[list[int]]:
     reader = BitReader(payload)
     mode = reader.read(3)
     if mode > 4:
@@ -2834,6 +2888,13 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
         widths = [bits + 1, bits + 2]
 
     context = _FrameContext(channels)
+    context.section_history = section_history
+    # frame_abs is only meaningful with section history; otherwise
+    # positions are frame-relative and coord_at reads the stream.
+    context.frame_abs = frame_abs if section_history else 0
+    context.history = history
+    context.mode = mode
+    context.k = k
     if channels == 2:
         context.cross = [None] * frame_samples
     streams: list[list[int]] = []
@@ -2842,6 +2903,7 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
         if wasted >= width:
             raise FlsError("wasted-bits count >= stream width")
         eff_width = width - wasted
+        context.wasted = wasted
         values = [0] * frame_samples
         _decode_segment(reader, values, 0, frame_samples, 0, eff_width,
                         stream_index, context)
@@ -2882,7 +2944,10 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
 
 
 def _decode_frame(payload: bytes, frame_samples: int, channels: int,
-                  bits: int) -> list[list[int]]:
+                  bits: int, section_history: bool = False,
+                  frame_abs: int = 0,
+                  history: list[list[int]] | None = None
+                  ) -> list[list[int]]:
     """Frame payload dispatch (docs/FORMAT.md): u3 mode 5 is the
     sparse-PCM pre-transform wrapper around a plain frame payload
     (modes 0-4); modes 6-7 are refused."""
@@ -2890,7 +2955,9 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
         raise FlsError("empty frame payload")
     mode = payload[0] >> 5
     if mode < 5:
-        return _decode_frame_plain(payload, frame_samples, channels, bits)
+        return _decode_frame_plain(payload, frame_samples, channels,
+                                   bits, section_history, frame_abs,
+                                   history)
     if mode > 5:
         raise FlsError("invalid decorrelation mode")
     reader = BitReader(payload)
@@ -3018,8 +3085,9 @@ def _parse_header(data: bytes):
         "<III", data, 12)
     if major != 0:
         raise FlsError(f"unsupported format major {major}")
-    if must_understand != 0:
+    if must_understand & ~1:
         raise FlsError("unknown must-understand feature flags")
+    section_history = bool(must_understand & 1)
     if header_len < 24 or header_len > MAX_HEADER_LEN:
         raise FlsError("header length outside 24..64MiB")
     if header_len > len(data):
@@ -3134,7 +3202,8 @@ def _parse_header(data: bytes):
         last_offset, _byte_offset, last_samples = seek_entries[-1]
         if last_offset + last_samples != total_samples:
             raise FlsError("seek table does not cover total_samples")
-    return stream_info, tags, picture_mime, picture, header_len, seek_entries
+    return (stream_info, tags, picture_mime, picture, header_len,
+            seek_entries, section_history)
 
 
 def _canonical_pcm(planar: list[list[int]], bits: int) -> bytes:
@@ -3163,8 +3232,8 @@ def _canonical_pcm(planar: list[list[int]], bits: int) -> bytes:
 
 
 def decode_bytes(data: bytes) -> DecodedAudio:
-    stream_info, tags, picture_mime, picture, header_len, seek_entries = \
-        _parse_header(data)
+    (stream_info, tags, picture_mime, picture, header_len,
+     seek_entries, section_history) = _parse_header(data)
     (sample_rate, channels, bits, channel_mask, total_samples,
      frame_samples, pcm_hash) = stream_info
     planar: list[list[int]] = [[] for _ in range(channels)]
@@ -3205,7 +3274,8 @@ def decode_bytes(data: bytes) -> DecodedAudio:
         if crc32c(payload) != stored_crc:
             raise FlsError("frame CRC-32C mismatch")
         frame_planar = _decode_frame(payload, record_samples,
-                                     channels, bits)
+                                     channels, bits, section_history,
+                                     decoded, planar)
         for channel_index in range(channels):
             planar[channel_index].extend(frame_planar[channel_index])
         decoded += record_samples

@@ -41,7 +41,7 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] <in.wav> <out.fls>\n"
         << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
         << "  flitzsound info <in.fls>\n"
@@ -78,6 +78,8 @@ int main(int argc, char** argv) {
                     // AI round 0 training dump (docs/NEURAL.md);
                     // encoder-side only, never changes the .fls bytes.
                     options.residual_dump_path = argv[++i];
+                } else if (arg == "--no-section-history") {
+                    options.section_history = false;
                 } else if (arg == "--gpu") {
                     use_gpu = true;
                 } else if (arg == "--tag" && i + 1 < argc) {
@@ -150,6 +152,9 @@ int main(int argc, char** argv) {
                         info.bits_per_sample,
                         static_cast<unsigned long long>(info.total_samples), info.frame_samples,
                         bytes.size());
+            if (info.section_history)
+                std::printf("  section history: yes (frames reference "
+                            "earlier PCM)\n");
             for (const auto& [name, value] : info.tags)
                 std::printf("  %s=%s\n", name.c_str(), value.c_str());
             if (info.has_picture)

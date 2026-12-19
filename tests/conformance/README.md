@@ -88,5 +88,16 @@ table whose last entry ends before `total_samples`; tables must be
 contiguous from zero and cover the total exactly) and
 `invalid-payload-length` (frame payload length claim beyond the
 normative payload cap). Both are single-field derivations from
-`sine-stereo-16`; existing vectors are unchanged. The set is now
+`sine-stereo-16`; existing vectors are unchanged. The set was then
 12 valid / 6 invalid.
+
+Added 2026-12-19: `section-repeat-16` (section history,
+must-understand bit 0, docs/FORMAT.md): a 32768-sample section
+repeated two frames later at 0.95 gain plus an added layer,
+generated with the reference encoder at effort 8,
+frame_samples 32768, from deterministic sine-plus-noise PCM;
+the repeat is coded as a kind-7 leaf referencing decoded PCM
+before its frame. Existing vectors are unchanged: the flag is
+set only when a section leaf wins, and decoders predating it
+refuse the file at the header. The set is now 13 valid /
+6 invalid.
