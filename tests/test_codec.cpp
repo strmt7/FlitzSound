@@ -1163,7 +1163,9 @@ void test_sparse_pcm() {
 
     // Grid256 (lane 6, effort 9): material quantized on a
     // 256-sample block period must round-trip and admit mode 5.
-    {
+    // Quick (sanitizer) mode skips this archival-effort subcase;
+    // the Release suite always runs it.
+    if (!quick()) {
         AudioBuffer audio = sine_stereo(8192);
         std::mt19937 rng(31);
         std::uniform_int_distribution<int> noise(-3000, 3000);
