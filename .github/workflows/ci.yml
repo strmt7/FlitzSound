@@ -39,7 +39,9 @@ jobs:
       matrix:
         shard:
           - name: core
-            groups: "hashes bit_io range_coder round_trips"
+            groups: "hashes bit_io range_coder"
+          - name: roundtrips
+            groups: "round_trips"
           - name: streaming
             groups: "tags decode_range stream_decoder stream_encoder auto_frame"
           - name: archival

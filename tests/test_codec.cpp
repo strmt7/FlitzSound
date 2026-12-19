@@ -185,13 +185,13 @@ void test_round_trips() {
     static const int kFullEfforts[] = {0, 3, 6};
     for (int effort : std::span<const int>(quick() ? kQuickEfforts : kFullEfforts,
                                            quick() ? 2u : 3u)) {
-        round_trip(sine_stereo(44100), effort);
-        round_trip(make_audio(44100, 2, 16, 100000), effort); // Silence.
+        round_trip(sine_stereo(quick() ? 16384 : 44100), effort);
+        round_trip(make_audio(44100, 2, 16, quick() ? 16384 : 100000), effort); // Silence.
         round_trip(make_audio(48000, 1, 16, 1), effort);      // One sample.
         round_trip(make_audio(48000, 1, 16, 0), effort);      // Empty.
-        round_trip(sine_stereo(99991, 24), effort);           // 24-bit, odd length.
-        round_trip(sine_stereo(50000, 32), effort);           // 32-bit.
-        round_trip(sine_stereo(50000, 8), effort);            // 8-bit.
+        round_trip(sine_stereo(quick() ? 16383 : 99991, 24), effort);           // 24-bit, odd length.
+        round_trip(sine_stereo(quick() ? 16384 : 50000, 32), effort);           // 32-bit.
+        round_trip(sine_stereo(quick() ? 16384 : 50000, 8), effort);            // 8-bit.
     }
     // Effort 9 is the archival search tier (joint/wave-3 DDS,
     // decorrelation coordinate trials): the same shapes at sizes
@@ -1056,7 +1056,7 @@ void test_sparse_pcm() {
         }
     }
     flitzsound::EncodeOptions options;
-    options.effort = 5;
+    options.effort = quick() ? 3 : 5;
     const std::vector<uint8_t> grid_encoded = flitzsound::encode(grid, options);
     CHECK(flitzsound::decode(grid_encoded).planar == grid.planar);
     if (!quick()) CHECK(first_frame_mode(grid_encoded) == 5);
