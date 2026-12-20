@@ -383,8 +383,14 @@ Current-stack design (main 2c671d4, codec unchanged by the
 docs-only 99b8ce4; Release binary, tagless): the same stratified
 11 with bumbler replaced by 99_andy_g_cohen_monkeybars (Cohen
 stratum kept, recovered point not redone), crops at offset 262144
-frames into the frozen 20 s excerpts, length 131072 frames at
-44.1/48 kHz and 262144 at 96 kHz (~2.7-3.0 s). Crop length must
+frames into the frozen 20 s excerpts, length 69632 frames at
+44.1/48 kHz and 139264 at 96 kHz (~1.45-1.58 s; resized
+2026-12-20 from 131072/262144 after two runtime restarts ~2 h
+apart each killed the in-flight monkeybars e9 crop encode, the
+second at >1,500 CPU-s / 118 min wall -- at ~20% CPU share a
+131072-frame e9 encode does not fit between restarts. The
+131072-frame FLAC/e8 rows below remain exact but are not pooled
+with the resized paired run). Crop length must
 exceed the smallest e10 epoch-trial candidate (65536 at
 44.1/48 kHz, 131072 at 96 kHz) or the e10 partition trial is
 vacuous (all candidates collapse to one frame, as in the
@@ -410,8 +416,9 @@ First current-stack point, exact: monkeybars crop e8 **278,890 B
 vs FLAC-8 307,628 B (-9.34%)**, decode PCM SHA-256 exact, single
 131072-frame record, no section history, 701.0 CPU-s / 5,394.98 s
 wall at ~13% CPU share on the throttled VM (load ~7-19, ~1.5
-shared CPUs across all agents); its e9 encode started immediately
-after. Cost calibration, and why this is partial: e9 is several
+shared CPUs across all agents); its e9 encode was killed by
+runtime restarts twice (above), hence the resize. Cost
+calibration, and why this is partial: e9 is several
 times e8 CPU and e10 is
 ~5x e9 CPU by construction (five candidate partitions), so
 11x(e9+e10) at this crop length is a multi-day encode at current
