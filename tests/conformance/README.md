@@ -121,3 +121,15 @@ vectors are unchanged: the lane assigns meaning only to the
 previously refused maximum plane 63 and is exact-admitted, so
 decoders predating it refuse bundled leaves instead of
 misdecoding them. The set is now 16 valid / 6 invalid.
+Added 2026-12-20: `swap-inherit-16` (swapped-order frame
+mode 7 + coefficient inheritance kind-3 order-0 escape,
+docs/FORMAT.md), generated with the reference encoder at
+effort 5 from deterministic asymmetric stereo PCM (32768
+samples; right channel clean two-tone sine, left 0.85x plus
+mt19937 seed-1234 uniform noise); the residual dump proves
+stream 1 was coded first and its later leaves inherited
+coefficients. Existing vectors are unchanged: both lanes
+assign meaning only to previously refused codes (frame mode
+7, LPC order 0) and are exact-admitted, so decoders predating
+them refuse instead of misdecoding. The set is now 17 valid /
+6 invalid.

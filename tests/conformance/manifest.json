@@ -219,6 +219,17 @@
       "pcm_sha256": "6f2d45841843712597e83e62fd2fa5251da3ecf10006fc897e4bd03943904e85",
       "file_sha256": "364f120c491f431eb55ea4478e22e454686db4c16a091874a72f1a50476da0f5",
       "bytes": 85937
+    },
+    {
+      "file": "swap-inherit-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 32768,
+      "pcm_sha256": "a166eb16e9ea2931165e185490e4988f2c94c0e71a8bc86f822165ac8d5438ef",
+      "file_sha256": "131b5485a6f4b2e6e8956a0bdce1d5a329cb5fe5a638b8f64fdcfe80f2c53922",
+      "bytes": 54813
     }
   ]
 }

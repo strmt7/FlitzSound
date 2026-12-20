@@ -2523,6 +2523,11 @@ struct PredictorSpec {
     // 1 OLS/joint-OLS, 2 autocorrelation, 3 GPU autocorrelation).
     // Effort-9 DDS uses it as a searchable dimension; never serialized.
     int lpc_source = 0;
+    // Coefficient inheritance (wave-6 C12): kind 3 with order field
+    // 0 + form 0 in the stream; order/shift/coeffs are the previous
+    // LPC-bearing leaf's in the same stream and frame. The spec
+    // carries the inherited values so prediction is unchanged.
+    bool inherit_coeffs = false;
     bool use_nlms = false;
     int nlms_order = 0;
     int nlms_mu_q14 = 0;
@@ -4189,6 +4194,12 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
             w.write_bits(static_cast<uint64_t>(spec.shift), 5);
             for (int32_t q : spec.coeffs) w.write_se(q);
         }
+    } else if (spec.inherit_coeffs) {
+        // Kind 3 order-0 escape, form 0: inherit the previous
+        // LPC-bearing leaf's order/shift/coefficients (same stream,
+        // same frame; docs/FORMAT.md "Coefficient inheritance").
+        w.write_bits(0, 6);
+        w.write_bits(0, 2);
     } else {
         if (spec.kind == 4 || spec.kind == 7) {
             const int lag_base = spec.kind == 4 ? 16 : kMinTemplateLag;
@@ -4335,6 +4346,7 @@ struct EffortParams {
     EntropyMeta entropy_meta;
     bool try_c45 = false; // Effort >= 5: bundled C4/C5 exact trial.
     bool try_c8_dp = false; // Effort >= 8: DP segmentation frame trial.
+    bool try_inherit = false; // Effort >= 5: coefficient inheritance trial.
     int exact_candidates = 3;
     size_t min_segment = 2048;
     // Added to gate depth to recover actual tree depth (root = 0).
@@ -4418,6 +4430,7 @@ EffortParams effort_params(int effort) {
     p.try_gain_trend = effort >= 6;
     p.try_c45 = effort >= 5;
     p.try_c8_dp = effort >= 8;
+    p.try_inherit = effort >= 5;
     return p;
 }
 
@@ -5181,6 +5194,10 @@ struct SegmentResult {
     PredictorSpec winning_spec;
     bool has_winning_spec = false;
     size_t winning_len = 0;
+    // Last LPC-bearing leaf spec in decode order (coefficient
+    // inheritance state for the following segment).
+    PredictorSpec last_lpc_spec;
+    bool has_last_lpc = false;
     // A winning leaf references PCM history before its frame, so the
     // file header must carry the section-history flag.
     bool used_section_history = false;
@@ -5302,8 +5319,12 @@ PredictorSpec dds_refine_cascade(const std::vector<int64_t>& stream, size_t offs
                     static_cast<uint64_t>(s.pitch_lag - lag_base));
                 bits += se_bits(s.pitch_gain_q10);
             }
-            bits += 6 + 5; // Order + shift.
-            for (int32_t q : s.coeffs) bits += se_bits(q);
+            if (s.inherit_coeffs) {
+                bits += 6 + 2; // Order-0 escape + form.
+            } else {
+                bits += 6 + 5; // Order + shift.
+                for (int32_t q : s.coeffs) bits += se_bits(q);
+            }
             for (int32_t q : s.cross_coeffs) bits += se_bits(q);
         }
         bits += 1; // use_nlms.
@@ -6246,7 +6267,8 @@ bool same_spec(const PredictorSpec& a, const PredictorSpec& b) {
            a.use_signsign == b.use_signsign &&
            a.signsig_order == b.signsig_order &&
            a.signsig_step == b.signsig_step &&
-           a.signsig_mode == b.signsig_mode;
+           a.signsig_mode == b.signsig_mode &&
+           a.inherit_coeffs == b.inherit_coeffs;
 }
 
 // Bar-template lag search (kind 7, encoder only). Repeated bars/beats
@@ -7142,7 +7164,8 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
                              const std::vector<int64_t>* reference = nullptr,
                              const ResidualDumpContext* dump_context = nullptr,
                              const CrossResiduals* cross = nullptr,
-                             const PredictorSpec* warm = nullptr);
+                             const PredictorSpec* warm = nullptr,
+                             const PredictorSpec* prev_lpc = nullptr);
 
 // Encodes one segment tree node, returning the smallest complete encoding.
 // When dump_context is non-null, the winning leaf/leaves are also
@@ -7153,7 +7176,18 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                              const std::vector<int64_t>* reference = nullptr,
                              const ResidualDumpContext* dump_context = nullptr,
                              const CrossResiduals* cross = nullptr,
-                             const PredictorSpec* warm = nullptr) {
+                             const PredictorSpec* warm = nullptr,
+                             const PredictorSpec* prev_lpc = nullptr) {
+    // A warm-start spec may carry the coefficient-inheritance
+    // flag from the leaf it won; outside that leaf's predecessor
+    // context the flag is meaningless and must not leak into
+    // derived candidates (their coefficients are written out).
+    PredictorSpec warm_storage;
+    if (warm && warm->inherit_coeffs) {
+        warm_storage = *warm;
+        warm_storage.inherit_coeffs = false;
+        warm = &warm_storage;
+    }
     std::vector<PredictorSpec> specs =
         candidate_specs(stream, offset, len, params, depth, reference, stream_bits);
     std::vector<std::pair<size_t, size_t>> ranked; // (estimate, spec index)
@@ -7314,6 +7348,13 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
             best_leaf.winning_spec = best_spec;
             best_leaf.has_winning_spec = true;
             best_leaf.winning_len = len;
+            if (spec.kind == 3 || spec.kind == 4 || spec.kind == 5 ||
+                spec.kind == 7) {
+                best_leaf.last_lpc_spec = spec;
+                best_leaf.has_last_lpc = true;
+            } else {
+                best_leaf.has_last_lpc = false;
+            }
             if (dump_context) {
                 ResidualDumpRecord record;
                 record.context = *dump_context;
@@ -7409,6 +7450,41 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
         bundled_done = true;
         const PredictorSpec incumbent = best_spec;
         try_exact(incumbent, true, true);
+    };
+    // Coefficient-inheritance exact trial (wave-6 C12, effort >= 5):
+    // the incumbent leaf re-encoded as kind 3 with the previous
+    // LPC-bearing leaf's coefficients (order-0 escape syntax, no
+    // coefficient bits), cascade and entropy stack unchanged.
+    // Held-out exact admission on effort-5 dumps: -0.29% on leaves
+    // with a same-frame predecessor, -0.20% with a same-track
+    // predecessor (docs/EXTREME.md "C-series deeper (wave 6)").
+    // Additive final-leaf trial like run_bundled; skipped under the
+    // section-measure instrument.
+    bool inherit_done = false;
+    auto run_inherit = [&]() {
+        if (inherit_done || !params.try_inherit ||
+            params.measure_cache || !prev_lpc || !have_best_spec ||
+            best_spec.kind < 2 || len < 1024)
+            return;
+        inherit_done = true;
+        PredictorSpec variant = best_spec;
+        variant.kind = 3;
+        variant.order = prev_lpc->order;
+        variant.shift = prev_lpc->shift;
+        variant.coeffs = prev_lpc->coeffs;
+        variant.cross_coeffs.clear();
+        variant.pitch_lag = 0;
+        variant.pitch_gain_q10 = 0;
+        variant.synth_block = 0;
+        variant.synth_blocks.reset();
+        variant.section_history = false;
+        variant.uses_section_history = false;
+        variant.template_values.reset();
+        variant.x_prefix.reset();
+        variant.inherit_coeffs = true;
+        variant.cached_residuals.reset();
+        if (!same_spec(variant, best_spec))
+            try_exact(variant, true, true);
     };
     // DDS-refined specs as extra exact trials (see
     // dds_refine_cascade), so the meta-search can only add
@@ -8311,12 +8387,14 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
             (params.joint_flags & 8) && have_best_spec ? &best_spec : warm;
         SegmentResult left = encode_segment(stream, offset, half, stream_bits, params,
                                             depth + 1, reference, dump_context, cross,
-                                            left_warm);
+                                            left_warm, prev_lpc);
         SegmentResult right =
             encode_segment(stream, offset + half, len - half, stream_bits, params,
                            depth + 1, reference, dump_context, cross,
                            left.has_winning_spec ? &left.winning_spec
-                                                 : left_warm);
+                                                 : left_warm,
+                           left.has_last_lpc ? &left.last_lpc_spec
+                                             : prev_lpc);
         const size_t split_bits =
             1 + left.writer.bit_count() + right.writer.bit_count();
         run_mode3_final();
@@ -8327,6 +8405,13 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
             append_writer(split.writer, right.writer);
             split.used_section_history = left.used_section_history ||
                                          right.used_section_history;
+            if (right.has_last_lpc) {
+                split.last_lpc_spec = right.last_lpc_spec;
+                split.has_last_lpc = true;
+            } else if (left.has_last_lpc) {
+                split.last_lpc_spec = left.last_lpc_spec;
+                split.has_last_lpc = true;
+            }
             split.records = std::move(left.records);
             split.records.insert(split.records.end(),
                                  std::make_move_iterator(right.records.begin()),
@@ -8366,6 +8451,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                 run_gain_trend();
                 run_mode3_final();
                 run_bundled();
+                run_inherit();
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
@@ -8400,6 +8486,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     run_gain_trend();
     run_mode3_final();
     run_bundled();
+    run_inherit();
     return best_leaf;
 }
 
@@ -8413,12 +8500,13 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
                              const std::vector<int64_t>* reference,
                              const ResidualDumpContext* dump_context,
                              const CrossResiduals* cross,
-                             const PredictorSpec* warm) {
+                             const PredictorSpec* warm,
+                             const PredictorSpec* prev_lpc) {
     SegmentMeasureCache* cache = params.measure_cache;
     if (!cache)
         return encode_segment_search(stream, offset, len, stream_bits,
                                      params, depth, reference,
-                                     dump_context, cross, warm);
+                                     dump_context, cross, warm, prev_lpc);
     const auto key = std::make_tuple(params.measure_prefix, offset, len);
     const bool eligible =
         cache->eligible(offset, len, cross, params.measure_prefix);
@@ -8428,7 +8516,7 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
     }
     SegmentResult result = encode_segment_search(
         stream, offset, len, stream_bits, params, depth, reference,
-        dump_context, cross, warm);
+        dump_context, cross, warm, prev_lpc);
     if (eligible && !cache->reuse_phase)
         cache->entries.emplace(key, result);
     return result;
@@ -8590,15 +8678,16 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
                     const CrossResiduals* cross = nullptr,
                     CrossResiduals* capture = nullptr,
                     const SectionHistory* section = nullptr,
-                    const EntropyMeta& meta_in = EntropyMeta{}) {
+                    const EntropyMeta& meta_in = EntropyMeta{},
+                    PredictorSpec* prev_lpc = nullptr) {
     if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
     if (reader.read_bit() == 1) {
         if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
         const size_t half = len / 2;
         decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference,
-                       cross, capture, section, meta_in);
+                       cross, capture, section, meta_in, prev_lpc);
         decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1,
-                       reference, cross, capture, section, meta_in);
+                       reference, cross, capture, section, meta_in, prev_lpc);
         return;
     }
     PredictorSpec spec;
@@ -8678,15 +8767,30 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
             spec.pitch_gain_q10 = static_cast<int32_t>(gain);
         }
         spec.order = static_cast<int>(reader.read_bits(6));
-        spec.shift = static_cast<int>(reader.read_bits(5));
-        if (spec.order < 1 || spec.order > kMaxLpcOrder)
-            throw std::runtime_error("flsound: invalid LPC order");
-        spec.coeffs.reserve(static_cast<size_t>(spec.order));
-        for (int i = 0; i < spec.order; ++i) {
-            const int64_t q = reader.read_se();
-            if (q < -(1ll << 22) || q > (1ll << 22))
-                throw std::runtime_error("flsound: LPC coefficients out of bounds");
-            spec.coeffs.push_back(static_cast<int32_t>(q));
+        if (spec.kind == 3 && spec.order == 0) {
+            // Coefficient-inheritance escape (wave-6 C12): u2 form;
+            // form 0 inherits the previous LPC-bearing leaf's
+            // order/shift/coefficients in this stream and frame.
+            // Other forms are refused.
+            const uint64_t form = reader.read_bits(2);
+            if (form != 0 || !prev_lpc || prev_lpc->coeffs.empty())
+                throw std::runtime_error(
+                    "flsound: coefficient inheritance without predecessor");
+            spec.order = prev_lpc->order;
+            spec.shift = prev_lpc->shift;
+            spec.coeffs = prev_lpc->coeffs;
+            spec.inherit_coeffs = true;
+        } else {
+            spec.shift = static_cast<int>(reader.read_bits(5));
+            if (spec.order < 1 || spec.order > kMaxLpcOrder)
+                throw std::runtime_error("flsound: invalid LPC order");
+            spec.coeffs.reserve(static_cast<size_t>(spec.order));
+            for (int i = 0; i < spec.order; ++i) {
+                const int64_t q = reader.read_se();
+                if (q < -(1ll << 22) || q > (1ll << 22))
+                    throw std::runtime_error("flsound: LPC coefficients out of bounds");
+                spec.coeffs.push_back(static_cast<int32_t>(q));
+            }
         }
         if (spec.kind == 5) {
             if (!reference)
@@ -8757,6 +8861,9 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
         spec.segment_abs = section->frame_abs + offset;
     }
     validate_spec(spec);
+    if (prev_lpc && (spec.kind == 3 || spec.kind == 4 ||
+                     spec.kind == 5 || spec.kind == 7))
+        *prev_lpc = spec;
     // Reconstructed values must fit the effective (post-wasted-bits)
     // stream width. Checking per sample keeps predictor history
     // bounded for crafted files and rejects out-of-range streams
@@ -9008,7 +9115,8 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                   size_t nominal_frame_samples = 0,
                                   const SectionGraph* section_graph = nullptr,
                                   bool* used_section_history = nullptr,
-                                  SegmentMeasureCache* measure_cache = nullptr) {
+                                  SegmentMeasureCache* measure_cache = nullptr,
+                                  bool allow_wrapped_modes = true) {
     EffortParams params = effort_params(effort);
     params.measure_cache = measure_cache;
     params.sample_rate = audio.sample_rate;
@@ -9127,20 +9235,36 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         // wave-3 decorrelation coordinate trials.
         std::vector<PredictorSpec> winning_specs;
     };
+    // swap=true encodes the frame in swapped stream order (frame
+    // mode 7, wave-6 C5 reverse): stream 1's segment tree first,
+    // then stream 0 with the cross residuals / reference stream /
+    // bundled C5 partner taken from stream 1. Exact-admission
+    // trialled against the plain frame at effort >= 5 (see below).
     auto encode_mode = [&](int mode, int32_t k,
-                           const std::vector<PredictorSpec>* warm_specs) {
+                           const std::vector<PredictorSpec>* warm_specs,
+                           bool swap = false) {
         ModeResult result;
         result.winning_specs.assign(audio.channels, PredictorSpec{});
 
         FrameStreams frame = decorrelate(audio.planar, offset, len, audio.bits_per_sample, mode, k);
         BitWriter w;
+        if (swap) w.write_bits(7, 3); // Swapped-order frame.
         w.write_bits(static_cast<uint64_t>(frame.mode), 3);
         if (frame.mode == 4) w.write_se(frame.generalized_k);
         std::vector<int64_t> shifted_first;
         CrossResiduals cross;
         cross.resize(len);
         std::vector<ResidualDumpRecord> mode_records;
-        for (size_t s = 0; s < frame.streams.size(); ++s) {
+        // Decode order: stream indices in the order their segment
+        // trees are stored. The second decoded stream gets the
+        // reference stream and cross residuals of the first.
+        std::vector<size_t> decode_order;
+        for (size_t s = 0; s < frame.streams.size(); ++s)
+            decode_order.push_back(s);
+        if (swap && decode_order.size() == 2)
+            std::swap(decode_order[0], decode_order[1]);
+        for (size_t di = 0; di < decode_order.size(); ++di) {
+            const size_t s = decode_order[di];
             // Wasted bits: common trailing zero bits of the whole stream
             // (e.g. 16-bit content padded to 24-bit) are stored once as a
             // count and shifted out before prediction. Exact by
@@ -9161,7 +9285,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             if (wasted > 0)
                 for (int64_t& v : shifted) v >>= wasted;
             const std::vector<int64_t>* reference =
-                (s == 1 && frame.streams.size() == 2) ? &shifted_first : nullptr;
+                (di == 1 && frame.streams.size() == 2) ? &shifted_first : nullptr;
             ResidualDumpContext dump_context;
             dump_context.frame_index = frame_index;
             dump_context.frame_offset =
@@ -9208,7 +9332,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     (static_cast<uint64_t>(s) << 16) ^
                     (static_cast<uint64_t>(wasted) << 8) ^
                     static_cast<uint64_t>(frame.stream_bits[s]);
-                if (s == 1 && frame.streams.size() == 2 &&
+                if (di == 1 && frame.streams.size() == 2 &&
                     !measure_cache->reuse_phase)
                     measure_cache->first_cross[params.measure_prefix] =
                         cross;
@@ -9220,14 +9344,14 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
                 reference, collect_records ? &dump_context : nullptr,
-                s == 1 && frame.streams.size() == 2 ? &cross : nullptr,
+                di == 1 && frame.streams.size() == 2 ? &cross : nullptr,
                 warm_spec);
             params.section = nullptr;
             result.used_section_history =
                 result.used_section_history || segment.used_section_history;
             if (segment.has_winning_spec)
                 result.winning_specs[s] = segment.winning_spec;
-            if (s == 0) {
+            if (di == 0) {
                 shifted_first = shifted;
                 for (const ResidualDumpRecord& record : segment.records) {
                     if (record.entropy_method < 0) continue;
@@ -9326,11 +9450,37 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             }
         }
     }
+    // Swapped-order frame trial (wave-6 C5 reverse, frame mode 7;
+    // docs/EXTREME.md "C-series deeper (wave 6)"): stream 1 decoded
+    // first loses the cross context and forward bundled C5, stream
+    // 0 decoded second gains reverse C5 + cross context + kind-5
+    // reference from stream 1. Held-out frame-level exact admission
+    // on effort-5 dumps: -0.021% (bundle payload) to -0.026%
+    // (time-varying alpha, not integrated) of leaf entropy bits,
+    // 202/297 frames winning. The trial re-encodes the winning
+    // decorrelation mode in swapped order with the full segment
+    // search (warm-started from the winner's specs) and is admitted
+    // only when the complete frame payload is strictly smaller, so
+    // it cannot regress a frame. Skipped under the section-measure
+    // instrument to keep that A/B exact.
+    if (effort >= 5 && audio.channels == 2 && len >= 8192 &&
+        allow_wrapped_modes && !measure_cache && !best.empty()) {
+        ModeResult result = encode_mode(
+            best_mode.first, best_mode.second,
+            best_winning.empty() ? nullptr : &best_winning,
+            /*swap=*/true);
+        if (result.payload.size() < best.size()) {
+            best_used_section = result.used_section_history;
+            best = std::move(result.payload);
+            best_records = std::move(result.records);
+            best_winning = std::move(result.winning_specs);
+        }
+    }
     // Bundled C8 DP segmentation frame trial (effort >= 8, frame
     // mode 6; docs/EXTREME.md "C8 DP segmentation", docs/FORMAT.md
     // "DP-segmented frame"): dynamic programming over segment
-    // boundaries on an 8192-sample lattice with candidate interval
-    // lengths {8192,16384,24576,32768,49152} (plus a final partial
+    // boundaries on a 4096-sample lattice with candidate interval
+    // lengths {4096,8192,16384,24576,32768,49152} (plus a final partial
     // interval to the frame end), instead of only the dyadic split
     // tree. Interval costs in the DP are the prototype's exact
     // screening coder (OLS-16 shift-12, coefficients and ue length
@@ -9342,15 +9492,19 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // decides: the DP-chosen intervals are exact-encoded with the
     // bounded segment search (no DDS/template/section trials
     // inside intervals, so the trial never uses section history),
-    // then each interior boundary is exact-refined by +-8192
-    // shifts of its two adjacent intervals. The whole DP frame
+    // then each interior boundary is exact-refined by +-4096
+    // shifts of its two adjacent intervals. (Lattice refined
+    // 8192 -> 4096 in wave 6: screening-coder DP -0.88% at 4096
+    // and -1.22% at 2048 vs the 8192 lattice, 33/33 held-out
+    // tracks; docs/EXTREME.md "C-series deeper (wave 6)".) The whole DP frame
     // (mode 6 + inner decorrelation mode + per-stream interval
     // counts/lengths, all charged) is admitted only when strictly
     // smaller than the plain frame payload, so it cannot regress
     // a frame. Skipped under the section-measure instrument
     // (measure_cache) to keep that A/B exact, and below 131072
     // samples where boundary syntax cannot amortize.
-    if (params.try_c8_dp && len >= 131072 && !measure_cache &&
+    if (params.try_c8_dp && len >= 131072 && allow_wrapped_modes &&
+        !measure_cache &&
         !best.empty()) {
         EffortParams dp_params = params;
         dp_params.section = nullptr;
@@ -9369,6 +9523,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         dp_params.try_synth = false;
         dp_params.try_pitch = false;
         dp_params.try_gain_trend = false;
+        dp_params.try_inherit = false; // Interval cache is prev-independent.
         dp_params.lpc_orders = {8, 16, 24};
         const int mode = best_mode.first;
         const int32_t k = best_mode.second;
@@ -9406,7 +9561,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             dp_params.entropy_meta.decorr = frame.mode;
             // DP over lattice positions, screening-coder costs.
             std::vector<size_t> positions;
-            for (size_t p = 0; p < len; p += 8192) positions.push_back(p);
+            for (size_t p = 0; p < len; p += 4096) positions.push_back(p);
             positions.push_back(len);
             const size_t np = positions.size();
             const size_t kInf = SIZE_MAX / 4;
@@ -9444,7 +9599,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                 return cost;
             };
             dp[0] = 0;
-            const size_t lengths[] = {8192, 16384, 24576, 32768, 49152};
+            const size_t lengths[] = {4096, 8192, 16384, 24576, 32768, 49152};
             for (size_t i = 0; i + 1 < np; ++i) {
                 if (dp[i] == kInf) continue;
                 const size_t pos = positions[i];
@@ -9484,7 +9639,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             if (!dp_ok) break;
             std::reverse(chosen.begin(), chosen.end());
             // Exact-encode chosen intervals (bounded search), then
-            // exact-refine each interior boundary by +-8192.
+            // exact-refine each interior boundary by +-4096.
             std::map<std::pair<size_t, size_t>, SegmentResult> intervals;
             auto exact_interval = [&](size_t pos, size_t interval_len)
                 -> const SegmentResult& {
@@ -9524,11 +9679,11 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     proxy_cost(boundary, right_end - boundary);
                 size_t proxy_best = proxy_current;
                 size_t cand_boundary = boundary;
-                for (int shift : {-8192, 8192}) {
+                for (int shift : {-4096, 4096}) {
                     const int64_t cand =
                         static_cast<int64_t>(boundary) + shift;
-                    if (cand - static_cast<int64_t>(left_pos) < 8192 ||
-                        static_cast<int64_t>(right_end) - cand < 8192)
+                    if (cand - static_cast<int64_t>(left_pos) < 4096 ||
+                        static_cast<int64_t>(right_end) - cand < 4096)
                         continue;
                     const size_t cand_b = static_cast<size_t>(cand);
                     const size_t proxy =
@@ -9623,9 +9778,14 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
     frame.mode = static_cast<int>(reader.read_bits(3));
     // Mode 6: DP-segmented frame (docs/FORMAT.md); an inner
     // decorrelation mode 0-4 follows, then per stream a list of
-    // segment-tree intervals tiling the frame. Mode 7 is refused.
+    // segment-tree intervals tiling the frame. Mode 7: swapped-order
+    // frame (wave-6 C5 reverse); an inner decorrelation mode 0-4
+    // follows, then stream 1's segment tree, then stream 0's, with
+    // cross residuals / reference taken from stream 1.
     const bool dp_segmented = frame.mode == 6 && allow_dp;
-    if (dp_segmented) frame.mode = static_cast<int>(reader.read_bits(3));
+    const bool swapped = frame.mode == 7 && allow_dp;
+    if (dp_segmented || swapped)
+        frame.mode = static_cast<int>(reader.read_bits(3));
     if (frame.mode > 4) throw std::runtime_error("flsound: invalid decorrelation mode");
     if (frame.mode == 4) {
         const int64_t k = reader.read_se();
@@ -9635,6 +9795,8 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
     }
     if (audio.channels != 2 && frame.mode != 0)
         throw std::runtime_error("flsound: stereo mode in non-stereo stream");
+    if (swapped && audio.channels != 2)
+        throw std::runtime_error("flsound: swapped frame in non-stereo stream");
     const size_t stream_count = audio.channels;
     // Stream bit widths must match decorrelate() exactly.
     if (frame.mode == 0) {
@@ -9651,14 +9813,23 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
     // in its wasted-bit-shifted domain, so the first stream's shift
     // is deferred until both are decoded instead of copying it.
     int wasted_first = 0;
+    size_t first_stream = 0;
     CrossResiduals cross;
     cross.resize(len);
-    for (size_t s = 0; s < stream_count; ++s) {
+    std::vector<size_t> decode_order;
+    for (size_t s = 0; s < stream_count; ++s) decode_order.push_back(s);
+    if (swapped && decode_order.size() == 2)
+        std::swap(decode_order[0], decode_order[1]);
+    for (size_t di = 0; di < decode_order.size(); ++di) {
+        const size_t s = decode_order[di];
+        PredictorSpec prev_lpc; // Coefficient-inheritance state.
         const int wasted = static_cast<int>(reader.read_bits(5));
         if (wasted >= frame.stream_bits[s])
             throw std::runtime_error("flsound: wasted-bits count out of range");
         const std::vector<int64_t>* reference =
-            (s == 1 && stream_count == 2) ? &frame.streams[0] : nullptr;
+            (di == 1 && stream_count == 2)
+                ? &frame.streams[decode_order[0]]
+                : nullptr;
         SectionHistory stream_section;
         const SectionHistory* section_ptr = nullptr;
         if (section && section->declared) {
@@ -9689,9 +9860,9 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
                     reader, frame.streams[s], pos,
                     static_cast<size_t>(interval_len),
                     frame.stream_bits[s] - wasted, 0, reference,
-                    s == 1 && stream_count == 2 ? &cross : nullptr,
-                    s == 0 && stream_count == 2 ? &cross : nullptr,
-                    section_ptr, meta);
+                    di == 1 && stream_count == 2 ? &cross : nullptr,
+                    di == 0 && stream_count == 2 ? &cross : nullptr,
+                    section_ptr, meta, &prev_lpc);
                 pos += static_cast<size_t>(interval_len);
             }
             if (pos != len)
@@ -9700,18 +9871,19 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
         } else {
             decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
                            reference,
-                           s == 1 && stream_count == 2 ? &cross : nullptr,
-                           s == 0 && stream_count == 2 ? &cross : nullptr,
-                           section_ptr, meta);
+                           di == 1 && stream_count == 2 ? &cross : nullptr,
+                           di == 0 && stream_count == 2 ? &cross : nullptr,
+                           section_ptr, meta, &prev_lpc);
         }
-        if (s == 0 && stream_count == 2) {
+        if (di == 0 && stream_count == 2) {
             wasted_first = wasted;
+            first_stream = s;
         } else if (wasted > 0) {
             for (int64_t& v : frame.streams[s]) v <<= wasted;
         }
     }
     if (wasted_first > 0)
-        for (int64_t& v : frame.streams[0]) v <<= wasted_first;
+        for (int64_t& v : frame.streams[first_stream]) v <<= wasted_first;
     recorrelate(frame, audio.planar, offset, len, audio.bits_per_sample);
 }
 
@@ -9990,7 +10162,8 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
         const std::vector<uint8_t> inner = encode_frame_plain(
             cand.transformed, 0, tlen, effort,
             dump_records ? &lane_records : nullptr, frame_index,
-            dump_frame_offset, accelerator, nominal);
+            dump_frame_offset, accelerator, nominal, nullptr, nullptr,
+            nullptr, /*allow_wrapped_modes=*/false);
         BitWriter w;
         w.write_bits(5, 3); // Sparse-PCM pre-transform wrapper.
         w.write_bits(static_cast<uint64_t>(cand.lane), 3);
@@ -10025,7 +10198,7 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
                   const SectionHistory* section = nullptr) {
     BitReader reader(payload, payload_size);
     const int mode = static_cast<int>(reader.read_bits(3));
-    if (mode < 5 || mode == 6) {
+    if (mode < 5 || mode == 6 || mode == 7) {
         decode_frame_plain(payload, payload_size, audio, offset, len, section);
         return;
     }
@@ -10065,8 +10238,8 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
     if (inner.empty())
         throw std::runtime_error("flsound: empty sparse-PCM inner payload");
     AudioBuffer transformed = sparse_shell(audio, tlen);
-    // The inner payload is a plain frame (modes 0-4); a nested mode 5
-    // or 6 is refused by decode_frame_plain.
+    // The inner payload is a plain frame (modes 0-4); a nested mode
+    // 5, 6 or 7 is refused by decode_frame_plain.
     decode_frame_plain(inner.data(), inner.size(), transformed, 0, tlen,
                        nullptr, false);
 

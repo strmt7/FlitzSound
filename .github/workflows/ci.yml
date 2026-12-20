@@ -89,7 +89,7 @@ jobs:
           - name: gain-trend
             groups: "gain_trend mode3"
           - name: bundled
-            groups: "bundled"
+            groups: "bundled swap_inherit"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
@@ -154,7 +154,7 @@ jobs:
           - name: gain-trend
             groups: "gain_trend mode3"
           - name: bundled
-            groups: "bundled"
+            groups: "bundled swap_inherit"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with ASan/UBSan (-O2, quick fixtures)
@@ -209,7 +209,7 @@ jobs:
           - name: gain-trend
             groups: "gain_trend mode3"
           - name: bundled
-            groups: "bundled"
+            groups: "bundled swap_inherit"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure

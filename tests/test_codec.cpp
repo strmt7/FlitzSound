@@ -1940,6 +1940,141 @@ void test_bundled_c45_c8() {
     }
 }
 
+void test_swap_inherit() {
+    // Wave-6 C5 swap-order frame (mode 7) and C12 coefficient
+    // inheritance (kind 3 order-0 escape, form 0): exact-admission
+    // lanes; contract is bit-exact round-trip plus crafted valid
+    // forms decoding as specified and invalid forms failing closed.
+    const size_t frames = quick() ? 32768 : 65536;
+    AudioBuffer audio = make_audio(44100, 2, 16, frames);
+    std::mt19937 rng(1234);
+    std::uniform_int_distribution<int> noise(-1500, 1500);
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        const double clean = 9000.0 * std::sin(2 * kPi * 440 * t) +
+                             4000.0 * std::sin(2 * kPi * 1320 * t + 0.3);
+        // Right channel cleaner than left: swap order may win.
+        audio.planar[1][i] = clamp_sample(clean, 16);
+        audio.planar[0][i] = clamp_sample(0.85 * clean + noise(rng), 16);
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 5;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+
+    // Crafted payloads are spliced onto a header whose PCM hash
+    // matches the payload's expected output, so valid forms pass
+    // the container hash check and invalid forms fail in the frame
+    // decoder itself.
+    flitzsound::EncodeOptions small_options;
+    small_options.frame_samples = 1024;
+    auto splice = [&](const AudioBuffer& expected,
+                      const std::vector<uint8_t>& payload,
+                      uint32_t samples) {
+        const std::vector<uint8_t> base =
+            flitzsound::encode(expected, small_options);
+        const uint32_t header_len = static_cast<uint32_t>(base[20]) |
+                                    (static_cast<uint32_t>(base[21]) << 8) |
+                                    (static_cast<uint32_t>(base[22]) << 16) |
+                                    (static_cast<uint32_t>(base[23]) << 24);
+        std::vector<uint8_t> out(base.begin(), base.begin() + header_len);
+        auto put32 = [&](uint32_t v) {
+            for (int i = 0; i < 4; ++i)
+                out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        put32(samples);
+        put32(static_cast<uint32_t>(payload.size()));
+        put32(flitzsound::crc32c(payload.data(), payload.size()));
+        out.insert(out.end(), payload.begin(), payload.end());
+        return out;
+    };
+    // Valid mode 7: stream 1 (constant 7) decodes first, then
+    // stream 0 (constant 9).
+    {
+        flitzsound::BitWriter w;
+        w.write_bits(7, 3); // swapped frame
+        w.write_bits(0, 3); // inner independent
+        w.write_bits(0, 5); // wasted, stream 1
+        w.write_bit(0);
+        w.write_bits(0, 3); // constant
+        w.write_signed(7, 16);
+        w.write_bits(0, 5); // wasted, stream 0
+        w.write_bit(0);
+        w.write_bits(0, 3);
+        w.write_signed(9, 16);
+        AudioBuffer expected = make_audio(44100, 2, 16, 1024);
+        for (size_t i = 0; i < 1024; ++i) {
+            expected.planar[0][i] = 9;
+            expected.planar[1][i] = 7;
+        }
+        const AudioBuffer decoded =
+            flitzsound::decode(splice(expected, w.finish(), 1024));
+        CHECK(decoded.planar == expected.planar);
+        CHECK(decoded.planar[1][0] == 7);
+        CHECK(decoded.planar[0][1023] == 9);
+        CHECK(decoded.planar[1][1023] == 7);
+    }
+    // Mode 7 with invalid inner modes: refused.
+    for (uint64_t inner : {5ull, 6ull, 7ull}) {
+        flitzsound::BitWriter w;
+        w.write_bits(7, 3);
+        w.write_bits(inner, 3);
+        CHECK_THROWS(flitzsound::decode(
+            splice(sine_stereo(1024), w.finish(), 1024)));
+    }
+    // Valid inheritance: split stream 0; left leaf LPC order 1
+    // coeff 0, right leaf inherits it. Stream 1 constant 0.
+    {
+        flitzsound::BitWriter w;
+        w.write_bits(0, 3); // independent
+        w.write_bits(0, 5); // wasted stream 0
+        w.write_bit(1);     // split 1024 -> 512 + 512
+        w.write_bit(0);     // left leaf
+        w.write_bits(3, 3); // LPC
+        w.write_bits(1, 6); // order 1
+        w.write_bits(12, 5);
+        w.write_se(0);
+        w.write_bit(0); // no NLMS
+        w.write_signed(100, 16); // warm-up
+        w.write_bits(0, 2);      // Rice
+        w.write_bits(0, 5);      // k = 0
+        for (int i = 0; i < 511; ++i) w.write_bit(1); // residual 0
+        w.write_bit(0);          // right leaf
+        w.write_bits(3, 3);      // LPC
+        w.write_bits(0, 6);      // order-0 escape
+        w.write_bits(0, 2);      // form 0: inherit
+        w.write_bit(0);          // no NLMS
+        w.write_bits(0, 2);      // Rice
+        w.write_bits(0, 5);
+        for (int i = 0; i < 512; ++i) w.write_bit(1);
+        w.write_bits(0, 5); // wasted stream 1
+        w.write_bit(0);
+        w.write_bits(0, 3); // constant
+        w.write_signed(0, 16);
+        AudioBuffer expected = make_audio(44100, 2, 16, 1024);
+        expected.planar[0][0] = 100;
+        const AudioBuffer decoded =
+            flitzsound::decode(splice(expected, w.finish(), 1024));
+        CHECK(decoded.planar == expected.planar);
+        CHECK(decoded.planar[0][0] == 100);
+        CHECK(decoded.planar[0][1] == 0);
+        CHECK(decoded.planar[0][1023] == 0);
+        CHECK(decoded.planar[1][0] == 0);
+    }
+    // Inheritance with no predecessor, and reserved forms: refused.
+    for (uint64_t form : {0ull, 1ull, 2ull, 3ull}) {
+        flitzsound::BitWriter w;
+        w.write_bits(0, 3);
+        w.write_bits(0, 5);
+        w.write_bit(0);
+        w.write_bits(3, 3);
+        w.write_bits(0, 6);
+        w.write_bits(form, 2);
+        CHECK_THROWS(flitzsound::decode(
+            splice(sine_stereo(1024), w.finish(), 1024)));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1965,6 +2100,7 @@ int main(int argc, char** argv) {
         {"gain_trend", test_gain_trend},
         {"mode3", test_mode3},
         {"bundled", test_bundled_c45_c8},
+        {"swap_inherit", test_swap_inherit},
         {"wav", test_wav},
         // Sub-shards of the two heavy groups (core-linux CI only;
         // never run by the default no-argument suite, which runs

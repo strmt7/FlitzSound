@@ -1773,3 +1773,107 @@ toward the other geometry/structure ideas orthogonal to
 adaptation -- D4 (parity future context), D5/D6 (multi-pitch /
 comb), D7 (room echoes) and D9 (residual dictionary) -- with D1's
 exact kind-5 trial first.
+#### C-series deeper (wave 6, 2026-12-20)
+
+Method change that frames every number below: variants are scored
+against the *current shipped incumbent* per leaf/frame (exact
+`write_residuals` at entropy effort 5 including Rice/partitioned/
+arithmetic/bitplane plain+enhanced+cross, the mode-3 probability
+bundle and bundled C4/C5), side information charged, exact
+admission `min(incumbent, variant)` — not the weak OLS/Rice
+screening baseline of the original C-series screening. Data:
+effort-5 residual dumps (extra3+extra4, 3 s crops), frozen
+performer-disjoint split, held-out 33 tracks; stride-2 leaf
+subsets unless stated (413 scored leaves, 56,853,060 incumbent
+bits). Probes: `tools/brainstorm2_wave6_probe.cpp`,
+`tools/brainstorm2_wave6_c1c12_probe.cpp`.
+
+C2 scale-envelope warm-start transfer: CLOSED. Oracle
+pre-training the enhanced bitplane model on the leaf itself
+(one or two passes) admits only -0.0049% / -0.0061% (forced
++0.20%): the adaptation-lag tax against the shipped incumbent
+is tiny, so there is almost nothing for a warm start to win.
+Carrying model state from the previous leaf admits -0.0006%
+(same frame) / -0.0017% (same track, breaks frame
+independence). Explicit sub-block scale envelopes (256/512/1024,
+cold and warm-started) win 0/413 leaves, forced +0.54% to
++2.30%. Revisit only if the entropy model changes
+fundamentally or much shorter leaves become common.
+
+C4 bundle-stack: DEAD. Masked-outlier separation stacked on
+the mode-3 bundle saves 1 bit over 413 leaves (forced +0.30%);
+the bundle already prices what C4 separated. C4 remains only
+in its shipped bundled form. Revisit if the bundle is removed
+or replaced.
+
+C5 forward deeper forms: real but ~-0.01% of total, not
+integrated. On the stream-1 subset: time-varying alpha
+(4 blocks) -0.0223%, 8-block alpha grid -0.0258%, lag -1
+partner -0.0283% (about -0.011% of all scored leaf bits),
+alpha refinement -0.0121%, piecewise/deadzone/sign-term all
+<= ~-0.01% subset. Revisit if bundled syntax is opened for
+another reason; lag -1 and time-varying alpha first.
+
+C5 reverse / swap order: INTEGRATED as frame mode 7
+(docs/FORMAT.md "Swapped-order frame", docs/CODEC.md).
+Per-leaf reverse conditioning alone is -0.61% of stream 0
+(bundle form) but stream 1 loses its partner (+0.35% forced
+frame-level); net frame-level exact admission over 297 frames
+with both streams (111,921,580 incumbent leaf-entropy bits,
+stride 1): -0.0184% (enhanced+cross), -0.0213% (bundle),
+-0.0248% (4x2 alpha grid), -0.0256% (time-4 alpha, 202/297
+frames). Integrated form is the shipped bundled C5/bundle
+stack in swapped order at effort >= 5, whole-frame exact
+admission; time-varying alpha (-0.004pp more) is the revisit
+form if bundled syntax opens. DP mode 6 + swap combination is
+not supported (DP trial stays plain order); revisit if DP
+admission becomes common.
+
+C7 onset boundaries: still DEAD (exact-cost onset DP remained
+worse than dyadic greedy in the original screening; nothing in
+wave 6 revives onset placement). But the C8 DP *lattice* was
+too coarse: screening-coder exact DP (OLS-16/Rice, mid channel
+10 s @ 2 s, all 33 held-out tracks) improves from
+192,303,391 bits (8192 lattice) to 190,609,380 at 4096
+(-0.8809%, 33/33) and 189,966,489 at 2048 (-1.2152%, 33/33);
+onset candidates union 4096 lattice: 190,412,986 (-0.9830%).
+Screening coder only — the shipped dyadic segmenter already
+splits to small leaves, so this is not a codec gain claim. The
+shipped DP lattice was refined 8192 -> 4096 (encoder-only,
+exact frame admission protects against regression; encode
+cost rises). Revisit 2048 / onset candidates if DP admission
+becomes common at effort >= 8.
+
+C1 bundled: refitted-endpoint trajectory DEAD (halves
+-0.0024%, quarters -0.0011% admission, forced +0.25%/+0.63%
+against the shipped cascade+entropy). Decoder-known-start
+trajectory (previous leaf's coefficients interpolating to the
+current leaf's, delta-charged) is real but small: -0.0466%
+same-frame subset, -0.0355% same-track subset — much smaller
+than plain inheritance. Revisit only under the reserved
+inheritance form 3 (below), if inheritance syntax is ever
+extended.
+
+C12 coefficient inheritance: INTEGRATED frame-scope
+(docs/FORMAT.md "Coefficient inheritance", docs/CODEC.md).
+Exact replay on dumps (781 usable leaves; primary residuals
+reconstruct exactly, cascade replay differs on 710/781 leaves
+because the dumps predate cascade round-to-nearest/fine-mu —
+baseline and variants share the current cascade transform, so
+the comparison is like-for-like): inherit previous leaf's
+coefficients admits -0.2927% on leaves with a same-frame
+predecessor (35/45 wins, forced -0.0622%) and -0.1990% with a
+same-track predecessor (177/223, forced -0.1093%, about
+-0.111% of all-leaf bits; track scope breaks frame
+independence and is not integrated — shipped long frames
+should cover most leaves). Codebook-index form is stronger
+still (-0.3379% same-frame subset, -0.2338% same-track,
+275/315 wins, about -0.179% of all-leaf bits) and
+delta-from-previous admits -0.026%/-0.027%; both are reserved
+forms 1/2 of the inheritance escape, revisit next — codebook
+first, with the codebook charge and decoder state priced
+exactly. The same-performer pool codebook verdict above is
+unchanged (pool-only). Inheritance inside DP intervals is
+disabled in the encoder (interval cache is
+predecessor-independent); revisit if DP admission becomes
+common.

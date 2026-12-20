@@ -230,13 +230,13 @@ declared in StreamInfo and per-frame offsets in the seek table.
 
 ### Frame payload bitstream
 
-- `u3` decorrelation mode (value 7 is invalid and must be
-  refused; modes 1-4 are valid only for 2-channel streams and must
-  be refused otherwise; mode 5 is the sparse-PCM pre-transform
-  wrapper specified in "Sparse-PCM pre-transform" below, whose
-  inner payload is a complete plain frame payload with mode 0-4;
-  mode 6 is the DP-segmented frame specified below, whose inner
-  decorrelation mode 0-4 follows immediately):
+- `u3` decorrelation mode (modes 1-4 are valid only for
+  2-channel streams and must be refused otherwise; mode 5 is the
+  sparse-PCM pre-transform wrapper specified in "Sparse-PCM
+  pre-transform" below, whose inner payload is a complete plain
+  frame payload with mode 0-4; mode 6 is the DP-segmented frame
+  and mode 7 the swapped-order frame, both specified below, whose
+  inner decorrelation mode 0-4 follows immediately):
   - 0: independent channels
   - 1: mid/side — `side = L-R`, `mid = R + floor(side/2)`
   - 2: left/side — `left = L`, `side = L-R`
@@ -250,6 +250,12 @@ declared in StreamInfo and per-frame offsets in the seek table.
     mode 0-4 follows (with the generalized coefficient when the
     inner mode is 4), then per stream the wasted-bits count and a
     list of segment-tree intervals tiling the frame
+  - 7: swapped-order frame (see below); a `u3` inner decorrelation
+    mode 0-4 follows (with the generalized coefficient when the
+    inner mode is 4), then stream 1's wasted-bits count and
+    segment tree, then stream 0's. Valid only for 2-channel
+    streams; decoders must refuse it otherwise, and refuse an
+    inner mode above 4
 
   Streams are stored sequentially, each stream's segment tree
   complete before the next stream begins. In mode 0 the streams are
@@ -303,6 +309,32 @@ for frames of at least 131072 samples, admitted per frame by
 exact coded size against the plain payload (all mode/count/length
 syntax charged), so material where DP segmentation does not win
 encodes byte-identically to the plain format.
+
+### Swapped-order frame (mode 7)
+
+Added 2026-12-20 (wave-6 C5 reverse, docs/EXTREME.md "C-series
+deeper (wave 6)"; decoders predating it refuse mode 7, failing
+closed). Layout: `u3` mode = 7, `u3` inner decorrelation mode
+0-4 (refused above 4; the frame is refused for non-stereo
+streams), the generalized coefficient `se(k)` when the inner
+mode is 4, then the two streams in swapped order: stream 1's
+`u5` wasted-bits count and segment tree first, then stream 0's.
+Stream identities, bit widths, entropy metadata and
+section-history stream indices are unchanged; only the decode
+order changes. Consequently the cross-residual context, the
+kind-5 cross-channel FIR reference and the bundled-C5 partner
+for stream 0 are taken from stream 1 (the first decoded
+stream), and stream 1 has no partner: a kind-5 leaf or a
+bundled-C5 leaf in the first decoded stream must be refused,
+exactly as in stream 0 of a plain frame. Wasted-bits shift-back
+of the first decoded stream is deferred until both streams are
+decoded, as in plain frames. Encoders emit mode 7 only at
+effort >= 5 for stereo frames of at least 8192 samples, admitted
+per frame by exact coded size against the plain payload, so
+material where swapping does not win encodes byte-identically
+to the plain format. Mode 7 does not nest: the sparse-PCM
+wrapper's inner payload remains modes 0-4, and a mode-7 inner
+payload must be refused there.
 
 ### Sparse-PCM pre-transform (mode 5)
 
@@ -394,15 +426,17 @@ most 10, for a 2^20-sample frame split to 1024-sample leaves at
 effort >= 8). If 0, a leaf:
 
 - `u3` predictor kind: 0 constant, 1 verbatim, 2 fixed, 3 LPC, 4 pitch+LPC,
-  5 cross-channel FIR + LPC (second stream of a 2-channel frame only,
-  including mode 0; kind 5 anywhere else is invalid and must be
+  5 cross-channel FIR + LPC (second decoded stream of a 2-channel
+  frame only, including mode 0 and swapped mode 7, where it is
+  stream 0; kind 5 anywhere else is invalid and must be
   refused), 6 MDL synth program + LPC/cascade on the model residual
   (below), 7 bar template + LPC (below).
 - Constant: one signed value in effective stream bit width.
 - Verbatim: `len` signed values in effective stream bit width.
 - Fixed: `u2` order-1 (orders 1-4; coefficients are the binomial
   predictors `[1]`, `[2,-1]`, `[3,-3,1]`, `[4,-6,4,-1]`).
-- LPC: `u6` order (1-32; 0 and 33-63 must be refused), `u5` shift
+- LPC: `u6` order (1-32, or 0 for the coefficient-inheritance
+  escape below; 33-63 must be refused), `u5` shift
   (8-20; other values must be refused), then `order` signed
   Exp-Golomb quantized coefficients. Prediction is
   `floor((sum q_i * x[n-1-i] + 2^(shift-1)) / 2^shift)`.
@@ -410,6 +444,20 @@ effort >= 8). If 0, a leaf:
   which bounds decoder accumulation inside int64 for any legal input;
   individual coefficients outside ±2^22 must be refused before
   narrowing.
+- Coefficient inheritance (kind 3, order 0; added 2026-12-20,
+  wave-6 C12, docs/EXTREME.md "C-series deeper (wave 6)";
+  decoders predating it refuse order 0, failing closed): `u6`
+  order = 0, then `u2` form. Form 0 inherits the order, shift
+  and coefficients of the most recent LPC-bearing leaf (kind 3,
+  4, 5 or 7, including an inheriting leaf) earlier in decode
+  order in the same stream and the same frame; the state resets
+  at each stream and each frame, and persists across DP-mode-6
+  interval boundaries within a stream. No shift or coefficient
+  fields follow; NLMS flags, warm-up (need = inherited order)
+  and residuals are exactly as in a kind-3 leaf with those
+  coefficients. Form 0 with no predecessor in the stream, and
+  forms 1-3 (reserved), must be refused. Encoders emit form 0
+  only at effort >= 5, admitted per leaf by exact coded size.
 - Pitch+LPC: unsigned Exp-Golomb `lag-16` (lag 16-4096; larger lags
   must be refused), signed Exp-Golomb gain (Q10, -2048..2048), then
   LPC fields as above. The pitch residual
@@ -431,8 +479,8 @@ effort >= 8). If 0, a leaf:
 - Cross-channel FIR + LPC (kind 5): LPC fields as above, then 8 signed
   Exp-Golomb cross coefficients. Prediction adds
   `sum c_i * ref[n-i]` (i = 0..7) inside the same shifted sum, where
-  `ref` is the first stream's wasted-bit-shifted values; reference
-  samples before the frame start are zero. The L1 bound applies to own
+  `ref` is the first decoded stream's wasted-bit-shifted values;
+  reference samples before the frame start are zero. The L1 bound applies to own
   plus cross coefficients together.
 - Synth program (kind 6, added 2026-12-17; decoders predating it
   refuse kind 6, failing closed): `u2` sub-block size code

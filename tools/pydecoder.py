@@ -3733,7 +3733,8 @@ def _check_l1(coeffs: list[int], shift: int) -> None:
 
 class _FrameContext:
     __slots__ = ("channels", "reference", "cross", "section_history",
-                 "frame_abs", "history", "mode", "k", "wasted")
+                 "frame_abs", "history", "mode", "k", "wasted",
+                 "swapped", "prev_lpc")
 
     def __init__(self, channels: int):
         self.channels = channels
@@ -3751,6 +3752,8 @@ class _FrameContext:
         self.mode = 0
         self.k = 0
         self.wasted = 0
+        self.swapped = False
+        self.prev_lpc = None
 
     def coord_at(self, stream: list[int], stream_index: int,
                  pos: int) -> int:
@@ -3868,7 +3871,8 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         for i in range(offset, offset + length):
             stream[i] = reader.read_signed(eff_width)
         return
-    if kind == 5 and not (context.channels == 2 and stream_index == 1):
+    if kind == 5 and not (context.channels == 2 and
+                          stream_index == (0 if context.swapped else 1)):
         raise FlsError("cross-channel FIR outside second stream of "
                        "a 2-channel frame")
 
@@ -3884,8 +3888,29 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
         coeffs = list(FIXED_COEFFS[order - 1])
         need = order
     elif kind == 3:
-        order, shift, coeffs = _read_lpc(reader)
-        _check_l1(coeffs, shift)
+        order = reader.read(6)
+        if order == 0:
+            # Coefficient-inheritance escape: u2 form 0 inherits
+            # the previous LPC-bearing leaf's order/shift/coeffs.
+            form = reader.read(2)
+            if form != 0 or context.prev_lpc is None:
+                raise FlsError(
+                    "coefficient inheritance without predecessor")
+            order, shift, coeffs = context.prev_lpc
+            coeffs = list(coeffs)
+        else:
+            if order > 32:
+                raise FlsError("LPC order outside 1..32")
+            shift = reader.read(5)
+            if shift < 8 or shift > 20:
+                raise FlsError("LPC shift outside 8..20")
+            coeffs = []
+            for _ in range(order):
+                coeff = reader.read_se()
+                if coeff > (1 << 22) or coeff < -(1 << 22):
+                    raise FlsError("LPC coefficient outside +/-2^22")
+                coeffs.append(coeff)
+            _check_l1(coeffs, shift)
         need = order
     elif kind in (4, 7):
         # Kind 4 pitch lag 16..4096; kind 7 template lag
@@ -3949,6 +3974,8 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
             _check_l1(coeffs, shift)
         need = order
 
+    if kind in (3, 4, 5, 7):
+        context.prev_lpc = (order, shift, list(coeffs))
     stages: list[tuple[str, int, int, int]] = []
 
     def read_nlms_stage() -> tuple[str, int, int, int]:
@@ -3994,8 +4021,9 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
     for i in range(offset, offset + warm):
         stream[i] = reader.read_signed(eff_width)
 
-    cross = context.cross if (context.channels == 2
-                              and stream_index == 1) else None
+    cross = context.cross if (context.channels == 2 and
+                              stream_index ==
+                              (0 if context.swapped else 1)) else None
     nlms = bool(stages and stages[0][0] == "nlms")
     meta = {
         "stream": stream_index,
@@ -4012,8 +4040,8 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
     }
     residuals = decode_entropy(reader, length - warm, cross,
                                offset + warm, meta)
-    if context.channels == 2 and stream_index == 0 \
-            and context.cross is not None:
+    if context.channels == 2 and stream_index == \
+            (1 if context.swapped else 0) and context.cross is not None:
         for i, r in enumerate(residuals):
             context.cross[offset + warm + i] = \
                 r * 2 if r >= 0 else -r * 2 - 1
@@ -4114,14 +4142,19 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
                         ) -> list[list[int]]:
     reader = BitReader(payload)
     mode = reader.read(3)
-    # Mode 6: DP-segmented frame; inner decorrelation mode follows.
+    # Mode 6: DP-segmented frame; mode 7: swapped-order frame
+    # (stream 1 tree first, then stream 0 with cross/reference from
+    # stream 1). Inner decorrelation mode follows both.
     dp_segmented = mode == 6 and allow_dp
-    if dp_segmented:
+    swapped = mode == 7 and allow_dp
+    if dp_segmented or swapped:
         mode = reader.read(3)
     if mode > 4:
         raise FlsError("invalid decorrelation mode")
     if mode != 0 and channels != 2:
         raise FlsError("stereo decorrelation mode in non-stereo frame")
+    if swapped and channels != 2:
+        raise FlsError("swapped frame in non-stereo stream")
     k = 0
     if mode == 4:
         k = reader.read_se()
@@ -4144,16 +4177,22 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
     context.frame_abs = frame_abs if section_history else 0
     context.history = history
     context.mode = mode
+    context.swapped = swapped
     context.k = k
     if channels == 2:
         context.cross = [None] * frame_samples
-    streams: list[list[int]] = []
-    for stream_index, width in enumerate(widths):
+    streams: list[list[int]] = [[] for _ in widths]
+    decode_order = list(range(len(widths)))
+    if swapped and len(decode_order) == 2:
+        decode_order.reverse()
+    for di, stream_index in enumerate(decode_order):
+        width = widths[stream_index]
         wasted = reader.read(5)
         if wasted >= width:
             raise FlsError("wasted-bits count >= stream width")
         eff_width = width - wasted
         context.wasted = wasted
+        context.prev_lpc = None
         values = [0] * frame_samples
         if dp_segmented:
             interval_count = reader.read_ue() + 1
@@ -4172,13 +4211,13 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
         else:
             _decode_segment(reader, values, 0, frame_samples, 0,
                             eff_width, stream_index, context)
-        if stream_index == 0:
-            # Kind 5 references the first stream's wasted-bit-shifted
-            # values, i.e. before the shift-back below.
+        if di == 0:
+            # Kind 5 references the first decoded stream's
+            # wasted-bit-shifted values, i.e. before shift-back.
             context.reference = values
         if wasted:
             values = [value << wasted for value in values]
-        streams.append(values)
+        streams[stream_index] = values
 
     if mode == 0:
         planar = streams
@@ -4215,11 +4254,12 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
                   ) -> list[list[int]]:
     """Frame payload dispatch (docs/FORMAT.md): u3 mode 5 is the
     sparse-PCM pre-transform wrapper around a plain frame payload
-    (modes 0-4); mode 6 is a DP-segmented frame, mode 7 is refused."""
+    (modes 0-4); mode 6 is a DP-segmented frame, mode 7 is a
+    swapped-order frame."""
     if not payload:
         raise FlsError("empty frame payload")
     mode = payload[0] >> 5
-    if mode < 5 or mode == 6:
+    if mode < 5 or mode in (6, 7):
         return _decode_frame_plain(payload, frame_samples, channels,
                                    bits, section_history, frame_abs,
                                    history)

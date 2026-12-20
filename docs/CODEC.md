@@ -1949,3 +1949,73 @@ Revisit: held-out corpus re-measure of the bundled lane,
 exact-cost DP interval pricing at e9/e10 where the archival
 budget is larger, and inherit-coefficients admission from
 the C8 prototype.
+
+## Swap-order frame + coefficient inheritance + DP lattice 4096 (wave-6 C-series deeper, implemented 2026-12-20)
+
+Three exact-admission lanes from the wave-6 C-series revisit
+(docs/EXTREME.md "C-series deeper (wave 6)", where C2
+warm-start/envelope, C4 bundle-stack, C5 forward deeper forms,
+C7 onset and C1 refitted trajectory are closed with numbers;
+all wave-6 variants were scored against the current shipped
+incumbent, not the old screening baseline):
+
+Swap-order frame (mode 7, effort >= 5, stereo frames >= 8192
+samples): the winning decorrelation mode is re-encoded with
+stream 1's segment tree first, so stream 0 gains the reverse
+C5 partner, cross-residual context and kind-5 reference from
+stream 1 while stream 1 loses them; admitted only when the
+complete frame payload is strictly smaller. Held-out
+frame-level exact admission on effort-5 dumps: -0.0213% of
+leaf-entropy bits (bundle form, 193/297 frames), -0.0256%
+with time-varying alpha (not integrated). Encode cost roughly
+doubles for stereo frames at effort >= 5 (full segment search
+in both orders); decode cost unchanged. Skipped under the
+section-measure instrument and inside the sparse-PCM wrapper
+(inner payload stays modes 0-4). DP mode 6 + swap is not
+combined.
+
+Coefficient inheritance (kind 3 order-0 escape form 0,
+effort >= 5, leaves >= 1024 samples): final-leaf exact trial
+re-encoding the incumbent leaf with the previous LPC-bearing
+leaf's order/shift/coefficients in the same stream and frame,
+cascade and entropy stack unchanged, coefficient syntax
+replaced by the 8-bit escape. Held-out exact replay:
+-0.2927% on leaves with a same-frame predecessor (35/45
+wins). Forms 1-3 (codebook index / delta / trajectory) are
+reserved and refused; codebook measured stronger (-0.3379%
+same-frame subset) and is the next revisit. Disabled inside
+DP intervals (interval cache is predecessor-independent) and
+under the section-measure instrument.
+
+DP lattice refinement (encoder-only): C8 DP lattice
+8192 -> 4096, interval lengths add 4096, boundary refinement
++-4096. Screening-coder exact DP at 4096 was -0.8809% vs the
+8192 lattice (33/33 held-out tracks; 2048: -1.2152%), but
+that coder is not the shipped segmenter, so no codec gain is
+claimed from it; whole-frame exact admission still decides,
+and DP encode cost rises.
+
+Exact complete-file bytes, verified lossless, effort 5, 3 s
+crops at 2 s offset (Komiku 44_komiku_opening 44.1k/16,
+Rosevere 09_lee_rosevere_curiousity 44.1k/16, Haydn
+04_haydn_lark_quartet4 48k/24), base binary built from
+184eb12 (the tree this change rebased onto) vs the new
+binary, same crops:
+
+| crop | base | + lanes | delta |
+| --- | ---: | ---: | ---: |
+| Komiku | 353,319 | 353,235 | -84 (-0.024%) |
+| Rosevere | 135,104 | 134,723 | -381 (-0.282%) |
+| Haydn | 434,967 | 434,720 | -247 (-0.057%) |
+| total | 923,390 | 922,678 | -712 (-0.077%) |
+
+Encode user time rose about 50-65% at effort 5 (Komiku
+103.3 s -> 157.0 s, Rosevere 16.2 s -> 24.5 s, Haydn
+133.6 s -> 220.7 s; wall times contention-inflated, not
+quoted), dominated by the swap trial's second full segment
+search. Decode cost is unchanged. The independent Python
+decoder decodes the crop files byte-identically, and the
+`swap-inherit-16` conformance vector pins both new syntaxes.
+A held-out corpus re-measure is still owed before any corpus
+claim; the DP-lattice refinement is unmeasured on crops
+(effort >= 8 only).
