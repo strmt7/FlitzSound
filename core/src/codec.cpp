@@ -7400,8 +7400,11 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     // bounding the screening cost to final leaves.
     bool bundled_done = false;
     auto run_bundled = [&]() {
-        if (bundled_done || !params.try_c45 || !have_best_spec ||
-            best_spec.kind < 2 || len < 1024)
+        // Skipped under the section-measure instrument, like the
+        // DP trial: both A/B variants omit it, so the measurement
+        // stays exact and does not pay the bundled screening cost.
+        if (bundled_done || !params.try_c45 || params.measure_cache ||
+            !have_best_spec || best_spec.kind < 2 || len < 1024)
             return;
         bundled_done = true;
         const PredictorSpec incumbent = best_spec;
