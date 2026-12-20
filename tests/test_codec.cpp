@@ -1594,10 +1594,17 @@ void test_section_measure() {
     options.frame_samples = static_cast<uint32_t>(section);
     const std::vector<uint8_t> with_section =
         flitzsound::encode(audio, options);
-    options.section_history = false;
-    const std::vector<uint8_t> without_section =
-        flitzsound::encode(audio, options);
-    CHECK(with_section.size() < without_section.size());
+    // Quick mode skips the full without-section encode (mode-3
+    // mlp trials at effort 8 made this shard exceed sanitizer
+    // step timeouts); the measure delta below still proves the
+    // section lane wins, and full mode keeps the exact
+    // complete-file size equality.
+    std::vector<uint8_t> without_section;
+    if (!quick()) {
+        options.section_history = false;
+        without_section = flitzsound::encode(audio, options);
+        CHECK(with_section.size() < without_section.size());
+    }
     CHECK(flitzsound::probe(with_section).section_history);
 
     flitzsound::SectionHistoryMeasureOptions measure_options;
@@ -1622,8 +1629,12 @@ void test_section_measure() {
         any_used = any_used || frame.used_section_history;
     }
     CHECK(any_candidate);
-    CHECK(delta == static_cast<int64_t>(with_section.size()) -
-                       static_cast<int64_t>(without_section.size()));
+    if (quick()) {
+        CHECK(delta < 0);
+    } else {
+        CHECK(delta == static_cast<int64_t>(with_section.size()) -
+                           static_cast<int64_t>(without_section.size()));
+    }
     CHECK(any_used);
 
     // Graph-only: candidate accounting without encoding.
