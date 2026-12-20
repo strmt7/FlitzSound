@@ -16,6 +16,9 @@
 //   --exact     also range-encode each leaf's bits at the
 //               integer probabilities (real BinaryRangeEncoder
 //               payload bytes) and report exact admission
+//   --leaf-dump F  per-leaf exact payload bits CSV (mlp/bundle,
+//               -1 when absent) for exact union accounting
+//               against the probe's exact admission bits
 //   --bundle F  per-row probability-primitives bundle dump
 //               (wave3 probe WAVE3_DUMP): struct {uint16 p;
 //               uint8 bit; uint8 pad; int32 leaf;} in track /
@@ -192,6 +195,7 @@ int main(int argc, char** argv) {
     long dump_n = 0;
     bool exact = false;
     const char* bundle_path = nullptr;
+    const char* leaf_dump_path = nullptr;
     for (int i = 5; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--dump") && i + 1 < argc)
             dump_n = std::atol(argv[++i]);
@@ -199,6 +203,8 @@ int main(int argc, char** argv) {
             exact = true;
         else if (!std::strcmp(argv[i], "--bundle") && i + 1 < argc)
             bundle_path = argv[++i];
+        else if (!std::strcmp(argv[i], "--leaf-dump") && i + 1 < argc)
+            leaf_dump_path = argv[++i];
         else {
             std::fprintf(stderr, "bad arg %s\n", argv[i]);
             return 2;
@@ -469,6 +475,23 @@ int main(int argc, char** argv) {
             tb[0] += c; tb[1] += v27; tb[2] += vb; tb[3] += vs;
             tb[4] += vu; tb[5] += v28;
         }
+    }
+    if (leaf_dump_path) {
+        FILE* lf = std::fopen(leaf_dump_path, "w");
+        if (!lf) { std::perror(leaf_dump_path); return 1; }
+        std::fprintf(lf, "leaf_id,track,exact_mlp_payload_bits,"
+                         "exact_bundle_payload_bits\n");
+        std::vector<int32_t> ids;
+        for (auto& [id, a] : per) ids.push_back(id);
+        std::sort(ids.begin(), ids.end());
+        for (int32_t id : ids) {
+            const Acc& a = per[id];
+            std::fprintf(lf, "%d,%s,%lld,%lld\n", id,
+                         leaves[id].track.c_str(),
+                         (long long)a.exact_bits,
+                         (long long)a.exact_bundle_bits);
+        }
+        std::fclose(lf);
     }
     auto report = [&](const char* name, double adm, int idx,
                       double denom = 0,

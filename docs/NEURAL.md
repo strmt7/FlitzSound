@@ -1699,3 +1699,55 @@ and 32-bit-integer real material; MusicNet (CC BY 4.0) and
 Common Voice (CC0) remain deferred candidates. The 53-minute
 Daniel William Lawrence full-album WAV (file 387, heldout)
 must be cropped, not used as a single training sequence.
+
+## Mode 3 integrated: corpus-387 final union (2026-12-19)
+
+The revisit condition above was executed on corpus 387
+(round 9; splits train 212 / validation 64 / heldout 111,
+performer-disjoint, no corpus-325 assignment changed).
+Final models are fitted/trained on the **train split only**
+(validation untouched, heldout untouched until measurement):
+bundle warm starts + feat9 delta refitted on 212 train
+tracks; mlp32x2 retrained ep12, lr 2.8e-3, wd 1e-4,
+bs 16384, seed 42 (seeded before model creation) on
+13,611,973 integer rows/epoch from e5 residual-leaf dumps.
+Dumps cover all 323 train+heldout tracks; crops are the
+existing hybrid 1.024-3.072 s excerpts plus 1.024 s crops
+for the 75 tracks that had no dump. A VM restart killed
+training after epoch 5; it resumed from the per-epoch
+checkpoint at epoch 6 with data order and the OneCycle LR
+schedule preserved (`--start-epoch`, Adam state fresh).
+
+Exact held-out measurement (111 tracks, 797 leaves,
+23,594,686 residuals, 321,942,672 coded-bit rows; real
+range-encoder payloads, 28-bit mode-3 header charged per
+leaf, per-leaf min against exact current admission
+238,587,464 bits):
+
+| variant | exact bits | vs admission | leaf wins | track wins |
+|---|---:|---:|---:|---:|
+| bundle alone | 238,150,479 | -0.1832% | 628/797 | 110/111 |
+| mlp32 alone | 238,116,727 | -0.1973% | 780/797 | 111/111 |
+| union min(bundle, mlp) | 237,921,254 | **-0.2792%** | 791/797 | 111/111 |
+
+Union track range [-1.902, -0.050]%; bundle payload
+cross-check against the probe dump: 0 mismatches. The
+union **clears the 0.25% gate** (-0.2792% exact), so mode 3
+is integrated as designed above: method-3 mode 3, u1
+submode {0 bundle, 1 mlp32}, exact complete-payload trial
+per leaf against Rice / partitioned Rice / arithmetic /
+bitplane modes 0/1/2, strictly smaller wins, no leaf can
+regress. Encoder emits bundle trials at effort >= 5 and
+mlp32 trials at effort >= 8 (decoder accepts either
+submode in any stream); cross-channel information is used
+only for the second stream of a stereo frame. Tables are
+format constants (`mode3_tables.hpp`, canonical packed
+blob 70,366 bytes, SHA-256 in docs/FORMAT.md), generated
+by `tools/gen_mode3_tables.py`; the Python decoder carries
+the identical blob. Decoder cost is unchanged from the
+design note: bundle soft contexts plus, for mlp leaves,
+the shipped enhanced(+cross) state in parallel, 64 integer
+features and 3,104 MACs/coded bit; no physical-hardware
+speed number exists (shared throttled VM only). This is a
+leaf-admission-bits figure on e5 hybrid crops, not a
+whole-file or full-track compression claim.

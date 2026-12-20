@@ -2,6 +2,10 @@
 // Exact replication of shipped method-3 plain / enhanced /
 // enhanced+cross probabilities (tables from core headers), emitting
 // decoder-causal features per bitplane row for small-model training.
+// Features are the normative integer mode-3 MLP features
+// (docs/FORMAT.md "Method 3 mode 3"): every feature is an int8
+// computed with integer arithmetic only, identical in the codec
+// and tools/pydecoder.py, so training rows match decode exactly.
 // Every feature is computable by a decoder at that row: higher
 // planes are fully known, current plane prefix is known, and for
 // stream 1 the retained stream-0 residuals are fully known.
@@ -113,9 +117,14 @@ Track load_track(const std::string& base, const std::string& split,
             if (np != std::string::npos) {
                 std::string sub = line.substr(np, 220);
                 lf.nlms = parse_bool_after(sub, "\"enabled\":") ? 1 : 0;
-                lf.nlms_order = (int)parse_int_after(sub, "\"order\":");
-                lf.stage2 = parse_bool_after(sub, "\"stage2_enabled\":") ? 1 : 0;
-                lf.signsign =
+                // Codec meta gates order/stage2/signsign on the
+                // first NLMS stage being present (docs/FORMAT.md
+                // mode-3 metadata); mirror that here.
+                lf.nlms_order = lf.nlms
+                    ? (int)parse_int_after(sub, "\"order\":") : 0;
+                lf.stage2 = lf.nlms &&
+                    parse_bool_after(sub, "\"stage2_enabled\":") ? 1 : 0;
+                lf.signsign = lf.nlms &&
                     parse_bool_after(sub, "\"signsign_enabled\":") ? 1 : 0;
             }
             const char* s = line.c_str() + p + 19;
@@ -275,13 +284,42 @@ struct CountState {
         return (std::min<int>(c0, 15) * 16 + std::min<int>(c1, 15)) * 2 + last;
     }
 };
-double logit_p(int p) {
-    p = std::max(1, std::min(32767, p));
-    return std::log((double)p / (32768 - p));
+// Normative integer MLP features (docs/FORMAT.md). A feature
+// value q in [-127,127] represents q/32 to the model.
+int8_t clamp_feat(int64_t q) {
+    return (int8_t)std::max<int64_t>(-127, std::min<int64_t>(127, q));
 }
-int8_t q8(double v) {  // feature * 32, clipped
-    long q = std::lround(v * 32.0);
-    return (int8_t)std::max<long>(-127, std::min<long>(127, q));
+// Round num/den to nearest, halves away from zero; den > 0.
+int64_t round_div(int64_t num, int64_t den) {
+    return num >= 0 ? (num + den / 2) / den
+                    : -((-num + den / 2) / den);
+}
+int8_t logit_feat(int p) {  // round(16 * logit(p/32768))
+    p = std::max(1, std::min(32767, p));
+    return clamp_feat(round_div(flitzsound::detail::kLogitQ12[p], 256));
+}
+// round(256 * log2(v + 1)) by integer mantissa interpolation:
+// k = floor(log2(v+1)), t = floor(frac * 256) for the mantissa
+// fraction, LUT[i] = round(256 * log2(1 + i/16)).
+int log2_q8_plus1(uint64_t v) {
+    if (v == 0) return 0;
+    const uint64_t x = v + 1;
+    const int k = std::bit_width(x) - 1;
+    const uint64_t mant = x - (1ull << k);
+    const int t = k >= 8 ? (int)(mant >> (k - 8))
+                         : (int)(mant << (8 - k));
+    static constexpr int kLut[17] = {0, 22, 44, 63, 82, 100, 118, 134,
+                                     150, 165, 179, 193, 207, 220,
+                                     232, 244, 256};
+    const int idx = t >> 4, frac = t & 15;
+    return k * 256 + kLut[idx] +
+           ((kLut[idx + 1] - kLut[idx]) * frac + 8) / 16;
+}
+int8_t clog_feat(int64_t v) {  // sign * round(2 * log2(|v| + 1))
+    const uint64_t mag = v >= 0 ? (uint64_t)v
+                                : (uint64_t)(-(v + 1)) + 1;
+    const int64_t q = round_div(log2_q8_plus1(mag), 128);
+    return clamp_feat(v < 0 ? -q : q);
 }
 uint64_t hash64(const std::string& s, uint64_t x) {
     uint64_t h = 1469598103934665603ull ^ x * 1099511628211ull;
@@ -322,12 +360,15 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
         max_z = std::max(max_z, z[i]);
     }
     const int max_plane = max_z == 0 ? 0 : std::bit_width(max_z) - 1;
-    const bool cross_enabled = lf.stream == 1 &&
-                               tr.cross_z.count(lf.frame) > 0;
+    // Stream 1 of a stereo frame: the codec passes cross residuals
+    // (possibly all unknown) exactly then. Dumps are mono/stereo;
+    // stream 1 therefore means cross mode applies, even when no
+    // stream-0 leaf of the frame was entropy-coded.
+    const bool cross_enabled = lf.stream == 1;
     const std::vector<uint64_t>* cross_zp = nullptr;
     const std::vector<int64_t>* cross_rp = nullptr;
     const std::vector<char>* cross_kp = nullptr;
-    if (cross_enabled) {
+    if (cross_enabled && tr.cross_z.count(lf.frame)) {
         cross_zp = &tr.cross_z.at(lf.frame);
         cross_rp = &tr.cross_r.at(lf.frame);
         cross_kp = &tr.cross_known.at(lf.frame);
@@ -388,13 +429,13 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
     out.other = other_method_bits(lf.r);
     // coding-order history
     int prev_bits[16] = {};
-    double bit_ema = 0.5;
+    int bit_ema_q10 = 512;  // EMA of coded bits, Q10
     int run_bit = -1, run_len = 0;
     for (int plane = max_plane; plane >= 0; --plane) {
         const int bucket = std::min(plane, 23);
         sig_pref[0] = 0;
         for (size_t i = 0; i < n; ++i) sig_pref[i + 1] = sig_pref[i] + sig[i];
-        double sig_frac = n ? (double)sig_pref[n] / (double)n : 0;
+        const int sig_total = sig_pref[n];
         int prev_sig = 0;
         uint64_t prev_z = 0;
         long plane_ones = 0;
@@ -432,7 +473,7 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
             uint64_t cz = 0;
             int64_t cr = 0;
             bool cross_known = false;
-            if (cross_enabled) {
+            if (cross_enabled && cross_zp) {
                 size_t idx = lf.seg_off + lf.warmup + i;
                 if (idx < cross_zp->size() && (*cross_kp)[idx]) {
                     cz = (*cross_zp)[idx];
@@ -499,120 +540,127 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
                 }
                 if (emit) {
                     Row row{};
-                    auto F = [&](int idx, double v) { row.feat[idx] = q8(v); };
+                    auto F = [&](int idx, int64_t q) {
+                        row.feat[idx] = clamp_feat(q);
+                    };
                     auto higher = [&](size_t j) -> uint64_t {
                         return j < n ? (z[j] >> (plane + 1)) : 0;
                     };
-                    auto hlog = [&](uint64_t h) {
-                        return std::log2((double)h + 1.0) / 8.0;
-                    };
-                    auto dens = [&](int W) {
+                    auto dens = [&](int W) -> int64_t {
                         size_t lo = i > (size_t)W ? i - W : 0;
                         size_t hi = std::min(n, i + W + 1);
-                        return hi > lo ? (double)(sig_pref[hi] - sig_pref[lo]) /
-                                             (double)(hi - lo)
-                                       : 0.0;
+                        return hi > lo
+                            ? round_div(32LL * (sig_pref[hi] - sig_pref[lo]),
+                                        (int64_t)(hi - lo))
+                            : 0;
                     };
-                    F(0, logit_p(p_enh) / 2);
-                    F(1, plane / 16.0);
-                    F(2, (max_plane - plane) / 16.0);
-                    F(3, max_plane / 16.0);
-                    F(4, self_sig);
-                    F(5, prev_sig);
-                    F(6, next_sig);
-                    F(7, i >= 2 ? sig[i - 2] : 0);
-                    F(8, i + 2 < n ? sig[i + 2] : 0);
-                    F(9, std::min(7, std::bit_width(higher(i))) / 7.0);
-                    F(10, i ? std::min(7, std::bit_width(higher(i - 1))) / 7.0 : 0);
-                    F(11, std::min(7, std::bit_width(higher(i + 1))) / 7.0);
-                    F(12, lm / 7.0);
-                    F(13, lm_bucket(0) / 7.0);
-                    F(14, lm_bucket(2) / 7.0);
+                    auto mag7 = [&](uint64_t h) -> int64_t {
+                        return round_div(
+                            32LL * std::min(7, std::bit_width(h)), 7);
+                    };
+                    F(0, logit_feat(p_enh));
+                    F(1, plane * 2);
+                    F(2, (max_plane - plane) * 2);
+                    F(3, max_plane * 2);
+                    F(4, self_sig * 32);
+                    F(5, prev_sig * 32);
+                    F(6, next_sig * 32);
+                    F(7, (i >= 2 ? sig[i - 2] : 0) * 32);
+                    F(8, (i + 2 < n ? sig[i + 2] : 0) * 32);
+                    F(9, mag7(higher(i)));
+                    F(10, i ? mag7(higher(i - 1)) : 0);
+                    F(11, mag7(higher(i + 1)));
+                    F(12, round_div(32LL * lm, 7));
+                    F(13, round_div(32LL * lm_bucket(0), 7));
+                    F(14, round_div(32LL * lm_bucket(2), 7));
                     F(15, dens(8));
                     F(16, dens(32));
-                    F(17, prev_bits[0]);
-                    F(18, prev_bits[1]);
-                    F(19, prev_bits[3]);
-                    F(20, prev_bits[7]);
-                    F(21, bit_ema);
+                    F(17, prev_bits[0] * 32);
+                    F(18, prev_bits[1] * 32);
+                    F(19, prev_bits[3] * 32);
+                    F(20, prev_bits[7] * 32);
+                    F(21, (bit_ema_q10 + 16) >> 5);
                     F(22, (run_bit == 1 ? 1 : -1) *
-                              std::min(run_len, 64) / 64.0);
-                    F(23, n ? (double)i / (double)n : 0);
-                    F(24, lf.stream);
-                    F(25, lf.stream_bits / 24.0);
-                    F(26, lf.wasted / 8.0);
-                    F(27, lf.decorr / 4.0);
-                    F(28, lf.pred_kind / 5.0);
-                    F(29, lf.order / 32.0);
-                    F(30, lf.nlms);
-                    F(31, lf.nlms_order / 256.0);
-                    F(32, lf.stage2);
-                    F(33, lf.signsign);
-                    F(34, std::log2((double)std::max<size_t>(n, 1)) / 16.0);
-                    F(35, lf.depth / 6.0);
-                    F(36, cross_known ? 1 : 0);
-                    F(37, cross_known
-                              ? std::min(7, std::bit_width(cz >> (plane + 1))) / 7.0
-                              : 0);
-                    F(38, cross_known ? (int)((cz >> plane) & 1u) : 0);
-                    F(39, cross_known && (cz >> (plane + 1)) ? 1 : 0);
-                    auto clog = [&](int64_t v) {
-                        double m = std::log2(std::fabs((double)v) + 1.0) / 16.0;
-                        return v < 0 ? -m : m;
-                    };
-                    F(40, cross_known ? clog(cr) : 0);
+                              ((std::min(run_len, 64) + 1) >> 1));
+                    F(23, n ? round_div(32LL * (int64_t)i, (int64_t)n) : 0);
+                    F(24, std::min(lf.stream, 1) * 32);
+                    F(25, round_div(4LL * lf.stream_bits, 3));
+                    F(26, lf.wasted * 4);
+                    F(27, lf.decorr * 8);
+                    F(28, round_div(32LL * lf.pred_kind, 5));
+                    F(29, lf.order);
+                    F(30, lf.nlms * 32);
+                    F(31, round_div(lf.nlms_order, 8));
+                    F(32, lf.stage2 * 32);
+                    F(33, lf.signsign * 32);
+                    F(34, round_div(log2_q8_plus1(
+                                        n ? (uint64_t)n - 1 : 0),
+                                    128));
+                    F(35, round_div(16LL * std::max(lf.depth, 0), 3));
+                    F(36, cross_known ? 32 : 0);
+                    F(37, cross_known ? mag7(cz >> (plane + 1)) : 0);
+                    F(38, cross_known ? (int)((cz >> plane) & 1u) * 32 : 0);
+                    F(39, cross_known && (cz >> (plane + 1)) ? 32 : 0);
+                    F(40, cross_known ? clog_feat(cr) : 0);
                     size_t cidx_abs = lf.seg_off + lf.warmup + i;
                     auto cross_at = [&](long off) -> int64_t {
-                        if (!cross_enabled) return 0;
+                        if (!cross_enabled || !cross_rp) return 0;
                         long idx = (long)cidx_abs + off;
                         if (idx < 0 || idx >= (long)cross_rp->size() ||
                             !(*cross_kp)[idx])
                             return 0;
                         return (*cross_rp)[idx];
                     };
-                    F(41, clog(cross_at(-1)));
-                    F(42, clog(cross_at(1)));
-                    double ce = 0;
-                    for (long o = -8; o <= 8; ++o)
-                        ce += std::log2(std::fabs((double)cross_at(o)) + 1.0);
-                    F(43, cross_enabled ? ce / 17.0 / 16.0 : 0);
-                    F(44, logit_p(p_ctx) / 2);
-                    F(45, logit_p(p_ctx2) / 2);
-                    F(46, logit_p(p_isse) / 2);
-                    F(47, cross_enabled ? logit_p(p_cross) / 2 : 0);
+                    F(41, clog_feat(cross_at(-1)));
+                    F(42, clog_feat(cross_at(1)));
+                    int64_t ce = 0;
+                    for (long o = -8; o <= 8; ++o) {
+                        int64_t v = cross_at(o);
+                        uint64_t mag = v >= 0 ? (uint64_t)v
+                                              : (uint64_t)(-(v + 1)) + 1;
+                        ce += log2_q8_plus1(mag);
+                    }
+                    F(43, cross_enabled ? round_div(ce, 17 * 128) : 0);
+                    F(44, logit_feat(p_ctx));
+                    F(45, logit_feat(p_ctx2));
+                    F(46, logit_feat(p_isse));
+                    F(47, cross_enabled ? logit_feat(p_cross) : 0);
                     int comp[4] = {p_ctx, p_ctx2, p_isse,
                                    cross_enabled ? p_cross : p_ctx};
-                    F(48, (*std::max_element(comp, comp + 4) -
-                           *std::min_element(comp, comp + 4)) / 32768.0);
+                    F(48, round_div(*std::max_element(comp, comp + 4) -
+                                        *std::min_element(comp, comp + 4),
+                                    1024));
                     const CountState& cs = st.cs[bucket][cidx];
                     const CountState& cs2 = st.cs2[bucket][pmb];
-                    F(49, (cs.c0 + cs.c1) / 256.0);
+                    F(49, round_div(cs.c0 + cs.c1, 8));
                     F(50, cs.c0 + cs.c1
-                              ? (double)cs.c1 / (cs.c0 + cs.c1) : 0.5);
-                    F(51, (cs2.c0 + cs2.c1) / 256.0);
-                    F(52, (st.hist[bucket][cidx] & 7) / 7.0);
-                    F(53, st.iw0[sid] / 65536.0 - 1.0);
-                    F(54, st.iw1[sid] / 65536.0);
-                    F(55, hlog(higher(i)));
-                    F(56, i ? hlog(higher(i - 1)) : 0);
-                    F(57, hlog(higher(i + 1)));
-                    double hm = 0;
+                              ? round_div(32LL * cs.c1, cs.c0 + cs.c1)
+                              : 16);
+                    F(51, round_div(cs2.c0 + cs2.c1, 8));
+                    F(52, round_div(32LL * (st.hist[bucket][cidx] & 7), 7));
+                    F(53, round_div(st.iw0[sid] - 65536, 2048));
+                    F(54, round_div(st.iw1[sid], 2048));
+                    F(55, round_div(log2_q8_plus1(higher(i)), 64));
+                    F(56, i ? round_div(log2_q8_plus1(higher(i - 1)), 64)
+                            : 0);
+                    F(57, round_div(log2_q8_plus1(higher(i + 1)), 64));
+                    int64_t hm = 0;
                     int hc = 0;
                     for (long o = -4; o <= 4; ++o) {
                         if (o == 0) continue;
                         long j = (long)i + o;
                         if (j < 0 || j >= (long)n) continue;
-                        hm += hlog(higher((size_t)j));
+                        hm += log2_q8_plus1(higher((size_t)j));
                         ++hc;
                     }
-                    F(58, hc ? hm / hc : 0);
-                    F(59, i ? (double)plane_ones / (double)i : 0);
-                    F(60, sig_frac);
-                    F(61, std::min<long>(since_sig, 256) / 256.0);
+                    F(58, hc ? round_div(hm, (int64_t)hc * 64) : 0);
+                    F(59, i ? round_div(32LL * plane_ones, (int64_t)i) : 0);
+                    F(60, n ? round_div(32LL * sig_total, (int64_t)n) : 0);
+                    F(61, round_div(std::min<long>(since_sig, 256), 8));
                     F(62, cross_known && plane + 1 < 63
-                              ? (int)((cz >> (plane + 1)) & 1u) : 0);
+                              ? (int)((cz >> (plane + 1)) & 1u) * 32 : 0);
                     F(63, cross_known && plane >= 1
-                              ? (int)((cz >> (plane - 1)) & 1u) : 0);
+                              ? (int)((cz >> (plane - 1)) & 1u) * 32 : 0);
                     row.p = (uint16_t)p_enh;
                     row.bit = (uint8_t)bit;
                     row.pad = 0;
@@ -647,7 +695,7 @@ LeafOut pass(const Track& tr, const Leaf& lf, int32_t leaf_id,
             // coding-order history
             for (int k = 15; k > 0; --k) prev_bits[k] = prev_bits[k - 1];
             prev_bits[0] = bit;
-            bit_ema += (bit - bit_ema) / 32.0;
+            bit_ema_q10 += ((bit * 1024 - bit_ema_q10) >> 5);
             if (bit == run_bit) ++run_len;
             else { run_bit = bit; run_len = 1; }
             plane_ones += bit;

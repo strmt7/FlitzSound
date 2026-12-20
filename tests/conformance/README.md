@@ -101,3 +101,14 @@ before its frame. Existing vectors are unchanged: the flag is
 set only when a section leaf wins, and decoders predating it
 refuse the file at the header. The set is now 13 valid /
 6 invalid.
+
+Added 2026-12-19: `mode3-bundle-16` and `mode3-mlp-16`
+(method-3 mode 3, docs/FORMAT.md "Method 3 mode 3"): the same
+deterministic 32768-sample stereo chord-progression PCM
+(multi-partial tones with envelopes plus correlated AR noise)
+encoded at frame_samples 32768 with the reference encoder at
+effort 5 (two bundle submode-0 leaves) and effort 8 (one
+mlp32 submode-1 leaf, one bundle leaf). Existing vectors are
+unchanged: mode 3 is exact-admitted per leaf only, and
+decoders predating it refuse mode-3 leaves instead of
+misdecoding them. The set is now 15 valid / 6 invalid.

@@ -618,9 +618,9 @@ reconstruction arithmetic inside int64 for crafted files).
   least 256 residuals.)
 
 - 3 = bitplane context arithmetic: `u6` maximum plane (above 62 is
-  invalid and must be refused), `u2` mode, unsigned
-  Exp-Golomb payload length (at most 2^28 bytes), payload bytes bit
-  by bit. Zigzag residuals (`r >= 0 ? 2r : -2r-1`) are coded plane
+  invalid and must be refused), `u2` mode, a `u1` submode if
+  mode is 3, unsigned Exp-Golomb payload length (at most 2^28
+  bytes), payload bytes bit by bit. Zigzag residuals (`r >= 0 ? 2r : -2r-1`) are coded plane
   by plane MSB first, samples in order within each plane. Contexts
   key on plane bucket `min(plane, 23)`, own significance (a higher
   plane bit of the same sample was 1), previous-sample significance
@@ -667,11 +667,23 @@ reconstruction arithmetic inside int64 for crafted files).
     cross-trained table `CROSS_LOCALMAX` (appendix; constant in
     `core/include/flitzsound/cross_localmax_table.hpp`) instead of
     `LOCALMAX`.
-  - Mode 3 is invalid and must be refused.
+  - Mode 3 (probability bundle / mlp32 union): a `u1` submode
+    follows the mode. Submode 0 is a soft-context,
+    confidence-weighted probability bundle with warm starts and
+    a significance-density delta table; submode 1 is the
+    mode-1/2 enhanced probability plus an integer mlp32x2 logit
+    delta over 64 integer decoder-causal features. Cross-channel
+    information is used exactly in the second stream of a stereo
+    frame (as mode 2); elsewhere it is absent. Decoders must
+    accept either submode in any stream for any residual count.
+    The encoder exact-trials submode 0 at effort >= 5 and
+    submode 1 at archival effort >= 8 (mlp32 decode cost),
+    charged 28 header bits, against every other method per leaf.
   The full decoding procedure is the normative pseudocode in
-  "Method 3" below. The encoder trials every applicable mode per
-  leaf and stores the mode for whichever complete payload is
-  smallest (mode charged), so no mode can regress a leaf.
+  "Method 3" and "Method 3 mode 3" below. The encoder trials
+  every applicable mode per leaf and stores the mode for
+  whichever complete payload is smallest (mode charged), so no
+  mode can regress a leaf.
   (Before 2026-12-16 the header was a u1 flag selecting only the
   correction table, then plain vs enhanced; payloads from before
   the u2 mode do not decode with current decoders.)
@@ -853,7 +865,8 @@ Mode-2 state: cross contexts `cross[24][17]` starting at
 `p1 = 16384`; stream 0's coded residuals are retained by sample
 index for the whole frame (entropy-coded leaves only; warm-up and
 constant/verbatim positions unknown). Mode 2 outside the second
-stereo stream, and mode 3 anywhere, must be refused.
+stereo stream must be refused. Mode 3 is specified in the next
+subsection.
 
 `update(ctx, bit, shift)` is the adaptive-probability update of
 the range-coder section with rate shift `shift` (5 unless stated).
@@ -998,6 +1011,360 @@ for each i:
 
 Note on the ISSE `a` computation: `iw0[sid] * ix` is exact in
 64-bit (`|iw0| <= 262144`, `|ix| <= 42594`).
+
+### Method 3 mode 3: probability bundle / mlp32 union (normative)
+
+Mode 3 is followed by a `u1` submode before the payload length:
+submode 0 is the probability bundle, submode 1 is mlp32. Both
+decode zigzag residuals plane by plane exactly as modes 1/2,
+with fresh state per leaf. Cross-channel information is used
+exactly when the leaf is in the second stream of a stereo frame
+(stream 0's coded residuals retained by sample index as for
+mode 2, unknown positions marked); in every other stream cross
+information is absent. The encoder exact-trials submode 0 at
+effort >= 5 and submode 1 at effort >= 8 against all other
+methods per leaf (28 header bits charged) and keeps the
+smallest complete payload; decoders must accept either submode
+for any residual count and any stream.
+
+Decoder-known tables (format constants; changing any value is a
+format change) are packed in the canonical little-endian blob
+below, SHA-256
+`05f713361046c76811c0ef57b6c01ab74d8cc364aee1d0f73a895bd3b08d73d5`, reproduced in
+`core/include/flitzsound/mode3_tables.hpp` and embedded in
+`tools/pydecoder.py`; `tools/gen_mode3_tables.py` regenerates
+both from the fitted tables. Layout, in order:
+`warm_ctx u16[24][8]`, `warm_isse u16[24][16][8]`,
+`warm_cross7 u16[24][65]`, `cs_q1 u16[24][8]`,
+`cs2_q1 u16[24][8]`, `iw0 i32[512]`, `iw1 i32[512]`,
+`feat_delta i8[2][32][24][2][9]` (16-milli-logit steps),
+`odds_q16 u32[4097]`, `gelu_q10 i16[4097]`,
+`mlp_w0 i8[32][64]`, `mlp_mult0 i32[32]`, `mlp_bias0 i32[32]`,
+`mlp_w1 i8[32][32]`, `mlp_mult1 i32[32]`, `mlp_bias1 i32[32]`,
+`mlp_w2 i8[32]`, `mlp_mult2 i32[1]`, `mlp_bias2 i32[1]`.
+`odds_q16[i] = round(exp((i - 2048) / 512) * 65536)` (no .5 tie
+within 2e-4; float64 reproduces it). The tables were fitted /
+trained on the corpus-387 train split only (docs/ADAPTATION.md,
+docs/NEURAL.md 2026-12-19).
+
+Common helpers:
+
+```
+round_div(num, den):        # den > 0, halves away from zero
+    return (num + den // 2) // den if num >= 0
+           else -((-num + den // 2) // den)
+
+odds512(p, delta):          # delta in 1/512-logit units
+    if delta == 0: return p
+    delta = clamp(delta, -2048, 2048)
+    F = odds_q16[delta + 2048]
+    return clamp((p * F * 32768) //
+                 (p * F + (32768 - p) * 65536), 1, 32767)
+
+mantissa_frac_q8(v):        # fractional part of log2(v), Q8
+    if v <= 1: return 0
+    base = 2^(bit_length(v) - 1)
+    return ((v - base) * 256) // base
+```
+
+#### Submode 0: probability bundle
+
+State, fresh per leaf. Fractional-rate adaptive contexts carry
+`(p1, state, visits)`, `state` Q20 (`state = p1 * 32` at
+initialisation), `visits = 0`:
+`ctx[24][8]` initialised to `warm_ctx`,
+`isse[24][16][8]` to `warm_isse`, `cross[24][65]` to
+`warm_cross7` (index 64 is the unknown-cross context).
+Generalized count states `cs[24][8]`, `cs2[24][8]` carry Q8
+pseudo-counts `(q0, q1)` with `q1` initialised to `cs_q1` /
+`cs2_q1` and `q0 = 1024 - q1`. Histories `hist[24][8] = 0`,
+last bits `last[24][8] = 0`, ISSE logit weights `iw0`, `iw1`
+initialised from the tables.
+
+```
+frac_update(ctx, bit, num, weight):   # weight in 0..256
+    ctx.visits += 1
+    target = 32768 * 32 if bit else 0
+    step = trunc_div((target - ctx.state) * num * weight, 65536)
+    ctx.state += step
+    ctx.p1 = clamp(ctx.state // 32, 1, 32767)   # state >= 0
+
+rate_num(num, asym_q8, visits):
+    n = trunc_div(num * asym_q8, 256)
+    if visits < 128: n *= 2
+    return clamp(n, 1, 96)
+
+count_prob_general(q0, q1):           # alpha = 0.1
+    return clamp((q1 * 1000 + 25600) * 32768 //
+                 ((q0 + q1) * 1000 + 51200), 1, 32767)
+
+count_update(cs, bit, weight):
+    if bit: cs.q1 += weight
+    else:   cs.q0 += weight
+    if cs.q0 + cs.q1 > 65536:
+        cs.q0 = (cs.q0 * 128) // 256
+        cs.q1 = (cs.q1 * 128) // 256
+```
+
+Per bit, with `bucket`, `self_sig`, `cidx`, `prev_mag` as in
+modes 1/2, `prev_higher = prev_z >> (plane + 1)`,
+`pmb_frac = mantissa_frac_q8(prev_higher)`, the local-max
+bucket `lm` as in modes 1/2, `lm_frac =
+mantissa_frac_q8(max(z[j] >> (plane + 1) for j != i,
+|j - i| <= 8, default 0))` (higher bits only, so partial
+values suffice), and `dens_feat = min(8, dens // 2)` where
+`dens` counts `significant[j]` at the start of the plane for
+`j != i`, `|j - i| <= 8` (plane-start snapshot; the current
+plane's coded bits do not count):
+
+```
+primary_ctx = ctx[bucket][cidx]
+pb = min(15, primary_ctx.p1 >> 11)
+isse_ctx = isse[bucket][pb][hist[bucket][cidx] & 7]
+p_isse = isse_ctx.p1
+isse2 = None
+if pb < 15:                            # soft probability bucket
+    f = (primary_ctx.p1 & 2047) >> 3
+    isse2 = isse[bucket][pb + 1][hist[bucket][cidx] & 7]
+    p_isse = ((256 - f) * p_isse + f * isse2.p1) // 256
+
+p_primary = count_prob_general(cs[bucket][cidx])
+if prev_mag < 7:                       # soft prev-mag
+    p_second = ((256 - pmb_frac)
+                * count_prob_general(cs2[bucket][prev_mag])
+                + pmb_frac
+                * count_prob_general(cs2[bucket][prev_mag + 1])) // 256
+else:
+    p_second = count_prob_general(cs2[bucket][prev_mag])
+
+# Confidence-weighted mix. visits(cs) = (q0 + q1) // 256.
+psum = 0; wsum = 0
+for (p, w, visits, conf_k) in
+        [(p_primary, 384, visits(cs[bucket][cidx]), 512),
+         (p_second, 256, visits(cs2[bucket][prev_mag]), 512),
+         (p_isse, 128, isse_ctx.visits, 0)]:
+    if conf_k: w = w * visits // (visits + conf_k)
+    psum += w * p; wsum += w
+
+cross_ctx = cross2 = None
+if cross information present:          # second stereo stream
+    if cross_z[i] known:
+        cross_higher = cross_z[i] >> (plane + 1)
+        mag_raw = bit_length(cross_higher)
+        idx = (min(15, mag_raw) * 2 + bit(cross_z[i], plane)) * 2 \
+              + self_sig
+    else:
+        idx = 64
+    cross_ctx = cross[bucket][idx]
+    p_cross = cross_ctx.p1
+    if known and mag_raw < 15:         # soft cross magnitude
+        f = mantissa_frac_q8(cross_higher)
+        cross2 = cross[bucket][idx + 4]
+        p_cross = ((256 - f) * p_cross + f * cross2.p1) // 256
+    w = 24576 if known and min(7, mag_raw) >= 4 else 512
+    w = w * cross_ctx.visits // (cross_ctx.visits + 128)
+    psum += w * p_cross; wsum += w
+
+p_mix = clamp(psum // wsum, 1, 32767)
+
+# ISSE logit stage, as modes 1/2 but sid counts are
+# min(60000, q // 256) capped at 15 and lr_den = 40 (below).
+sid = (min(cs[bucket][cidx].q0 // 256, 15) * 16
+       + min(cs[bucket][cidx].q1 // 256, 15)) * 2 + last[bucket][cidx]
+ix = LOGIT[p_mix]
+a = clamp(floor_div_pow2(iw0[sid] * ix, 16)
+          + floor_div_pow2(iw1[sid], 4), -32768, 32768)
+p_logit = SIG[floor_div_pow2(a, 4) + 2048]
+
+# Corrections in 1/512-logit units, sequentially: learned
+# correction table (x8), soft local-max (cross table iff cross
+# information present), significance-density delta.
+p = odds512(p_logit,
+            CORRECTION[p_logit >> 10][bucket][self_sig] * 8)
+table = CROSS_LOCALMAX if cross present else LOCALMAX
+dl = table[p_logit >> 10][bucket][self_sig][lm] * 8
+if lm < 7:
+    dl2 = table[p_logit >> 10][bucket][self_sig][lm + 1] * 8
+    dl = floor_div_pow2((256 - lm_frac) * dl + lm_frac * dl2, 8)
+p = odds512(p, dl)
+step = feat_delta[1 if cross present else 0][p >> 10][bucket] \
+                 [self_sig][dens_feat]
+p = odds512(p, round_div(step * 16 * 512, 1000))
+bit = decode_bit(clamp(p, 1, 32767))
+
+# Updates.
+frac_update(primary_ctx, bit,
+            rate_num(4, 256, primary_ctx.visits), 256)
+if isse2:   # f is the soft fraction above; both soft contexts
+            # share the primary context's rate numerator
+    n = rate_num(4, 256, isse_ctx.visits)
+    frac_update(isse_ctx, bit, n, 256 - f)
+    frac_update(isse2, bit, n, f)
+else:
+    frac_update(isse_ctx, bit, rate_num(4, 256, isse_ctx.visits), 256)
+if cross_ctx:
+    asym = 256 if bit else 192
+    if cross2:  # shared rate numerator, as for ISSE above
+        n = rate_num(6, asym, cross_ctx.visits)
+        frac_update(cross_ctx, bit, n, 256 - f_cross)
+        frac_update(cross2, bit, n, f_cross)
+    else:
+        frac_update(cross_ctx, bit,
+                    rate_num(6, asym, cross_ctx.visits), 256)
+err = (p_logit >> 3) - (4096 if bit else 0)
+iw1[sid] -= trunc_div(err, 10)
+iw0[sid] -= trunc_div(err * ix, 40960)
+iw0[sid] = clamp(iw0[sid], 0, 262144)
+iw1[sid] = clamp(iw1[sid], -262144, 262144)
+count_update(cs[bucket][cidx], bit, 256)
+if prev_mag < 7:
+    count_update(cs2[bucket][prev_mag], bit, 256 - pmb_frac)
+    count_update(cs2[bucket][prev_mag + 1], bit, pmb_frac)
+else:
+    count_update(cs2[bucket][prev_mag], bit, 256)
+last[bucket][cidx] = bit
+hist[bucket][cidx] = ((hist[bucket][cidx] << 1) | bit) & 0xFFFF
+```
+
+#### Submode 1: mlp32
+
+The base probability is the mode-1 (no cross information) or
+mode-2 (cross information present) enhanced probability
+`p_enh`, with exactly the modes 1/2 state and updates. The
+final probability is `odds512(p_enh, delta)` where `delta` is
+the integer mlp32x2 output over 64 integer features, each an
+int8 in -127..127 representing `q / 32`, computed from pre-bit
+decoder-known state. Leaf metadata features use: `stream`
+(stream index within the frame), `stream_bits` (pre-wasted-bits
+stream width), `wasted` (frame wasted-bits count), `decorr`
+(frame decorrelation mode), `pred_kind`, `order` (LPC order,
+0 for non-LPC kinds), `nlms` / `nlms_order` (first NLMS stage
+present / its order, else 0), `stage2` (second NLMS stage
+present), `signsign` (sign-sign stage present), `depth`
+(segment-tree depth, root = 0), `count` (residual count). For
+kind 6, `order` is the LPC order on the model error.
+
+Helpers: `clamp_feat(q) = clamp(q, -127, 127)`;
+`logit_feat(p) = clamp_feat(round_div(LOGIT[clamp(p,1,32767)],
+256))`; `log2_q8_plus1(v)` is `round(256 * log2(v + 1))`
+computed exactly as: if `v == 0` return 0; `x = v + 1`,
+`k = bit_length(x) - 1`, `t = floor((x - 2^k) * 256 / 2^k)`,
+`LUT = [0,22,44,63,82,100,118,134,150,165,179,193,207,220,232,
+244,256]` (`round(256*log2(1+i/16))`), return
+`k*256 + LUT[t//16] + ((LUT[t//16+1]-LUT[t//16])*(t%16)+8)//16`;
+`clog_feat(v) = clamp_feat(sign(v) *
+round_div(log2_q8_plus1(abs(v)), 128))`;
+`mag7(h) = round_div(32 * min(7, bit_length(h)), 7)`.
+
+Coding-order history, fresh per leaf, updated after each bit
+in plane-major order: `prev_bits[16]` (last coded bits,
+`prev_bits[0]` most recent, initially 0), `bit_ema_q10 = 512`
+updated `bit_ema_q10 += floor_div_pow2(bit*1024 - bit_ema_q10,
+5)`, run state `(run_bit, run_len)` initially `(-1, 0)`,
+`plane_ones` (ones coded so far in the current plane),
+`since_sig` (samples since a sample with `self_sig = 1` was
+coded in the current plane; reset to 0 at each plane start;
+after coding sample `i`, `since_sig = 0` if `self_sig` was 1
+else `since_sig += 1` — the current bit does not count).
+`sig_total` is the plane-start significant count.
+`higher(j) = z[j] >> (plane + 1)` for `0 <= j < count`, else 0
+(higher planes only). Densities use the plane-start
+significant snapshot. `lm_W` is the local-max bucket over
+`|j - i| <= W`. Cross values: `cross_r[j]` is stream 0's coded
+residual (signed) at sample `j` of the frame, or unknown;
+`cross_at(off)` is `cross_r[leaf_offset + i + off]` if known
+else 0, where `leaf_offset` is the leaf's first coded sample
+index within the frame. Component probabilities `p_ctx`,
+`p_ctx2`, `p_isse`, `p_cross` are the pre-update enhanced
+components (count-state primary/second, ISSE context, cross
+context; `p_cross = 16384` when cross information absent).
+
+Features (index: definition, all then `clamp_feat`):
+
+```
+0 logit_feat(p_enh)
+1 2*plane; 2 2*(max_plane-plane); 3 2*max_plane
+4 32*self_sig; 5 32*prev_sig; 6 32*next_sig
+7 32*significant[i-2] (0 if i<2; includes current-plane bit)
+8 32*significant[i+2] (0 if out of range; higher planes only)
+9 mag7(higher(i)); 10 mag7(higher(i-1)) (0 if i=0)
+11 mag7(higher(i+1))
+12 round_div(32*lm_8,7); 13 round_div(32*lm_2,7)
+14 round_div(32*lm_32,7)
+15 density W=8: round_div(32*sig_count_in_[i-8,i+8], window_size)
+16 density W=32 likewise (plane-start snapshot, includes i)
+17 32*prev_bits[0]; 18 32*prev_bits[1]; 19 32*prev_bits[3]
+20 32*prev_bits[7]
+21 (bit_ema_q10 + 16) // 32
+22 (1 if run_bit==1 else -1) * ((min(run_len,64)+1)//2)
+23 round_div(32*i, count)
+24 32*min(stream,1); 25 round_div(4*stream_bits,3)
+26 4*wasted; 27 8*decorr; 28 round_div(32*pred_kind,5)
+29 order; 30 32 if nlms else 0; 31 round_div(nlms_order,8)
+32 32 if stage2 else 0; 33 32 if signsign else 0
+34 round_div(log2_q8_plus1(count-1),128)
+35 round_div(16*max(depth,0),3)
+36 32 if cross known at i else 0
+37 mag7(cross_z[i] >> (plane+1)) if known else 0
+38 32*bit(cross_z[i],plane) if known else 0
+39 32 if known and cross_z[i] >> (plane+1) != 0 else 0
+40 clog_feat(cross_r[i]) if known else 0
+41 clog_feat(cross_at(-1)); 42 clog_feat(cross_at(1))
+43 round_div(sum_{off=-8..8} log2_q8_plus1(abs(cross_at(off))),
+             17*128) if cross present else 0
+44 logit_feat(p_ctx); 45 logit_feat(p_ctx2); 46 logit_feat(p_isse)
+47 logit_feat(p_cross) if cross present else 0
+48 round_div(max(comps)-min(comps),1024),
+   comps = [p_ctx,p_ctx2,p_isse, p_cross if present else p_ctx]
+49 round_div(cs.c0+cs.c1,8)   (primary count state)
+50 round_div(32*cs.c1, cs.c0+cs.c1), or 16 if both 0
+51 round_div(cs2.c0+cs2.c1,8) (second count state)
+52 round_div(32*(hist[bucket][cidx]&7),7)
+53 round_div(iw0[sid]-65536,2048); 54 round_div(iw1[sid],2048)
+55 round_div(log2_q8_plus1(higher(i)),64)
+56 round_div(log2_q8_plus1(higher(i-1)),64) (0 if i=0)
+57 round_div(log2_q8_plus1(higher(i+1)),64)
+58 round_div(mean of log2_q8_plus1(higher(j)) over
+             j in [i-4,i+4], j!=i, in range, 64)
+   (exact: round_div(sum, hc*64), hc = number of such j;
+    0 if hc = 0)
+59 round_div(32*plane_ones,i), or 0 if i=0
+60 round_div(32*sig_total,count)
+61 round_div(min(since_sig,256),8)
+62 32*bit(cross_z[i],plane+1) if known and plane+1<63 else 0
+63 32*bit(cross_z[i],plane-1) if known and plane>=1 else 0
+```
+
+Integer inference (int8 weights; accumulators exact in int32,
+requant in int64; `>>` is floor division by a power of two):
+
+```
+gelu(a_q12):
+    a = clamp(a_q12, -32768, 32768)
+    idx = (a + 32768) // 16
+    if idx >= 4096: return gelu_q10[4096]
+    frac = (a + 32768) % 16
+    return gelu_q10[idx]
+           + floor_div_pow2((gelu_q10[idx+1]-gelu_q10[idx])*frac, 4)
+
+h0[o] = gelu(((sum_i mlp_w0[o][i]*feat[i]) * mlp_mult0[o]
+              + 256) >> 9 + mlp_bias0[o])       for o in 0..31
+h1[o] = gelu(((sum_i mlp_w1[o][i]*h0[i]) * mlp_mult1[o]
+              + 2048) >> 12 + mlp_bias1[o])     for o in 0..31
+delta = clamp(((sum_i mlp_w2[i]*h1[i]) * mlp_mult2[0]
+               + 131072) >> 18 + mlp_bias2[0], -2048, 2048)
+p = odds512(p_enh, delta)
+```
+
+`gelu_q10[i] = round(gelu((i-2048)/256) * 1024)` for
+`i in 0..4096` with `gelu(x) = x * Phi(x)` (exact erf form;
+generated by `tools/ai_mlp_int_export.py`).
+
+Note: mlp32 decode costs ~3104 multiply-accumulates per coded
+bit; the encoder only emits submode 1 at archival efforts
+(>= 8). Submode 0 decode is a small constant factor over
+modes 1/2.
+
 
 `max_plane` above 62 is refused before decoding; `count` may be
 0, in which case no bits are coded and the payload is ignored.

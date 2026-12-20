@@ -21,7 +21,7 @@ jobs:
   # 60s, C API 0.5s) while every other job finished in <=7m, so
   # it alone set the wall time for the whole workflow. Unlike the
   # sanitizers/Windows matrices this stays FULL-SIZE (no
-  # FLITZSOUND_TEST_QUICK): the union of the 21 shards is all 22
+  # FLITZSOUND_TEST_QUICK): the union of the 21 shards is all 23
   # test groups exactly once, plus the C API tests, fuzz smoke
   # 2000 and the Python decoder conformance check on the core
   # shard -- exactly what the old serial ctest + conformance
@@ -87,7 +87,7 @@ jobs:
           - name: section
             groups: "section section_measure"
           - name: gain-trend
-            groups: "gain_trend"
+            groups: "gain_trend mode3"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
@@ -144,7 +144,7 @@ jobs:
           - name: templates
             groups: "bar section section_measure"
           - name: gain-trend
-            groups: "gain_trend"
+            groups: "gain_trend mode3"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with ASan/UBSan (-O2, quick fixtures)
@@ -170,7 +170,7 @@ jobs:
   # Windows core: same 10 shards + quick fixtures as sanitizers.
   # Serial full-size ctest here ran >1h45m without finishing
   # (archival e8/9/10 searches); core-linux remains the full-size
-  # normative run. Union of shards = all 22 groups + C API + fuzz.
+  # normative run. Union of shards = all 23 groups + C API + fuzz.
   core-windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -197,7 +197,7 @@ jobs:
           - name: templates
             groups: "bar section section_measure"
           - name: gain-trend
-            groups: "gain_trend"
+            groups: "gain_trend mode3"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure

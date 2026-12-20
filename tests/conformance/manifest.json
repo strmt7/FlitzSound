@@ -186,6 +186,28 @@
       "why": "frame payload length beyond format cap",
       "file_sha256": "acf189989ef6b892daa5026af087f9f2ff7a695886f1def16aa946dfac4c4de5",
       "bytes": 3319
+    },
+    {
+      "file": "mode3-bundle-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 32768,
+      "pcm_sha256": "72203a77aac9594f51ee084c9ce822b74163f73f10aca6eb44ec6592bee1aeb8",
+      "file_sha256": "287a327f1bbf4644f67393586513034a4ee5ae90c7352baeb53bd3850d2c9a6a",
+      "bytes": 89551
+    },
+    {
+      "file": "mode3-mlp-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 32768,
+      "pcm_sha256": "72203a77aac9594f51ee084c9ce822b74163f73f10aca6eb44ec6592bee1aeb8",
+      "file_sha256": "930e0f736478b268bc374bec2b8c79eca1efa5d035b2b9f5851051afb45b8f35",
+      "bytes": 89353
     }
   ]
 }

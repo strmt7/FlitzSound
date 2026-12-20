@@ -425,3 +425,21 @@ correction stacking on top of this bundle (row-dump support
 landed separately) must be measured jointly, not added.
 Speed impact not measured on physical hardware (shared
 throttled VM only).
+
+## Bundle integrated as mode 3 submode 0 (2026-12-19)
+
+The bundle above was refitted on the corpus-387 train
+split only (212 tracks; heldout 111 tracks / 797 leaves /
+23,594,686 residuals from e5 hybrid-crop dumps) and
+integrated as method-3 mode 3 submode 0, unioned per leaf
+with the integer mlp32 (submode 1; docs/NEURAL.md
+"Mode 3 integrated"). Exact held-out, 28-bit header
+charged: bundle alone -0.1832% (238,150,479 vs
+238,587,464 admission bits, 628/797 leaves, 110/111
+tracks, range [-1.860, +0.000]%), mlp32 alone -0.1973%,
+union **-0.2792%** (791/797 leaves, 111/111 tracks),
+clearing the 0.25% union gate. Encoder exact-trials the
+bundle at effort >= 5 (mlp32 at effort >= 8) and keeps a
+leaf only when the complete payload is strictly smallest,
+so no leaf regresses. Normative definition and table
+blob SHA-256: docs/FORMAT.md "Method 3 mode 3".

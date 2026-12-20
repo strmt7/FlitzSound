@@ -82,6 +82,9 @@
 // stream, n) and the run aborts on any mismatch.
 // WAVE3_DUMP_ALL=1 dumps every leaf >= 256 residuals instead
 // of only the MLP eval leaves (full-population stack/union).
+// WAVE3_EXPORT_TABLES=<path> writes the fitted warm-start and
+// feature-delta tables of the first warm+feat cfg as text ints
+// (input to tools/gen_mode3_tables.py for mode-3 integration).
 #include "flitzsound/correction_table.hpp"
 #include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
@@ -142,9 +145,16 @@ std::vector<Track> load(const std::string& splits_path,
         size_t q = sj.find("\"split\": \"", pos);
         if (q == std::string::npos) break;
         size_t v0 = q + 10, v1 = sj.find('"', v0);
-        size_t f1 = sj.rfind(".flac\"", q);
+        // Key is "<name>.<ext>": { ... "split": ... }; ext is
+        // .flac or .wav (corpus round 9). Same parse as
+        // ai_diverse_extract.cpp split_map.
+        size_t brace = sj.rfind(": {", q);
+        size_t f1 = sj.rfind('"', brace - 1);
         size_t f0 = sj.rfind('"', f1 - 1) + 1;
-        split_of[sj.substr(f0, f1 - f0)] = sj.substr(v0, v1 - v0);
+        std::string file = sj.substr(f0, f1 - f0);
+        size_t dot = file.rfind('.');
+        if (dot != std::string::npos) file = file.substr(0, dot);
+        split_of[file] = sj.substr(v0, v1 - v0);
         pos = v1;
     }
     std::vector<Track> tracks;
@@ -1875,6 +1885,50 @@ void train_fit(std::vector<Track>& train) {
                  train.size());
 }
 
+
+// Export fitted tables for mode-3 integration: warm ctx/ctx2/sse/
+// isse/cross7 probabilities, count-state warm q1 pseudo-counts
+// (Q8, total 1024), ISSE logit warm weights, and the feat-delta
+// milli-logit table, as whitespace-separated ints with section
+// headers. Values are exactly those resolve_tables() returns.
+bool export_tables(const Cfg& c, const char* path) {
+    ResolvedTables rt = resolve_tables(c);
+    if (!rt.warm || !rt.feat[0]) return false;
+    FILE* f = std::fopen(path, "w");
+    if (!f) return false;
+    auto section = [&](const char* name) {
+        std::fprintf(f, "%s\n", name);
+    };
+    auto put = [&](long long v) { std::fprintf(f, "%lld ", v); };
+    const Warm& w = *rt.warm;
+    section("warm_ctx");
+    for (auto& row : w.ctx) for (auto v : row) put(v);
+    section("\nwarm_ctx2");
+    for (auto& row : w.ctx2) for (auto v : row) put(v);
+    section("\nwarm_sse");
+    for (auto& row : w.sse) for (auto v : row) put(v);
+    section("\nwarm_isse");
+    for (auto& a : w.isse) for (auto& row : a) for (auto v : row) put(v);
+    section("\nwarm_cross7");
+    for (auto& row : w.cross7) for (auto v : row) put(v);
+    const double k = c.cs_warm_k_milli / 1000.0;
+    section("\ncs_ctx_q1");
+    for (auto& row : w.cs_ctx_freq)
+        for (double fr : row) put(std::llround(fr * k * 256));
+    section("\ncs_ctx2_q1");
+    for (auto& row : w.cs_ctx2_freq)
+        for (double fr : row) put(std::llround(fr * k * 256));
+    section("\niw0");
+    for (auto v : w.iw0) put(v);
+    section("\niw1");
+    for (auto v : w.iw1) put(v);
+    section("\nfeat_delta_milli");
+    for (int v : *rt.feat[0]) put(v);
+    std::fprintf(f, "\n");
+    std::fclose(f);
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1899,14 +1953,39 @@ int main(int argc, char** argv) {
         // Resolve all fitted tables single-threaded.
         for (auto& [name, c] : cfgs)
             if (c.needs_fit()) (void)resolve_tables(c);
+        if (const char* exp = std::getenv("WAVE3_EXPORT_TABLES")) {
+            bool done = false;
+            for (auto& [name, c] : cfgs)
+                if (!done && c.warm && c.feat_delta >= 0)
+                    done = export_tables(c, exp);
+            std::fprintf(stderr, "export tables %s\n",
+                         done ? "ok" : "FAILED");
+            if (!done) return 1;
+        }
     }
     auto tracks = load(argv[1], argv[2], split);
     std::fprintf(stderr, "eval %s tracks %zu\n", split.c_str(),
                  tracks.size());
-    // Baseline cache (distinct filename; validated by track names
-    // and leaf/residual counts).
+    // Baseline cache, validated by a fingerprint over track
+    // names, leaf shapes and every residual value, so regenerated
+    // dumps at the same path can never hit a stale cache.
     {
-        std::string cache = "/tmp/wave3_prob_base_" + split + ".bin";
+        uint64_t fingerprint = 1469598103934665603ull;
+        auto mix = [&](uint64_t v) {
+            fingerprint ^= v + 0x9e3779b97f4a7c15ull +
+                           (fingerprint << 6) + (fingerprint >> 2);
+        };
+        for (auto& t : tracks) {
+            for (char ch : t.name) mix((uint8_t)ch);
+            mix(t.leaves.size());
+            for (auto& lf : t.leaves) {
+                mix(lf.r.size());
+                mix((uint64_t)lf.stream + 4ull * (uint64_t)lf.frame);
+                for (int64_t r : lf.r) mix((uint64_t)r);
+            }
+        }
+        std::string cache = "/tmp/wave3_prob_base_" + split + "_" +
+                            std::to_string(fingerprint) + ".bin";
         bool loaded = false;
         if (FILE* fh = std::fopen(cache.c_str(), "rb")) {
             loaded = true;

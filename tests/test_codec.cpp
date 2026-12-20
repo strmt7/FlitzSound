@@ -1707,6 +1707,58 @@ void test_gain_trend() {
 }
 
 
+void test_mode3() {
+    // Method-3 mode 3 (probability bundle at effort >= 5, mlp32
+    // at effort >= 8; docs/FORMAT.md "Method 3 mode 3"): exact
+    // per-leaf admission against every other method, so the
+    // contract is bit-exact round-trip on stereo (cross
+    // information present), mono and multichannel (absent), plus
+    // corruption refusal. Which submode wins a leaf is an
+    // encoder measurement, not asserted here; conformance
+    // vectors pin both submodes against tools/pydecoder.py.
+    const size_t frames = quick() ? 8192 : 16384;
+    AudioBuffer audio = make_audio(44100, 2, 16, frames);
+    std::mt19937 rng(20261219);
+    std::uniform_int_distribution<int> noise(-1500, 1500);
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        const double env = 0.6 + 0.4 * std::sin(2 * kPi * 0.7 * t);
+        const double v = env * (9000.0 * std::sin(2 * kPi * 330 * t) +
+                                4000.0 * std::sin(2 * kPi * 990 * t + 0.2));
+        audio.planar[0][i] = clamp_sample(v + noise(rng), 16);
+        audio.planar[1][i] = clamp_sample(0.85 * v + noise(rng), 16);
+    }
+    for (int effort : {5, 8}) {
+        flitzsound::EncodeOptions options;
+        options.effort = effort;
+        const std::vector<uint8_t> encoded =
+            flitzsound::encode(audio, options);
+        CHECK(flitzsound::decode(encoded).planar == audio.planar);
+        CHECK(encoded.size() < audio.frames() * 4);
+        std::vector<uint8_t> corrupted = encoded;
+        corrupted[corrupted.size() / 2] ^= 0xFF;
+        CHECK_THROWS(flitzsound::decode(corrupted));
+    }
+    AudioBuffer mono = make_audio(48000, 1, 24, frames);
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 48000.0;
+        mono.planar[0][i] = clamp_sample(
+            2000000.0 * std::sin(2 * kPi * 440 * t) + noise(rng) * 64, 24);
+    }
+    round_trip(mono, 5);
+    round_trip(mono, 8);
+    AudioBuffer multi = make_audio(48000, 4, 16, frames);
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t i = 0; i < frames; ++i)
+            multi.planar[c][i] = clamp_sample(
+                8000.0 * std::sin(2 * kPi * (220 + 110 * c) *
+                                  static_cast<double>(i) / 48000.0) +
+                    noise(rng),
+                16);
+    round_trip(multi, 5);
+    round_trip(multi, 8);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1730,6 +1782,7 @@ int main(int argc, char** argv) {
         {"section", test_section_template},
         {"section_measure", test_section_measure},
         {"gain_trend", test_gain_trend},
+        {"mode3", test_mode3},
         {"wav", test_wav},
         // Sub-shards of the two heavy groups (core-linux CI only;
         // never run by the default no-argument suite, which runs

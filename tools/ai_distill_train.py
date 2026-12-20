@@ -40,6 +40,12 @@ import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 torch.set_num_threads(2)
 ROW=np.dtype([("feat","i1",(64,)),("p","<u2"),("bit","u1"),("pad","u1"),("leaf","<i4")])
 D=os.environ.get("AI_DIVERSE_ROWS", "ai-diverse-rows")
+# --datadir must apply before leaves.csv is read below.
+for _i, _a in enumerate(__import__("sys").argv):
+    if _a == "--datadir" and _i + 1 < len(__import__("sys").argv):
+        D = __import__("sys").argv[_i + 1]
+    elif _a.startswith("--datadir="):
+        D = _a.split("=", 1)[1]
 def load(p): return np.memmap(p,dtype=ROW,mode="r")
 leaves={}
 for row in csv.DictReader(open(os.path.join(D,"leaves.csv"))):
@@ -111,7 +117,7 @@ def delta_of(model,x,xi):
     cols=getattr(model,"feat_cols",None)
     return model(x[:,cols]) if cols else model(x)
 
-def train(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=8192,teacher=None,distill=0.0,mask_fn=None,mask_frac=1.0,freeze_body=False,label=""):
+def train(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=8192,teacher=None,distill=0.0,mask_fn=None,mask_frac=1.0,freeze_body=False,label="",start_epoch=0):
     torch.manual_seed(seed); np.random.seed(seed)
     if freeze_body and isinstance(model,MLP):
         for p in model.body.parameters(): p.requires_grad=False
@@ -120,7 +126,18 @@ def train(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=8192,teacher=None,distill=0
     rows_list=[load(p) for p in files]; total=sum(len(r) for r in rows_list)
     steps=max(10,int(epochs*total*mask_frac/bs))
     sched=torch.optim.lr_scheduler.OneCycleLR(opt,lr,total_steps=steps)
-    for ep in range(epochs):
+    if start_epoch:
+        # Resume from a per-epoch checkpoint (weights only; Adam
+        # state is fresh). Advance the OneCycle schedule and the
+        # epoch loop so data order and LR match the original run.
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for _ in range(int(start_epoch*total*mask_frac/bs)):
+                sched.step()
+        print(f"  {label} resumed at epoch {start_epoch} "
+              f"lr {opt.param_groups[0]['lr']:.2e}",flush=True)
+    for ep in range(start_epoch,epochs):
         model.train(); tot=cnt=0
         for fi,rows in enumerate(rows_list):
             for x,xi,p,y in batches(rows,bs,seed*100+ep+fi,mask_fn):
@@ -230,7 +247,7 @@ def fake_quant(model,delta_step=None):
                     layer.weight.data=torch.round(w/scale).clamp(-127,127)*scale
     return m
 
-def train_chunked(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=16384,teacher=None,distill=0.0,mask_fn=None,mask_frac=1.0,freeze_body=False,label="",chunk=262144,checkpoint=""):
+def train_chunked(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=16384,teacher=None,distill=0.0,mask_fn=None,mask_frac=1.0,freeze_body=False,label="",chunk=262144,checkpoint="",start_epoch=0):
     """Low-memory training: sequential 262k-row blocks (shuffled block
     order, shuffled rows inside), no full preload (OOM under VM
     contention). Teacher deltas precomputed sequentially if needed."""
@@ -255,7 +272,18 @@ def train_chunked(model,files,epochs,seed,lr=2e-3,wd=1e-4,bs=16384,teacher=None,
     opt=torch.optim.AdamW(params,lr=lr,weight_decay=wd)
     steps=max(10,int(epochs*total*mask_frac/bs))
     sched=torch.optim.lr_scheduler.OneCycleLR(opt,lr,total_steps=steps)
-    for ep in range(epochs):
+    if start_epoch:
+        # Resume from a per-epoch checkpoint (weights only; Adam
+        # state is fresh). Advance the OneCycle schedule and the
+        # epoch loop so data order and LR match the original run.
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for _ in range(int(start_epoch*total*mask_frac/bs)):
+                sched.step()
+        print(f"  {label} resumed at epoch {start_epoch} "
+              f"lr {opt.param_groups[0]['lr']:.2e}",flush=True)
+    for ep in range(start_epoch,epochs):
         model.train(); tot=cnt=0; t0=time.time()
         blocks=[]
         for fi,rows in enumerate(rows_list):
@@ -353,6 +381,8 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="")
     ap.add_argument("--export", default="", help="int8 JSON export path")
     ap.add_argument("--init", default="")
+    ap.add_argument("--start-epoch", type=int, default=0,
+                    help="resume epoch (with --init checkpoint)")
     ap.add_argument("--eval", default="validation")
     ap.add_argument("--trainset", default="train")  # train | trainval
     ap.add_argument("--datadir", default="")
@@ -421,6 +451,10 @@ if __name__ == "__main__":
             continue
         feat_cols = ([int(x) for x in a.features.split(",")]
                      if a.features else None)
+        # Seed before model creation so --seed controls both
+        # initialization and data order (previously initialization
+        # was uncontrolled per-process randomness; docs/NEURAL.md).
+        torch.manual_seed(seed); np.random.seed(seed)
         if a.cmd == "eval":
             assert a.init, "eval needs --init checkpoint(s)"
             members = []
@@ -437,7 +471,8 @@ if __name__ == "__main__":
                 model.load_state_dict(torch.load(a.init))
             train_chunked(model, tfiles, a.epochs, seed, lr=a.lr, wd=a.wd,
                   bs=a.bs, teacher=teacher, distill=a.distill, label=a.cmd,
-                  checkpoint=a.out)
+                  checkpoint=a.out,
+                  start_epoch=a.start_epoch)
         if a.eval == "none":
             ev = {"pct": 0.0, "wins": 0, "tracks": 0, "bpr": 0.0,
                   "enh_pct": 0.0}

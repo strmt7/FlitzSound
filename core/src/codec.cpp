@@ -34,6 +34,7 @@
 #include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
 #include "flitzsound/hash.hpp"
+#include "flitzsound/mode3_tables.hpp"
 #include "flitzsound/range_coder.hpp"
 
 namespace flitzsound {
@@ -459,6 +460,15 @@ struct CrossResiduals {
                        : static_cast<uint64_t>(-residual) * 2 - 1;
         known[index] = 1;
     }
+    bool known_at(size_t index) const {
+        return index < z.size() && known[index];
+    }
+    uint64_t z_at(size_t index) const { return z[index]; }
+    int64_t r_at(size_t index) const {
+        const uint64_t v = z[index];
+        return (v % 2 == 0) ? static_cast<int64_t>(v / 2)
+                            : -static_cast<int64_t>((v + 1) / 2);
+    }
     int bucket(size_t index, int plane) const {
         if (index >= z.size() || !known[index]) return 16;
         const uint64_t cz = z[index];
@@ -556,6 +566,9 @@ struct BitplaneModel {
     AdaptiveProb* pend_cross = nullptr;
     int pend_bucket = 0, pend_cidx = 0, pend_pmb = 0, pend_sid = 0;
     int pend_p = 0;
+    // Pre-update component probabilities (mode-3 mlp features).
+    int pend_isse_prob = 16384;
+    int pend_cross_prob = 16384;
     int32_t pend_ix = 0;
     // Cold-start prior (decoder-known constant): SSE/ISSE contexts
     // start at their primary-probability bucket centre instead of 0.5.
@@ -599,9 +612,12 @@ struct BitplaneModel {
             return pend_p;
         }
         pend_isse = &isse[bucket][pb][hist_ctx[bucket][cidx] & 7];
+        pend_isse_prob = static_cast<int>(pend_isse->p1);
+        pend_cross_prob = 16384;
         int p_mix;
         if (cross_enabled) {
             pend_cross = &cross[bucket][cross_bucket];
+            pend_cross_prob = static_cast<int>(pend_cross->p1);
             p_mix = (2 * cs_ctx[bucket][cidx].prob() +
                      cs_ctx2[bucket][pmb].prob() +
                      static_cast<int>(pend_isse->p1) +
@@ -769,6 +785,769 @@ std::vector<int64_t> decode_residuals_bitplane(
     return out;
 }
 
+// ---- Method 3 mode 3: probability bundle + mlp32 union ----
+// Submode 0 (bundle): soft contexts, confidence-weighted mixing,
+// key-7 cross contexts, warm starts and a significance-density
+// delta table, fitted on the corpus-387 train split
+// (docs/ADAPTATION.md 2026-12-19; corpus-387 held-out
+// -0.1832% alone, union with mlp32 -0.2792% exact).
+// Submode 1 (mlp32): shipped enhanced(+cross) probability plus
+// an integer mlp32x2 logit delta over 64 integer decoder-causal
+// features (docs/NEURAL.md). The encoder exact-trials both
+// submodes per leaf (bundle at effort >= 5, mlp32 at archival
+// effort >= 8; see write_residuals) against every other method
+// and keeps the smallest complete payload, so no leaf regresses.
+// All arithmetic is integer and deterministic; tables are the
+// format constants in mode3_tables.hpp.
+struct EntropyMeta {
+    int stream = 0;
+    int stream_bits = 16;  // Pre-wasted-bits stream width.
+    int wasted = 0;
+    int decorr = 0;
+    int depth = 0;  // Segment-tree depth (decoder recursion).
+    int pred_kind = 0;
+    int order = 0;
+    bool nlms = false;
+    int nlms_order = 0;
+    bool stage2 = false;
+    bool signsign = false;
+};
+
+int64_t mode3_round_div(int64_t num, int64_t den) {
+    return num >= 0 ? (num + den / 2) / den
+                    : -((-num + den / 2) / den);
+}
+int mode3_clamp_feat(int64_t q) {
+    return static_cast<int>(
+        std::max<int64_t>(-127, std::min<int64_t>(127, q)));
+}
+// round(256 * log2(v + 1)), integer mantissa interpolation with
+// LUT[i] = round(256 * log2(1 + i/16)).
+int mode3_log2_q8_plus1(uint64_t v) {
+    if (v == 0) return 0;
+    const uint64_t x = v + 1;
+    const int k = std::bit_width(x) - 1;
+    const uint64_t mant = x - (1ull << k);
+    const int t = k >= 8 ? static_cast<int>(mant >> (k - 8))
+                         : static_cast<int>(mant << (8 - k));
+    static constexpr int kLut[17] = {0, 22, 44, 63, 82, 100, 118, 134,
+                                     150, 165, 179, 193, 207, 220,
+                                     232, 244, 256};
+    const int idx = t >> 4, frac = t & 15;
+    return k * 256 + kLut[idx] +
+           ((kLut[idx + 1] - kLut[idx]) * frac + 8) / 16;
+}
+int mode3_odds512(int p, int delta_q9) {
+    if (delta_q9 == 0 || p == 0) return p;
+    delta_q9 = std::max(-2048, std::min(2048, delta_q9));
+    const uint64_t factor = detail::kMode3OddsQ16[delta_q9 + 2048];
+    const uint64_t num = static_cast<uint64_t>(p) * factor;
+    const uint64_t out =
+        (num * 32768) /
+        (num + static_cast<uint64_t>(32768 - p) * 65536);
+    return static_cast<int>(
+        std::max<uint64_t>(1, std::min<uint64_t>(32767, out)));
+}
+int mode3_mantissa_frac_q8(uint64_t v) {
+    if (v == 0) return 0;
+    const int k = std::bit_width(v);
+    if (k <= 1) return 0;
+    const uint64_t base = 1ull << (k - 1);
+    return static_cast<int>(((v - base) << 8) >> (k - 1));
+}
+
+// Fractional-rate adaptive probability (Q20 state), bundle model.
+struct Mode3AP {
+    uint32_t p1 = 16384;
+    uint32_t state = 16384u << 5;
+    uint32_t visits = 0;
+    void set_p(uint32_t p) { p1 = p; state = p << 5; }
+    void update_frac(int bit, int num, int weight) {
+        ++visits;
+        const int64_t target = bit ? (32768LL << 5) : 0;
+        const int64_t diff = target - static_cast<int64_t>(state);
+        int64_t step = diff * num * weight;  // / 65536, truncating
+        step = step >= 0 ? step >> 16 : -((-step) >> 16);
+        state = static_cast<uint32_t>(static_cast<int64_t>(state) + step);
+        p1 = std::max(1u, std::min(32767u, state >> 5));
+    }
+};
+int mode3_rate_num(int num, int asym_q8, uint32_t visits) {
+    int64_t n = static_cast<int64_t>(num) * asym_q8 / 256;
+    if (visits < 128) n = n * 2;  // early_visits/early_mult
+    return static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(96, n)));
+}
+// Generalized count state (Q8 pseudo-counts, alpha = 0.1).
+struct Mode3CountState {
+    int32_t q0 = 0, q1 = 0;
+    int prob() const {
+        const int64_t num = static_cast<int64_t>(q1) * 1000 + 100 * 256;
+        const int64_t den =
+            static_cast<int64_t>(q0 + q1) * 1000 + 100 * 512;
+        return static_cast<int>(std::max<int64_t>(
+            1, std::min<int64_t>(32767, num * 32768 / den)));
+    }
+    void update(int bit, int weight) {
+        if (bit) q1 += weight; else q0 += weight;
+        if (q0 + q1 > 256 * 256) {
+            q0 = q0 * 128 >> 8;
+            q1 = q1 * 128 >> 8;
+        }
+    }
+    int c0() const { return std::min(60000, q0 >> 8); }
+    int c1() const { return std::min(60000, q1 >> 8); }
+    int total_q() const { return q0 + q1; }
+};
+
+struct Mode3BundleModel {
+    Mode3AP ctx[24][8];
+    Mode3AP isse[24][16][8];
+    Mode3AP cross[24][65];
+    Mode3CountState cs_ctx[24][8], cs_ctx2[24][8];
+    uint16_t hist_ctx[24][8] = {};
+    uint8_t last_ctx[24][8] = {};
+    int32_t iw0[512], iw1[512];
+    bool cross_enabled = false;
+    // Pending update state.
+    Mode3AP* pend_ctx = nullptr;
+    Mode3AP* pend_isse = nullptr;
+    Mode3AP* pend_isse2 = nullptr;
+    int pend_isse_frac = 0;
+    Mode3AP* pend_cross = nullptr;
+    Mode3AP* pend_cross2 = nullptr;
+    int pend_cross_frac = 0;
+    int pend_bucket = 0, pend_cidx = 0, pend_pmb = 0, pend_sid = 0;
+    int pend_p_logit = 0;
+    int32_t pend_ix = 0;
+    int pend_pmb_frac = 0;
+    Mode3BundleModel() {
+        for (int b = 0; b < 24; ++b) {
+            for (int j = 0; j < 8; ++j) {
+                ctx[b][j].set_p(detail::kMode3WarmCtx[b][j]);
+                cs_ctx[b][j].q1 = detail::kMode3CsCtxQ1[b][j];
+                cs_ctx[b][j].q0 = 1024 - cs_ctx[b][j].q1;
+                cs_ctx2[b][j].q1 = detail::kMode3CsCtx2Q1[b][j];
+                cs_ctx2[b][j].q0 = 1024 - cs_ctx2[b][j].q1;
+            }
+            for (int pb = 0; pb < 16; ++pb)
+                for (int h = 0; h < 8; ++h)
+                    isse[b][pb][h].set_p(detail::kMode3WarmIsse[b][pb][h]);
+            for (int j = 0; j < 65; ++j)
+                cross[b][j].set_p(detail::kMode3WarmCross7[b][j]);
+        }
+        for (int i = 0; i < 512; ++i) {
+            iw0[i] = detail::kMode3Iw0[i];
+            iw1[i] = detail::kMode3Iw1[i];
+        }
+    }
+    // cross_known/cz describe stream 0's coded residual at this
+    // sample (only read when cross_enabled). lm/lm_frac are the
+    // local-max bucket and mantissa fraction; dens_feat is the
+    // significance-density feature bucket (0..8).
+    int probability(int bucket, int self_sig, int cidx, int pmb,
+                    int pmb_frac, int lm, int lm_frac, int dens_feat,
+                    bool cross_known, uint64_t cz, int plane) {
+        pend_bucket = bucket;
+        pend_cidx = cidx;
+        pend_pmb = pmb;
+        pend_pmb_frac = pmb_frac;
+        pend_ctx = &ctx[bucket][cidx];
+        const int pb =
+            std::min(15, static_cast<int>(pend_ctx->p1 >> 11));
+        pend_isse = &isse[bucket][pb][hist_ctx[bucket][cidx] & 7];
+        pend_isse2 = nullptr;
+        pend_isse_frac = 0;
+        int p_isse = static_cast<int>(pend_isse->p1);
+        if (pb < 15) {
+            pend_isse_frac =
+                static_cast<int>((pend_ctx->p1 & 2047) >> 3);
+            pend_isse2 =
+                &isse[bucket][pb + 1][hist_ctx[bucket][cidx] & 7];
+            p_isse = ((256 - pend_isse_frac) * p_isse +
+                      pend_isse_frac *
+                          static_cast<int>(pend_isse2->p1)) >>
+                     8;
+        }
+        const int p_primary = cs_ctx[bucket][cidx].prob();
+        int p_second;
+        if (pmb < 7) {
+            const int pa = cs_ctx2[bucket][pmb].prob();
+            const int pbv = cs_ctx2[bucket][pmb + 1].prob();
+            p_second =
+                ((256 - pmb_frac) * pa + pmb_frac * pbv) >> 8;
+        } else {
+            p_second = cs_ctx2[bucket][pmb].prob();
+        }
+        int64_t wsum = 0, psum = 0;
+        auto add_comp = [&](int p, int w, uint32_t visits, int conf_k) {
+            if (conf_k > 0)
+                w = static_cast<int>(static_cast<int64_t>(w) * visits /
+                                     (visits + conf_k));
+            psum += static_cast<int64_t>(w) * p;
+            wsum += w;
+        };
+        add_comp(p_primary, 384,
+                 static_cast<uint32_t>(cs_ctx[bucket][cidx].total_q() >> 8),
+                 512);
+        add_comp(p_second, 256,
+                 static_cast<uint32_t>(cs_ctx2[bucket][pmb].total_q() >> 8),
+                 512);
+        add_comp(p_isse, 128, pend_isse->visits, 0);
+        pend_cross = nullptr;
+        pend_cross2 = nullptr;
+        pend_cross_frac = 0;
+        if (cross_enabled) {
+            const uint64_t cross_higher = cz >> (plane + 1);
+            const int mag_raw = std::bit_width(cross_higher);
+            const int cross_mag = std::min(7, mag_raw);
+            const int cross_bit = static_cast<int>((cz >> plane) & 1u);
+            const int idx = cross_known
+                                ? (std::min(15, mag_raw) * 2 + cross_bit) * 2 +
+                                      self_sig
+                                : 64;
+            pend_cross = &cross[bucket][idx];
+            int p_cross = static_cast<int>(pend_cross->p1);
+            if (cross_known && mag_raw < 15) {
+                pend_cross_frac = mode3_mantissa_frac_q8(cross_higher);
+                pend_cross2 = &cross[bucket][idx + 4];
+                p_cross = ((256 - pend_cross_frac) * p_cross +
+                           pend_cross_frac *
+                               static_cast<int>(pend_cross2->p1)) >>
+                          8;
+            }
+            int wc = 512;
+            if (cross_known && cross_mag >= 4) wc = 24576;
+            if (cross_known && cross_mag == 0) wc = 512;
+            add_comp(p_cross, wc, pend_cross->visits, 128);
+        }
+        int p_mix = wsum ? static_cast<int>(psum / wsum) : 16384;
+        p_mix = std::max(1, std::min(32767, p_mix));
+        pend_sid = (std::min(cs_ctx[bucket][cidx].c0(), 15) * 16 +
+                    std::min(cs_ctx[bucket][cidx].c1(), 15)) *
+                       2 +
+                   last_ctx[bucket][cidx];
+        pend_ix = detail::kLogitQ12[p_mix];
+        int64_t a_q12 =
+            (static_cast<int64_t>(iw0[pend_sid]) * pend_ix >> 16) +
+            (iw1[pend_sid] >> 4);
+        a_q12 = std::max<int64_t>(-32768, std::min<int64_t>(32768, a_q12));
+        p_mix = detail::kSigmoidQ15[(a_q12 >> 4) + 2048];
+        pend_p_logit = p_mix;
+        const int pb32 = p_mix >> 10;
+        const int dc =
+            detail::kCorrectionDeltaQ[pb32][bucket][self_sig] * 8;
+        int p_final = mode3_odds512(p_mix, dc);
+        const int dl_q = cross_enabled
+                             ? detail::kCrossLocalMaxDeltaQ[pb32][bucket]
+                                                           [self_sig][lm]
+                             : detail::kLocalMaxDeltaQ[pb32][bucket]
+                                                      [self_sig][lm];
+        int dl = dl_q * 8;
+        if (lm < 7) {
+            const int dl2_q =
+                cross_enabled
+                    ? detail::kCrossLocalMaxDeltaQ[pb32][bucket][self_sig]
+                                                  [lm + 1]
+                    : detail::kLocalMaxDeltaQ[pb32][bucket][self_sig]
+                                             [lm + 1];
+            dl = ((256 - lm_frac) * dl + lm_frac * dl2_q * 8) >> 8;
+        }
+        p_final = mode3_odds512(p_final, dl);
+        const int sc = cross_enabled ? 1 : 0;
+        const int step = detail::kMode3FeatDeltaStep[sc][p_final >> 10]
+                                                    [bucket][self_sig]
+                                                    [dens_feat];
+        const int d512 = static_cast<int>(
+            mode3_round_div(static_cast<int64_t>(step) * 16 * 512, 1000));
+        p_final = mode3_odds512(p_final, d512);
+        return std::max(1, std::min(32767, p_final));
+    }
+    void update(int bit) {
+        pend_ctx->update_frac(
+            bit, mode3_rate_num(4, 256, pend_ctx->visits), 256);
+        const int isse_num =
+            mode3_rate_num(4, 256, pend_isse->visits);
+        if (pend_isse2) {
+            // Both soft contexts share the primary context's rate
+            // numerator (probe semantics, docs/FORMAT.md).
+            pend_isse->update_frac(bit, isse_num, 256 - pend_isse_frac);
+            pend_isse2->update_frac(bit, isse_num, pend_isse_frac);
+        } else {
+            pend_isse->update_frac(bit, isse_num, 256);
+        }
+        if (pend_cross) {
+            const int asym = bit ? 256 : 192;
+            const int n =
+                mode3_rate_num(6, asym, pend_cross->visits);
+            if (pend_cross2) {
+                pend_cross->update_frac(bit, n, 256 - pend_cross_frac);
+                pend_cross2->update_frac(bit, n, pend_cross_frac);
+            } else {
+                pend_cross->update_frac(bit, n, 256);
+            }
+        }
+        const int64_t err = (pend_p_logit >> 3) - (bit ? 4096 : 0);
+        iw1[pend_sid] -= static_cast<int32_t>(err / 10);
+        iw0[pend_sid] -=
+            static_cast<int32_t>(err * pend_ix / 40960);
+        iw0[pend_sid] = std::max(0, std::min(262144, iw0[pend_sid]));
+        iw1[pend_sid] =
+            std::max(-262144, std::min(262144, iw1[pend_sid]));
+        cs_ctx[pend_bucket][pend_cidx].update(bit, 256);
+        if (pend_pmb < 7) {
+            cs_ctx2[pend_bucket][pend_pmb].update(bit,
+                                                  256 - pend_pmb_frac);
+            cs_ctx2[pend_bucket][pend_pmb + 1].update(bit,
+                                                      pend_pmb_frac);
+        } else {
+            cs_ctx2[pend_bucket][pend_pmb].update(bit, 256);
+        }
+        last_ctx[pend_bucket][pend_cidx] = static_cast<uint8_t>(bit);
+        hist_ctx[pend_bucket][pend_cidx] = static_cast<uint16_t>(
+            ((hist_ctx[pend_bucket][pend_cidx] << 1) | bit) & 0xFFFF);
+    }
+};
+
+// Integer mlp32x2 inference: int8 weights, int32 accumulators,
+// int64 requant, GELU LUT with interpolation, delta in
+// 1/512-logit units clamped to +-2048 (tools/ai_mlp_int_export.py
+// is the normative specification; overflow bounds there).
+int mode3_mlp_delta_q9(const int8_t feat[64]) {
+    auto gelu = [](int32_t a_q12) {
+        const int32_t a = std::max(-32768, std::min(32768, a_q12));
+        const int idx = (a + 32768) >> 4;
+        if (idx >= 4096) return static_cast<int32_t>(detail::kMode3GeluQ10[4096]);
+        const int frac = (a + 32768) & 15;
+        const int32_t lo = detail::kMode3GeluQ10[idx];
+        const int32_t hi = detail::kMode3GeluQ10[idx + 1];
+        return lo + (((hi - lo) * frac) >> 4);
+    };
+    int32_t h0[32], h1[32];
+    for (int o = 0; o < 32; ++o) {
+        int32_t acc = 0;
+        for (int i = 0; i < 64; ++i)
+            acc += static_cast<int32_t>(detail::kMode3MlpW0[o][i]) *
+                   feat[i];
+        const int64_t a_q =
+            ((static_cast<int64_t>(acc) * detail::kMode3MlpMult0[o] +
+              256) >>
+             9) +
+            detail::kMode3MlpBias0[o];
+        h0[o] = gelu(static_cast<int32_t>(a_q));
+    }
+    for (int o = 0; o < 32; ++o) {
+        int32_t acc = 0;
+        for (int i = 0; i < 32; ++i)
+            acc += static_cast<int32_t>(detail::kMode3MlpW1[o][i]) * h0[i];
+        const int64_t a_q =
+            ((static_cast<int64_t>(acc) * detail::kMode3MlpMult1[o] +
+              2048) >>
+             12) +
+            detail::kMode3MlpBias1[o];
+        h1[o] = gelu(static_cast<int32_t>(a_q));
+    }
+    int32_t acc = 0;
+    for (int i = 0; i < 32; ++i)
+        acc += static_cast<int32_t>(detail::kMode3MlpW2[i]) * h1[i];
+    const int64_t d =
+        ((static_cast<int64_t>(acc) * detail::kMode3MlpMult2[0] +
+          131072) >>
+         18) +
+        detail::kMode3MlpBias2[0];
+    return static_cast<int>(std::max<int64_t>(-2048, std::min<int64_t>(2048, d)));
+}
+
+
+// Sliding-window maximum over neighbours |j-i| <= w, j != i.
+template <typename T>
+void mode3_window_max_excl(const std::vector<T>& v, int w,
+                           std::vector<T>& out) {
+    const size_t n = v.size();
+    out.assign(n, T{});
+    if (n == 0) return;
+    std::vector<T> left(n), right(n);
+    std::vector<size_t> dq;
+    dq.reserve(n);
+    size_t head = 0;
+    for (size_t i = 0; i < n; ++i) {
+        // Window [i-w, i-1].
+        while (dq.size() > head && dq[head] + static_cast<size_t>(w) < i)
+            ++head;
+        left[i] = dq.size() > head ? v[dq[head]] : T{};
+        while (dq.size() > head && v[dq.back()] <= v[i]) dq.pop_back();
+        dq.push_back(i);
+    }
+    dq.clear();
+    head = 0;
+    for (size_t ii = n; ii-- > 0;) {
+        while (dq.size() > head &&
+               dq[head] > ii + static_cast<size_t>(w))
+            ++head;
+        right[ii] = dq.size() > head ? v[dq[head]] : T{};
+        while (dq.size() > head && v[dq.back()] <= v[ii]) dq.pop_back();
+        dq.push_back(ii);
+    }
+    for (size_t i = 0; i < n; ++i) out[i] = std::max(left[i], right[i]);
+}
+
+// Shared encode/decode loop for mode 3. kSubmode 0 = bundle,
+// 1 = mlp32. Encode: z holds zigzag residuals, returns payload
+// bytes (empty if abandoned past byte_limit). Decode: z is
+// filled from payload; count is the residual count.
+template <bool kEncode, int kSubmode>
+std::vector<uint8_t> mode3_bitplane_loop(
+    std::vector<uint64_t>& z, int max_plane,
+    const CrossResiduals* cross, size_t cross_offset,
+    const EntropyMeta& meta,
+    const std::vector<uint8_t>* payload, size_t byte_limit) {
+    const size_t n = z.size();
+    const bool cross_enabled = cross != nullptr;
+    // Cross leaf arrays (stream 0 zigzag/raw/known at this leaf).
+    std::vector<uint64_t> cz_leaf;
+    std::vector<int64_t> cr_leaf;
+    std::vector<char> ck_leaf;
+    std::vector<int> cross_log_sum;  // mlp feature 43 window sums
+    if (cross_enabled) {
+        cz_leaf.assign(n, 0);
+        cr_leaf.assign(n, 0);
+        ck_leaf.assign(n, 0);
+        for (size_t i = 0; i < n; ++i) {
+            const size_t idx = cross_offset + i;
+            if (cross->known_at(idx)) {
+                ck_leaf[i] = 1;
+                cz_leaf[i] = cross->z_at(idx);
+                cr_leaf[i] = cross->r_at(idx);
+            }
+        }
+        if constexpr (kSubmode == 1) {
+            // Energy window reaches 8 samples past the leaf on
+            // both sides, into the frame's cross residuals.
+            const long base = static_cast<long>(cross_offset) - 8;
+            const size_t ext_n = n + 16;
+            std::vector<int> pref(ext_n + 1, 0);
+            for (size_t k = 0; k < ext_n; ++k) {
+                const long idx = base + static_cast<long>(k);
+                int v = 0;
+                if (idx >= 0 &&
+                    cross->known_at(static_cast<size_t>(idx))) {
+                    const int64_t r = cross->r_at(static_cast<size_t>(idx));
+                    v = mode3_log2_q8_plus1(
+                        r >= 0 ? static_cast<uint64_t>(r)
+                               : static_cast<uint64_t>(-(r + 1)) + 1);
+                }
+                pref[k + 1] = pref[k] + v;
+            }
+            cross_log_sum.assign(n, 0);
+            for (size_t i = 0; i < n; ++i)
+                cross_log_sum[i] = pref[i + 17] - pref[i];
+        }
+    }
+    Mode3BundleModel bundle;
+    bundle.cross_enabled = cross_enabled;
+    BitplaneModel enh;
+    enh.enhanced = true;
+    enh.cross_enabled = cross_enabled;
+    BinaryRangeEncoder enc;
+    if constexpr (kEncode) enc.reserve(n / 2 + 64);
+    std::optional<BinaryRangeDecoder> dec;
+    if constexpr (!kEncode) dec.emplace(payload->data(), payload->size());
+    std::vector<uint8_t> significant(n, 0);
+    std::vector<int> sig_pref(n + 1, 0);
+    std::vector<uint8_t> hb(n, 0);
+    std::vector<uint64_t> higher_val(n, 0);
+    std::vector<uint8_t> lm8, lm2, lm32;
+    std::vector<uint64_t> lm8_val;
+    std::vector<int> hlog(n, 0);
+    std::vector<int64_t> hlog_pref(n + 1, 0);
+    // Coding-order history (mlp features).
+    int prev_bits[16] = {};
+    int bit_ema_q10 = 512;
+    int run_bit = -1, run_len = 0;
+    for (int plane = max_plane; plane >= 0; --plane) {
+        if constexpr (kEncode) {
+            if (enc.bytes_emitted() > byte_limit) return {};
+        }
+        const int bucket = std::min(plane, 23);
+        sig_pref[0] = 0;
+        for (size_t i = 0; i < n; ++i)
+            sig_pref[i + 1] = sig_pref[i] + significant[i];
+        const int sig_total = sig_pref[n];
+        for (size_t i = 0; i < n; ++i) {
+            const uint64_t hv = z[i] >> (plane + 1);
+            higher_val[i] = hv;
+            hb[i] = static_cast<uint8_t>(
+                std::min(7, std::bit_width(hv)));
+            if constexpr (kSubmode == 1) hlog[i] = mode3_log2_q8_plus1(hv);
+        }
+        mode3_window_max_excl(hb, 8, lm8);
+        mode3_window_max_excl(higher_val, 8, lm8_val);
+        if constexpr (kSubmode == 1) {
+            mode3_window_max_excl(hb, 2, lm2);
+            mode3_window_max_excl(hb, 32, lm32);
+            hlog_pref[0] = 0;
+            for (size_t i = 0; i < n; ++i)
+                hlog_pref[i + 1] = hlog_pref[i] + hlog[i];
+        }
+        int prev_sig = 0;
+        uint64_t prev_z = 0;
+        long plane_ones = 0;
+        long since_sig = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if constexpr (kEncode && kSubmode == 1) {
+                if ((i & 1023) == 0 && enc.bytes_emitted() > byte_limit)
+                    return {};
+            }
+            const int self_sig = significant[i];
+            const int next_sig =
+                (i + 1 < n) ? significant[i + 1] : 0;
+            const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
+            const uint64_t prev_higher = prev_z >> (plane + 1);
+            const int pmb =
+                std::min(7, std::bit_width(prev_higher));
+            const int pmb_frac = mode3_mantissa_frac_q8(prev_higher);
+            const bool cross_known =
+                cross_enabled && ck_leaf[i] != 0;
+            const uint64_t cz = cross_enabled ? cz_leaf[i] : 0;
+            int p_final;
+            if constexpr (kSubmode == 0) {
+                const size_t lo = i > 8 ? i - 8 : 0;
+                const size_t hi = std::min(n, i + 9);
+                const int dens = sig_pref[hi] - sig_pref[lo] - self_sig;
+                const int dens_feat = std::min(8, dens / 2);
+                p_final = bundle.probability(
+                    bucket, self_sig, cidx, pmb, pmb_frac, lm8[i],
+                    mode3_mantissa_frac_q8(lm8_val[i]), dens_feat,
+                    cross_known, cz, plane);
+            } else {
+                const int cross_mag =
+                    cross_known
+                        ? std::min(7, std::bit_width(cz >> (plane + 1)))
+                        : 0;
+                const int cross_bit =
+                    cross_known
+                        ? static_cast<int>((cz >> plane) & 1u)
+                        : 0;
+                const int cross_bucket =
+                    cross_known ? cross_mag * 2 + cross_bit : 16;
+                const int p_enh = enh.probability(
+                    bucket, self_sig, cidx, pmb, lm8[i],
+                    enh.ctx[bucket][self_sig][prev_sig][next_sig],
+                    enh.ctx2[bucket][pmb], cross_bucket);
+                int8_t feat[64];
+                auto F = [&](int idx, int64_t q) {
+                    feat[idx] =
+                        static_cast<int8_t>(mode3_clamp_feat(q));
+                };
+                auto logit_feat = [](int p) {
+                    p = std::max(1, std::min(32767, p));
+                    return mode3_clamp_feat(
+                        mode3_round_div(detail::kLogitQ12[p], 256));
+                };
+                auto clog_feat = [](int64_t v) {
+                    const uint64_t mag =
+                        v >= 0 ? static_cast<uint64_t>(v)
+                               : static_cast<uint64_t>(-(v + 1)) + 1;
+                    const int64_t q =
+                        mode3_round_div(mode3_log2_q8_plus1(mag), 128);
+                    return mode3_clamp_feat(v < 0 ? -q : q);
+                };
+                auto higher = [&](size_t j) -> uint64_t {
+                    return j < n ? higher_val[j] : 0;
+                };
+                auto mag7 = [](uint64_t h) -> int64_t {
+                    return mode3_round_div(
+                        32LL * std::min(7, std::bit_width(h)), 7);
+                };
+                auto dens = [&](int W) -> int64_t {
+                    const size_t lo = i > static_cast<size_t>(W)
+                                          ? i - static_cast<size_t>(W) : 0;
+                    const size_t hi = std::min(n, i + W + 1);
+                    return hi > lo
+                        ? mode3_round_div(
+                              32LL * (sig_pref[hi] - sig_pref[lo]),
+                              static_cast<int64_t>(hi - lo))
+                        : 0;
+                };
+                auto cross_at = [&](long off) -> int64_t {
+                    if (!cross_enabled) return 0;
+                    const long idx = static_cast<long>(cross_offset + i) + off;
+                    if (idx < 0 ||
+                        !cross->known_at(static_cast<size_t>(idx)))
+                        return 0;
+                    return cross->r_at(static_cast<size_t>(idx));
+                };
+                F(0, logit_feat(p_enh));
+                F(1, plane * 2);
+                F(2, (max_plane - plane) * 2);
+                F(3, max_plane * 2);
+                F(4, self_sig * 32);
+                F(5, prev_sig * 32);
+                F(6, next_sig * 32);
+                F(7, (i >= 2 ? significant[i - 2] : 0) * 32);
+                F(8, (i + 2 < n ? significant[i + 2] : 0) * 32);
+                F(9, mag7(higher_val[i]));
+                F(10, i ? mag7(higher_val[i - 1]) : 0);
+                F(11, mag7(higher(i + 1)));
+                F(12, mode3_round_div(32LL * lm8[i], 7));
+                F(13, mode3_round_div(32LL * lm2[i], 7));
+                F(14, mode3_round_div(32LL * lm32[i], 7));
+                F(15, dens(8));
+                F(16, dens(32));
+                F(17, prev_bits[0] * 32);
+                F(18, prev_bits[1] * 32);
+                F(19, prev_bits[3] * 32);
+                F(20, prev_bits[7] * 32);
+                F(21, (bit_ema_q10 + 16) >> 5);
+                F(22, (run_bit == 1 ? 1 : -1) *
+                          ((std::min(run_len, 64) + 1) >> 1));
+                F(23, n ? mode3_round_div(32LL * static_cast<int64_t>(i),
+                                          static_cast<int64_t>(n))
+                        : 0);
+                F(24, std::min(meta.stream, 1) * 32);
+                F(25, mode3_round_div(4LL * meta.stream_bits, 3));
+                F(26, meta.wasted * 4);
+                F(27, meta.decorr * 8);
+                F(28, mode3_round_div(32LL * meta.pred_kind, 5));
+                F(29, meta.order);
+                F(30, meta.nlms ? 32 : 0);
+                F(31, mode3_round_div(meta.nlms_order, 8));
+                F(32, meta.stage2 ? 32 : 0);
+                F(33, meta.signsign ? 32 : 0);
+                F(34, mode3_round_div(
+                          mode3_log2_q8_plus1(n ? n - 1 : 0), 128));
+                F(35, mode3_round_div(16LL * std::max(meta.depth, 0), 3));
+                F(36, cross_known ? 32 : 0);
+                F(37, cross_known ? mag7(cz >> (plane + 1)) : 0);
+                F(38, cross_known
+                          ? static_cast<int>((cz >> plane) & 1u) * 32
+                          : 0);
+                F(39, cross_known && (cz >> (plane + 1)) ? 32 : 0);
+                F(40, cross_known ? clog_feat(cr_leaf[i]) : 0);
+                F(41, clog_feat(cross_at(-1)));
+                F(42, clog_feat(cross_at(1)));
+                F(43, cross_enabled
+                          ? mode3_round_div(cross_log_sum[i], 17 * 128)
+                          : 0);
+                const int p_ctx = enh.cs_ctx[bucket][cidx].prob();
+                const int p_ctx2 = enh.cs_ctx2[bucket][pmb].prob();
+                const int p_isse = enh.pend_isse_prob;
+                const int p_cross =
+                    cross_enabled ? enh.pend_cross_prob : 16384;
+                F(44, logit_feat(p_ctx));
+                F(45, logit_feat(p_ctx2));
+                F(46, logit_feat(p_isse));
+                F(47, cross_enabled ? logit_feat(p_cross) : 0);
+                {
+                    const int comps[4] = {p_ctx, p_ctx2, p_isse,
+                                          cross_enabled ? p_cross : p_ctx};
+                    F(48, mode3_round_div(
+                              *std::max_element(comps, comps + 4) -
+                                  *std::min_element(comps, comps + 4),
+                              1024));
+                }
+                F(49, mode3_round_div(
+                          enh.cs_ctx[bucket][cidx].c0 +
+                              enh.cs_ctx[bucket][cidx].c1, 8));
+                F(50, enh.cs_ctx[bucket][cidx].c0 +
+                              enh.cs_ctx[bucket][cidx].c1
+                          ? mode3_round_div(
+                                32LL * enh.cs_ctx[bucket][cidx].c1,
+                                enh.cs_ctx[bucket][cidx].c0 +
+                                    enh.cs_ctx[bucket][cidx].c1)
+                          : 16);
+                F(51, mode3_round_div(
+                          enh.cs_ctx2[bucket][pmb].c0 +
+                              enh.cs_ctx2[bucket][pmb].c1, 8));
+                F(52, mode3_round_div(
+                          32LL * (enh.hist_ctx[bucket][cidx] & 7), 7));
+                F(53, mode3_round_div(enh.iw0[enh.pend_sid] - 65536,
+                                      2048));
+                F(54, mode3_round_div(enh.iw1[enh.pend_sid], 2048));
+                F(55, mode3_round_div(hlog[i], 64));
+                F(56, i ? mode3_round_div(hlog[i - 1], 64) : 0);
+                F(57, mode3_round_div(
+                          mode3_log2_q8_plus1(higher(i + 1)), 64));
+                {
+                    const size_t lo = i > 4 ? i - 4 : 0;
+                    const size_t hi = std::min(n, i + 5);
+                    const int64_t hm =
+                        hlog_pref[hi] - hlog_pref[lo] - hlog[i];
+                    const int hc = static_cast<int>(hi - lo) - 1;
+                    F(58, hc ? mode3_round_div(hm, static_cast<int64_t>(hc) * 64)
+                             : 0);
+                }
+                F(59, i ? mode3_round_div(32LL * plane_ones,
+                                          static_cast<int64_t>(i))
+                        : 0);
+                F(60, n ? mode3_round_div(32LL * sig_total,
+                                          static_cast<int64_t>(n))
+                        : 0);
+                F(61, mode3_round_div(std::min<long>(since_sig, 256), 8));
+                F(62, cross_known && plane + 1 < 63
+                          ? static_cast<int>((cz >> (plane + 1)) & 1u) * 32
+                          : 0);
+                F(63, cross_known && plane >= 1
+                          ? static_cast<int>((cz >> (plane - 1)) & 1u) * 32
+                          : 0);
+                p_final = mode3_odds512(p_enh, mode3_mlp_delta_q9(feat));
+            }
+            int bit;
+            if constexpr (kEncode) {
+                bit = static_cast<int>((z[i] >> plane) & 1u);
+                enc.encode_bit(bit, static_cast<uint32_t>(p_final));
+            } else {
+                bit = dec->decode_bit_unchecked(
+                    static_cast<uint32_t>(p_final));
+                if (bit) z[i] |= (1ull << plane);
+            }
+            if constexpr (kSubmode == 0) {
+                bundle.update(bit);
+            } else {
+                enh.update(bit);
+                for (int k = 15; k >= 1; --k)
+                    prev_bits[k] = prev_bits[k - 1];
+                prev_bits[0] = bit;
+                bit_ema_q10 += ((bit * 1024 - bit_ema_q10) >> 5);
+                if (bit == run_bit) ++run_len;
+                else { run_bit = bit; run_len = 1; }
+            }
+            plane_ones += bit;
+            if (self_sig) since_sig = 0;
+            else ++since_sig;
+            if (bit) significant[i] = 1;
+            prev_sig = significant[i];
+            prev_z = z[i];
+        }
+    }
+    if constexpr (kEncode) {
+        if (enc.bytes_emitted() > byte_limit) return {};
+        return enc.finish();
+    }
+    return {};
+}
+
+std::vector<uint8_t> encode_residuals_mode3(
+    const std::vector<int64_t>& residuals, int submode,
+    const CrossResiduals* cross, size_t cross_offset,
+    const EntropyMeta& meta, size_t byte_limit) {
+    std::vector<uint64_t> z(residuals.size());
+    uint64_t max_z = 0;
+    for (size_t i = 0; i < residuals.size(); ++i) {
+        z[i] = residuals[i] >= 0
+                       ? static_cast<uint64_t>(residuals[i]) * 2
+                       : static_cast<uint64_t>(-residuals[i]) * 2 - 1;
+        max_z = std::max(max_z, z[i]);
+    }
+    const int max_plane = max_z == 0 ? 0 : std::bit_width(max_z) - 1;
+    if (submode == 0)
+        return mode3_bitplane_loop<true, 0>(z, max_plane, cross,
+                                            cross_offset, meta,
+                                            nullptr, byte_limit);
+    return mode3_bitplane_loop<true, 1>(z, max_plane, cross,
+                                        cross_offset, meta, nullptr,
+                                        byte_limit);
+}
+
 // Writes residuals with whichever method is smallest: plain Rice,
 // context-adaptive arithmetic, or partitioned Rice (local Rice parameter
 // per partition, FLAC-style, for nonstationary residual scale). The
@@ -779,7 +1558,9 @@ std::vector<int64_t> decode_residuals_bitplane(
 // 2 partitioned Rice, 3 bitplane); used by the residual dump.
 int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
                     bool allow_arith, const CrossResiduals* cross = nullptr,
-                    size_t cross_offset = 0) {
+                    size_t cross_offset = 0,
+                    const EntropyMeta& meta = EntropyMeta{},
+                    int entropy_effort = 0) {
     int k = 0;
     const size_t rice_bits = 2 + 5 + best_rice_bits(residuals, k);
 
@@ -842,7 +1623,9 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
     std::vector<uint8_t> bitplane_bytes;
     size_t bitplane_bits = SIZE_MAX;
     int bitplane_max = 0;
-    int bitplane_mode = 1; // 0 plain, 1 enhanced, 2 enhanced+cross
+    int bitplane_mode = 1; // 0 plain, 1 enhanced, 2 enhanced+cross,
+                           // 3 bundle/mlp union (submode below)
+    int bitplane_submode = 0;
     if (allow_arith && residuals.size() >= 256) {
         // Trial every applicable mode exact per leaf (2 enhanced +
         // cross when stream-0 residuals are available, 1 enhanced,
@@ -873,6 +1656,45 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
         }
         if (!bitplane_bytes.empty())
             bitplane_bits = 27 + bitplane_bytes.size() * 8;
+        // Mode 3 union: bundle submode at effort >= 5, mlp32
+        // submode at archival effort >= 8 (decode cost, see
+        // docs/FORMAT.md). Exact complete-payload trials charged
+        // 28 header bits; admitted only when strictly smaller
+        // than every incumbent, so no leaf regresses.
+        if (entropy_effort >= 5) {
+            const size_t win28 =
+                std::min({byte_limit(28, rice_bits, true),
+                          byte_limit(28, arith_bits, true),
+                          byte_limit(28, partitioned_bits, true),
+                          byte_limit(28, bitplane_bits, true)});
+            const int submodes[2] = {0, 1};
+            for (int submode : submodes) {
+                if (submode == 1 && entropy_effort < 8) continue;
+                const size_t limit =
+                    bitplane_mode == 3
+                        ? std::min(win28, bitplane_bytes.size() - 1)
+                        : win28;
+                std::vector<uint8_t> trial = encode_residuals_mode3(
+                    residuals, submode, cross, cross_offset, meta,
+                    limit);
+                if (!trial.empty() &&
+                    28 + trial.size() * 8 < bitplane_bits) {
+                    bitplane_bytes = std::move(trial);
+                    bitplane_bits = 28 + bitplane_bytes.size() * 8;
+                    bitplane_mode = 3;
+                    bitplane_submode = submode;
+                    uint64_t max_z = 0;
+                    for (int64_t r : residuals) {
+                        const uint64_t z =
+                            r >= 0 ? static_cast<uint64_t>(r) * 2
+                                   : static_cast<uint64_t>(-r) * 2 - 1;
+                        max_z = std::max(max_z, z);
+                    }
+                    bitplane_max =
+                        max_z == 0 ? 0 : std::bit_width(max_z) - 1;
+                }
+            }
+        }
     }
 
     if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
@@ -880,6 +1702,8 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
         w.write_bits(3, 2);
         w.write_bits(static_cast<uint64_t>(bitplane_max), 6);
         w.write_bits(static_cast<uint64_t>(bitplane_mode), 2);
+        if (bitplane_mode == 3)
+            w.write_bits(static_cast<uint64_t>(bitplane_submode), 1);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
         return 3;
@@ -910,7 +1734,8 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
 
 std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
                                           const CrossResiduals* cross = nullptr,
-                                          size_t cross_offset = 0) {
+                                          size_t cross_offset = 0,
+                                          const EntropyMeta& meta = EntropyMeta{}) {
     const int method = static_cast<int>(r.read_bits(2));
     if (method == 0) {
         const int k = static_cast<int>(r.read_bits(5));
@@ -938,11 +1763,11 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
     if (method == 3) {
         const int max_plane = static_cast<int>(r.read_bits(6));
         const int mode = static_cast<int>(r.read_bits(2));
-        if (mode == 3)
-            throw std::runtime_error("flsound: invalid bitplane mode");
         if (mode == 2 && !cross)
             throw std::runtime_error(
                 "flsound: cross mode without reference stream");
+        const int submode =
+            mode == 3 ? static_cast<int>(r.read_bits(1)) : 0;
         const uint64_t len = r.read_ue();
         // Validate against bits actually present before allocating:
         // reserving the declared length first let a crafted frame
@@ -950,8 +1775,27 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
         // the CRC-valid fuzz campaign).
         if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
-        return decode_residuals_bitplane(r.read_payload(static_cast<size_t>(len)),
-                                         count, max_plane, mode >= 1,
+        std::vector<uint8_t> payload =
+            r.read_payload(static_cast<size_t>(len));
+        if (mode == 3) {
+            std::vector<uint64_t> z(count, 0);
+            if (submode == 0)
+                mode3_bitplane_loop<false, 0>(z, max_plane, cross,
+                                              cross_offset, meta,
+                                              &payload, SIZE_MAX);
+            else
+                mode3_bitplane_loop<false, 1>(z, max_plane, cross,
+                                              cross_offset, meta,
+                                              &payload, SIZE_MAX);
+            std::vector<int64_t> out(count);
+            for (size_t i = 0; i < count; ++i)
+                out[i] = (z[i] % 2 == 0)
+                             ? static_cast<int64_t>(z[i] / 2)
+                             : -static_cast<int64_t>((z[i] + 1) / 2);
+            return out;
+        }
+        return decode_residuals_bitplane(payload, count, max_plane,
+                                         mode >= 1,
                                          mode == 2 ? cross : nullptr,
                                          cross_offset);
     }
@@ -968,9 +1812,10 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
 // prediction arithmetic inside int64 for crafted files.
 std::vector<int64_t> read_residuals(BitReader& r, size_t count,
                                     const CrossResiduals* cross = nullptr,
-                                    size_t cross_offset = 0) {
+                                    size_t cross_offset = 0,
+                                    const EntropyMeta& meta = EntropyMeta{}) {
     std::vector<int64_t> out =
-        read_residuals_inner(r, count, cross, cross_offset);
+        read_residuals_inner(r, count, cross, cross_offset, meta);
     for (int64_t v : out)
         if (v > (1ll << 62) || v < -(1ll << 62))
             throw std::runtime_error("flsound: residual magnitude too large");
@@ -2649,7 +3494,9 @@ void append_writer(BitWriter& dst, const BitWriter& src) {
 int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, size_t len,
                 int stream_bits, const PredictorSpec& spec, bool allow_arith,
                 const std::vector<int64_t>* reference = nullptr,
-                const CrossResiduals* cross = nullptr) {
+                const CrossResiduals* cross = nullptr,
+                const EntropyMeta& meta_in = EntropyMeta{},
+                int entropy_effort = 0) {
     w.write_bits(static_cast<uint64_t>(spec.kind), 3);
     if (spec.kind == 0) {
         w.write_signed(spec.constant_value, stream_bits);
@@ -2732,8 +3579,15 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
     for (size_t i = 0; i < warm; ++i) w.write_signed(stream[offset + i], stream_bits);
     const std::vector<int64_t>& residuals =
         compute_residuals(stream, offset, len, spec, reference);
+    EntropyMeta meta = meta_in;
+    meta.pred_kind = spec.kind;
+    meta.order = spec.order;
+    meta.nlms = spec.use_nlms;
+    meta.nlms_order = spec.use_nlms ? spec.nlms_order : 0;
+    meta.stage2 = spec.use_nlms && spec.use_nlms2;
+    meta.signsign = spec.use_nlms && spec.use_signsign;
     return write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith,
-                           cross, offset + warm);
+                           cross, offset + warm, meta, entropy_effort);
 }
 
 // Section graph (B12, encoder only): candidate copy lags per
@@ -2811,6 +3665,11 @@ struct EffortParams {
     size_t dds_prefix = 16384;
     int dds_starts = 1;
     bool allow_arith = true;
+    // Mode-3 entropy trial gating + leaf metadata (stream fields
+    // set per stream in encode_frame_plain; depth/spec fields
+    // filled in encode_segment/write_leaf).
+    int entropy_effort = 0;
+    EntropyMeta entropy_meta;
     int exact_candidates = 3;
     size_t min_segment = 2048;
     // Added to gate depth to recover actual tree depth (root = 0).
@@ -2832,6 +3691,7 @@ struct EffortParams {
 
 EffortParams effort_params(int effort) {
     EffortParams p;
+    p.entropy_effort = effort;
     if (effort <= 2) {
         p.lpc_orders = {8};
         p.lpc_shifts = {12};
@@ -5758,8 +6618,11 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     auto try_exact = [&](const PredictorSpec& spec) {
         BitWriter w;
         w.write_bit(0); // Not split.
+        EntropyMeta meta = params.entropy_meta;
+        meta.depth = depth + params.depth_offset;
         const int method = write_leaf(w, stream, offset, len, stream_bits, spec,
-                                      params.allow_arith, reference, cross);
+                                      params.allow_arith, reference, cross,
+                                      meta, params.entropy_effort);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
             best_spec = spec;
@@ -5833,9 +6696,11 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
         for (size_t i = 0; i < exact_trials; ++i) {
             BitWriter w;
             w.write_bit(0); // Not split.
+            EntropyMeta meta = params.entropy_meta;
+            meta.depth = depth + params.depth_offset;
             write_leaf(w, stream, offset, len, stream_bits,
                        variants[i].spec, params.allow_arith, reference,
-                       cross);
+                       cross, meta, params.entropy_effort);
             if (w.bit_count() < best_bits) try_exact(variants[i].spec);
         }
     };
@@ -7013,15 +7878,16 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
                     const std::vector<int64_t>* reference = nullptr,
                     const CrossResiduals* cross = nullptr,
                     CrossResiduals* capture = nullptr,
-                    const SectionHistory* section = nullptr) {
+                    const SectionHistory* section = nullptr,
+                    const EntropyMeta& meta_in = EntropyMeta{}) {
     if (depth > 32) throw std::runtime_error("flsound: segment tree too deep");
     if (reader.read_bit() == 1) {
         if (len < 2) throw std::runtime_error("flsound: split of tiny segment");
         const size_t half = len / 2;
         decode_segment(reader, stream, offset, half, stream_bits, depth + 1, reference,
-                       cross, capture, section);
+                       cross, capture, section, meta_in);
         decode_segment(reader, stream, offset + half, len - half, stream_bits, depth + 1,
-                       reference, cross, capture, section);
+                       reference, cross, capture, section, meta_in);
         return;
     }
     PredictorSpec spec;
@@ -7193,8 +8059,16 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
     };
     const size_t warm = warmup_count(spec, offset, len);
     for (size_t i = 0; i < warm; ++i) stream[offset + i] = reader.read_signed(stream_bits);
+    EntropyMeta meta = meta_in;
+    meta.depth = depth;
+    meta.pred_kind = spec.kind;
+    meta.order = spec.order;
+    meta.nlms = spec.use_nlms;
+    meta.nlms_order = spec.use_nlms ? spec.nlms_order : 0;
+    meta.stage2 = spec.use_nlms && spec.use_nlms2;
+    meta.signsign = spec.use_nlms && spec.use_signsign;
     const std::vector<int64_t> coded =
-        read_residuals(reader, len - warm, cross, offset + warm);
+        read_residuals(reader, len - warm, cross, offset + warm, meta);
     if (capture)
         for (size_t i = 0; i < coded.size(); ++i)
             capture->store(offset + warm + i, coded[i]);
@@ -7628,6 +8502,10 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     measure_cache->first_cross[params.measure_prefix] =
                         cross;
             }
+            params.entropy_meta.stream = static_cast<int>(s);
+            params.entropy_meta.stream_bits = frame.stream_bits[s];
+            params.entropy_meta.wasted = wasted;
+            params.entropy_meta.decorr = frame.mode;
             SegmentResult segment = encode_segment(
                 shifted, 0, len, frame.stream_bits[s] - wasted, params, gate_depth,
                 reference, collect_records ? &dump_context : nullptr,
@@ -7791,11 +8669,16 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
             stream_section.stream_index = static_cast<int>(s);
             section_ptr = &stream_section;
         }
+        EntropyMeta meta;
+        meta.stream = static_cast<int>(s);
+        meta.stream_bits = frame.stream_bits[s];
+        meta.wasted = wasted;
+        meta.decorr = frame.mode;
         decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
                        reference,
                        s == 1 && stream_count == 2 ? &cross : nullptr,
                        s == 0 && stream_count == 2 ? &cross : nullptr,
-                       section_ptr);
+                       section_ptr, meta);
         if (s == 0 && stream_count == 2) {
             wasted_first = wasted;
         } else if (wasted > 0) {
