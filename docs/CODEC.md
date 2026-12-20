@@ -1831,3 +1831,101 @@ residuals are computed. Revisit:
 middle-window subset fits (the grid only prices the ends),
 wider grids, more/better-screened exact trials, and
 cascade re-optimization after a lane win.
+
+## Bundled C4/C5 entropy + C8 DP segmentation (implemented 2026-12-20)
+
+Follow-up to the wave-5 C prototypes (docs/EXTREME.md
+"C5/C7/C8/C4/C12 prototype results"): C4 masked outlier
+separation (-0.76% exact on held-out e5 dumps), C5 per-leaf
+stereo residual regression (-0.235% of total), and C8 DP
+segmentation (-0.31% exact-cost DP under the screening coder)
+are integrated as exact-admission lanes. Both assign meaning
+only to previously refused codes, so existing files decode
+identically and older decoders fail closed: bundled C4/C5 is
+the bitplane method-3 maximum-plane-63 escape (method 3 mode 3
+itself is the probability bundle / mlp32 union landed
+2026-12-19), DP segmentation is frame mode 6
+(docs/FORMAT.md "Bundled C4/C5 escape" and "DP-segmented
+frame").
+
+Bundled C4/C5 (effort >= 5, leaves >= 1024 residuals): the
+incumbent final leaf is re-trialled with C5 alone (top two
+screened alphas around the least-squares centre), C4 alone
+(top two screened thresholds), and C4+C5 combined (top alpha,
+thresholds screened on regression-reduced residuals), each
+exact-encoded with the enhanced bitplane model (cross context
+when a partner stream is retained). Screening scores are
+mean-absolute approximations; admission is by complete writer
+bits against the actual complete encoding of every other
+entropy method and mode (including mode 3), so a bundled leaf
+is emitted only when strictly smaller and no leaf can regress.
+C4 outlier positions are known-zero in the masked bitplane
+coding (bits not coded, no context update), with Rice-gap
+positions and Rice/arithmetic excesses; C5 predicts
+`round(alpha * partner / 128)` from stream 0's retained coded
+residuals.
+
+C8 DP segmentation (effort >= 8, frames >= 131072 samples):
+dynamic programming over boundaries on an 8192-sample lattice
+with candidate interval lengths {8192, 16384, 24576, 32768,
+49152} plus a final partial interval. Interval costs in the DP
+are the prototype's exact screening coder (OLS-16 shift-12,
+coefficients and length syntax charged, exact optimal Rice
+bits); pricing every interval with the full segment search was
+measured first and abandoned -- it had not finished a 3 s
+effort-8 crop after 3.6x the plain encode CPU time. The
+DP-chosen intervals are exact-encoded with a bounded segment
+search (no DDS/template/section/synth/pitch/gain-trend trials
+inside intervals, so a DP win never uses section history),
+each interior boundary is exact-refined by a proxy-screened
++-8192 shift, and the whole mode-6 frame (inner decorrelation
+mode, interval counts and lengths all charged) is admitted
+only when strictly smaller than the plain frame payload. The
+trial is skipped under the section-measure instrument to keep
+that A/B exact.
+
+Exact complete-file bytes, verified lossless, 3 s crops at 2 s
+offset from the licence-verified excerpts. First measurement
+base = shipped stack at ef797bc (before mode 3 landed), built
+from that exact tree; an earlier comparison against a stale
+branch binary in the build directory overstated the gain and
+was discarded. After mode 3 landed on main (3354b94), the e5
+crops were re-measured against that base with bundled
+admission against mode 3 included. The new decoder decodes
+base files bit-exactly; older decoders refuse bundled leaves
+(maximum plane 63), as designed. The independent Python
+decoder decodes the bundled crop files and the new
+`bundled-c45-16` conformance vector byte-identically.
+
+| crop | effort | base | + lanes | delta |
+| --- | ---: | ---: | ---: | ---: |
+| Komiku (44.1k/16) | 5 | 230,637 | 230,471 | -166 (-0.072%) |
+| Rosevere (44.1k/16) | 5 | 135,238 | 135,222 | -16 (-0.012%) |
+| Haydn (48k/24) | 5 | 435,166 | 435,119 | -47 (-0.011%) |
+| e5 total (ef797bc base) | 5 | 801,041 | 800,812 | -229 (-0.029%) |
+| Komiku (44.1k/16) | 8 | 216,449 | 216,438 | -11 (-0.005%) |
+| Komiku (44.1k/16) | 5 | 230,315 | 230,156 | -159 (-0.069%) |
+| Rosevere (44.1k/16) | 5 | 135,104 | 135,104 | 0 (not admitted) |
+| Haydn (48k/24) | 5 | 434,974 | 434,967 | -7 (-0.002%) |
+| e5 total (3354b94 base) | 5 | 800,393 | 800,227 | -166 (-0.021%) |
+
+The prototype percentages do not transfer at face value: the
+shipped cascade, gain-trend refits, section lane, enhanced
+entropy stack and mode 3 already harvest most of what C4/C5
+found on e5 dumps; what survives is concentrated on Komiku
+(2 bundled leaves, -159 bytes against the mode-3 base), and
+at e8 the remaining bundled win on that crop was 11 bytes
+across 3 bundled leaves. The DP frame was not admitted on
+the e8 crop (frame stayed plain decorrelation mode 3), so
+the C8 transfer under the shipped segmenter is still
+unproven on real material; the lane is exact-admitted and
+cannot regress a frame, but no crop win is claimed for it.
+Encode CPU time on the measurement VM rose roughly 20-25%
+at e5 against the mode-3 base (Komiku user 63.5 s -> 78.8 s,
+Haydn 107.6 s -> 131.4 s); wall times were
+contention-inflated and are not quoted. Decode cost is
+unchanged except masked/C5 arithmetic on bundled leaves.
+Revisit: held-out corpus re-measure of the bundled lane,
+exact-cost DP interval pricing at e9/e10 where the archival
+budget is larger, and inherit-coefficients admission from
+the C8 prototype.

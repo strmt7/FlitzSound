@@ -208,6 +208,17 @@
       "pcm_sha256": "72203a77aac9594f51ee084c9ce822b74163f73f10aca6eb44ec6592bee1aeb8",
       "file_sha256": "930e0f736478b268bc374bec2b8c79eca1efa5d035b2b9f5851051afb45b8f35",
       "bytes": 89353
+    },
+    {
+      "file": "bundled-c45-16.fls",
+      "valid": true,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "samples": 32768,
+      "pcm_sha256": "6f2d45841843712597e83e62fd2fa5251da3ecf10006fc897e4bd03943904e85",
+      "file_sha256": "364f120c491f431eb55ea4478e22e454686db4c16a091874a72f1a50476da0f5",
+      "bytes": 85937
     }
   ]
 }

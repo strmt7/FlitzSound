@@ -112,3 +112,12 @@ mlp32 submode-1 leaf, one bundle leaf). Existing vectors are
 unchanged: mode 3 is exact-admitted per leaf only, and
 decoders predating it refuse mode-3 leaves instead of
 misdecoding them. The set is now 15 valid / 6 invalid.
+Added 2026-12-20: `bundled-c45-16` (bundled C4/C5 entropy
+lane, method 3 max-plane-63 escape, docs/FORMAT.md), generated
+with the reference encoder at effort 5 from deterministic
+impulse-rich correlated stereo PCM (32768 samples); the
+residual dump proves bundled leaves were chosen. Existing
+vectors are unchanged: the lane assigns meaning only to the
+previously refused maximum plane 63 and is exact-admitted, so
+decoders predating it refuse bundled leaves instead of
+misdecoding them. The set is now 16 valid / 6 invalid.

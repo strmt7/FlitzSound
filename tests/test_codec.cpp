@@ -1759,6 +1759,176 @@ void test_mode3() {
     round_trip(multi, 8);
 }
 
+void test_bundled_c45_c8() {
+    // Bundled C4/C5 entropy lane (method 3 max-plane-63 escape,
+    // effort >= 5) and C8 DP segmentation frame (mode 6,
+    // effort >= 8): exact-admission lanes, so the contract is
+    // bit-exact round-trip, the dump proves a bundled leaf was
+    // actually chosen on impulse-rich correlated stereo, and
+    // crafted invalid bundled/mode-6 forms fail closed.
+    const size_t frames = quick() ? 32768 : 65536;
+    AudioBuffer audio = make_audio(44100, 2, 16, frames);
+    std::mt19937 rng(42);
+    std::uniform_int_distribution<int> noise(-900, 900);
+    for (size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 44100.0;
+        double v = 7000.0 * std::sin(2 * kPi * 330 * t) +
+                   3500.0 * std::sin(2 * kPi * 1244 * t + 0.4) +
+                   noise(rng);
+        if (i % 997 == 0) v += (i / 997) % 2 ? 14000.0 : -14000.0;
+        audio.planar[0][i] = clamp_sample(v, 16);
+        audio.planar[1][i] = clamp_sample(0.72 * v + noise(rng) * 0.3, 16);
+    }
+    flitzsound::EncodeOptions options;
+    options.effort = 5;
+    const std::string path = "bundled_dump_test.jsonl";
+    options.residual_dump_path = path;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    {
+        std::ifstream in(path);
+        CHECK(in.good());
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        const std::string dump = buffer.str();
+        std::remove(path.c_str());
+        if (!quick())
+            CHECK(dump.find("\"entropy_mode\":4") != std::string::npos);
+    }
+    // Crafted invalid forms, spliced onto a valid header.
+    AudioBuffer small = sine_stereo(8192);
+    flitzsound::EncodeOptions small_options;
+    small_options.frame_samples = 8192;
+    const std::vector<uint8_t> base =
+        flitzsound::encode(small, small_options);
+    const uint32_t header_len = static_cast<uint32_t>(base[20]) |
+                                (static_cast<uint32_t>(base[21]) << 8) |
+                                (static_cast<uint32_t>(base[22]) << 16) |
+                                (static_cast<uint32_t>(base[23]) << 24);
+    auto splice = [&](const std::vector<uint8_t>& payload, uint32_t samples) {
+        std::vector<uint8_t> out(base.begin(), base.begin() + header_len);
+        auto put32 = [&](uint32_t v) {
+            for (int i = 0; i < 4; ++i)
+                out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        put32(samples);
+        put32(static_cast<uint32_t>(payload.size()));
+        put32(flitzsound::crc32c(payload.data(), payload.size()));
+        out.insert(out.end(), payload.begin(), payload.end());
+        return out;
+    };
+    auto leaf_with_entropy = [&](auto&& write_entropy) {
+        flitzsound::BitWriter w;
+        w.write_bits(0, 3); // independent channels
+        w.write_bits(0, 5); // wasted bits
+        w.write_bit(0);     // leaf
+        w.write_bits(3, 3); // LPC
+        w.write_bits(1, 6); // order 1
+        w.write_bits(12, 5);
+        w.write_se(0);
+        w.write_bit(0); // no NLMS
+        write_entropy(w);
+        return w.finish();
+    };
+    // Bundled escape with neither C4 nor C5: refused.
+    CHECK_THROWS(flitzsound::decode(splice(
+        leaf_with_entropy([](flitzsound::BitWriter& w) {
+            w.write_bits(3, 2);
+            w.write_bits(63, 6); // bundled escape
+            w.write_bits(0, 6);  // actual max plane
+            w.write_bit(0);
+            w.write_bit(0);
+            w.write_bit(0);
+            w.write_ue(0);
+        }),
+        1024)));
+    // Bundled escape has_c5 in stream 0 (no retained partner): refused.
+    CHECK_THROWS(flitzsound::decode(splice(
+        leaf_with_entropy([](flitzsound::BitWriter& w) {
+            w.write_bits(3, 2);
+            w.write_bits(63, 6); // bundled escape
+            w.write_bits(0, 6);  // actual max plane
+            w.write_bit(1);
+            w.write_bit(0);
+            w.write_bit(0);
+            w.write_bits(128, 8);
+            w.write_ue(0);
+        }),
+        1024)));
+    // Bundled escape C4 outlier position outside the residual count: refused.
+    CHECK_THROWS(flitzsound::decode(splice(
+        leaf_with_entropy([](flitzsound::BitWriter& w) {
+            w.write_bits(3, 2);
+            w.write_bits(63, 6); // bundled escape
+            w.write_bits(0, 6);  // actual max plane
+            w.write_bit(0);
+            w.write_bit(1);
+            w.write_bit(0);
+            w.write_ue(10);   // threshold
+            w.write_ue(1);    // one outlier
+            w.write_bits(0, 5); // gap k
+            for (int i = 0; i < 5000; ++i) w.write_bit(0);
+            w.write_bit(1);   // gap 5000 > count
+        }),
+        1024)));
+    // Mode 6 intervals overrunning the frame: refused.
+    {
+        flitzsound::BitWriter w;
+        w.write_bits(6, 3);
+        w.write_bits(0, 3); // inner independent
+        w.write_bits(0, 5); // wasted
+        w.write_ue(0);      // one interval
+        w.write_ue(2047);   // length 2048 > 1024 samples
+        CHECK_THROWS(flitzsound::decode(splice(w.finish(), 1024)));
+    }
+    // Mode 6 intervals not tiling the frame: refused.
+    {
+        flitzsound::BitWriter w;
+        w.write_bits(6, 3);
+        w.write_bits(0, 3);
+        w.write_bits(0, 5);
+        w.write_ue(0);
+        w.write_ue(511); // length 512 of 1024
+        w.write_bit(0);
+        w.write_bits(0, 3); // constant leaf
+        w.write_signed(0, 16);
+        w.write_bits(0, 5);
+        w.write_ue(0);
+        w.write_ue(511);
+        w.write_bit(0);
+        w.write_bits(0, 3);
+        w.write_signed(0, 16);
+        CHECK_THROWS(flitzsound::decode(splice(w.finish(), 1024)));
+    }
+    // C8 DP trial at effort 8 on a nonstationary frame at the DP
+    // gate size: bit-exact round-trip (mode 6 admitted only when
+    // strictly smaller; the crop measurement in docs/CODEC.md is
+    // where the win is proven, this pins the code path).
+    if (!quick()) {
+        AudioBuffer dp_audio = make_audio(44100, 1, 16, 131072);
+        std::mt19937 dp_rng(7);
+        std::uniform_int_distribution<int> dp_noise(-2500, 2500);
+        for (size_t i = 0; i < dp_audio.frames(); ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            const double freq = i < 40960 ? 220.0
+                                : i < 90112 ? 554.37
+                                            : 164.8;
+            const double env = 0.6 + 0.4 * std::sin(2 * kPi * 0.7 * t);
+            dp_audio.planar[0][i] = clamp_sample(
+                env * (9000 * std::sin(2 * kPi * freq * t) +
+                       5000 * std::sin(2 * kPi * freq * 2.01 * t + 0.7)) +
+                    dp_noise(dp_rng),
+                16);
+        }
+        flitzsound::EncodeOptions dp_options;
+        dp_options.effort = 8;
+        dp_options.frame_samples = 131072;
+        const std::vector<uint8_t> dp_encoded =
+            flitzsound::encode(dp_audio, dp_options);
+        CHECK(flitzsound::decode(dp_encoded).planar == dp_audio.planar);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1783,6 +1953,7 @@ int main(int argc, char** argv) {
         {"section_measure", test_section_measure},
         {"gain_trend", test_gain_trend},
         {"mode3", test_mode3},
+        {"bundled", test_bundled_c45_c8},
         {"wav", test_wav},
         // Sub-shards of the two heavy groups (core-linux CI only;
         // never run by the default no-argument suite, which runs

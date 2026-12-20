@@ -1440,3 +1440,25 @@ container (delete = rebuild), entry+delta/sparse in LOTO form,
 and interaction with shipped coefficient syntax (screening
 coder charges flat 192 bits; shipped syntax may already price
 coefficients below that, shrinking the headroom).
+
+#### C4/C5/C8 integration follow-up (2026-12-20)
+
+C4, C5 and C8 are integrated as exact-admission lanes
+(docs/CODEC.md "Bundled C4/C5 entropy + C8 DP segmentation"):
+bundled C4/C5 as the bitplane method-3 maximum-plane-63
+escape at effort >= 5 (mode 3 itself is the probability
+bundle / mlp32 union)
+(C4, C5 and combined exact trials on the incumbent leaf),
+C8 as frame mode 6 at effort >= 8 (screening-coder DP over
+an 8192 lattice, exact-encoded chosen intervals, exact
+boundary refinement, whole-frame exact admission; full
+exact-cost interval pricing was measured and abandoned as
+too slow). Measured transfer on 3 s crops is far below the prototype
+percentages: e5 total -0.029% vs the ef797bc base and
+-0.021% vs the mode-3 base (3354b94) over
+Komiku/Rosevere/Haydn, e8 Komiku -0.005%,
+and the DP frame was not admitted on the e8 crop. The
+lanes cannot regress (strict exact admission, previously
+refused codes), but the held-out prototype gains are mostly
+already harvested by the shipped stack; a held-out corpus
+re-measure is still owed before any corpus claim.

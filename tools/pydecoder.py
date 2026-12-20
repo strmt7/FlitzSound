@@ -2042,7 +2042,7 @@ def _trunc_div(a: int, b: int) -> int:
 
 def _decode_method3(payload: bytes, count: int, max_plane: int,
                     enhanced: bool, cross=None,
-                    cross_offset: int = 0) -> list[int]:
+                    cross_offset: int = 0, mask=None) -> list[int]:
     # The range decoder and probability updates are inlined in the
     # bit loop for speed; they are exactly RangeDecoder.decode_bit
     # and _update_prob above.  (The update clamps in the spec are
@@ -2093,6 +2093,11 @@ def _decode_method3(payload: bytes, count: int, max_plane: int,
         plane_bit = 1 << plane
         prev_z = 0
         for i in range(count):
+            if mask is not None and mask[i]:
+                # Bundled C4 masked position: known-zero, not coded,
+                # no context update; prev significance/width are 0.
+                prev_z = 0
+                continue
             self_sig = significant[i]
             prev_sig = significant[i - 1] if i > 0 else 0
             next_sig = significant[i + 1] if i + 1 < count else 0
@@ -3425,6 +3430,80 @@ def decode_entropy(reader: BitReader, count: int, cross=None,
         return out
     # method == 3
     max_plane = reader.read(6)
+    if max_plane == 63:
+        # Bundled C4/C5 escape (docs/FORMAT.md
+        # "Bundled C4/C5 escape"): actual max plane follows.
+        max_plane = reader.read(6)
+        if max_plane > 62:
+            raise FlsError("bitplane max plane above 62")
+        has_c5 = reader.read(1)
+        has_c4 = reader.read(1)
+        use_cross = reader.read(1)
+        if not has_c5 and not has_c4:
+            raise FlsError("bundled mode without C4 or C5")
+        if (has_c5 or use_cross) and cross is None:
+            raise FlsError("bundled mode without reference stream")
+        alpha = reader.read(8) - 128 if has_c5 else 0
+        mask = None
+        positions = []
+        threshold = 0
+        excess = []
+        if has_c4:
+            threshold = reader.read_ue()
+            if threshold > (1 << 62):
+                raise FlsError("outlier threshold too large")
+            outlier_count = reader.read_ue()
+            if outlier_count == 0 or outlier_count > count:
+                raise FlsError("outlier count out of range")
+            gap_k = reader.read(5)
+            mask = bytearray(count)
+            pos = -1
+            for _ in range(outlier_count):
+                quotient = 0
+                while reader.read(1) == 0:
+                    quotient += 1
+                    if quotient > count:
+                        raise FlsError("outlier gap too large")
+                gap = (quotient << gap_k) | (reader.read(gap_k)
+                                              if gap_k else 0)
+                pos += gap + 1
+                if pos < 0 or pos >= count:
+                    raise FlsError("outlier position out of range")
+                mask[pos] = 1
+                positions.append(pos)
+            if reader.read(1):
+                excess = _decode_method1(
+                    _read_entropy_payload(reader), outlier_count)
+            else:
+                excess = []
+                _decode_rice(reader, outlier_count, reader.read(5),
+                             excess)
+            if any(e == 0 for e in excess):
+                raise FlsError("zero outlier excess")
+        payload = _read_entropy_payload(reader)
+        out = _decode_method3(payload, count, max_plane, True,
+                              cross if use_cross else None,
+                              cross_offset, mask)
+        for pos, e in zip(positions, excess):
+            mag = threshold + abs(e)
+            if mag > (1 << 62):
+                raise FlsError("residual magnitude too large")
+            out[pos] = -mag if e < 0 else mag
+        if has_c5:
+            for i in range(count):
+                idx = cross_offset + i
+                cz = cross[idx] if idx < len(cross) else None
+                if cz is None:
+                    continue
+                partner = -((cz + 1) >> 1) if cz & 1 else cz >> 1
+                prod = alpha * partner
+                pred = (prod + (64 if prod >= 0 else -64)) // 128 \
+                    if prod >= 0 else -((-prod + 64) // 128)
+                value = out[i] + pred
+                if value > (1 << 62) or value < -(1 << 62):
+                    raise FlsError("residual magnitude too large")
+                out[i] = value
+        return out
     if max_plane > 62:
         raise FlsError("bitplane max plane above 62")
     mode = reader.read(2)
@@ -4030,10 +4109,15 @@ def _decode_segment(reader: BitReader, stream: list[int], offset: int,
 def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
                         bits: int, section_history: bool = False,
                         frame_abs: int = 0,
-                        history: list[list[int]] | None = None
+                        history: list[list[int]] | None = None,
+                        allow_dp: bool = True
                         ) -> list[list[int]]:
     reader = BitReader(payload)
     mode = reader.read(3)
+    # Mode 6: DP-segmented frame; inner decorrelation mode follows.
+    dp_segmented = mode == 6 and allow_dp
+    if dp_segmented:
+        mode = reader.read(3)
     if mode > 4:
         raise FlsError("invalid decorrelation mode")
     if mode != 0 and channels != 2:
@@ -4071,8 +4155,23 @@ def _decode_frame_plain(payload: bytes, frame_samples: int, channels: int,
         eff_width = width - wasted
         context.wasted = wasted
         values = [0] * frame_samples
-        _decode_segment(reader, values, 0, frame_samples, 0, eff_width,
-                        stream_index, context)
+        if dp_segmented:
+            interval_count = reader.read_ue() + 1
+            if interval_count > frame_samples:
+                raise FlsError("DP interval count out of range")
+            pos = 0
+            for _ in range(interval_count):
+                interval_len = reader.read_ue() + 1
+                if interval_len > frame_samples - pos:
+                    raise FlsError("DP intervals overrun frame")
+                _decode_segment(reader, values, pos, interval_len, 0,
+                                eff_width, stream_index, context)
+                pos += interval_len
+            if pos != frame_samples:
+                raise FlsError("DP intervals do not tile frame")
+        else:
+            _decode_segment(reader, values, 0, frame_samples, 0,
+                            eff_width, stream_index, context)
         if stream_index == 0:
             # Kind 5 references the first stream's wasted-bit-shifted
             # values, i.e. before the shift-back below.
@@ -4116,11 +4215,11 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
                   ) -> list[list[int]]:
     """Frame payload dispatch (docs/FORMAT.md): u3 mode 5 is the
     sparse-PCM pre-transform wrapper around a plain frame payload
-    (modes 0-4); modes 6-7 are refused."""
+    (modes 0-4); mode 6 is a DP-segmented frame, mode 7 is refused."""
     if not payload:
         raise FlsError("empty frame payload")
     mode = payload[0] >> 5
-    if mode < 5:
+    if mode < 5 or mode == 6:
         return _decode_frame_plain(payload, frame_samples, channels,
                                    bits, section_history, frame_abs,
                                    history)
@@ -4159,7 +4258,8 @@ def _decode_frame(payload: bytes, frame_samples: int, channels: int,
     inner = payload[reader.byte_pos:]
     if not inner:
         raise FlsError("empty sparse-PCM inner payload")
-    transformed = _decode_frame_plain(inner, tlen, channels, bits)
+    transformed = _decode_frame_plain(inner, tlen, channels, bits,
+                                      allow_dp=False)
 
     lo = -(1 << (bits - 1))
     hi = (1 << (bits - 1)) - 1

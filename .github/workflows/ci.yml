@@ -88,6 +88,8 @@ jobs:
             groups: "section section_measure"
           - name: gain-trend
             groups: "gain_trend mode3"
+          - name: bundled
+            groups: "bundled"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
@@ -151,6 +153,8 @@ jobs:
             timeout: 25
           - name: gain-trend
             groups: "gain_trend mode3"
+          - name: bundled
+            groups: "bundled"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with ASan/UBSan (-O2, quick fixtures)
@@ -204,6 +208,8 @@ jobs:
             groups: "bar section section_measure"
           - name: gain-trend
             groups: "gain_trend mode3"
+          - name: bundled
+            groups: "bundled"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure

@@ -14,9 +14,12 @@ pseudocode (including the learned correction table in the appendix),
 sufficient to write an independent decoder from this document alone.
 That was proven on 2026-12-16 by `tools/pydecoder.py`, a pure-Python
 decoder written from this document without consulting the reference
-codec source, and it is kept in parity since: it decodes all 12
+codec source, and it is kept in parity since: it decodes all 16
 valid conformance vectors bit-exactly (including the sparse-PCM
-mode-5 lanes and the kind-6 synth program added 2026-12-17),
+mode-5 lanes, the kind-6 synth program added 2026-12-17, the
+section-history vector added 2026-12-19, the method-3 mode-3
+vectors added 2026-12-19, and the bundled C4/C5 escape vector
+added 2026-12-20),
 rejects all invalid ones, and matches the reference CLI's PCM
 byte-for-byte on real-music effort-6 encodes (pop, Komiku, Haydn).
 Ambiguities that exercise exposed (signed-value encoding, stream
@@ -227,11 +230,13 @@ declared in StreamInfo and per-frame offsets in the seek table.
 
 ### Frame payload bitstream
 
-- `u3` decorrelation mode (values 6-7 are invalid and must be
+- `u3` decorrelation mode (value 7 is invalid and must be
   refused; modes 1-4 are valid only for 2-channel streams and must
   be refused otherwise; mode 5 is the sparse-PCM pre-transform
   wrapper specified in "Sparse-PCM pre-transform" below, whose
-  inner payload is a complete plain frame payload with mode 0-4):
+  inner payload is a complete plain frame payload with mode 0-4;
+  mode 6 is the DP-segmented frame specified below, whose inner
+  decorrelation mode 0-4 follows immediately):
   - 0: independent channels
   - 1: mid/side — `side = L-R`, `mid = R + floor(side/2)`
   - 2: left/side — `left = L`, `side = L-R`
@@ -241,6 +246,10 @@ declared in StreamInfo and per-frame offsets in the seek table.
   - 5: sparse-PCM pre-transform wrapper (see below); the rest of
     this section describes the plain payload it wraps, and plain
     frames (modes 0-4) are byte-identical to the pre-wrapper format
+  - 6: DP-segmented frame (see below); a `u3` inner decorrelation
+    mode 0-4 follows (with the generalized coefficient when the
+    inner mode is 4), then per stream the wasted-bits count and a
+    list of segment-tree intervals tiling the frame
 
   Streams are stored sequentially, each stream's segment tree
   complete before the next stream begins. In mode 0 the streams are
@@ -256,7 +265,8 @@ declared in StreamInfo and per-frame offsets in the seek table.
 - Then, per stream (2 for stereo modes, `channels` for mode 0):
   `u5` wasted-bits count `w` (`w` < stream bit width; decoders must
   refuse `w` >= stream bit width), followed by one segment tree coding
-  the stream values arithmetic-shifted right by `w`. The encoder sets
+  the stream values arithmetic-shifted right by `w` (in a mode-6
+  frame, by the interval list below instead of a single tree). The encoder sets
   `w` to the common trailing-zero-bit count of the stream (e.g. 8 for
   16-bit content padded to 24-bit), capped at both `width-1` and 31
   (the u5 field cannot represent the 32/33 that a silent 32-bit
@@ -268,6 +278,31 @@ declared in StreamInfo and per-frame offsets in the seek table.
   reconstructed stream value must fit that signed width; decoders
   must refuse values outside it (this also bounds predictor history
   for crafted files).
+
+### DP-segmented frame (mode 6)
+
+Added 2026-12-20 (C8, docs/EXTREME.md; decoders predating it
+refuse mode 6, failing closed). Layout: `u3` mode = 6, `u3` inner
+decorrelation mode 0-4 (refused above 4, and modes 1-4 refused
+for non-stereo frames, exactly as plain frames), the generalized
+coefficient `se(k)` when the inner mode is 4, then per stream:
+`u5` wasted-bits count as in plain frames, unsigned Exp-Golomb
+`interval_count - 1`, and for each interval in order unsigned
+Exp-Golomb `interval_len - 1` followed by one segment tree (below)
+coding exactly `interval_len` stream values at that interval's
+offset. Intervals tile the frame exactly: `interval_count` must
+be at most `frame_samples`, every `interval_len` at least 1, and
+their sum must equal `frame_samples`; decoders must refuse any
+violation (overrun or shortfall) before trusting later fields.
+Predictor history, warm-up, cross-residual retention and
+section-history rules are exactly as in plain frames, with
+segment offsets frame-relative: an interval boundary is a segment
+boundary, not a frame boundary, so history crosses it as it does
+a dyadic split boundary. Encoders emit mode 6 only at effort >= 8
+for frames of at least 131072 samples, admitted per frame by
+exact coded size against the plain payload (all mode/count/length
+syntax charged), so material where DP segmentation does not win
+encodes byte-identically to the plain format.
 
 ### Sparse-PCM pre-transform (mode 5)
 
@@ -617,9 +652,11 @@ reconstruction arithmetic inside int64 for crafted files).
   (The reference encoder only emits orders 1-6 and only for at
   least 256 residuals.)
 
-- 3 = bitplane context arithmetic: `u6` maximum plane (above 62 is
-  invalid and must be refused), `u2` mode, a `u1` submode if
-  mode is 3, unsigned Exp-Golomb payload length (at most 2^28
+- 3 = bitplane context arithmetic: `u6` maximum plane (63 is the
+  bundled C4/C5 escape below, followed by the actual `u6` maximum
+  plane; an actual maximum plane above 62 is invalid and must be
+  refused), `u2` mode, a `u1` submode if mode is 3, unsigned
+  Exp-Golomb payload length (at most 2^28
   bytes), payload bytes bit by bit. Zigzag residuals (`r >= 0 ? 2r : -2r-1`) are coded plane
   by plane MSB first, samples in order within each plane. Contexts
   key on plane bucket `min(plane, 23)`, own significance (a higher
@@ -680,10 +717,55 @@ reconstruction arithmetic inside int64 for crafted files).
     submode 1 at archival effort >= 8 (mlp32 decode cost),
     charged 28 header bits, against every other method per leaf.
   The full decoding procedure is the normative pseudocode in
-  "Method 3" and "Method 3 mode 3" below. The encoder trials
+  "Method 3" and "Method 3 mode 3" below (the bundled escape
+  uses the enhanced branch, with the cross context when
+  use_cross is set and masked positions skipped as above). The encoder trials
   every applicable mode per leaf and stores the mode for
   whichever complete payload is smallest (mode charged), so no
   mode can regress a leaf.
+  - Bundled C4/C5 escape (added 2026-12-20; decoders predating
+    it refuse maximum plane 63, failing closed): maximum plane
+    63, then the actual `u6` maximum plane (at most 62), then
+    three flags `u1` has_c5, `u1` has_c4, `u1`
+    use_cross (at least one of has_c5/has_c4 must be set, else
+    refuse; has_c5 and use_cross are valid only in the second
+    stream of a stereo frame, where stream 0's coded residuals
+    are retained, and must be refused elsewhere). If has_c5:
+    `u8` alpha + 128 (alpha in -128..127). If has_c4: unsigned
+    Exp-Golomb threshold `T` (at most 2^62, else refuse),
+    unsigned Exp-Golomb outlier count (1..count, else refuse),
+    `u5` gap Rice parameter, then that many unsigned-Rice gaps
+    (quotient in unary zeros-then-one, parameter remainder bits;
+    gap = position - previous_position - 1, first previous
+    position -1; positions must lie inside the residual count,
+    else refuse), then the signed excess values in position
+    order: `u1` value method, 0 = `u5` Rice parameter plus
+    Rice-coded excesses (method 0 mapping), 1 = unsigned
+    Exp-Golomb payload length (at most 2^28 bytes) plus a
+    method-1 arithmetic payload coding the excesses. Every
+    excess must be nonzero (refuse zero). Then, as modes 0-2,
+    unsigned Exp-Golomb payload length and the bitplane payload:
+    the enhanced model (mode 1 form), plus the cross context
+    (mode 2 form, including the cross-trained local-max table)
+    when use_cross is set. The bitplane codes the transformed
+    residuals defined below; when has_c4 is set, outlier
+    positions are known-zero in that coding: their bits are not
+    coded and do not update any context, and their significance
+    and bit width are zero for neighbour/local-max contexts
+    (original positions are preserved). Reconstruction: decode
+    the bitplane remainder, scatter each outlier as
+    `sign(excess) * (T + |excess|)` (refuse magnitudes above
+    2^62), then, when has_c5 is set, add the C5 prediction
+    `round(alpha * partner / 128)` (ties away from zero, i.e.
+    `trunc_div(alpha * partner + (alpha * partner >= 0 ? 64 :
+    -64), 128)`) at every position whose same-sample stream-0
+    coded residual `partner` is known (entropy-coded leaves
+    only, as for the cross bucket); unknown positions add 0.
+    The result is subject to the 2^62 magnitude cap above.
+    Encoders emit the escape only at effort >= 5, admitted per
+    leaf by exact coded size against every other method and
+    mode (all syntax charged), so a leaf where the bundle does
+    not win encodes byte-identically to the pre-escape format.
   (Before 2026-12-16 the header was a u1 flag selecting only the
   correction table, then plain vs enhanced; payloads from before
   the u2 mode do not decode with current decoders.)

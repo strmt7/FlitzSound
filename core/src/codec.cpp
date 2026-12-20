@@ -1548,6 +1548,509 @@ std::vector<uint8_t> encode_residuals_mode3(
                                         byte_limit);
 }
 
+// ---------------------------------------------------------------------------
+// Bundled C4/C5 entropy lane (method 3, max-plane 63 escape;
+// docs/EXTREME.md "C5/C7/C8/C4/C12 prototype results",
+// docs/FORMAT.md "Bundled C4/C5 escape"). Mode 3 itself is the
+// probability bundle / mlp32 union above, so C4/C5 uses the
+// previously refused max-plane value 63 as its escape, followed
+// by the actual u6 max plane; older decoders refuse it.
+// C4 masked outlier separation: residuals above a per-leaf threshold
+// are removed from the bitplane remainder (their positions are known
+// from a gap-Rice list, so their bits are neither coded nor allowed
+// to pollute context adaptation) and their signed excess over the
+// threshold is coded separately. C5 joint stereo regression: the
+// second stream's residual is first reduced by round(alpha * partner
+// / 128) with a per-leaf alpha, partner being stream 0's same-sample
+// coded residual (already retained for the cross context; unknown
+// positions predict 0). Either or both may be present in one leaf.
+// Held-out prototype (effort-5 dumps, exact admission): C4 masked
+// -0.76% total, C5 per-leaf -0.235% of total; the combination was
+// unmeasured there and is exact-trialled here. The encoder trials
+// the bundle only on the incumbent leaf (effort >= 5) and emits it
+// only when the complete leaf entropy encoding is strictly smaller
+// than every other method's actual encoding, so it cannot regress
+// a leaf. Decoders predating the escape refuse it, failing closed.
+// ---------------------------------------------------------------------------
+
+int64_t cross_residual_value(const CrossResiduals& cross, size_t index,
+                             bool& known) {
+    known = index < cross.z.size() && cross.known[index];
+    if (!known) return 0;
+    const uint64_t z = cross.z[index];
+    return (z % 2 == 0) ? static_cast<int64_t>(z / 2)
+                        : -static_cast<int64_t>((z + 1) / 2);
+}
+
+// round(alpha * partner / 128), ties away from zero (probe form).
+int64_t c5_prediction(int alpha, int64_t partner) {
+    // |alpha| <= 128 and |partner| <= 2^62 (residual cap), so the
+    // magnitude form below stays inside uint64/int64 exactly.
+    const uint64_t mag_a = static_cast<uint64_t>(alpha >= 0 ? alpha : -alpha);
+    const uint64_t mag_p = partner >= 0
+                               ? static_cast<uint64_t>(partner)
+                               : static_cast<uint64_t>(-(partner + 1)) + 1;
+    const uint64_t pred_mag =
+        mag_a * (mag_p / 128) + (mag_a * (mag_p % 128) + 64) / 128;
+    const int64_t pred = static_cast<int64_t>(pred_mag);
+    return (alpha < 0) != (partner < 0) ? -pred : pred;
+}
+
+// Masked enhanced bitplane: mask[i] positions are known-zero; their
+// bits are not coded and do not update contexts. Neighbour
+// significance and the local-max window keep original positions
+// (masked samples contribute zero significance / width), exactly as
+// the held-out prototype. byte_limit abandons like the plain coder.
+std::vector<uint8_t> encode_masked_bitplane(
+    const std::vector<int64_t>& residuals, const std::vector<char>& mask,
+    int& max_plane_out, size_t byte_limit = SIZE_MAX,
+    const CrossResiduals* cross = nullptr, size_t cross_offset = 0) {
+    std::vector<uint64_t> z(residuals.size());
+    std::vector<int> bw(residuals.size());
+    uint64_t max_z = 0;
+    for (size_t i = 0; i < residuals.size(); ++i) {
+        const int64_t r = mask[i] ? 0 : residuals[i];
+        z[i] = r >= 0 ? static_cast<uint64_t>(r) * 2
+                      : static_cast<uint64_t>(-r) * 2 - 1;
+        bw[i] = std::bit_width(z[i]);
+        max_z = std::max(max_z, z[i]);
+    }
+    const int max_plane = max_z == 0 ? 0 : std::bit_width(max_z) - 1;
+    max_plane_out = max_plane;
+    BinaryRangeEncoder enc;
+    enc.reserve(residuals.size());
+    BitplaneModel model;
+    model.enhanced = true;
+    model.cross_enabled = cross != nullptr;
+    std::vector<uint8_t> significant(residuals.size(), 0);
+    WindowMax wm;
+    for (int plane = max_plane; plane >= 0; --plane) {
+        if (enc.bytes_emitted() > byte_limit) return {};
+        const int bucket = std::min(plane, 23);
+        wm.reset(bw);
+        int prev_sig = 0;
+        uint64_t prev_z = 0;
+        for (size_t i = 0; i < z.size(); ++i) {
+            if (!mask[i]) {
+                const int bit = static_cast<int>((z[i] >> plane) & 1u);
+                const int self_sig = significant[i];
+                const int next_sig =
+                    i + 1 < z.size() ? significant[i + 1] : 0;
+                AdaptiveProb& prob =
+                    model.ctx[bucket][self_sig][prev_sig][next_sig];
+                const int pmb =
+                    BitplaneModel::prev_mag_bucket(prev_z, plane);
+                AdaptiveProb& second = model.ctx2[bucket][pmb];
+                const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
+                enc.encode_bit(bit, model.probability(
+                                        bucket, self_sig, cidx, pmb,
+                                        wm.bucket(plane), prob, second,
+                                        cross ? cross->bucket(
+                                                    cross_offset + i, plane)
+                                              : 16));
+                model.update(bit);
+                if (bit) significant[i] = 1;
+            }
+            prev_sig = significant[i];
+            prev_z = z[i];
+            wm.advance(bw, static_cast<int>(i));
+        }
+    }
+    return enc.finish();
+}
+
+std::vector<int64_t> decode_masked_bitplane(
+    const std::vector<uint8_t>& data, size_t count, int max_plane,
+    const std::vector<char>& mask, const CrossResiduals* cross = nullptr,
+    size_t cross_offset = 0) {
+    if (max_plane < 0 || max_plane > 62)
+        throw std::runtime_error("flsound: invalid bitplane count");
+    BinaryRangeDecoder dec(data.data(), data.size());
+    BitplaneModel model;
+    model.enhanced = true;
+    model.cross_enabled = cross != nullptr;
+    std::vector<uint64_t> z(count, 0);
+    std::vector<int> bw(count, 0);
+    std::vector<uint8_t> significant(count, 0);
+    WindowMax wm;
+    for (int plane = max_plane; plane >= 0; --plane) {
+        const int bucket = std::min(plane, 23);
+        wm.reset(bw);
+        int prev_sig = 0;
+        int prev_bw = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!mask[i]) {
+                const int self_sig = significant[i];
+                const int next_sig =
+                    i + 1 < count ? significant[i + 1] : 0;
+                AdaptiveProb& prob =
+                    model.ctx[bucket][self_sig][prev_sig][next_sig];
+                const int pmb =
+                    std::min(7, std::max(0, prev_bw - plane - 1));
+                AdaptiveProb& second = model.ctx2[bucket][pmb];
+                const int cidx = self_sig * 4 + prev_sig * 2 + next_sig;
+                const int bit = dec.decode_bit_unchecked(
+                    static_cast<uint32_t>(model.probability(
+                        bucket, self_sig, cidx, pmb, wm.bucket(plane), prob,
+                        second,
+                        cross ? cross->bucket(cross_offset + i, plane)
+                              : 16)));
+                model.update(bit);
+                if (bit) {
+                    z[i] |= 1ull << plane;
+                    if (!significant[i]) bw[i] = plane + 1;
+                    significant[i] = 1;
+                }
+            }
+            prev_sig = significant[i];
+            prev_bw = bw[i];
+            wm.advance(bw, static_cast<int>(i));
+        }
+    }
+    std::vector<int64_t> out(count, 0);
+    for (size_t i = 0; i < count; ++i)
+        if (!mask[i])
+            out[i] = (z[i] % 2 == 0)
+                         ? static_cast<int64_t>(z[i] / 2)
+                         : -static_cast<int64_t>((z[i] + 1) / 2);
+    return out;
+}
+
+size_t ue_bits(uint64_t value) {
+    return static_cast<size_t>(2 * (std::bit_width(value + 1) - 1) + 1);
+}
+
+// Exact unsigned-Rice bits for gaps (k itself charged separately by
+// the caller); returns the best k in [0, 24].
+size_t unsigned_rice_bits(const std::vector<uint64_t>& values, int& k_out) {
+    size_t best = SIZE_MAX;
+    k_out = 0;
+    for (int k = 0; k <= 24; ++k) {
+        size_t bits = 0;
+        for (uint64_t v : values)
+            bits += static_cast<size_t>(v >> k) + 1 + static_cast<size_t>(k);
+        if (bits < best) {
+            best = bits;
+            k_out = k;
+        }
+    }
+    return best;
+}
+
+struct BundledTrial {
+    BitWriter writer; // Complete method-3/mode-3 encoding.
+    size_t bits = SIZE_MAX;
+};
+
+// Builds one mode-3 encoding of `transformed` (already C5-reduced
+// when alpha is present) with optional C4 masking at `threshold`
+// (< 0 = no C4). Returns empty bits when the bitplane trial abandons
+// past byte_limit or the form is inapplicable. All syntax is in the
+// writer, so writer.bit_count() is the exact charged size.
+BundledTrial build_bundled_trial(const std::vector<int64_t>& transformed,
+                                 bool has_c5, int alpha, int64_t threshold,
+                                 bool use_cross,
+                                 const CrossResiduals* cross,
+                                 size_t cross_offset, size_t byte_limit) {
+    BundledTrial trial;
+    const bool has_c4 = threshold >= 0;
+    std::vector<char> mask;
+    std::vector<uint64_t> gaps;
+    std::vector<int64_t> excess;
+    if (has_c4) {
+        mask.assign(transformed.size(), 0);
+        int64_t last = -1;
+        for (size_t i = 0; i < transformed.size(); ++i) {
+            const int64_t r = transformed[i];
+            const uint64_t mag =
+                r >= 0 ? static_cast<uint64_t>(r)
+                       : static_cast<uint64_t>(-(r + 1)) + 1;
+            if (mag > static_cast<uint64_t>(threshold)) {
+                mask[i] = 1;
+                gaps.push_back(
+                    static_cast<uint64_t>(static_cast<int64_t>(i) - last - 1));
+                last = static_cast<int64_t>(i);
+                excess.push_back(
+                    (r < 0 ? -1 : 1) *
+                    static_cast<int64_t>(mag - static_cast<uint64_t>(threshold)));
+            }
+        }
+        if (excess.empty() || excess.size() > transformed.size() / 4)
+            return trial;
+    }
+    // Excess values: exact Rice vs arithmetic trial (probe form).
+    int excess_k = 0;
+    size_t excess_rice_bits = SIZE_MAX;
+    std::vector<uint8_t> excess_arith;
+    size_t excess_arith_bits = SIZE_MAX;
+    if (has_c4) {
+        excess_rice_bits = 1 + 5 + best_rice_bits(excess, excess_k);
+        if (excess.size() >= 64) {
+            const size_t limit =
+                excess_rice_bits > 18 ? (excess_rice_bits - 18) / 8 : 0;
+            excess_arith = encode_residuals_arith(excess, limit);
+            if (!excess_arith.empty())
+                excess_arith_bits =
+                    1 + ue_bits(excess_arith.size()) + excess_arith.size() * 8;
+        }
+    }
+    const size_t excess_bits =
+        has_c4 ? std::min(excess_rice_bits, excess_arith_bits) : 0;
+    int gap_k = 0;
+    const size_t gap_bits = has_c4 ? unsigned_rice_bits(gaps, gap_k) : 0;
+    // Header bits before the bitplane payload length: method, max
+    // plane, mode, three flags, alpha, threshold/count/gap-k, gaps,
+    // excess encoding. The payload length ue is charged after.
+    size_t header_bits = 2 + 6 + 2 + 3 + (has_c5 ? 8 : 0);
+    if (has_c4)
+        header_bits += ue_bits(static_cast<uint64_t>(threshold)) +
+                       ue_bits(excess.size()) + 5 + gap_bits + excess_bits;
+    if (header_bits >= byte_limit * 8) return trial;
+    const size_t payload_limit = byte_limit - header_bits / 8 - 4;
+    int max_plane = 0;
+    std::vector<uint8_t> payload;
+    if (has_c4)
+        payload = encode_masked_bitplane(
+            transformed, mask, max_plane, payload_limit,
+            use_cross ? cross : nullptr, cross_offset);
+    else
+        payload = encode_residuals_bitplane(
+            transformed, max_plane, true, payload_limit,
+            use_cross ? cross : nullptr, cross_offset);
+    if (payload.empty()) return trial;
+    BitWriter& w = trial.writer;
+    w.write_bits(3, 2);
+    w.write_bits(63, 6); // Bundled C4/C5 escape.
+    w.write_bits(static_cast<uint64_t>(max_plane), 6);
+    w.write_bit(has_c5 ? 1 : 0);
+    w.write_bit(has_c4 ? 1 : 0);
+    w.write_bit(use_cross ? 1 : 0);
+    if (has_c5) w.write_bits(static_cast<uint64_t>(alpha + 128), 8);
+    if (has_c4) {
+        w.write_ue(static_cast<uint64_t>(threshold));
+        w.write_ue(excess.size());
+        w.write_bits(static_cast<uint64_t>(gap_k), 5);
+        for (uint64_t gap : gaps) {
+            uint64_t quotient = gap >> gap_k;
+            while (quotient > 0) {
+                const int chunk =
+                    static_cast<int>(std::min<uint64_t>(quotient, 64));
+                w.write_bits(0, chunk);
+                quotient -= static_cast<uint64_t>(chunk);
+            }
+            w.write_bit(1);
+            if (gap_k > 0)
+                w.write_bits(gap & ((1ull << gap_k) - 1), gap_k);
+        }
+        if (excess_arith_bits < excess_rice_bits) {
+            w.write_bit(1);
+            w.write_ue(excess_arith.size());
+            for (uint8_t byte : excess_arith) w.write_bits(byte, 8);
+        } else {
+            w.write_bit(0);
+            w.write_bits(static_cast<uint64_t>(excess_k), 5);
+            write_rice(w, excess.data(), excess.size(), excess_k);
+        }
+    }
+    w.write_ue(payload.size());
+    for (uint8_t byte : payload) w.write_bits(byte, 8);
+    trial.bits = w.bit_count();
+    return trial;
+}
+
+// Screens and exact-trials the bundled forms for one leaf's coded
+// residuals; returns the smallest complete mode-3 encoding found
+// (bits = SIZE_MAX when none beats incumbent_bits). Screening is
+// Rice-domain (probe form); admission is by exact writer bits.
+BundledTrial trial_bundled(const std::vector<int64_t>& residuals,
+                           const CrossResiduals* cross, size_t cross_offset,
+                           size_t incumbent_bits) {
+    BundledTrial best;
+    const size_t n = residuals.size();
+    if (n < 1024) return best;
+    auto consider = [&](BundledTrial&& trial) {
+        if (trial.bits < incumbent_bits && trial.bits < best.bits)
+            best = std::move(trial);
+    };
+    auto byte_limit_for = [&](size_t bound_bits) {
+        return bound_bits / 8 + 1;
+    };
+    // Partner residuals for C5 (stream 0 same-sample coded values).
+    std::vector<int64_t> partner;
+    std::vector<char> partner_known;
+    bool have_partner = false;
+    if (cross) {
+        partner.assign(n, 0);
+        partner_known.assign(n, 0);
+        size_t known = 0;
+        for (size_t i = 0; i < n; ++i) {
+            bool k = false;
+            partner[i] =
+                cross_residual_value(*cross, cross_offset + i, k);
+            partner_known[i] = k ? 1 : 0;
+            known += k ? 1 : 0;
+        }
+        have_partner = known >= n / 2;
+    }
+    auto regress = [&](int alpha) {
+        std::vector<int64_t> out(n);
+        for (size_t i = 0; i < n; ++i)
+            out[i] = residuals[i] -
+                     (partner_known[i]
+                          ? c5_prediction(alpha, partner[i])
+                          : 0);
+        return out;
+    };
+    // Screening scores are mean-absolute approximations of Rice
+    // bits (count * log2(1 + mean|r|)): the probe's exact Rice
+    // screening ranked candidates the same way, and exact admission
+    // below is by complete writer bits, so screening only needs to
+    // rank and gate, at O(n) simple operations per candidate
+    // instead of repeated Rice passes with allocations.
+    auto approx_bits = [](double count, double mean_abs) {
+        return count * std::log2(1.0 + mean_abs);
+    };
+    // C5 alpha candidates: least-squares centre, screened
+    // neighbourhood (probe screened a full grid; the LS centre plus
+    // +-16 in steps captures the same basin at bounded cost).
+    std::vector<int> alpha_candidates;
+    if (have_partner) {
+        double num = 0, den = 0, base_abs = 0;
+        for (size_t i = 0; i < n; ++i) {
+            base_abs += std::fabs(static_cast<double>(residuals[i]));
+            if (!partner_known[i]) continue;
+            num += static_cast<double>(residuals[i]) *
+                   static_cast<double>(partner[i]);
+            den += static_cast<double>(partner[i]) *
+                   static_cast<double>(partner[i]);
+        }
+        if (den > 0) {
+            const double centre = 128.0 * num / den;
+            const int a0 = static_cast<int>(std::max(
+                -128.0, std::min(127.0, std::round(centre))));
+            const double base_score =
+                approx_bits(static_cast<double>(n), base_abs / n);
+            std::vector<std::pair<double, int>> screened;
+            for (int da : {-16, -8, -4, -2, 0, 2, 4, 8, 16}) {
+                const int alpha = std::max(-128, std::min(127, a0 + da));
+                if (alpha == 0) continue;
+                bool dup = false;
+                for (const auto& sc : screened)
+                    if (sc.second == alpha) dup = true;
+                if (dup) continue;
+                double sum_abs = 0;
+                for (size_t i = 0; i < n; ++i) {
+                    const int64_t t =
+                        residuals[i] -
+                        (partner_known[i]
+                             ? c5_prediction(alpha, partner[i])
+                             : 0);
+                    sum_abs += std::fabs(static_cast<double>(t));
+                }
+                screened.emplace_back(
+                    approx_bits(static_cast<double>(n), sum_abs / n),
+                    alpha);
+            }
+            std::sort(screened.begin(), screened.end());
+            // Screen gate: approximate saving must clear 0.05%
+            // before paying exact bitplane trials.
+            for (size_t i = 0; i < screened.size() && i < 2; ++i)
+                if (screened[i].first + base_score / 2000 < base_score)
+                    alpha_candidates.push_back(screened[i].second);
+        }
+    }
+    // C4 threshold screening on a residual vector: quantile +
+    // power candidates, approximate score of masked remainder +
+    // excess + gaps from sorted absolute values and prefix sums
+    // (probe form, approximated as above).
+    auto screen_thresholds = [&](const std::vector<int64_t>& r) {
+        std::vector<int64_t> sorted(n);
+        double base_abs = 0;
+        for (size_t i = 0; i < n; ++i) {
+            sorted[i] = r[i] >= 0 ? r[i] : -r[i];
+            base_abs += static_cast<double>(sorted[i]);
+        }
+        std::sort(sorted.begin(), sorted.end());
+        std::vector<double> prefix(n + 1, 0.0);
+        for (size_t i = 0; i < n; ++i)
+            prefix[i + 1] = prefix[i] + static_cast<double>(sorted[i]);
+        std::vector<int64_t> cand;
+        for (double q : {0.90, 0.95, 0.975, 0.99, 0.995}) {
+            const size_t idx = std::min(
+                n - 1, static_cast<size_t>(q * static_cast<double>(n)));
+            cand.push_back(sorted[idx]);
+        }
+        for (int64_t t : {8, 32, 128, 512, 2048}) cand.push_back(t);
+        std::sort(cand.begin(), cand.end());
+        cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+        const double base_score =
+            approx_bits(static_cast<double>(n), base_abs / n);
+        std::vector<std::pair<double, int64_t>> screened;
+        for (int64_t t : cand) {
+            // Outliers are sorted[keep..n), |r| > t.
+            const size_t keep = static_cast<size_t>(
+                std::upper_bound(sorted.begin(), sorted.end(), t) -
+                sorted.begin());
+            const size_t outliers = n - keep;
+            if (outliers == 0 || outliers > n / 4) continue;
+            const double rem_mean = prefix[keep] / static_cast<double>(n);
+            const double excess_mean =
+                ((prefix[n] - prefix[keep]) -
+                 static_cast<double>(t) * static_cast<double>(outliers)) /
+                static_cast<double>(outliers);
+            const double gap_mean =
+                static_cast<double>(n) / static_cast<double>(outliers);
+            const double score =
+                approx_bits(static_cast<double>(n), rem_mean) +
+                approx_bits(static_cast<double>(outliers), excess_mean) +
+                static_cast<double>(outliers) *
+                    std::log2(1.0 + gap_mean);
+            if (score + base_score / 2000 < base_score)
+                screened.emplace_back(score, t);
+        }
+        std::sort(screened.begin(), screened.end());
+        std::vector<int64_t> out;
+        for (size_t i = 0; i < screened.size() && i < 2; ++i)
+            out.push_back(screened[i].second);
+        return out;
+    };
+    // Exact trials use the cross context when available (the probe's
+    // min(enhanced, cross) was cross-dominated on stream 1; trialling
+    // both doubled the bitplane cost for a rare win). The byte limit
+    // tightens to the best bundled trial so far, so later trials
+    // abandon as soon as they cannot improve it.
+    size_t limit = byte_limit_for(incumbent_bits);
+    auto consider_tightening = [&](BundledTrial&& trial) {
+        consider(std::move(trial));
+        if (best.bits != SIZE_MAX)
+            limit = std::min(limit, byte_limit_for(best.bits));
+    };
+    const bool use_cross = cross != nullptr;
+    // C5 alone (top alphas).
+    for (int alpha : alpha_candidates) {
+        const std::vector<int64_t> t = regress(alpha);
+        consider_tightening(build_bundled_trial(
+            t, true, alpha, -1, use_cross, cross, cross_offset, limit));
+    }
+    // C4 alone (top thresholds on the original residuals).
+    for (int64_t t : screen_thresholds(residuals))
+        consider_tightening(build_bundled_trial(
+            residuals, false, 0, t, use_cross, cross, cross_offset,
+            limit));
+    // Bundled C4+C5: top alpha, thresholds screened on the
+    // regression-reduced residuals (the interaction the prototype
+    // left unmeasured; exact admission decides).
+    if (!alpha_candidates.empty()) {
+        const int alpha = alpha_candidates[0];
+        const std::vector<int64_t> t = regress(alpha);
+        for (int64_t thr : screen_thresholds(t))
+            consider_tightening(build_bundled_trial(
+                t, true, alpha, thr, use_cross, cross, cross_offset,
+                limit));
+    }
+    return best;
+}
+
 // Writes residuals with whichever method is smallest: plain Rice,
 // context-adaptive arithmetic, or partitioned Rice (local Rice parameter
 // per partition, FLAC-style, for nonstationary residual scale). The
@@ -1556,11 +2059,19 @@ std::vector<uint8_t> encode_residuals_mode3(
 // rely on byte alignment.
 // Returns the entropy method written (0 Rice, 1 arithmetic,
 // 2 partitioned Rice, 3 bitplane); used by the residual dump.
+// mode_out, when given, receives the method-3 mode (0 plain,
+// 1 enhanced, 2 enhanced+cross, 3 probability bundle/mlp32,
+// 4 bundled C4/C5 escape) or -1.
+// try_bundled enables the C4/C5 exact trial (incumbent leaf only,
+// effort >= 5; see trial_bundled).
+void append_writer(BitWriter& dst, const BitWriter& src);
 int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
                     bool allow_arith, const CrossResiduals* cross = nullptr,
                     size_t cross_offset = 0,
                     const EntropyMeta& meta = EntropyMeta{},
-                    int entropy_effort = 0) {
+                    int entropy_effort = 0, bool try_bundled = false,
+                    int* mode_out = nullptr) {
+    if (mode_out) *mode_out = -1;
     int k = 0;
     const size_t rice_bits = 2 + 5 + best_rice_bits(residuals, k);
 
@@ -1697,6 +2208,31 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
         }
     }
 
+    // Bundled C4/C5 exact admission: strictly smaller than the
+    // actual complete encoding of every other method (the charged
+    // arith/bitplane sizes above overstate their ue length fields,
+    // so compare against actual header bits here).
+    if (try_bundled && allow_arith) {
+        size_t incumbent_bits = std::min(rice_bits, partitioned_bits);
+        if (!arith_bytes.empty())
+            incumbent_bits = std::min(
+                incumbent_bits,
+                2 + ue_bits(arith_bytes.size()) + arith_bytes.size() * 8);
+        if (!bitplane_bytes.empty())
+            incumbent_bits = std::min(
+                incumbent_bits,
+                2 + 6 + 2 + (bitplane_mode == 3 ? 1 : 0) +
+                    ue_bits(bitplane_bytes.size()) +
+                    bitplane_bytes.size() * 8);
+        BundledTrial bundled =
+            trial_bundled(residuals, cross, cross_offset, incumbent_bits);
+        if (bundled.bits < incumbent_bits) {
+            append_writer(w, bundled.writer);
+            if (mode_out) *mode_out = 4;
+            return 3;
+        }
+    }
+
     if (bitplane_bits < rice_bits && bitplane_bits < arith_bits &&
         bitplane_bits <= partitioned_bits) {
         w.write_bits(3, 2);
@@ -1706,6 +2242,7 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
             w.write_bits(static_cast<uint64_t>(bitplane_submode), 1);
         w.write_ue(bitplane_bytes.size());
         for (uint8_t byte : bitplane_bytes) w.write_bits(byte, 8);
+        if (mode_out) *mode_out = bitplane_mode;
         return 3;
     } else if (arith_bits < rice_bits && arith_bits <= partitioned_bits) {
         w.write_bits(1, 2);
@@ -1761,7 +2298,125 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
         return out;
     }
     if (method == 3) {
-        const int max_plane = static_cast<int>(r.read_bits(6));
+        int max_plane = static_cast<int>(r.read_bits(6));
+        if (max_plane == 63) {
+            // Bundled C4/C5 escape (docs/FORMAT.md
+            // "Bundled C4/C5 escape"): actual max plane follows.
+            max_plane = static_cast<int>(r.read_bits(6));
+            if (max_plane > 62)
+                throw std::runtime_error(
+                    "flsound: bitplane max plane above 62");
+            const bool has_c5 = r.read_bit() != 0;
+            const bool has_c4 = r.read_bit() != 0;
+            const bool use_cross = r.read_bit() != 0;
+            if (!has_c5 && !has_c4)
+                throw std::runtime_error(
+                    "flsound: bundled mode without C4 or C5");
+            if ((has_c5 || use_cross) && !cross)
+                throw std::runtime_error(
+                    "flsound: bundled mode without reference stream");
+            int alpha = 0;
+            if (has_c5)
+                alpha = static_cast<int>(r.read_bits(8)) - 128;
+            std::vector<char> mask(count, 0);
+            std::vector<size_t> positions;
+            int64_t threshold = 0;
+            std::vector<int64_t> excess;
+            if (has_c4) {
+                const uint64_t thr = r.read_ue();
+                if (thr > (1ull << 62))
+                    throw std::runtime_error(
+                        "flsound: outlier threshold too large");
+                threshold = static_cast<int64_t>(thr);
+                const uint64_t outlier_count = r.read_ue();
+                if (outlier_count == 0 || outlier_count > count)
+                    throw std::runtime_error(
+                        "flsound: outlier count out of range");
+                const int gap_k = static_cast<int>(r.read_bits(5));
+                int64_t pos = -1;
+                for (uint64_t i = 0; i < outlier_count; ++i) {
+                    uint64_t quotient = 0;
+                    while (r.read_bit() == 0) {
+                        ++quotient;
+                        if (quotient > count)
+                            throw std::runtime_error(
+                                "flsound: outlier gap too large");
+                    }
+                    const uint64_t gap =
+                        (quotient << gap_k) |
+                        (gap_k > 0 ? r.read_bits(gap_k) : 0);
+                    pos += static_cast<int64_t>(gap) + 1;
+                    if (pos < 0 ||
+                        pos >= static_cast<int64_t>(count))
+                        throw std::runtime_error(
+                            "flsound: outlier position out of range");
+                    mask[static_cast<size_t>(pos)] = 1;
+                    positions.push_back(static_cast<size_t>(pos));
+                }
+                if (r.read_bit() != 0) {
+                    const uint64_t len = r.read_ue();
+                    if (len > (1u << 28) ||
+                        len > r.bits_remaining() / 8)
+                        throw std::runtime_error(
+                            "flsound: outlier payload too large");
+                    excess = decode_residuals_arith(
+                        r.read_payload(static_cast<size_t>(len)),
+                        static_cast<size_t>(outlier_count));
+                } else {
+                    const int excess_k =
+                        static_cast<int>(r.read_bits(5));
+                    excess.reserve(
+                        static_cast<size_t>(outlier_count));
+                    for (uint64_t i = 0; i < outlier_count; ++i)
+                        excess.push_back(read_rice_one(r, excess_k));
+                }
+                for (int64_t e : excess)
+                    if (e == 0)
+                        throw std::runtime_error(
+                            "flsound: zero outlier excess");
+            }
+            const uint64_t len = r.read_ue();
+            if (len > (1u << 28) || len > r.bits_remaining() / 8)
+                throw std::runtime_error(
+                    "flsound: bitplane payload too large");
+            std::vector<int64_t> out =
+                has_c4 ? decode_masked_bitplane(
+                             r.read_payload(static_cast<size_t>(len)),
+                             count, max_plane, mask,
+                             use_cross ? cross : nullptr, cross_offset)
+                       : decode_residuals_bitplane(
+                             r.read_payload(static_cast<size_t>(len)),
+                             count, max_plane, true,
+                             use_cross ? cross : nullptr, cross_offset);
+            for (size_t i = 0; i < positions.size(); ++i) {
+                const uint64_t excess_mag =
+                    excess[i] >= 0
+                        ? static_cast<uint64_t>(excess[i])
+                        : static_cast<uint64_t>(-(excess[i] + 1)) + 1;
+                if (excess_mag >
+                    (1ull << 62) - static_cast<uint64_t>(threshold))
+                    throw std::runtime_error(
+                        "flsound: residual magnitude too large");
+                const int64_t mag = threshold +
+                                    static_cast<int64_t>(excess_mag);
+                out[positions[i]] = excess[i] < 0 ? -mag : mag;
+            }
+            if (has_c5) {
+                for (size_t i = 0; i < count; ++i) {
+                    bool known = false;
+                    const int64_t partner = cross_residual_value(
+                        *cross, cross_offset + i, known);
+                    if (!known) continue;
+                    const int64_t pred = c5_prediction(alpha, partner);
+                    if ((pred > 0 && out[i] > (int64_t{1} << 62) - pred) ||
+                        (pred < 0 && out[i] < -(int64_t{1} << 62) - pred))
+                        throw std::runtime_error(
+                            "flsound: residual magnitude too large");
+                    out[i] += pred;
+                }
+            }
+            return out;
+        }
         if (max_plane > 62)
             throw std::runtime_error(
                 "flsound: bitplane max plane above 62");
@@ -2051,6 +2706,7 @@ struct ResidualDumpRecord {
     int depth = 0;
     PredictorSpec spec; // Cache pointers in the copy are ignored.
     int entropy_method = -1;
+    int entropy_mode = -1; // Method-3 mode; -1 otherwise.
     size_t warmup = 0;
     std::vector<int64_t> warmup_values;
     std::vector<int64_t> primary_residuals;
@@ -2130,6 +2786,7 @@ std::string residual_dump_line(const ResidualDumpRecord& r) {
     out += ",\"signsign_mode\":" + std::to_string(spec.signsig_mode);
     out += "}";
     out += ",\"entropy_method\":" + std::to_string(r.entropy_method);
+    out += ",\"entropy_mode\":" + std::to_string(r.entropy_mode);
     out += ",\"warmup\":" + std::to_string(r.warmup);
     out += ",\"warmup_values\":";
     append_json_ints(out, r.warmup_values);
@@ -3499,7 +4156,9 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
                 const std::vector<int64_t>* reference = nullptr,
                 const CrossResiduals* cross = nullptr,
                 const EntropyMeta& meta_in = EntropyMeta{},
-                int entropy_effort = 0) {
+                int entropy_effort = 0, bool try_bundled = false,
+                int* mode_out = nullptr) {
+    if (mode_out) *mode_out = -1;
     w.write_bits(static_cast<uint64_t>(spec.kind), 3);
     if (spec.kind == 0) {
         w.write_signed(spec.constant_value, stream_bits);
@@ -3590,7 +4249,8 @@ int write_leaf(BitWriter& w, const std::vector<int64_t>& stream, size_t offset, 
     meta.stage2 = spec.use_nlms && spec.use_nlms2;
     meta.signsign = spec.use_nlms && spec.use_signsign;
     return write_residuals(w, apply_nlms_encode(residuals, spec), allow_arith,
-                           cross, offset + warm, meta, entropy_effort);
+                           cross, offset + warm, meta, entropy_effort,
+                           try_bundled, mode_out);
 }
 
 // Section graph (B12, encoder only): candidate copy lags per
@@ -3673,6 +4333,8 @@ struct EffortParams {
     // filled in encode_segment/write_leaf).
     int entropy_effort = 0;
     EntropyMeta entropy_meta;
+    bool try_c45 = false; // Effort >= 5: bundled C4/C5 exact trial.
+    bool try_c8_dp = false; // Effort >= 8: DP segmentation frame trial.
     int exact_candidates = 3;
     size_t min_segment = 2048;
     // Added to gate depth to recover actual tree depth (root = 0).
@@ -3754,6 +4416,8 @@ EffortParams effort_params(int effort) {
         }
     }
     p.try_gain_trend = effort >= 6;
+    p.try_c45 = effort >= 5;
+    p.try_c8_dp = effort >= 8;
     return p;
 }
 
@@ -6618,24 +7282,27 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     const size_t exact_count = std::min<size_t>(
         ranked.size(),
         static_cast<size_t>(params.exact_candidates) + (gpu_extra_base ? 1 : 0));
-    // Mode-3 (bundle/mlp) trials run only on the final incumbent
-    // leaf (run_mode3_final below), not on every exact candidate:
-    // the bundle/mlp loop is the most expensive entropy trial per
-    // leaf, and candidate ranking by non-mode-3 size differs from
-    // mode-3-inclusive ranking only second-order (mode-3 gain is
-    // ~0.2% and broadly uniform across specs). Exact admission is
-    // preserved: the incumbent is re-encoded with mode 3 trialled
-    // and kept only if strictly smaller.
+    // Mode-3 (bundle/mlp) and bundled C4/C5 trials run only on
+    // the final incumbent leaf (run_mode3_final / run_bundled
+    // below), not on every exact candidate: they are the most
+    // expensive entropy trials per leaf, and candidate ranking by
+    // non-mode-3 size differs from mode-3-inclusive ranking only
+    // second-order. Exact admission is preserved: the incumbent
+    // is re-encoded with the trials offered and kept only if
+    // strictly smaller.
     auto try_exact = [&](const PredictorSpec& spec,
-                         bool with_mode3 = false) {
+                         bool with_mode3 = false,
+                         bool bundled = false) {
         BitWriter w;
         w.write_bit(0); // Not split.
         EntropyMeta meta = params.entropy_meta;
         meta.depth = depth + params.depth_offset;
+        int entropy_mode = -1;
         const int method = write_leaf(
             w, stream, offset, len, stream_bits, spec,
             params.allow_arith, reference, cross, meta,
-            with_mode3 ? params.entropy_effort : 0);
+            with_mode3 ? params.entropy_effort : 0, bundled,
+            &entropy_mode);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
             best_spec = spec;
@@ -6656,6 +7323,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                 record.spec = spec;
                 record.spec.cached_residuals.reset();
                 record.entropy_method = method;
+                record.entropy_mode = entropy_mode;
                 if (spec.kind == 1) {
                     // Verbatim: the coded values are the stream itself.
                     record.coded_residuals.assign(stream.begin() + offset,
@@ -6720,6 +7388,24 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                        cross, meta, 0);
             if (w.bit_count() < best_bits) try_exact(variants[i].spec);
         }
+    };
+    // Bundled C4/C5 exact trial (effort >= 5): re-encode the
+    // incumbent leaf with the C4/C5 bundle offered (mode 3 also
+    // trialled, so admission is against the mode-3 incumbent);
+    // write_residuals
+    // admits it only when strictly smaller than every other method,
+    // and try_exact only replaces the incumbent when smaller, so
+    // this is a pure additive trial on the final leaf. Run at leaf
+    // return points only (not at internal nodes whose split wins),
+    // bounding the screening cost to final leaves.
+    bool bundled_done = false;
+    auto run_bundled = [&]() {
+        if (bundled_done || !params.try_c45 || !have_best_spec ||
+            best_spec.kind < 2 || len < 1024)
+            return;
+        bundled_done = true;
+        const PredictorSpec incumbent = best_spec;
+        try_exact(incumbent, true, true);
     };
     // DDS-refined specs as extra exact trials (see
     // dds_refine_cascade), so the meta-search can only add
@@ -7676,6 +8362,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                 }
                 run_gain_trend();
                 run_mode3_final();
+                run_bundled();
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
@@ -7709,6 +8396,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
         run_coeff_descent(pre_joint_incumbent);
     run_gain_trend();
     run_mode3_final();
+    run_bundled();
     return best_leaf;
 }
 
@@ -8635,6 +9323,289 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             }
         }
     }
+    // Bundled C8 DP segmentation frame trial (effort >= 8, frame
+    // mode 6; docs/EXTREME.md "C8 DP segmentation", docs/FORMAT.md
+    // "DP-segmented frame"): dynamic programming over segment
+    // boundaries on an 8192-sample lattice with candidate interval
+    // lengths {8192,16384,24576,32768,49152} (plus a final partial
+    // interval to the frame end), instead of only the dyadic split
+    // tree. Interval costs in the DP are the prototype's exact
+    // screening coder (OLS-16 shift-12, coefficients and ue length
+    // syntax charged, exact optimal Rice bits): exact-cost DP over
+    // that coder was -0.31% vs dyadic greedy held-out, and pricing
+    // every interval with the full segment search measured >3.6x
+    // the plain effort-8 encode time on a 3 s crop before finishing
+    // (2026-12-20), so the full search is spent only where it
+    // decides: the DP-chosen intervals are exact-encoded with the
+    // bounded segment search (no DDS/template/section trials
+    // inside intervals, so the trial never uses section history),
+    // then each interior boundary is exact-refined by +-8192
+    // shifts of its two adjacent intervals. The whole DP frame
+    // (mode 6 + inner decorrelation mode + per-stream interval
+    // counts/lengths, all charged) is admitted only when strictly
+    // smaller than the plain frame payload, so it cannot regress
+    // a frame. Skipped under the section-measure instrument
+    // (measure_cache) to keep that A/B exact, and below 131072
+    // samples where boundary syntax cannot amortize.
+    if (params.try_c8_dp && len >= 131072 && !measure_cache &&
+        !best.empty()) {
+        EffortParams dp_params = params;
+        dp_params.section = nullptr;
+        dp_params.measure_cache = nullptr;
+        dp_params.try_template = false;
+        dp_params.dds_search = false;
+        dp_params.dds_extreme = false;
+        dp_params.joint_flags = 0;
+        // Bounded interval search: the DP frame must beat the plain
+        // frame that already paid the full search, so intervals get
+        // a leaner portfolio (no synth/pitch/gain-trend trials, one
+        // NLMS base, two exact candidates). Bundled C4/C5 stays on:
+        // it is the other half of this lane.
+        dp_params.exact_candidates = 2;
+        dp_params.nlms_bases = 1;
+        dp_params.try_synth = false;
+        dp_params.try_pitch = false;
+        dp_params.try_gain_trend = false;
+        dp_params.lpc_orders = {8, 16, 24};
+        const int mode = best_mode.first;
+        const int32_t k = best_mode.second;
+        FrameStreams frame = decorrelate(audio.planar, offset, len,
+                                         audio.bits_per_sample, mode, k);
+        BitWriter w;
+        w.write_bits(6, 3); // DP-segmented frame.
+        w.write_bits(static_cast<uint64_t>(frame.mode), 3);
+        if (frame.mode == 4) w.write_se(frame.generalized_k);
+        std::vector<int64_t> shifted_first;
+        CrossResiduals cross;
+        cross.resize(len);
+        std::vector<ResidualDumpRecord> dp_records;
+        bool dp_ok = true;
+        for (size_t s = 0; s < frame.streams.size() && dp_ok; ++s) {
+            uint64_t or_all = 0;
+            for (int64_t v : frame.streams[s])
+                or_all |= static_cast<uint64_t>(v);
+            const int wasted_cap = std::min(frame.stream_bits[s] - 1, 31);
+            int wasted = 0;
+            while (wasted < wasted_cap && ((or_all >> wasted) & 1u) == 0)
+                ++wasted;
+            if (or_all == 0) wasted = wasted_cap;
+            std::vector<int64_t> shifted = frame.streams[s];
+            if (wasted > 0)
+                for (int64_t& v : shifted) v >>= wasted;
+            const std::vector<int64_t>* reference =
+                (s == 1 && frame.streams.size() == 2) ? &shifted_first
+                                                      : nullptr;
+            const CrossResiduals* stream_cross =
+                (s == 1 && frame.streams.size() == 2) ? &cross : nullptr;
+            dp_params.entropy_meta.stream = static_cast<int>(s);
+            dp_params.entropy_meta.stream_bits = frame.stream_bits[s];
+            dp_params.entropy_meta.wasted = wasted;
+            dp_params.entropy_meta.decorr = frame.mode;
+            // DP over lattice positions, screening-coder costs.
+            std::vector<size_t> positions;
+            for (size_t p = 0; p < len; p += 8192) positions.push_back(p);
+            positions.push_back(len);
+            const size_t np = positions.size();
+            const size_t kInf = SIZE_MAX / 4;
+            std::vector<size_t> dp(np, kInf);
+            std::vector<int> prev(np, -1);
+            std::map<std::pair<size_t, size_t>, size_t> proxy_costs;
+            auto proxy_cost = [&](size_t pos, size_t interval_len) {
+                const auto key = std::make_pair(pos, interval_len);
+                const auto it = proxy_costs.find(key);
+                if (it != proxy_costs.end()) return it->second;
+                size_t cost = kInf;
+                std::vector<double> coeffs;
+                PredictorSpec spec;
+                spec.kind = 3;
+                spec.order = 16;
+                spec.shift = 12;
+                if (ols_coefficients(shifted, pos, interval_len, 16,
+                                     coeffs) &&
+                    quantize_coefficients(coeffs, spec.shift,
+                                          spec.coeffs)) {
+                    const std::vector<int64_t>& residuals =
+                        compute_residuals(shifted, pos, interval_len, spec,
+                                          reference);
+                    int rice_k = 0;
+                    cost = ue_bits(interval_len - 1) + 3 + 6 + 5 + 1 +
+                           2 + 5 + best_rice_bits(residuals, rice_k);
+                    for (int32_t q : spec.coeffs) {
+                        const uint64_t mapped =
+                            q <= 0 ? static_cast<uint64_t>(-static_cast<int64_t>(q)) * 2
+                                   : static_cast<uint64_t>(q) * 2 - 1;
+                        cost += ue_bits(mapped);
+                    }
+                }
+                proxy_costs.emplace(key, cost);
+                return cost;
+            };
+            dp[0] = 0;
+            const size_t lengths[] = {8192, 16384, 24576, 32768, 49152};
+            for (size_t i = 0; i + 1 < np; ++i) {
+                if (dp[i] == kInf) continue;
+                const size_t pos = positions[i];
+                auto try_edge = [&](size_t end) {
+                    if (end <= pos || end > len) return;
+                    size_t j = i + 1;
+                    while (j < np && positions[j] < end) ++j;
+                    if (j >= np || positions[j] != end) return;
+                    const size_t cost =
+                        dp[i] + proxy_cost(pos, end - pos);
+                    if (cost < dp[j]) {
+                        dp[j] = cost;
+                        prev[j] = static_cast<int>(i);
+                    }
+                };
+                for (size_t interval_len : lengths)
+                    try_edge(pos + interval_len);
+                if (len - pos >= 4096 && len - pos <= 65536)
+                    try_edge(len);
+            }
+            if (dp[np - 1] == kInf) {
+                dp_ok = false;
+                break;
+            }
+            std::vector<std::pair<size_t, size_t>> chosen;
+            for (int j = static_cast<int>(np) - 1; j > 0;) {
+                const int i = prev[static_cast<size_t>(j)];
+                if (i < 0) {
+                    dp_ok = false;
+                    break;
+                }
+                chosen.emplace_back(positions[static_cast<size_t>(i)],
+                                    positions[static_cast<size_t>(j)] -
+                                        positions[static_cast<size_t>(i)]);
+                j = i;
+            }
+            if (!dp_ok) break;
+            std::reverse(chosen.begin(), chosen.end());
+            // Exact-encode chosen intervals (bounded search), then
+            // exact-refine each interior boundary by +-8192.
+            std::map<std::pair<size_t, size_t>, SegmentResult> intervals;
+            auto exact_interval = [&](size_t pos, size_t interval_len)
+                -> const SegmentResult& {
+                const auto key = std::make_pair(pos, interval_len);
+                auto it = intervals.find(key);
+                if (it == intervals.end()) {
+                    SegmentResult seg = encode_segment(
+                        shifted, pos, interval_len,
+                        frame.stream_bits[s] - wasted, dp_params,
+                        segment_gate_depth(interval_len), reference,
+                        nullptr, stream_cross, nullptr);
+                    it = intervals.emplace(key, std::move(seg)).first;
+                }
+                return it->second;
+            };
+            auto exact_bits = [&](size_t pos, size_t interval_len) {
+                return ue_bits(interval_len - 1) +
+                       exact_interval(pos, interval_len)
+                           .writer.bit_count();
+            };
+            for (const auto& [pos, interval_len] : chosen)
+                (void)exact_interval(pos, interval_len);
+            for (size_t b = 0; b + 1 < chosen.size(); ++b) {
+                const size_t left_pos = chosen[b].first;
+                const size_t boundary = left_pos + chosen[b].second;
+                const size_t right_end =
+                    chosen[b + 1].first + chosen[b + 1].second;
+                size_t best_boundary = boundary;
+                const size_t best_cost =
+                    exact_bits(left_pos, boundary - left_pos) +
+                    exact_bits(boundary, right_end - boundary);
+                // Proxy-screen the two shifts; exact-trial only the
+                // proxy-best shift when it beats the current
+                // boundary in the screening coder.
+                const size_t proxy_current =
+                    proxy_cost(left_pos, boundary - left_pos) +
+                    proxy_cost(boundary, right_end - boundary);
+                size_t proxy_best = proxy_current;
+                size_t cand_boundary = boundary;
+                for (int shift : {-8192, 8192}) {
+                    const int64_t cand =
+                        static_cast<int64_t>(boundary) + shift;
+                    if (cand - static_cast<int64_t>(left_pos) < 8192 ||
+                        static_cast<int64_t>(right_end) - cand < 8192)
+                        continue;
+                    const size_t cand_b = static_cast<size_t>(cand);
+                    const size_t proxy =
+                        proxy_cost(left_pos, cand_b - left_pos) +
+                        proxy_cost(cand_b, right_end - cand_b);
+                    if (proxy < proxy_best) {
+                        proxy_best = proxy;
+                        cand_boundary = cand_b;
+                    }
+                }
+                if (cand_boundary != boundary) {
+                    const size_t cost =
+                        exact_bits(left_pos, cand_boundary - left_pos) +
+                        exact_bits(cand_boundary,
+                                   right_end - cand_boundary);
+                    if (cost < best_cost) best_boundary = cand_boundary;
+                }
+                chosen[b].second = best_boundary - left_pos;
+                chosen[b + 1].first = best_boundary;
+                chosen[b + 1].second = right_end - best_boundary;
+            }
+            w.write_bits(static_cast<uint64_t>(wasted), 5);
+            w.write_ue(chosen.size() - 1);
+            for (const auto& [pos, interval_len] : chosen) {
+                w.write_ue(interval_len - 1);
+                append_writer(
+                    w, intervals.at(std::make_pair(pos, interval_len))
+                           .writer);
+            }
+            // Records for cross residuals (stream 0) and the dump:
+            // re-encode chosen intervals with record collection.
+            // The search is deterministic in (stream, interval,
+            // params, reference, cross), so this reproduces the
+            // DP-priced writers exactly; only the records are new.
+            if ((s == 0 && frame.streams.size() == 2) || dump_records) {
+                ResidualDumpContext dump_context;
+                dump_context.frame_index = frame_index;
+                dump_context.frame_offset =
+                    dump_frame_offset == UINT64_MAX ? offset
+                                                    : dump_frame_offset;
+                dump_context.stream = static_cast<int>(s);
+                dump_context.decorrelation_mode = frame.mode;
+                dump_context.generalized_k = frame.generalized_k;
+                dump_context.stream_bits = frame.stream_bits[s];
+                dump_context.wasted_bits = wasted;
+                dump_context.depth_offset =
+                    -segment_gate_depth(nominal_frame_samples);
+                for (const auto& [pos, interval_len] : chosen) {
+                    SegmentResult seg = encode_segment(
+                        shifted, pos, interval_len,
+                        frame.stream_bits[s] - wasted, dp_params,
+                        segment_gate_depth(interval_len), reference,
+                        &dump_context, stream_cross, nullptr);
+                    if (s == 0 && frame.streams.size() == 2)
+                        for (const ResidualDumpRecord& record :
+                             seg.records) {
+                            if (record.entropy_method < 0) continue;
+                            for (size_t i = 0;
+                                 i < record.coded_residuals.size(); ++i)
+                                cross.store(record.segment_offset +
+                                                record.warmup + i,
+                                            record.coded_residuals[i]);
+                        }
+                    dp_records.insert(
+                        dp_records.end(),
+                        std::make_move_iterator(seg.records.begin()),
+                        std::make_move_iterator(seg.records.end()));
+                }
+            }
+            if (s == 0) shifted_first = shifted;
+        }
+        if (dp_ok) {
+            std::vector<uint8_t> payload = w.finish();
+            if (payload.size() < best.size()) {
+                best = std::move(payload);
+                best_records = std::move(dp_records);
+                best_used_section = false;
+            }
+        }
+    }
     if (used_section_history) *used_section_history = best_used_section;
     if (dump_records) *dump_records = std::move(best_records);
     return best;
@@ -8642,10 +9613,16 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
 
 void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer& audio,
                   size_t offset, size_t len,
-                  const SectionHistory* section = nullptr) {
+                  const SectionHistory* section = nullptr,
+                  bool allow_dp = true) {
     BitReader reader(payload, payload_size);
     FrameStreams frame;
     frame.mode = static_cast<int>(reader.read_bits(3));
+    // Mode 6: DP-segmented frame (docs/FORMAT.md); an inner
+    // decorrelation mode 0-4 follows, then per stream a list of
+    // segment-tree intervals tiling the frame. Mode 7 is refused.
+    const bool dp_segmented = frame.mode == 6 && allow_dp;
+    if (dp_segmented) frame.mode = static_cast<int>(reader.read_bits(3));
     if (frame.mode > 4) throw std::runtime_error("flsound: invalid decorrelation mode");
     if (frame.mode == 4) {
         const int64_t k = reader.read_se();
@@ -8694,11 +9671,36 @@ void decode_frame_plain(const uint8_t* payload, size_t payload_size, AudioBuffer
         meta.stream_bits = frame.stream_bits[s];
         meta.wasted = wasted;
         meta.decorr = frame.mode;
-        decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
-                       reference,
-                       s == 1 && stream_count == 2 ? &cross : nullptr,
-                       s == 0 && stream_count == 2 ? &cross : nullptr,
-                       section_ptr, meta);
+        if (dp_segmented) {
+            const uint64_t interval_count = reader.read_ue() + 1;
+            if (interval_count > len)
+                throw std::runtime_error(
+                    "flsound: DP interval count out of range");
+            size_t pos = 0;
+            for (uint64_t i = 0; i < interval_count; ++i) {
+                const uint64_t interval_len = reader.read_ue() + 1;
+                if (interval_len > len - pos)
+                    throw std::runtime_error(
+                        "flsound: DP intervals overrun frame");
+                decode_segment(
+                    reader, frame.streams[s], pos,
+                    static_cast<size_t>(interval_len),
+                    frame.stream_bits[s] - wasted, 0, reference,
+                    s == 1 && stream_count == 2 ? &cross : nullptr,
+                    s == 0 && stream_count == 2 ? &cross : nullptr,
+                    section_ptr, meta);
+                pos += static_cast<size_t>(interval_len);
+            }
+            if (pos != len)
+                throw std::runtime_error(
+                    "flsound: DP intervals do not tile frame");
+        } else {
+            decode_segment(reader, frame.streams[s], 0, len, frame.stream_bits[s] - wasted, 0,
+                           reference,
+                           s == 1 && stream_count == 2 ? &cross : nullptr,
+                           s == 0 && stream_count == 2 ? &cross : nullptr,
+                           section_ptr, meta);
+        }
         if (s == 0 && stream_count == 2) {
             wasted_first = wasted;
         } else if (wasted > 0) {
@@ -9020,7 +10022,7 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
                   const SectionHistory* section = nullptr) {
     BitReader reader(payload, payload_size);
     const int mode = static_cast<int>(reader.read_bits(3));
-    if (mode < 5) {
+    if (mode < 5 || mode == 6) {
         decode_frame_plain(payload, payload_size, audio, offset, len, section);
         return;
     }
@@ -9061,8 +10063,9 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
         throw std::runtime_error("flsound: empty sparse-PCM inner payload");
     AudioBuffer transformed = sparse_shell(audio, tlen);
     // The inner payload is a plain frame (modes 0-4); a nested mode 5
-    // is refused by decode_frame_plain.
-    decode_frame_plain(inner.data(), inner.size(), transformed, 0, tlen);
+    // or 6 is refused by decode_frame_plain.
+    decode_frame_plain(inner.data(), inner.size(), transformed, 0, tlen,
+                       nullptr, false);
 
     const int64_t lo = -(1ll << (audio.bits_per_sample - 1));
     const int64_t hi = (1ll << (audio.bits_per_sample - 1)) - 1;
