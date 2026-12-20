@@ -1462,3 +1462,314 @@ lanes cannot regress (strict exact admission, previously
 refused codes), but the held-out prototype gains are mostly
 already harvested by the shipped stack; a held-out corpus
 re-measure is still owed before any corpus claim.
+
+## Brainstorm round 3 (2026-12-20): 15 new ideas beyond B1-B15/C1-C15
+
+Owner direction stands: frequent brainstorming, develop in full, do
+not quickly reject, real data only, compression only at this phase.
+Round 3 avoids B1-B15, C1-C15 and the shipped lanes (OLS/NLMS/
+sign-sign cascade, causal cross-FIR lags 0..7, pitch, kind-6 synth,
+kind-7 template/section, bitplane+SSE+correction+Mode-3 union,
+C4/C5/C8 lanes, DDS, long frames, entropy-aware coefficient
+descent). Each idea states hypothesis, a concrete real-data test, a
+keep/kill gate, decode cost, and its classification/component/pool/
+AI link. A negative first test moves an idea to its named deeper
+variant, not to the bin. All formulations are original clean-room
+proposals for FlitzSound; none copies competitor code. D1 and D2
+were prototyped in this round (results after the list); the rest are
+ranked roughly by expected value per unit of prototype effort.
+
+### D1. Non-causal cross-channel FIR (prototyped below)
+Hypothesis: stream 0 is decoded before stream 1 within a frame
+(the cross entropy context already retains stream-0 residuals by
+sample index), so the stream-1 predictor may read stream-0 samples
+from the future -- taps at negative lags that no causal cross-FIR
+(kind 5, lags 0..7) can express. Stereo widening, reverb and
+microphone geometry make the side signal a two-sided function of
+the mid. Test: own OLS-16 + cross lags {0..7 base, -4..+3 equal-
+cost shift, -8..+7 wide, 0..15 equal-tap causal control}, exact
+Rice, coefficients charged, admission per block
+(`tools/brainstorm3_probe.py`). Gate: wide admitted beats the
+equal-tap causal control admitted on held-out performers, else the
+gain is just "more taps". Deeper variants: future taps inside the
+cascade stages, per-leaf lag-window offset search, future taps of
+stream 0's residuals, both-direction coding order choice per frame
+(charge 1 bit). Decode cost: same MACs as causal cross-FIR; one
+frame of stream-1 latency; taps crossing the frame end must be
+clipped/refused by syntax. No pool/AI link; pure predictor geometry.
+
+### D2. Amplitude-regime gated dual predictor (prototyped below)
+Hypothesis: limiters, saturation and bus compression make dynamics
+level-dependent; a single linear predictor averages the quiet and
+loud regimes, while two coefficient sets gated by a causal,
+decoder-derivable level statistic (RMS of previous 64 samples vs a
+transmitted threshold) price each regime separately. Distinct from
+B1 (segment class), C1 (time trajectory) and NLMS (causal chasing):
+the gate is instantaneous level, the sets are encoder-fitted.
+Test: dual OLS-16 split at the block median gate statistic, both
+sets + threshold charged, exact admission vs single OLS-16. Gate:
+>= 0.15% admitted held-out before a cascade trial; kill below
+0.05% everywhere. Deeper variants: base set + delta-charged second
+set, gate on crest factor / saturation indicator instead of RMS,
+4 regimes, regime-specific cascade rates. Decode cost: gate RMS
+update + set select per sample. Classification link: regime is a
+free per-sample class label.
+
+### D3. Quadratic Volterra predictor terms
+Hypothesis: distortion, tape saturation and exciter processing are
+memoryless-plus-memory nonlinearities; adding a few quadratic
+features (sign-preserving squares and pairwise products of the
+last ~4 samples, scaled to coefficient range) to the OLS stage
+expresses what no linear order can. Distinct from C10 (cross-band
+nonlinear features) -- this is full-band, same-stream. Test:
+OLS-16 + 6-10 quadratic features, coefficients charged, exact
+Rice admission on rock/electronic/loud slices. Gate: >= 0.2%
+admitted on any slice. Deeper variant: cubic terms, features
+learned per class (AI link), Volterra stage inside cascade.
+Decode cost: ~10 multiplies/sample extra.
+
+### D4. Parity two-pass residual entropy coding
+Hypothesis: residuals are coded causally, so context sees only the
+past; coding even-position residuals first, then odd positions
+conditioned on BOTH neighbouring evens, gives every second residual
+a future context at zero side bits (order is fixed syntax).
+Distinct from C11 (reordering by predicted scale) and B7 (waveform
+interpolation): this is entropy-domain, parity-structured. Test:
+prequential context bits on real cascade residuals, causal
+prev-magnitude context vs parity both-neighbour context, equal
+context count. Gate: >= 0.05% on held-out residual dumps.
+Deeper variant: 4-phase lattice (positions mod 4, later phases see
+more decoded neighbours), parity inside bitplane significance
+contexts. Decode cost: two passes over the leaf, scatter store.
+
+### D5. Multi-pitch polyphonic predictor
+Hypothesis: shipped pitch is a single lag; polyphonic material
+(chords, harmonies, layered loops) has 2-3 simultaneous periods,
+and a joint predictor with taps at two pitch lags (gains charged)
+captures both where one lag captures the louder. Test: pitch-lag
+pairs from autocorrelation peaks, joint OLS refit, exact admission
+vs single pitch on classical/choral/electronic slices. Gate:
+>= 0.2% admitted on a slice. Deeper variant: pitch lags as sparse
+comb teeth (D6), per-voice gain trajectories. AI link: multi-pitch
+estimator is encoder-only and may be a trained model. Decode
+cost: 2-3 extra taps/sample.
+
+### D6. Harmonic-comb sparse long FIR
+Hypothesis: a sustained pitched source is predictable from samples
+one, two, three periods ago jointly (period waveform evolves
+slowly); a sparse FIR with teeth at multiples of the period
+(8-16 teeth reaching lag ~8192) is a long-memory predictor at
+small MAC cost, distinct from single-tap pitch and from dense
+long sign-sign (measured too costly). Test: period from pitch
+search, comb OLS, coefficients charged, vs pitch+LPC on
+sustained/classical slices. Gate: >= 0.2% admitted. Deeper
+variant: teeth at harmonic-series lags of f0 with per-tooth decay
+prior; comb shared across a section. Decode cost: 8-16 MACs/sample.
+
+### D7. Sparse room-echo tap predictor (per track)
+Hypothesis: every recording carries a room impulse response --
+a handful of discrete early reflections at fixed long lags,
+constant across the whole track. A per-track sparse FIR (8-32
+taps at encoder-searched lags up to ~100 ms, lags+coefficients
+charged once per track/frame-set) subtracts the room where
+per-segment predictors cannot reach. Distinct from D6 (periodic
+teeth) and B14 (decay envelope): discrete echo geometry. Test:
+greedy tap search on train portion, exact admission on held-out
+portion of the same tracks and on held-out performers. Gate:
+net positive after charging at track scale. Pool link: same-room
+tracks share the tap set (delete = rebuild). Decode cost: taps
+MACs/sample, bounded history.
+
+### D8. Within-track transient atom clustering
+Hypothesis: drum hits and percussive attacks repeat within a track
+as near-identical waveforms with gain/polarity/timing variation;
+clustering detected transients into a small atom set (atoms
+charged once, per-hit index+gain+alignment charged) plus exact
+residual beats predicting each hit from scratch. Distinct from B3
+(pool spectral atoms) and B12 (section copy): waveform atoms,
+transient-only, within-track. Test: onset-aligned hit extraction
+on electronic/pop, cluster, exact residual bits vs cascade proxy.
+Gate: >= 0.3% on transient-rich slices charged. Component link:
+the atom set is the transient component; AI link: hit classifier.
+Decode cost: atom scatter-add per hit.
+
+### D9. Residual-domain dictionary (LZ over residuals)
+Hypothesis: after prediction, exact repeated residual substrings
+remain (loops the predictor almost-but-not-quite captures, digital
+silence patterns, quantized tails); a decoder-built dictionary
+over residual symbols with match references (position+length
+charged) harvests exact repeats no probability model can.
+Distinct from B12 (waveform section copy, predictor-domain):
+this is entropy-domain over the coded symbol stream itself.
+Test: offline match search on real residual dumps, exact charged
+bits vs shipped entropy proxy. Gate: >= 0.1% held-out. Deeper
+variant: matches over zigzag-byte alphabet, dictionary seeded
+from previous frames / pool tracks. Decode cost: copy operations,
+bounded dictionary.
+
+### D10. Quantized-state prediction
+Hypothesis: predictors read exact past samples, so they chase
+dither/noise-floor detail that is itself incompressible; predicting
+from a coarsely quantized past (decoder-identical state, quantizer
+charged per segment) can produce smaller residuals by refusing to
+model noise -- a bias/variance trade the exact-state predictor
+cannot choose. Distinct from B13 (detecting an existing grid):
+this imposes a chosen state grid. Test: OLS on past quantized to
+2^k steps, k swept/charged, exact Rice admission vs exact-state
+OLS, especially on noisy/live slices. Gate: >= 0.15% admitted on
+a slice. Deeper variant: per-tap quantization (recent taps finer),
+quantized state inside NLMS/sign-sign. Decode cost: mask/shift
+per tap read.
+
+### D11. Per-sample mixture-of-experts soft gating
+Hypothesis: B1 chose predictor families per segment; the true
+switching is per-sample (attack vs sustain vs tail within one
+segment). A small bank of expert predictors (coefficients charged)
+mixed by a decoder-derivable gate -- a fixed tiny function of
+causal features (level, zero-crossing rate, residual history) --
+tracks regime changes sample-by-sample. Distinct from D2 (hard
+level gate, 2 sets): soft mixing, feature gate, more experts.
+Test: 3-4 OLS experts + logistic gate on causal features, exact
+admission vs best single expert. Gate: >= 0.2% admitted held-out.
+AI link: gate/experts co-trained offline on train performers,
+frozen into the format; per-track adapter is B11's territory.
+Decode cost: experts x MACs + gate; cap experts at 4.
+
+### D12. Block-level sequence prior for entropy contexts
+Hypothesis: Mode-3-style per-sample models are MAC-bound, but a
+tiny sequence model run once per BLOCK (not per sample) can
+predict context-table offsets / scale priors for the next block
+from previous blocks' statistics -- musical structure at block
+rate, negligible decode cost. Distinct from adaptation persistence
+(carrying state, measured negative) and C2 (transmitted envelope):
+the prior is computed, not transmitted, and learned. Test: train
+on train performers, frozen, prequential bits on held-out residual
+dumps with/without block prior. Gate: >= 0.1% held-out at
+<= 1k MACs/block. AI link: this is the small-AI direction at the
+cheapest possible rate. Decode cost: negligible.
+
+### D13. Learned search-budget allocation (encoder-only AI)
+Hypothesis: archival effort spends exact trials uniformly; a
+classifier predicting which lanes (section, synth, template, DP,
+coefficient descent) will win a leaf from cheap features lets the
+encoder spend a fixed budget where it pays, buying compression
+with search rather than syntax. Zero format change, zero decode
+cost, exact admission unchanged -- the only risk is wasted search.
+Distinct from B1 (classifier picks the family): here exact trials
+still decide; the model only allocates effort. Test: log lane
+wins/features on train tracks, measure exact bytes at fixed trial
+budget with/without allocation on held-out tracks. Gate: >= 0.1%
+at equal budget, or equal bytes at half budget. AI link: direct.
+
+### D14. Mode-sequence DP across leaves
+Hypothesis: C8 optimized boundary positions; leaf mode choices
+(predictor family, entropy method, coefficient inheritance) are
+still greedy per leaf, ignoring transition effects (state reset,
+inheritance value, context warm-up) between consecutive leaves.
+A DP over (leaf, mode) with measured transition costs finds mode
+sequences greedy choice misses. Test: exact leaf costs for a mode
+menu on real frames, DP vs greedy total, transitions priced from
+measured reset penalties. Gate: >= 0.1% over greedy exact.
+Deeper variant: joint (boundary, mode) DP -- C8's named deeper
+form, priced exactly at archival effort. Decode cost: none.
+
+### D15. Sinusoidal partial-track predictor input
+Hypothesis: sustained material is a sum of slowly-varying
+partials; tracking partial amplitude/phase trajectories (charged
+as breakpoint lists) and feeding the synthesized partial sum as
+an extra predictor input -- not a replacement -- gives the cascade
+a phase-coherent reference LPC approximates only locally.
+Distinct from B2 (synth program for electronic segments): general
+partial tracking for acoustic sustained material, predictor-input
+form. Test: partial tracking on classical/ambient excerpts,
+cascade-proxy residual with/without partial input, trajectories
+charged. Gate: >= 0.3% admitted on sustained slices. Component
+link: partials are the tonal component, residual is the noise/
+transient component. Decode cost: oscillator bank per partial,
+cap partials; integer phase accumulation required.
+
+### D1 + D2 prototype result (2026-12-20)
+
+Real licence-verified excerpts, held-out performers only (frozen
+extra3+extra4 split), 2 tracks per performer x 6 performers
+(Andy/Czech/Komiku/Kimiko/Cullah/Jesse), 6 s crops at 2 s offset,
+4096-blocks, 920 blocks, `tools/brainstorm3_probe.py` (original
+clean-room formulations; `--self-test` verifies Rice exactness and
+planted future-correlation / regime-switch recovery -- machinery
+only, no synthetic numbers below). D1 baseline is side-stream
+own OLS-16 + causal cross lags 0..7 + optimal Rice, 34,281,503
+bits; D2 baseline is mid-stream OLS-16 + optimal Rice, 38,052,502
+bits. Both baselines are far weaker than the shipped generalized
+decorrelation + cascade + bitplane coder, so percentages are
+upper-bound screening numbers, not codec claims. All variants are
+exact-admission scored, min(baseline, variant) + 1 flag bit/block,
+every coefficient/threshold charged.
+
+#### D1 non-causal cross-channel FIR: PASS vs equal-tap control
+
+- Wide (lags -8..+7, 32 coefficients): forced **-0.067%**,
+  admitted **-0.177%** of side-stream bits (323/920 blocks win).
+  Equal-tap causal control (lags 0..15): forced +0.033%, admitted
+  -0.084% (246/920). Future taps therefore roughly double the
+  admission gain of the same number of extra causal taps -- the
+  effect is the future geometry, not tap count.
+- Equal-cost shift (lags -4..+3, same 24 coefficients as base):
+  forced +0.196%, admitted -0.064% (360/920 wins -- the broadest
+  win pattern, but shallow). Shifting the whole window into the
+  future loses the current-sample tap's value on many blocks;
+  widening to keep both sides is the right form.
+- Per performer, wide admitted: Komiku -0.702%, Andy -0.331%,
+  Jesse -0.248%, Cullah -0.110%, Czech -0.041%, Kimiko -0.018%.
+  Every performer negative; electronic/ambient-leaning material
+  gains most, solo piano least. Side bits are ~47% of the
+  (mid+side) screening total, so the whole-file screening bound
+  is roughly -0.08% before shipped-stack interaction.
+- Honest bounds: generalized decorrelation and the cascade may
+  already absorb part of this; kind-5 leaves are only a subset of
+  shipped leaves, so transfer could be much smaller. Syntax must
+  define frame-end behaviour (future taps past the frame end
+  clipped or the leaf refused) and stream-1 decode latency grows
+  by up to a frame.
+
+Verdict D1: **passes screening; worth an exact trial** as a
+kind-5 variant (cross window -8..+7, exact per-leaf admission,
+previously-refused syntax) at effort >= 6, measured on held-out
+crops against the shipped stack. Kill if exact transfer < 0.02%
+whole-file. Deeper variants queued behind the trial: lag-window
+offset search, future residual taps, per-frame coding-order bit.
+
+#### D2 amplitude-regime gated dual predictor: below gate, Komiku niche
+
+- Dual OLS-16 gated by causal RMS-64 vs transmitted median
+  threshold: forced **+0.395%**, admitted **-0.015%** of
+  mid-stream bits (28/920 blocks win). Nowhere near the >= 0.15%
+  gate; the second coefficient set (192 bits/block) is almost
+  never repaid.
+- Per performer admitted: Komiku -0.066% (18/124 wins -- the only
+  real niche, consistent with its level-automated electronic
+  material), Andy -0.025%, Cullah -0.015%, Jesse -0.011%, Czech
+  +0.002%, Kimiko +0.002%. Classical/piano: zero wins in 412
+  blocks. Level-regime dynamics, as gated by RMS, are either
+  absent or already tracked by adaptation in the shipped cascade
+  (which this weak baseline lacks -- transfer would be smaller).
+- The planted-regime self-test recovers the mechanism, so this is
+  a data result, not a machinery failure: real level changes are
+  mostly gain changes (scale), which entropy adaptation prices,
+  not coefficient changes.
+
+Verdict D2: **do not build as a standalone lane.** Revisit only
+in delta-charged form (base set + sparse correction for the loud
+regime) bundled with other archival OLS-stage work, trialled
+first on Komiku-class material; kill below 0.05% exact there.
+The gate statistic itself may still serve D11's mixture gate as
+one feature among several.
+
+Combined reading: round 3's prototypes split cleanly -- predictor
+geometry the shipped stack cannot express (future cross taps)
+shows a real, control-beating screening gain concentrated in
+electronic/ambient material, while level-regime coefficient
+switching does not survive charging. That pushes round-3 priority
+toward the other geometry/structure ideas orthogonal to
+adaptation -- D4 (parity future context), D5/D6 (multi-pitch /
+comb), D7 (room echoes) and D9 (residual dictionary) -- with D1's
+exact kind-5 trial first.
