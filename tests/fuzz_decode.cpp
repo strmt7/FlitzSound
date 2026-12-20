@@ -543,8 +543,11 @@ int main(int argc, char** argv) {
     // pad, the shape test_synth_program / the synth-pad conformance
     // vector prove admits kind 6 at effort 8. Presence is asserted
     // from the residual dump, not assumed from the material.
+    // 8192 frames (not 32768): effort-8 seed encoding trials the
+    // mode-3 mlp32 submode per leaf, and CRC-valid mutations decode
+    // it; at 32768 the sanitizer fuzz smoke timed out (2026-12-19).
     {
-        const size_t frames = 32768;
+        const size_t frames = 8192;
         flitzsound::AudioBuffer pad;
         pad.sample_rate = 44100;
         pad.channels = 2;

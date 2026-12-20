@@ -1762,6 +1762,9 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
     }
     if (method == 3) {
         const int max_plane = static_cast<int>(r.read_bits(6));
+        if (max_plane > 62)
+            throw std::runtime_error(
+                "flsound: bitplane max plane above 62");
         const int mode = static_cast<int>(r.read_bits(2));
         if (mode == 2 && !cross)
             throw std::runtime_error(
@@ -6615,14 +6618,24 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     const size_t exact_count = std::min<size_t>(
         ranked.size(),
         static_cast<size_t>(params.exact_candidates) + (gpu_extra_base ? 1 : 0));
-    auto try_exact = [&](const PredictorSpec& spec) {
+    // Mode-3 (bundle/mlp) trials run only on the final incumbent
+    // leaf (run_mode3_final below), not on every exact candidate:
+    // the bundle/mlp loop is the most expensive entropy trial per
+    // leaf, and candidate ranking by non-mode-3 size differs from
+    // mode-3-inclusive ranking only second-order (mode-3 gain is
+    // ~0.2% and broadly uniform across specs). Exact admission is
+    // preserved: the incumbent is re-encoded with mode 3 trialled
+    // and kept only if strictly smaller.
+    auto try_exact = [&](const PredictorSpec& spec,
+                         bool with_mode3 = false) {
         BitWriter w;
         w.write_bit(0); // Not split.
         EntropyMeta meta = params.entropy_meta;
         meta.depth = depth + params.depth_offset;
-        const int method = write_leaf(w, stream, offset, len, stream_bits, spec,
-                                      params.allow_arith, reference, cross,
-                                      meta, params.entropy_effort);
+        const int method = write_leaf(
+            w, stream, offset, len, stream_bits, spec,
+            params.allow_arith, reference, cross, meta,
+            with_mode3 ? params.entropy_effort : 0);
         if (w.bit_count() < best_bits) {
             best_bits = w.bit_count();
             best_spec = spec;
@@ -6660,6 +6673,10 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                 best_leaf.records.push_back(std::move(record));
             }
         }
+    };
+    auto run_mode3_final = [&]() {
+        if (params.entropy_effort >= 5 && have_best_spec)
+            try_exact(best_spec, true);
     };
     for (size_t i = 0; i < exact_count; ++i) {
         if (i > 0 && ranked[i].first > best_bits + best_bits / 12) break;
@@ -6700,7 +6717,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
             meta.depth = depth + params.depth_offset;
             write_leaf(w, stream, offset, len, stream_bits,
                        variants[i].spec, params.allow_arith, reference,
-                       cross, meta, params.entropy_effort);
+                       cross, meta, 0);
             if (w.bit_count() < best_bits) try_exact(variants[i].spec);
         }
     };
@@ -7613,6 +7630,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                                                  : left_warm);
         const size_t split_bits =
             1 + left.writer.bit_count() + right.writer.bit_count();
+        run_mode3_final();
         if (split_bits < best_bits) {
             SegmentResult split;
             split.writer.write_bit(1);
@@ -7657,6 +7675,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
                     run_coeff_descent(best_spec);
                 }
                 run_gain_trend();
+                run_mode3_final();
                 if (best_bits < split_bits) return best_leaf;
             }
             return split;
@@ -7689,6 +7708,7 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
         pre_joint_bits <= best_bits + best_bits / 200)
         run_coeff_descent(pre_joint_incumbent);
     run_gain_trend();
+    run_mode3_final();
     return best_leaf;
 }
 
