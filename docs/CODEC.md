@@ -1735,6 +1735,26 @@ worker a few percent of a core), so no full-track percentage is
 claimed yet; the crop receipt above and the probe remain the
 gate evidence.
 
+Wave-6 slice run (2026-12-20, binary at 2c671d4, current stack
+with C4/C5 skipped under the instrument per that commit;
+1 worker, `--trust-noncandidate`, staggered probe-saving order
+76/77/41/control-63 first, durable per-frame JSONL in the
+wave6-b12 run directory, resumable by frame): track selection
+replicated exactly from the probe (`select_tracks`, cap 3;
+13 primary + 6 control). Komiku 76 graph verified exact:
+21 frames, 20 candidate frames, gated blocks 150/161, header
+518 bytes. Frame pairs on the current stack measure far above
+the wave-5 estimate -- the first repeat-region frame pair
+(Komiku 76 frame 2, including graph rebuild) passed 600
+CPU-seconds unfinished at a ~10%-of-a-core share under the
+1.5-core cell quota, so the 699-frame slice is ~100 core-hours
+at this rate and no full-track percentage is claimed yet; the
+runner continues checkpointing exact per-frame bytes as they
+land. Effort 6 needs no measurement: the section graph is
+built only at effort >= 8 (`encode()` gate), so
+`--no-section-history` is a no-op at e6 and the delta is
+exactly 0 bytes with no flag on every track by construction.
+
 Seek verdict (2026-12-19, flagged Komiku 76 crop file vs its
 unflagged twin, reference-decoder API): full decode, streaming
 decode, and range decodes at frame boundaries, inside the repeat,

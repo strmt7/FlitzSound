@@ -825,7 +825,15 @@ and seek semantics on the flagged crop verify exactly as
 specified (forward decode, fail-closed tamper/corruption,
 unflagged independence). The checkpointed per-frame slice run
 remains outstanding under VM contention; no full-track
-percentage is claimed until it completes.
+percentage is claimed until it completes. Wave-6 update
+(2026-12-20): the slice run restarted on the current stack
+(2c671d4, 1 worker, staggered, durable per-frame JSONL,
+resumable); Komiku 76 graph verified exact (21 frames, 20
+candidate, gated 150/161), but current-stack effort-8 frame
+pairs exceed 600 CPU-seconds, putting the 699-frame slice at
+~100 core-hours -- still outstanding, no percentage claimed.
+Effort 6 delta is exactly 0 by construction (graph built only
+at effort >= 8).
 
 ## Prototype 6: stem-atom NMF dictionary (B3, 2026-12-18, negative)
 
