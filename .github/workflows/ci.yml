@@ -148,6 +148,7 @@ jobs:
           # the 15-minute step timeout under ASan (2026-12-19).
           - name: section-measure
             groups: "section_measure"
+            timeout: 25
           - name: gain-trend
             groups: "gain_trend mode3"
     steps:
@@ -161,7 +162,7 @@ jobs:
       - name: Build
         run: cmake --build build -j
       - name: Test shard ${{ matrix.shard.name }}
-        timeout-minutes: 15
+        timeout-minutes: ${{ matrix.shard.timeout || 15 }}
         env:
           FLITZSOUND_TEST_QUICK: "1"
         run: ./build/flitzsound_tests ${{ matrix.shard.groups }}
