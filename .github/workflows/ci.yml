@@ -115,7 +115,7 @@ jobs:
   # includes archival effort-9/10 encode searches, and -O0+ASan is
   # an order of magnitude slower than the Release core-linux job.
   # Fixes: -O1 (sanitizer-recommended, keeps instrumentation),
-  # 10 parallel shards by test group (union = full suite, plus the
+  # 11 parallel shards by test group (union = full suite, plus the
   # C API tests and fuzz smoke), and a hard 30-minute job timeout
   # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
@@ -142,7 +142,12 @@ jobs:
           - name: synth
             groups: "synth"
           - name: templates
-            groups: "bar section section_measure"
+            groups: "bar section"
+          # section_measure alone: e8 encodes + measure with mode-3
+          # mlp trials pushed the combined templates shard past
+          # the 15-minute step timeout under ASan (2026-12-19).
+          - name: section-measure
+            groups: "section_measure"
           - name: gain-trend
             groups: "gain_trend mode3"
     steps:
