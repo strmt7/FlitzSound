@@ -363,6 +363,61 @@ weakness: e6 took ~330x Monkey's -c5000 wall time here.
 TAK/ALS remain unmeasured (licence/Wine blockers in
 docs/COMPETITORS.md).
 
+## Effort 9/10 current-stack measurement, stratified held-out crops (2026-12-20, partial)
+
+Recovered first, not redone: the heldout-rerun3 e9 subset (11
+stratified excerpts, every performer, 7x16-bit + 4x24-bit, binary
+pinned at main 5ae8512, enhanced ICM/ISSE+local-max+cross-channel
+entropy + e9 DDS, i.e. before B12 section, B14 gain-trend, Mode 3
+and the C4/C5/C8 lanes) stands at **1/11 verified**:
+100_andy_g_cohen_bumbler e9 **1,525,556 B** vs same-stack e8
+1,525,868 B (**-312 B, -0.020%**; FLAC-8 1,677,287 B), decode
+SHA-256 verified, encode wall 12,432.72 s under extreme
+parallel-agent contention (not a speed measurement). The other 10
+were never encoded at that stack and that point is **not pooled**
+with current-stack numbers below; it is a historical anchor only,
+and it already says e9-over-e8 was ~0.02% on that track at that
+stack.
+
+Current-stack design (main 2c671d4, codec unchanged by the
+docs-only 99b8ce4; Release binary, tagless): the same stratified
+11 with bumbler replaced by 99_andy_g_cohen_monkeybars (Cohen
+stratum kept, recovered point not redone), crops at offset 262144
+frames into the frozen 20 s excerpts, length 131072 frames at
+44.1/48 kHz and 262144 at 96 kHz (~2.7-3.0 s). Crop length must
+exceed the smallest e10 epoch-trial candidate (65536 at
+44.1/48 kHz, 131072 at 96 kHz) or the e10 partition trial is
+vacuous (all candidates collapse to one frame, as in the
+2026-12-19 speech crop); even at this length a crop can only
+measure the short-frame side of e10 (split vs single frame), not
+the 524288/1048576 long-frame upside, so full-excerpt e10 remains
+owed regardless of the crop outcome. Source excerpt PCM SHA-256
+checked against the frozen receipt before cropping; every encode
+decode-verified by exact crop-PCM SHA-256. One worker, staggered,
+resumable (results.jsonl in the wave-6 e9/e10 run directory;
+paired (e8,e9,e10) per file in stratified order so any completed
+prefix is paired).
+
+Exact so far: FLAC-8 (FFmpeg, identical crop PCM, decode exact
+11/11) total **4,444,991 B** (16-bit slice 2,226,594 B, 24-bit
+slice 2,218,397 B). Per crop: monkeybars 307,628; brahms
+381,503; we_need_a_plan 246,233; prelude_no_1 673,727;
+soul_hip_hop 312,107; vltava 421,418; torchlight_tango 267,053;
+contrapunctus_1 741,749; opening 372,878; my_heart_it_aint_easy
+403,244; green_monster 317,451.
+
+Cost calibration, and why this is partial: the first current-stack
+e8 crop (monkeybars, 131072 frames, single frame) exceeded
+616 CPU-s / 81 min wall at ~12.6% CPU share on the throttled VM
+(load ~7-19, ~1.5 shared CPUs across all agents) and was still
+encoding at this writing; e9 is several times e8 CPU and e10 is
+~5x e9 CPU by construction (five candidate partitions), so
+11x(e9+e10) at this crop length is a multi-day encode at current
+share, not a session. No current-stack e9/e10 ratio is claimed
+until paired rows land; the runner continues resumably and this
+entry is updated with exact paired totals only (never pooled
+across stacks, lengths or efforts).
+
 ## Corpus round 4, 27 tracks (2026-12-15)
 
 Same protocol, effort 5: FlitzSound 83,283,697; FLAC-8
