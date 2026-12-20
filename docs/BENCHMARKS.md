@@ -406,11 +406,13 @@ soul_hip_hop 312,107; vltava 421,418; torchlight_tango 267,053;
 contrapunctus_1 741,749; opening 372,878; my_heart_it_aint_easy
 403,244; green_monster 317,451.
 
-Cost calibration, and why this is partial: the first current-stack
-e8 crop (monkeybars, 131072 frames, single frame) exceeded
-616 CPU-s / 81 min wall at ~12.6% CPU share on the throttled VM
-(load ~7-19, ~1.5 shared CPUs across all agents) and was still
-encoding at this writing; e9 is several times e8 CPU and e10 is
+First current-stack point, exact: monkeybars crop e8 **278,890 B
+vs FLAC-8 307,628 B (-9.34%)**, decode PCM SHA-256 exact, single
+131072-frame record, no section history, 701.0 CPU-s / 5,394.98 s
+wall at ~13% CPU share on the throttled VM (load ~7-19, ~1.5
+shared CPUs across all agents); its e9 encode started immediately
+after. Cost calibration, and why this is partial: e9 is several
+times e8 CPU and e10 is
 ~5x e9 CPU by construction (five candidate partitions), so
 11x(e9+e10) at this crop length is a multi-day encode at current
 share, not a session. No current-stack e9/e10 ratio is claimed
