@@ -141,9 +141,28 @@ def fmt_array(name, ctype, dims, vals, per_line=16):
     assert len(vals) == total, (name, len(vals), total)
     dim_str = "".join(f"[{d}]" for d in dims)
     lines = [f"inline constexpr {ctype} {name}{dim_str} = {{"]
-    for i in range(0, len(vals), per_line):
-        lines.append("    " + ",".join(str(v) for v in vals[i:i + per_line])
-                     + ",")
+    if len(dims) == 1:
+        for i in range(0, len(vals), per_line):
+            lines.append("    "
+                         + ",".join(str(v) for v in vals[i:i + per_line])
+                         + ",")
+    else:
+        # Fully braced subobjects: clang -Wmissing-braces is an
+        # error in the Android core build.
+        def emit(rest, chunk, indent):
+            if len(rest) == 1:
+                lines.append(indent + "{"
+                             + ",".join(str(v) for v in chunk) + "},")
+                return
+            step = len(chunk) // rest[0]
+            lines.append(indent + "{")
+            for i in range(rest[0]):
+                emit(rest[1:], chunk[i * step:(i + 1) * step],
+                     indent + "  ")
+            lines.append(indent + "},")
+        step = len(vals) // dims[0]
+        for i in range(dims[0]):
+            emit(dims[1:], vals[i * step:(i + 1) * step], "    ")
     lines.append("};")
     return lines
 
