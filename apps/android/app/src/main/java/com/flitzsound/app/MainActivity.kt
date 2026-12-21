@@ -63,15 +63,51 @@ import kotlinx.coroutines.withContext
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
+    // Audio file handed to us by another app (ACTION_VIEW, declared
+    // in the manifest). Previously the intent filter existed but
+    // nothing read the intent, so opening a file with FlitzSound
+    // silently did nothing. singleTop + onNewIntent cover the
+    // already-running case; the screen consumes and clears it once
+    // the MediaController is connected.
+    private val viewUri = mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        viewUri.value = viewIntentUri(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    NowPlayingScreen()
+                    NowPlayingScreen(
+                        pendingViewUri = viewUri.value,
+                        onViewUriConsumed = { viewUri.value = null },
+                    )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewUri.value = viewIntentUri(intent)
+    }
+
+    private fun viewIntentUri(intent: Intent?): Uri? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        // Keep read access beyond this grant when the sender
+        // offered a persistable permission; session access works
+        // either way, so failure is not fatal.
+        if (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (e: SecurityException) {
+                // Non-persistable grant: still usable this session.
+            }
+        }
+        return uri
     }
 }
 
@@ -214,7 +250,10 @@ private fun savePlaylists(context: Context, playlists: List<Playlist>) {
 
 @UnstableApi
 @Composable
-fun NowPlayingScreen() {
+fun NowPlayingScreen(
+    pendingViewUri: Uri? = null,
+    onViewUriConsumed: () -> Unit = {},
+) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Completely lossless. Beautifully simple.") }
@@ -322,6 +361,20 @@ fun NowPlayingScreen() {
             controller?.release()
             controller = null
         }
+    }
+
+    // Play a file opened via ACTION_VIEW once the controller is
+    // connected; consume it so recomposition/rotation does not
+    // restart the track.
+    LaunchedEffect(controller, pendingViewUri) {
+        val uri = pendingViewUri ?: return@LaunchedEffect
+        val player = controller ?: return@LaunchedEffect
+        title = uri.lastPathSegment ?: "Opened file"
+        artist = ""
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.play()
+        onViewUriConsumed()
     }
 
     // Poll position/duration for the seek bar.

@@ -1,12 +1,18 @@
 # Player output paths: honest bit-perfect design
 
-Status (2026-12-19, after be7da30 + 4f757ea + 52ba82c): Android
-native-depth chain and albums/artists/playlists implemented;
-Windows albums/artists/playlists implemented, WASAPI exclusive
-probe-only (the render pipeline below is the design it probes for,
-not shipped code). Evidence so far is CI only: the app-android job
-(unit tests + debug APK + unsigned release AAB) and app-windows job
-(WinUI build + unsigned MSIX) passed on 52ba82c and on c7a5390.
+Status (2026-12-21): Android native-depth chain and
+albums/artists/playlists implemented; Windows
+albums/artists/playlists implemented, WASAPI exclusive probe-only
+(the render pipeline below is the design it probes for, not
+shipped code). File activation added 2026-12-21 on both platforms
+(Android ACTION_VIEW was declared in the manifest but never read —
+opening a file with the app silently did nothing; Windows gained
+a .fls/.flsound file-type association + initial-activation
+handling, second-launch instance redirection not implemented).
+Evidence so far is CI only: app-android (unit tests + debug APK +
+unsigned release AAB) and app-windows (WinUI build + unsigned
+MSIX) passed on exact head 08a7351 (run 50736291529, workflow
+success, 36m34s; app jobs 3m55s/2m56s).
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and
 no bit-perfect or exclusive claim is made anywhere in the UI
@@ -167,6 +173,44 @@ reported, never silently dropped. Playlist creation is currently
 "from library" plus add-track on Android; renaming/reordering is
 future UI work.
 
+## Signing blockers (owner-only; nothing here is agent-fixable)
+
+CI produces an unsigned release AAB and an unsigned MSIX. Neither
+is installable/distributable as-is, and no release may be made
+without the owner's explicit permission regardless.
+
+- Android / Google Play: needs a Play Console developer account
+  and an upload key/keystore whose custody (and passwords) only
+  the owner can hold; the AAB is signed with the upload key and
+  Play App Signing signs distribution APKs. Until then the
+  unsigned AAB cannot be uploaded and the release APK cannot be
+  installed; only the debug APK (debug-signed) installs, for
+  checklist A1. Decisions for the owner: Play vs direct APK
+  distribution (direct needs the owner-held signing key forever —
+  losing it breaks updates), applicationId finality
+  (`com.flitzsound.app` is permanent once published), versionCode
+  policy. Release R8 note: JNI downcalls are protected by the
+  default `proguard-android-optimize.txt` native-methods keep
+  rule and native code only FindClass-es `java/lang/*`, so no
+  custom keep rules are currently required — but the minified
+  release build has never run on a device (A1 covers debug;
+  repeat A2/A6 on a signed release build before shipping).
+- Windows / Microsoft Store: needs a Partner Center developer
+  account and a reserved app name; the Store re-signs MSIX
+  submissions, but the manifest Identity Name/Publisher and
+  PublisherDisplayName must match the Partner Center product
+  identity — the current `FlitzSound` / `CN=Stratos` values are
+  placeholders that will not match. Sideload/direct distribution
+  instead needs a publicly trusted code-signing certificate (or
+  Azure Artifact Signing) whose subject exactly equals the
+  manifest Publisher; a self-signed package installs only where
+  its certificate is explicitly trusted (checklist B3). Decision
+  for the owner: Store, direct, or both (separate identities).
+- Both: store listings, privacy policy, age/content declarations
+  and account fees are owner steps. Agents must not create
+  accounts, generate/store signing keys, or put key material in
+  the repo or CI secrets without explicit owner instruction.
+
 ## Hardware verification checklist (none run yet)
 
 Record a receipt per run: date, app commit, device/PC model, OS
@@ -227,7 +271,10 @@ one passing DAC proves nothing about another vendor's HAL.
 - A7. Library on device: large MediaStore library (scroll,
   grouping of compilations/multi-disc/same-named albums),
   SAF folder grant + revoke + re-grant, .fls in SAF (Unknown
-  grouping, correct now-playing tags/artwork), playlist create/
+  grouping, correct now-playing tags/artwork), ACTION_VIEW open
+  from a file manager (cold start and while already playing;
+  .fls may arrive as application/octet-stream and not offer
+  FlitzSound at all — record that honestly), playlist create/
   add, force-stop + relaunch (persistence), delete a playlist
   track's file (counted/reported, not silently dropped).
 
@@ -259,7 +306,9 @@ one passing DAC proves nothing about another vendor's HAL.
   metadata, compilations, multi-disc), playlist persistence
   across restart, missing playlist files counted/reported,
   MSIX install/upgrade/uninstall of the unsigned package
-  (sideload) on a clean machine.
+  (sideload) on a clean machine, .fls/.flsound double-click file
+  activation (cold start plays the file; second double-click
+  while running currently opens a second instance — known gap).
 - B4. Only after the exclusive renderer is built, before any
   "exclusive"/bit-perfect wording ships: Initialize success/
   failure per format variant on the B1 endpoint matrix,

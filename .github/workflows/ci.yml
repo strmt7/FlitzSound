@@ -21,7 +21,7 @@ jobs:
   # 60s, C API 0.5s) while every other job finished in <=7m, so
   # it alone set the wall time for the whole workflow. Unlike the
   # sanitizers/Windows matrices this stays FULL-SIZE (no
-  # FLITZSOUND_TEST_QUICK): the union of the 22 shards is all 26
+  # FLITZSOUND_TEST_QUICK): the union of the 23 shards is all 26
   # test groups exactly once, plus the C API tests, fuzz smoke
   # 2000 and the Python decoder conformance check on the core
   # shard -- exactly what the old serial ctest + conformance
@@ -84,8 +84,13 @@ jobs:
             groups: "synth"
           - name: bar
             groups: "bar"
+          # section_measure alone: combined section+section_measure
+          # was the workflow critical path on 08a7351 (36m31s job,
+          # workflow 36m34s) and 12-26m on earlier green runs.
           - name: section
-            groups: "section section_measure"
+            groups: "section"
+          - name: section-measure
+            groups: "section_measure"
           - name: gain-trend
             groups: "gain_trend mode3"
           - name: bundled
@@ -93,6 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
+        timeout-minutes: 5
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         timeout-minutes: 15
@@ -161,12 +167,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with ASan/UBSan (-O2, quick fixtures)
+        timeout-minutes: 5
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=
           -DCMAKE_CXX_FLAGS="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
           -DCMAKE_C_FLAGS="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build
+        timeout-minutes: 15
         run: cmake --build build -j
       - name: Test shard ${{ matrix.shard.name }}
         timeout-minutes: ${{ matrix.shard.timeout || 15 }}
@@ -216,6 +224,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
+        timeout-minutes: 5
         run: cmake -S . -B build -A x64
       - name: Build
         timeout-minutes: 15
@@ -233,11 +242,12 @@ jobs:
           .\build\Release\flitzsound_fuzz_smoke.exe 200
 
   core-android:
-    timeout-minutes: 15
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build core for Android arm64-v8a
+        timeout-minutes: 8
         run: |
           cmake -S . -B build-android \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -249,7 +259,7 @@ jobs:
           cmake --build build-android -j
 
   app-windows:
-    timeout-minutes: 45
+    timeout-minutes: 30
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -257,12 +267,15 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Build native core DLL for P/Invoke
+        timeout-minutes: 15
         run: |
           cmake -S . -B build -A x64 -DFLITZSOUND_BUILD_SHARED=ON -DFLITZSOUND_BUILD_TESTS=OFF
           cmake --build build --config Release --target flitzsound_core_shared
       - name: Build WinUI app (x64)
+        timeout-minutes: 15
         run: dotnet build apps/windows/FlitzSound.App/FlitzSound.App.csproj -c Release -p:Platform=x64
       - name: Build unsigned MSIX package (sideload/Store-ready, not signed)
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
@@ -274,7 +287,7 @@ jobs:
           Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
 
   app-android:
-    timeout-minutes: 30
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -286,19 +299,22 @@ jobs:
         with:
           gradle-version: 8.11.1
       - name: Unit tests, debug APK and release AAB (unsigned)
+        timeout-minutes: 15
         working-directory: apps/android
         run: gradle testDebugUnitTest assembleDebug bundleRelease --stacktrace
 
   gpu-linux:
-    timeout-minutes: 20
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Vulkan headers and Lavapipe (software Vulkan)
+        timeout-minutes: 10
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers
       - name: Build and test GPU backend (correctness only)
+        timeout-minutes: 10
         run: |
           cmake -S . -B build-gpu -DFLITZSOUND_BUILD_GPU=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build build-gpu -j --target flitzsound_gpu_tests flitzsound

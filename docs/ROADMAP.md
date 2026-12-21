@@ -115,8 +115,12 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
       metadata, persisted playlists); WASAPI exclusive probe
       (exact/container variants + device period, never seizes the
       device; design in docs/PLAYER_OUTPUT.md)
+- [x] File activation: .fls/.flsound association + initial
+      activation handling (compile-verified in CI only; second
+      launch opens a second instance, real-machine untested)
 - [ ] WASAPI exclusive render pipeline; inspector; drag-and-drop;
-      file activation; signed/Store packaging; unknown-length
+      signed/Store packaging (owner-only blockers in
+      docs/PLAYER_OUTPUT.md); unknown-length
       .fls playback via fs_decoder feeding; real-device tests
       (exact probe/gapless/SMTC/library hardware checklist in
       docs/PLAYER_OUTPUT.md — none of it run yet)
@@ -141,7 +145,9 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [ ] Queue UI; emulator/device instrumented playback tests and
       real DAC verification (exact native-depth sink / USB mixer /
       library hardware checklist in docs/PLAYER_OUTPUT.md — none
-      of it run yet); signed AAB
+      of it run yet); signed AAB (owner-only blockers in
+      docs/PLAYER_OUTPUT.md); ACTION_VIEW file open implemented,
+      compile-verified only
 
 ## M5 — Format freeze and release readiness (not started)
 

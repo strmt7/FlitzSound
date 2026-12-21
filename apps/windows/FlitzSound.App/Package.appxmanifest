@@ -33,6 +33,19 @@
         <uap:DefaultTile Wide310x150Logo="Images\Wide310x150Logo.png" />
         <uap:LockScreen Notification="badge" BadgeLogo="Images\LockScreenLogo.png" />
       </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+        <uap:FileTypeAssociation Name="flitzsound">
+          <uap:DisplayName>FlitzSound audio</uap:DisplayName>
+          <uap:Logo>Images\Square44x44Logo.png</uap:Logo>
+          <uap:InfoTip>Completely lossless FlitzSound audio</uap:InfoTip>
+          <uap:SupportedFileTypes>
+            <uap:FileType>.fls</uap:FileType>
+            <uap:FileType>.flsound</uap:FileType>
+          </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

@@ -115,6 +115,16 @@ public sealed partial class MainWindow : Window
         foreach (string ext in AudioExtensions)
             picker.FileTypeFilter.Add(ext);
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
+        await OpenFilesAsync(files);
+    }
+
+    // Shared by the file picker and .fls/.flsound file activation
+    // (App.OnLaunched): replace library+queue with these files and
+    // play the first. Compile-verified in CI only; activation on a
+    // real Windows 11 install is checklist item B3 in
+    // docs/PLAYER_OUTPUT.md.
+    internal async Task OpenFilesAsync(IReadOnlyList<StorageFile> files)
+    {
         if (files.Count == 0) return;
         _library.Clear();
         _library.AddRange(await ScanEntriesAsync(files));

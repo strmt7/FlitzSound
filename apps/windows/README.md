@@ -14,7 +14,10 @@ bounded PCM chunks on demand via the core's fs_decode_range
 Unknown-length (streaming-encoded) .fls files are not yet playable
 on Windows — fs_decoder_* feeding is the follow-up.
 
-Library / Albums / Artists / Playlists navigation is implemented:
+Library / Albums / Artists / Playlists navigation is implemented,
+plus .fls/.flsound file-type association with initial file
+activation (double-click opens and plays; a second launch while
+running opens a second instance — redirection not implemented):
 folder scans read .fls header tags (header only, not the whole
 file) and shell music properties for common formats; albums group
 by (album artist, album) in disc/track order, artists by track
@@ -82,4 +85,5 @@ design (event-driven render thread, buffer alignment retry,
 format-grouped gapless, invalidation, relinquish-on-pause,
 hardware matrix) is in ../../docs/PLAYER_OUTPUT.md. No
 bit-perfect/exclusive claim is made until it is built and measured
-on real hardware.
+on real hardware. Signing/Store blockers (owner-only) are listed
+in ../../docs/PLAYER_OUTPUT.md.

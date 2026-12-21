@@ -17,8 +17,11 @@ grant, recursive bounded scan), and Tracks / Albums / Artists /
 Playlists views (albums keyed by album artist + album in disc/track
 order; playlists persisted locally, created from the library or by
 adding tracks with +). SAF tracks have filename titles only and
-group as Unknown artist/album. Design and claim rules:
-../../docs/PLAYER_OUTPUT.md.
+group as Unknown artist/album. ACTION_VIEW opens (audio/*) play
+the handed file, cold start and while running (singleTop);
+.fls files offered as application/octet-stream by other apps may
+not list FlitzSound — untested on device. Design, claim rules and
+owner-only signing blockers: ../../docs/PLAYER_OUTPUT.md.
 
 ## USB-DAC output (honest reporting)
 
