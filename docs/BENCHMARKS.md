@@ -594,6 +594,53 @@ synthetic a-cappella, IA opensource_audio CC BY/CC0 gap-genre
 uploader claims with no corroboration, historical items with
 lossy files only, and ccMixter remix provenance.
 
+## Corpus round 10, 62 tracks (2026-12-21, manifest only, no ratio claim)
+
+`docs/corpus/extra10-manifest.json`: files 389-450, 42 new performer
+strings, corpus 387 -> 449 tracks. Validation-weighted by design
+(round 10 train/validation/heldout = 32/23/7) because heldout was
+already 111/387 (29%) against the frozen 60/20/20 hash rule; all
+performers are new and no track changed split, but this round is a
+deliberately slice/bucket-selected set, not a random draw. 40 Jamendo
+CC BY 3.0 tracks (20 albums x2; licence verified three ways per
+album: IA Jamendo Albums Collection exact creator+album match, IA
+PandaCD FLAC item, embedded FLAC licence tag; only 29 of 71
+candidate albums verified exact - the cumbia/salsa, jewish/latin,
+african-world, joropo, jazz-drums, disco/funk/soul, smooth-jazz,
+folk and live-jazz gap candidates were among the 42 rejected for no
+exact Jamendo match, so those slices remain thin), 18 historical
+pre-1926 public-domain transfers (1903-1925: contralto/tenor hymns,
+gospel hymns, baroque soprano and Handel contralto arias, Schubert
+Kunstlied, german vocal quartet, banjo solo, big-band foxtrot,
+new-orleans jazz, hillbilly, hawaiian orchestra, waltz band, blues
+jazz vocal, military band, dance orchestra, old-time vocal), and 4
+modern Wikimedia Commons tracks (gelo_papas CC BY 3.0 orchestra
+tuning in church, GioMilko CC BY 4.0 bossa-nova guitar loop - short
+loop, labelled as such, still no licence-verified full modern bossa
+nova or afrobeat track found, Van Eps Quartet banjo PD 1920,
+RutgerMuller CC0 ceramic djembe). Duplicate checks caught and
+replaced four initially downloaded files already in the corpus with
+identical sha256 (round 8 Westminster Cathedral Choir, round 6
+Igreja Nova, Sundquist/Hylen and Farland) plus a prior-performer
+repeat (Rudy Wiedoeft). Downloads staggered light (2 concurrent).
+Audio and 20 s excerpts are local only, not committed. No codec
+measurement was run on this round in this change; no ratio claim.
+
+Frozen performer split (`tools/corpus_splits.py`, rule unchanged):
+round 10 train/validation/heldout = 32/23/7; corpus total
+449 tracks = train 244 / validation 87 / heldout 118, 261 performer
+strings, 28.30 h. Validation remains the deliberately
+slice/bucket-selected set disclosed in rounds 8 and 10, not a
+random draw.
+
+Rejected this round (detail in manifest note): 42 of 71
+Jamendo/PandaCD candidate albums with no exact Jamendo match,
+Commons PDP-CH Swiss/EU public-domain-project recordings and a
+1928 PD-EU-only opera recording (not US public domain under the
+100-year term), a biosonification-generated banjo timbre (not a real
+performance), a historical item with lossy files only, and targeted
+Commons gap-genre searches returning no usable lossless full tracks.
+
 ## References
 
 - Hydrogenaudio, "Lossless comparison" (codec tables, CDDA comparison).

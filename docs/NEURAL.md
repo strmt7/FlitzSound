@@ -1700,6 +1700,29 @@ Common Voice (CC0) remain deferred candidates. The 53-minute
 Daniel William Lawrence full-album WAV (file 387, heldout)
 must be cropped, not used as a single training sequence.
 
+## Corpus round 10 training readiness (2026-12-21)
+
+Corpus after round 10: 449 tracks, 261 performer strings,
+28.30 h total; train 244 tracks / 137 performers /
+15.64 h, validation 87 / 64 / 5.43 h, heldout
+118 / 60 / 7.23 h (performer-disjoint frozen hash
+buckets; verified with tools/corpus_splits.py over all
+11 manifests). Round 10 (62 tracks, files 389-450) was
+validation-weighted (32/23/7) to move validation from
+64/387 (17%) toward the frozen 20% bucket share while
+heldout was already over-represented; it is a deliberately
+slice/bucket-selected set, not a random draw. No model was
+retrained on corpus 449 in this change; corpus-387 Mode 3
+claims are unchanged and must not be quoted against the
+449-track corpus. Still missing/thin: licence-verified full
+modern afrobeat and bossa nova (only a short bossa guitar
+loop added), modern opera/choir/big-band/bluegrass/flamenco
+(historical transfers and tuning/field recordings only),
+48 kHz stereo (still 21 tracks; round 10 added none),
+multichannel, 8-bit and 32-bit-integer real material;
+MusicNet (CC BY 4.0) and Common Voice (CC0) remain deferred
+candidates.
+
 ## Mode 3 integrated: corpus-387 final union (2026-12-19)
 
 The revisit condition above was executed on corpus 387
