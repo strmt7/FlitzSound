@@ -623,6 +623,19 @@ the monotonicity bound above, the unit-tested
 never-larger-than-e9 assertions, and the one exact crop above
 -- no corpus ratio.
 
+Wave-6 crop update (2026-12-21, docs/BENCHMARKS.md): the
+stratified held-out crop run at the 2c671d4 stack was resized
+down to 16384/32768-frame (~0.35 s) crops after restarts kept
+killing in-flight e9 encodes, which puts every e10 candidate
+partition above the whole crop -- all candidates collapse to
+one frame, so that run deliberately has no e10 rows and cannot
+measure the epoch trial. It does give exact paired e9-vs-e8
+crop bytes (n=5, -1.041%, 5/5 wins, ~24x e8 encode CPU), crop
+scope only. A meaningful e10 measurement still needs
+multi-epoch material (well above 65536 frames at 44.1/48 kHz);
+until it lands the e10 claim is unchanged from the paragraph
+above.
+
 ## Gap 3 prototype: RLS / sign-sign combiner / interchannel cascade (2026-12-16)
 
 Offline only, no codec/format change. Real codec residuals:
