@@ -394,11 +394,11 @@ PCM SHA-256 was checked against the frozen receipt before
 cropping; every row below is decode-verified by exact crop-PCM
 SHA-256, tagless, no section history. One worker, staggered,
 resumable (results.jsonl in the wave-6 e9/e10 run directory;
-58 rows total at 2026-12-21 15:34 UTC, of which 26 are at the
+61 rows total at 2026-12-21 19:41 UTC, of which 33 are at the
 current crop length).
 
 Exact crop pairs at the current length (bytes; `-` = not yet
-encoded, torchlight e9 in flight at this writing):
+encoded, my_heart e9 in flight at this writing):
 
 | crop | bits/kHz | FLAC-8 | e8 | e9 | e9 vs e8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -407,10 +407,10 @@ encoded, torchlight e9 in flight at this writing):
 | 76_komiku_we_need_a_plan | 16/44.1 | 38,443 | 27,616 | 27,310 | -1.108% |
 | 53_kimiko_ishizaka_prelude_no_1 | 24/96 | 91,641 | 81,573 | - | - |
 | 81_cullah_soul_hip_hop | 16/44.1 | 47,798 | 37,279 | 36,920 | -0.963% |
-| 104_musopen_smetana_vltava | 24/48 | 60,693 | 51,133 | - | - |
-| 89_jesse_spillane_torchlight_tango | 16/48 | 41,893 | 30,840 | in flight | - |
+| 104_musopen_smetana_vltava | 24/48 | 60,693 | 51,133 | 51,025 | -0.211% |
+| 89_jesse_spillane_torchlight_tango | 16/48 | 41,893 | 30,840 | 29,681 | -3.758% |
 | 57_kimiko_ishizaka_contrapunctus_1 | 24/96 | 99,140 | 89,327 | - | - |
-| 44_komiku_opening | 16/44.1 | 52,931 | 43,438 | - | - |
+| 44_komiku_opening | 16/44.1 | 52,931 | 43,438 | 43,079 | -0.826% |
 | 84_cullah_my_heart_it_aint_easy | 16/44.1 | 56,021 | - | - | - |
 | 92_jesse_spillane_green_monster | 16/44.1 | 39,857 | 28,449 | 28,179 | -0.949% |
 
@@ -419,19 +419,19 @@ efforts): FLAC-8 (FFmpeg, identical crop PCM, decode exact
 11/11) **624,887 B** (16-bit 321,754; 24-bit 303,133).
 **e8 vs FLAC-8, n=10: 465,560 vs 568,866 B (-18.16%, 10/10 wins,
 median -20.51%, range -28.62..-9.90%; 16-bit n=6 -24.10%,
-24-bit n=4 -12.95%).** **e9 vs e8, n=5: 167,487 vs 169,249 B
-(-1.041%, -1,762 B, 5/5 wins, median -0.963%, range
--1.409..-0.829%; 16-bit n=4 -1.111%, 24-bit n=1 -0.829%)**;
-e9 vs FLAC-8 on the same 5: 167,487 vs 222,568 B (-24.75%).
-Encode CPU (rusage, contended VM, ratios only): e9 5,467 CPU-s
-for the 5 paired crops vs 226 CPU-s for their e8 encodes
-(~24x; per crop 922-1,235 CPU-s at e9 vs 28-61 at e8).
+24-bit n=4 -12.95%).** **e9 vs e8, n=8: 291,272 vs 294,660 B
+(-1.150%, -3,388 B, 8/8 wins, median -0.956%, range
+-3.758..-0.211%; 16-bit n=6 -1.454%, 24-bit n=2 -0.489%)**;
+e9 vs FLAC-8 on the same 8: 291,272 vs 378,085 B (-22.96%).
+Encode CPU (rusage, contended VM, ratios only): e9 8,939 CPU-s
+for the 8 paired crops (per crop 922-1,393 CPU-s at e9 vs
+28-61 at e8).
 
 **Crop scope -- do not extrapolate.** These are ~0.35 s
 single-frame crops at one fixed offset, and they are visibly
 not representative of full excerpts: e8 is -18.16% vs FLAC-8
 here but -4.99% on the full 20 s held-out 33 (above), and e9
-is -1.041% over e8 here but was -0.020% on the one full-excerpt
+is -1.150% over e8 here but was -0.020% on the one full-excerpt
 bumbler point at the older stack. The honest claim is exactly
 the paired crop table above, at the 2c671d4 stack; a
 full-excerpt e9 ratio at any current stack remains unmeasured.
@@ -448,10 +448,9 @@ speech crop in docs/CODEC.md; a diverse full-excerpt (or at
 least multi-epoch) e10 measurement is still owed and needs
 crops well above 65536 frames to mean anything.
 
-Remaining at this writing, queued behind the in-flight
-torchlight e9 on one nice-10 worker (resumable, flock-guarded):
-e8 my_heart (completes e8 11/11), then e9 vltava, prelude_no_1,
-contrapunctus_1, opening and my_heart (completes e9 11/11).
+Remaining at this writing, on one worker (resumable): e9
+my_heart in flight, then e8 my_heart (completes e8 11/11), then
+e9 prelude_no_1 and contrapunctus_1 (completes e9 11/11).
 Superseded-length exact e8 points, not pooled: monkeybars
 131072-frame 278,890 vs FLAC-8 307,628 (-9.34%); 69632-frame
 monkeybars 152,685 vs 172,523 (-11.50%), brahms 183,199 vs
