@@ -544,7 +544,7 @@ int main(int argc, char** argv) {
     // vector prove admits kind 6 at effort 8. Presence is asserted
     // from the residual dump, not assumed from the material.
     // 8192 frames (not 32768): effort-8 seed encoding trials the
-    // mode-3 mlp32 submode per leaf, and CRC-valid mutations decode
+    // mode-3 mlp48 submode per leaf, and CRC-valid mutations decode
     // it; at 32768 the sanitizer fuzz smoke timed out (2026-12-19).
     {
         const size_t frames = 8192;

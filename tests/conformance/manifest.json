@@ -195,8 +195,8 @@
       "bits": 16,
       "samples": 32768,
       "pcm_sha256": "72203a77aac9594f51ee084c9ce822b74163f73f10aca6eb44ec6592bee1aeb8",
-      "file_sha256": "287a327f1bbf4644f67393586513034a4ee5ae90c7352baeb53bd3850d2c9a6a",
-      "bytes": 89551
+      "file_sha256": "afe41c4f6035133467fe4c07373f0d559e35799c274e3fb5b6b809d1d3a7d821",
+      "bytes": 89531
     },
     {
       "file": "mode3-mlp-16.fls",
@@ -206,8 +206,8 @@
       "bits": 16,
       "samples": 32768,
       "pcm_sha256": "72203a77aac9594f51ee084c9ce822b74163f73f10aca6eb44ec6592bee1aeb8",
-      "file_sha256": "930e0f736478b268bc374bec2b8c79eca1efa5d035b2b9f5851051afb45b8f35",
-      "bytes": 89353
+      "file_sha256": "75a4a28181fbc2904daf2ac1abfb5b7bb86e5a96b419d061c2b07564f0951a04",
+      "bytes": 89295
     },
     {
       "file": "bundled-c45-16.fls",

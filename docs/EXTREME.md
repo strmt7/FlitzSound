@@ -1447,7 +1447,7 @@ C4, C5 and C8 are integrated as exact-admission lanes
 (docs/CODEC.md "Bundled C4/C5 entropy + C8 DP segmentation"):
 bundled C4/C5 as the bitplane method-3 maximum-plane-63
 escape at effort >= 5 (mode 3 itself is the probability
-bundle / mlp32 union)
+bundle / mlp48 union)
 (C4, C5 and combined exact trials on the incumbent leaf),
 C8 as frame mode 6 at effort >= 8 (screening-coder DP over
 an 8192 lattice, exact-encoded chosen intervals, exact

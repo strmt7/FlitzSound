@@ -752,17 +752,17 @@ reconstruction arithmetic inside int64 for crafted files).
     cross-trained table `CROSS_LOCALMAX` (appendix; constant in
     `core/include/flitzsound/cross_localmax_table.hpp`) instead of
     `LOCALMAX`.
-  - Mode 3 (probability bundle / mlp32 union): a `u1` submode
+  - Mode 3 (probability bundle / mlp48 union): a `u1` submode
     follows the mode. Submode 0 is a soft-context,
     confidence-weighted probability bundle with warm starts and
     a significance-density delta table; submode 1 is the
-    mode-1/2 enhanced probability plus an integer mlp32x2 logit
+    mode-1/2 enhanced probability plus an integer mlp48x2 logit
     delta over 64 integer decoder-causal features. Cross-channel
     information is used exactly in the second stream of a stereo
     frame (as mode 2); elsewhere it is absent. Decoders must
     accept either submode in any stream for any residual count.
     The encoder exact-trials submode 0 at effort >= 5 and
-    submode 1 at archival effort >= 8 (mlp32 decode cost),
+    submode 1 at archival effort >= 8 (mlp48 decode cost),
     charged 28 header bits, against every other method per leaf.
   The full decoding procedure is the normative pseudocode in
   "Method 3" and "Method 3 mode 3" below (the bundled escape
@@ -1142,10 +1142,10 @@ for each i:
 Note on the ISSE `a` computation: `iw0[sid] * ix` is exact in
 64-bit (`|iw0| <= 262144`, `|ix| <= 42594`).
 
-### Method 3 mode 3: probability bundle / mlp32 union (normative)
+### Method 3 mode 3: probability bundle / mlp48 union (normative)
 
 Mode 3 is followed by a `u1` submode before the payload length:
-submode 0 is the probability bundle, submode 1 is mlp32. Both
+submode 0 is the probability bundle, submode 1 is mlp48. Both
 decode zigzag residuals plane by plane exactly as modes 1/2,
 with fresh state per leaf. Cross-channel information is used
 exactly when the leaf is in the second stream of a stereo frame
@@ -1160,7 +1160,7 @@ for any residual count and any stream.
 Decoder-known tables (format constants; changing any value is a
 format change) are packed in the canonical little-endian blob
 below, SHA-256
-`05f713361046c76811c0ef57b6c01ab74d8cc364aee1d0f73a895bd3b08d73d5`, reproduced in
+`a405af7a9aade36fdf2f1dc49abe0cb3f586c2c04c9250dfb69997382857b9c0`, reproduced in
 `core/include/flitzsound/mode3_tables.hpp` and embedded in
 `tools/pydecoder.py`; `tools/gen_mode3_tables.py` regenerates
 both from the fitted tables. Layout, in order:
@@ -1169,13 +1169,15 @@ both from the fitted tables. Layout, in order:
 `cs2_q1 u16[24][8]`, `iw0 i32[512]`, `iw1 i32[512]`,
 `feat_delta i8[2][32][24][2][9]` (16-milli-logit steps),
 `odds_q16 u32[4097]`, `gelu_q10 i16[4097]`,
-`mlp_w0 i8[32][64]`, `mlp_mult0 i32[32]`, `mlp_bias0 i32[32]`,
-`mlp_w1 i8[32][32]`, `mlp_mult1 i32[32]`, `mlp_bias1 i32[32]`,
-`mlp_w2 i8[32]`, `mlp_mult2 i32[1]`, `mlp_bias2 i32[1]`.
+`mlp_w0 i8[48][64]`, `mlp_mult0 i32[48]`, `mlp_bias0 i32[48]`,
+`mlp_w1 i8[48][48]`, `mlp_mult1 i32[48]`, `mlp_bias1 i32[48]`,
+`mlp_w2 i8[48]`, `mlp_mult2 i32[1]`, `mlp_bias2 i32[1]`.
 `odds_q16[i] = round(exp((i - 2048) / 512) * 65536)` (no .5 tie
 within 2e-4; float64 reproduces it). The tables were fitted /
-trained on the corpus-387 train split only (docs/ADAPTATION.md,
-docs/NEURAL.md 2026-12-19).
+trained on the corpus-387 train+validation splits
+(docs/ADAPTATION.md, docs/NEURAL.md wave-6 round 2026-12-20;
+supersedes the 2026-12-19 train-only mlp32 tables, exact
+held-out union -0.3203% vs -0.2792%).
 
 Common helpers:
 
@@ -1356,13 +1358,13 @@ last[bucket][cidx] = bit
 hist[bucket][cidx] = ((hist[bucket][cidx] << 1) | bit) & 0xFFFF
 ```
 
-#### Submode 1: mlp32
+#### Submode 1: mlp48
 
 The base probability is the mode-1 (no cross information) or
 mode-2 (cross information present) enhanced probability
 `p_enh`, with exactly the modes 1/2 state and updates. The
 final probability is `odds512(p_enh, delta)` where `delta` is
-the integer mlp32x2 output over 64 integer features, each an
+the integer mlp48x2 output over 64 integer features, each an
 int8 in -127..127 representing `q / 32`, computed from pre-bit
 decoder-known state. Leaf metadata features use: `stream`
 (stream index within the frame), `stream_bits` (pre-wasted-bits
@@ -1478,9 +1480,9 @@ gelu(a_q12):
            + floor_div_pow2((gelu_q10[idx+1]-gelu_q10[idx])*frac, 4)
 
 h0[o] = gelu(((sum_i mlp_w0[o][i]*feat[i]) * mlp_mult0[o]
-              + 256) >> 9 + mlp_bias0[o])       for o in 0..31
+              + 256) >> 9 + mlp_bias0[o])       for o in 0..47
 h1[o] = gelu(((sum_i mlp_w1[o][i]*h0[i]) * mlp_mult1[o]
-              + 2048) >> 12 + mlp_bias1[o])     for o in 0..31
+              + 2048) >> 12 + mlp_bias1[o])     for o in 0..47
 delta = clamp(((sum_i mlp_w2[i]*h1[i]) * mlp_mult2[0]
                + 131072) >> 18 + mlp_bias2[0], -2048, 2048)
 p = odds512(p_enh, delta)
@@ -1490,7 +1492,7 @@ p = odds512(p_enh, delta)
 `i in 0..4096` with `gelu(x) = x * Phi(x)` (exact erf form;
 generated by `tools/ai_mlp_int_export.py`).
 
-Note: mlp32 decode costs ~3104 multiply-accumulates per coded
+Note: mlp48 decode costs 5424 multiply-accumulates per coded
 bit; the encoder only emits submode 1 at archival efforts
 (>= 8). Submode 0 decode is a small constant factor over
 modes 1/2.

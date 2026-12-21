@@ -133,3 +133,9 @@ assign meaning only to previously refused codes (frame mode
 7, LPC order 0) and are exact-admitted, so decoders predating
 them refuse instead of misdecoding. The set is now 17 valid /
 6 invalid.
+Regenerated 2026-12-20: `mode3-bundle-16` and `mode3-mlp-16`
+re-encoded from the identical PCM (sha256 unchanged) with the
+wave-6 mode-3 tables (bundle refit train+validation, mlp48
+submode 1; docs/NEURAL.md wave-6 round) at the same efforts
+(5 and 8) and frame_samples 32768. Sizes 89531 / 89295 bytes
+(were 89551 / 89353).

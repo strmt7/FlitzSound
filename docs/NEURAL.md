@@ -1751,3 +1751,81 @@ features and 3,104 MACs/coded bit; no physical-hardware
 speed number exists (shared throttled VM only). This is a
 leaf-admission-bits figure on e5 hybrid crops, not a
 whole-file or full-track compression claim.
+
+## Wave-6 round: mlp48 + train+validation final (2026-12-20)
+
+Next training round atop integrated Mode 3 (-0.2792% exact
+held-out). Protocol pre-registered before any new measurement:
+selection only on the corpus-387 validation split (64 tracks,
+untouched by Mode 3; new hybrid e5 residual dumps, 4 crops of
+3.072 s + 60 of 1.024 s at 8 s into the 20 s excerpts, same
+encoder binary as the Mode 3 hybrid dumps), held-out touched
+once for the final exact union, integrate only if the union
+beats Mode 3 by at least 0.010 pp (<= -0.2892%) with at least
+110/111 track wins. Real licence-verified data only, frozen
+performer-disjoint splits unchanged.
+
+Changes tested (train split only, integer-exact evaluation,
+flag-28 accounting, 117 validation eval leaves / 64 tracks /
+44,232,648 rows; Mode 3 mlp32 baseline on this population
+-0.2057%, 63/64 tracks): training rows per track raised from
+the 60k cap to 180k chunk-subsampled rows (42.05M rows/epoch),
+8 epochs (vs 12 at the old cap), weight EMA, width 32 vs 48,
+seed variance. A new C++ trainer (`tools/ai_mlp_train_fast.cpp`,
+same loss/rows/OneCycle recipe, LUT GELU in training only)
+reproduces the torch epoch-0 loss to 5 decimals and trains
+~3x faster on the throttled VM; VM restarts killed runs
+mid-flight twice, resumed from per-epoch checkpoints with
+Adam state fresh and EMA state restored (declared).
+
+Validation results (integer, 63/64 tracks for every model):
+
+| model | MACs/row | validation |
+|---|---:|---:|
+| Mode 3 mlp32 (cap60k ep12) | 3,104 | -0.2057% |
+| mlp32 cap180k ep8 raw s42 | 3,104 | -0.2395% |
+| mlp32 cap180k ep8 EMA s42 | 3,104 | -0.2412% |
+| mlp32 cap180k ep8 raw s7 | 3,104 | -0.2444% |
+| mlp32 cap180k ep8 EMA s7 | 3,104 | -0.2455% |
+| mlp48 cap180k ep8 raw s42 | 5,424 | **-0.2543%** |
+| mlp48 cap180k ep8 EMA s42 | 5,424 | -0.2532% |
+
+Seed range ~0.004-0.005 pp; EMA decay 0.998/0.999/0.9995 all
+within 0.001-0.003 pp of raw at the final epoch (EMA helps
+mid-training: ep4 raw -0.2065% vs EMA -0.2248%). The data
+scale-up is the main lever (+0.034 pp at mlp32), width 48
+adds +0.009-0.013 pp over mlp32. Richer features and a
+bundle-logit stack were not needed to clear the gate and
+remain untested in this round; the 64-feature set is
+unchanged.
+
+Final models: mlp48x2 cap180k ep8 seed 42 raw weights
+(validation-selected variant) trained on train+validation
+rows (276 tracks, 54.00M rows/epoch), bundle refitted on
+train+validation. Integer export verified bit-for-bit
+against the independent NumPy reference (0 mismatches /
+200,000 validation rows). Exact held-out measurement, once,
+same population as Mode 3 (111 tracks, 797 leaves,
+23,594,686 residuals, 28-bit header, per-leaf min against
+exact current admission 238,587,464 bits):
+
+| variant | exact bits | vs admission | leaf wins | track wins |
+|---|---:|---:|---:|---:|
+| bundle alone | 238,156,751 | -0.1805% | 622/797 | 111/111 |
+| mlp48 alone | 237,956,583 | -0.2644% | 784/797 | 111/111 |
+| union min(bundle, mlp48) | 237,823,269 | **-0.3203%** | 790/797 | 111/111 |
+
+Union track range [-1.936, -0.068]%; bundle payload
+cross-check 0 mismatches. The union beats Mode 3
+(-0.2792%) by 0.0411 pp, clearing the pre-registered gate,
+so the mode-3 tables are replaced: submode 1 is now mlp48
+(5,424 MACs/coded bit, encoder trials at effort >= 8 as
+before), bundle tables refitted on train+validation (the
+bundle alone is 0.0027 pp worse than the train-only fit on
+held-out, within refit noise; the union gain is driven by
+the MLP). Canonical blob 72,942 bytes, SHA-256 in
+docs/FORMAT.md; conformance vectors regenerated. This is a
+leaf-admission-bits figure on e5 hybrid crops, not a
+whole-file or full-track compression claim. No
+physical-hardware speed number exists (shared throttled VM
+only).

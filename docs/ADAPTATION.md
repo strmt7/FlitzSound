@@ -443,3 +443,17 @@ bundle at effort >= 5 (mlp32 at effort >= 8) and keeps a
 leaf only when the complete payload is strictly smallest,
 so no leaf regresses. Normative definition and table
 blob SHA-256: docs/FORMAT.md "Method 3 mode 3".
+
+## Bundle refit train+validation, wave-6 union (2026-12-20)
+
+The bundle was refitted on the corpus-387 train+validation
+splits (276 tracks) as part of the wave-6 AI round
+(docs/NEURAL.md) and integrated as method-3 mode 3 submode 0
+with the new mlp48 submode 1. Exact held-out (111 tracks,
+797 leaves, 28-bit header): bundle alone -0.1805%
+(238,156,751 vs 238,587,464 admission bits, 622/797 leaves,
+111/111 tracks; the train-only fit measured -0.1832%),
+mlp48 alone -0.2644%, union **-0.3203%** (790/797 leaves,
+111/111 tracks), beating the previous union (-0.2792%) by
+0.0411 pp. Normative definition and table blob SHA-256:
+docs/FORMAT.md "Method 3 mode 3".

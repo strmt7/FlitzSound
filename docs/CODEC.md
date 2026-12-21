@@ -1875,8 +1875,8 @@ are integrated as exact-admission lanes. Both assign meaning
 only to previously refused codes, so existing files decode
 identically and older decoders fail closed: bundled C4/C5 is
 the bitplane method-3 maximum-plane-63 escape (method 3 mode 3
-itself is the probability bundle / mlp32 union landed
-2026-12-19), DP segmentation is frame mode 6
+itself is the probability bundle / mlp48 union landed
+2026-12-19, wave-6 tables 2026-12-20), DP segmentation is frame mode 6
 (docs/FORMAT.md "Bundled C4/C5 escape" and "DP-segmented
 frame").
 

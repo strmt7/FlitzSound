@@ -1721,7 +1721,7 @@ void test_gain_trend() {
 
 
 void test_mode3() {
-    // Method-3 mode 3 (probability bundle at effort >= 5, mlp32
+    // Method-3 mode 3 (probability bundle at effort >= 5, mlp48
     // at effort >= 8; docs/FORMAT.md "Method 3 mode 3"): exact
     // per-leaf admission against every other method, so the
     // contract is bit-exact round-trip on stereo (cross

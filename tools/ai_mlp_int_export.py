@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export an mlp32x2 correction checkpoint to the normative
+"""Export an mlp correction checkpoint (mlp48x2 shipped) to the normative
 integer-inference form and (optionally) verify it with an
 independent NumPy integer reference implementation.
 
@@ -25,11 +25,12 @@ Integer spec (all arithmetic exact; no floating point at decode):
           out = p*factor*32768 / (p*factor + (32768-p)*65536)
           clamped to [1,32767] (64-bit intermediates)
 
-Overflow bounds (worst case, any input): layer0 |acc| <=
-64*127*128 = 1,040,384; GELU output in [-174, 8192] (Q10);
-layer1/head |acc| <= 32*127*8192 = 33,292,288. All int32.
+Overflow bounds (worst case, any input, hidden 48): layer0
+|acc| <= 64*127*128 = 1,040,384; GELU output in [-174, 8192]
+(Q10); layer1/head |acc| <= 48*127*8192 = 49,938,432.
+All int32.
 Requant products acc*mult use int64 (one per neuron, 65/row
-against 3,104 MACs/row).
+against 5,424 MACs/row).
 
 Binary format (little-endian): magic "FLSMLPI1", int32 hidden,
 then per layer (2 hidden + head): int32 in, int32 out,

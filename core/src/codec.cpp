@@ -785,16 +785,16 @@ std::vector<int64_t> decode_residuals_bitplane(
     return out;
 }
 
-// ---- Method 3 mode 3: probability bundle + mlp32 union ----
+// ---- Method 3 mode 3: probability bundle + mlp48 union ----
 // Submode 0 (bundle): soft contexts, confidence-weighted mixing,
 // key-7 cross contexts, warm starts and a significance-density
-// delta table, fitted on the corpus-387 train split
-// (docs/ADAPTATION.md 2026-12-19; corpus-387 held-out
-// -0.1832% alone, union with mlp32 -0.2792% exact).
-// Submode 1 (mlp32): shipped enhanced(+cross) probability plus
-// an integer mlp32x2 logit delta over 64 integer decoder-causal
+// delta table, fitted on the corpus-387 train+validation splits
+// (docs/ADAPTATION.md; corpus-387 held-out -0.1805% alone,
+// union with mlp48 -0.3203% exact, wave-6 round 2026-12-20).
+// Submode 1 (mlp48): shipped enhanced(+cross) probability plus
+// an integer mlp48x2 logit delta over 64 integer decoder-causal
 // features (docs/NEURAL.md). The encoder exact-trials both
-// submodes per leaf (bundle at effort >= 5, mlp32 at archival
+// submodes per leaf (bundle at effort >= 5, mlp48 at archival
 // effort >= 8; see write_residuals) against every other method
 // and keeps the smallest complete payload, so no leaf regresses.
 // All arithmetic is integer and deterministic; tables are the
@@ -1108,7 +1108,7 @@ struct Mode3BundleModel {
     }
 };
 
-// Integer mlp32x2 inference: int8 weights, int32 accumulators,
+// Integer mlp48x2 inference: int8 weights, int32 accumulators,
 // int64 requant, GELU LUT with interpolation, delta in
 // 1/512-logit units clamped to +-2048 (tools/ai_mlp_int_export.py
 // is the normative specification; overflow bounds there).
@@ -1122,8 +1122,8 @@ int mode3_mlp_delta_q9(const int8_t feat[64]) {
         const int32_t hi = detail::kMode3GeluQ10[idx + 1];
         return lo + (((hi - lo) * frac) >> 4);
     };
-    int32_t h0[32], h1[32];
-    for (int o = 0; o < 32; ++o) {
+    int32_t h0[48], h1[48];
+    for (int o = 0; o < 48; ++o) {
         int32_t acc = 0;
         for (int i = 0; i < 64; ++i)
             acc += static_cast<int32_t>(detail::kMode3MlpW0[o][i]) *
@@ -1135,9 +1135,9 @@ int mode3_mlp_delta_q9(const int8_t feat[64]) {
             detail::kMode3MlpBias0[o];
         h0[o] = gelu(static_cast<int32_t>(a_q));
     }
-    for (int o = 0; o < 32; ++o) {
+    for (int o = 0; o < 48; ++o) {
         int32_t acc = 0;
-        for (int i = 0; i < 32; ++i)
+        for (int i = 0; i < 48; ++i)
             acc += static_cast<int32_t>(detail::kMode3MlpW1[o][i]) * h0[i];
         const int64_t a_q =
             ((static_cast<int64_t>(acc) * detail::kMode3MlpMult1[o] +
@@ -1147,7 +1147,7 @@ int mode3_mlp_delta_q9(const int8_t feat[64]) {
         h1[o] = gelu(static_cast<int32_t>(a_q));
     }
     int32_t acc = 0;
-    for (int i = 0; i < 32; ++i)
+    for (int i = 0; i < 48; ++i)
         acc += static_cast<int32_t>(detail::kMode3MlpW2[i]) * h1[i];
     const int64_t d =
         ((static_cast<int64_t>(acc) * detail::kMode3MlpMult2[0] +
@@ -1191,7 +1191,7 @@ void mode3_window_max_excl(const std::vector<T>& v, int w,
 }
 
 // Shared encode/decode loop for mode 3. kSubmode 0 = bundle,
-// 1 = mlp32. Encode: z holds zigzag residuals, returns payload
+// 1 = mlp48. Encode: z holds zigzag residuals, returns payload
 // bytes (empty if abandoned past byte_limit). Decode: z is
 // filled from payload; count is the residual count.
 template <bool kEncode, int kSubmode>
@@ -1552,7 +1552,7 @@ std::vector<uint8_t> encode_residuals_mode3(
 // Bundled C4/C5 entropy lane (method 3, max-plane 63 escape;
 // docs/EXTREME.md "C5/C7/C8/C4/C12 prototype results",
 // docs/FORMAT.md "Bundled C4/C5 escape"). Mode 3 itself is the
-// probability bundle / mlp32 union above, so C4/C5 uses the
+// probability bundle / mlp48 union above, so C4/C5 uses the
 // previously refused max-plane value 63 as its escape, followed
 // by the actual u6 max plane; older decoders refuse it.
 // C4 masked outlier separation: residuals above a per-leaf threshold
@@ -2060,7 +2060,7 @@ BundledTrial trial_bundled(const std::vector<int64_t>& residuals,
 // Returns the entropy method written (0 Rice, 1 arithmetic,
 // 2 partitioned Rice, 3 bitplane); used by the residual dump.
 // mode_out, when given, receives the method-3 mode (0 plain,
-// 1 enhanced, 2 enhanced+cross, 3 probability bundle/mlp32,
+// 1 enhanced, 2 enhanced+cross, 3 probability bundle/mlp48,
 // 4 bundled C4/C5 escape) or -1.
 // try_bundled enables the C4/C5 exact trial (incumbent leaf only,
 // effort >= 5; see trial_bundled).
@@ -2167,7 +2167,7 @@ int write_residuals(BitWriter& w, const std::vector<int64_t>& residuals,
         }
         if (!bitplane_bytes.empty())
             bitplane_bits = 27 + bitplane_bytes.size() * 8;
-        // Mode 3 union: bundle submode at effort >= 5, mlp32
+        // Mode 3 union: bundle submode at effort >= 5, mlp48
         // submode at archival effort >= 8 (decode cost, see
         // docs/FORMAT.md). Exact complete-payload trials charged
         // 28 header bits; admitted only when strictly smaller

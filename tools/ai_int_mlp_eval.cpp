@@ -1,4 +1,4 @@
-// Normative integer-inference evaluator for the mlp32x2
+// Normative integer-inference evaluator for the mlp48x2
 // correction candidate (docs/NEURAL.md). Integer-only inference
 // exactly as specified in tools/ai_mlp_int_export.py (int8
 // weights, int32 MAC accumulators, int64 requant, GELU LUT with
