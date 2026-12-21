@@ -1934,3 +1934,300 @@ future taps of stream 0's residuals, future taps inside the
 cascade stages, or a per-frame coding-order bit -- or if the
 kind-5 leaf share of shipped encodes grows materially. Kill
 again below 0.02% whole-file exact.
+
+## Brainstorm round 4 (2026-12-21): 15 new ideas beyond B1-B15/C1-C15/D1-D15
+
+Owner direction stands: frequent brainstorming, develop in full, do
+not quickly reject, real data only, compression only at this phase,
+original clean-room formulations. Round 4 is written after three
+results that change what is worth proposing: (1) D1 non-causal
+cross-FIR passed screening but its exact trial was REJECTED below
+the 0.02% whole-file kill gate (-0.0132%, above) -- screening
+geometry gains shrink hard against the shipped stack, so every
+round-4 gate below is stated at exact/whole-file level, and any
+additive trial must be admitted against the final incumbent after
+winner-only finals (the D1 lesson); (2) Mode 3 wave-6 (mlp48 +
+bundle, train+validation) reached -0.3203% exact held-out leaf
+admission (NEURAL.md) -- the entropy-model slope is now bought
+with data scale and width, not new context cells; (3) wave-6
+C-series deeper closed C2 warm-start/envelope transfer and the C4
+bundle-stack, integrated swap-order frames and coefficient
+inheritance, and left the inheritance codebook form (-0.179% of
+all-leaf bits screening) as the largest named unshipped exact
+lead. Round 4 therefore avoids B/C/D themes and the shipped lanes,
+and favours predictor geometry and syntax the cascade cannot
+express, forensic structure of real production chains, and
+encoder-only search wins. E1, E2 and E5 were prototyped in this
+round under a light-compute budget (results after the list).
+
+### E1. Reversed-leaf coding (prototyped below)
+Hypothesis: attacks are predictable forward, decays/reverb tails
+are predictable backward; a leaf coded in reverse time order
+(predictor reads x[i+1..], residuals scattered back) with exact
+per-leaf admission captures the backward-predictable half that no
+causal stage can express. Distinct from D1 (cross-channel future)
+and B7 (future anchors): same stream, full direction choice.
+Test: reversed OLS-16 vs forward OLS-16 on matched positions,
+exact Rice, coefficients charged, admission +1 flag bit
+(`tools/brainstorm4_probe.py`). Gate: >= 0.05% admitted screening
+to justify an exact trial against the shipped stack; kill below
+0.02% whole-file exact (the D1 gate). Deeper variants: reversed
+cascade stages, reversed entropy contexts, direction choice per
+DP interval. Decode cost: same MACs, one leaf of latency, scatter
+store. No pool/AI link; pure predictor geometry.
+
+### E2. Sparse tap-geometry menu (prototyped below)
+Hypothesis: contiguous OLS order spends coefficients on adjacent
+lags whose information overlaps; an equal-count sparse geometry
+(dense head + dyadic/Fibonacci tail reaching lag 256-1597) buys
+long memory at the same coefficient charge and MAC count, where
+dense long sign-sign was measured too costly and pitch/comb (D5/D6)
+require periodicity. Test: Fibonacci and dense+dyadic hybrid
+16-tap geometries vs contiguous 1..16, equal coefficient charge,
++3 menu bits, exact admission. Gate: >= 0.1% admitted screening,
+then exact trial as an OLS-stage geometry option at effort >= 6
+admitted against the final incumbent; kill below 0.02% whole-file.
+Deeper variants: per-leaf lag subset selection (greedy L0 with
+lag-index charge), geometry menu learned per class (AI link),
+sparse geometry inside NLMS stage. Decode cost: same MACs, wider
+history window (frame-start leaves refuse or clip, syntax must
+say which). Classification link: geometry winner is a free class
+signal.
+
+### E3. One free long sparse tap per leaf
+Hypothesis: a single encoder-searched tap at any lag up to ~65536
+(lag + coefficient charged, ~28 bits) captures the one dominant
+long-range dependency of a leaf -- a repeated transient, a delay
+effect return, a room mode -- without D7's per-track tap set or
+D6's periodic comb. Test: correlation search over lags on real
+leaves, OLS refit with the tap added, exact admission vs shipped
+incumbent on held-out crops. Gate: >= 0.05% exact whole-file;
+kill if wins concentrate in < 5% of leaves (search cost without
+transfer, the D1 failure shape). Deeper variant: two taps with
+joint search, tap lag inherited across leaves (charged once).
+Decode cost: 1 MAC/sample, long history buffer. Component link:
+the tap is a one-element component reference.
+
+### E4. Polyphase interleaved predictors
+Hypothesis: splitting a leaf into even/odd phases, each predicted
+by its own lag-2-geometry OLS (odd phase may also read decoded
+evens), prices oversampled material -- where adjacent samples are
+near-duplicates -- better than one full-rate predictor, because
+each phase sees a cleaner, less redundant signal. Distinct from
+D4 (parity entropy order) and B7 (interpolation): predictor-domain
+phase decomposition. Test: dual OLS-8 phase predictors vs OLS-16,
+coefficients charged, exact admission, emphasis on 24-bit and
+high-sample-rate slices. Gate: >= 0.1% admitted on any slice.
+Deeper variant: 4 phases, phase-specific cascade rates. Decode
+cost: same total MACs, interleaved store.
+
+### E5. Polynomial detrend side channel (prototyped below)
+Hypothesis: slow level wander (DC drift, infrasonic content,
+tape-print-through) forces LPC coefficients to spend order on
+trend; a transmitted quadratic trend per leaf, subtracted before
+prediction and added back at decode, frees the predictor for AC
+structure. Distinct from C2 (scale envelope, closed) and B14
+(decay model): additive trend, not gain. Test: quadratic detrend
+(48 bits charged) + OLS-16 vs OLS-16, exact admission. Gate:
+>= 0.05% admitted screening. Deeper variants: spline trend with
+charged knots, trend shared across a frame. Decode cost: trend
+evaluation per sample (integer recurrence).
+
+### E6. Modular-residue entropy context
+Hypothesis: gain staging, sample-rate conversion and fixed-point
+processing leave residuals concentrated on arithmetic progressions;
+the residue class of the previous residual modulo a small m
+(3/5/7, chosen per leaf, charged) predicts the next residual's
+class better than magnitude contexts do. Distinct from B13
+(detecting an existing quantization grid) and D10 (imposed state
+grid): entropy-domain residue prediction. Test: prequential
+context bits on real cascade residual dumps, residue context vs
+equal-count magnitude context, held-out performers. Gate:
+>= 0.05% on held-out dumps before any syntax work. Deeper variant:
+quotient/remainder split coding with predicted remainder. Decode
+cost: one modulo per residual. AI link: residue features for the
+Mode-3 bundle.
+
+### E7. Predictor-disagreement entropy context
+Hypothesis: when the shipped predictor stages (OLS, NLMS,
+sign-sign, pitch) disagree, the residual is larger and heavier-
+tailed than any single stage's confidence implies; their spread
+is a decoder-derivable uncertainty signal the entropy model does
+not currently read. Test: add disagreement features (stage-output
+spread, sign agreement) to the Mode-3 feature set offline on
+existing dumps, integer-exact evaluation, validation-selected.
+Gate: >= 0.01 pp validation improvement (the wave-6 integration
+discipline) before held-out is touched. Deeper variant: disagreement-
+gated bundle/MLP union choice per leaf. Decode cost: stage outputs
+already computed; feature extraction only. AI link: direct --
+this is a feature-engineering round for the small model, the
+cheapest AI slope left after data scale.
+
+### E8. Rounding error-feedback state
+Hypothesis: integer predictor rounding discards a fractional error
+every sample; feeding that error back into the next prediction
+(decoder-identical state, one strength parameter charged per leaf)
+noise-shapes the rounding instead of letting it accumulate as
+residual bias. Distinct from the measured-negative static/context
+bias correction: stateful error diffusion, not a bias table. Test:
+error-feedback OLS/cascade proxy vs plain, exact Rice admission,
+strength swept and charged. Gate: >= 0.05% admitted screening;
+kill if the optimum strength is 0 on held-out performers. Deeper
+variant: per-stage feedback in the cascade. Decode cost: one
+add/multiply per sample.
+
+### E9. Decoder-derivable AGC-normalized prediction
+Hypothesis: predicting a gain-normalized signal (divided by a
+slowly varying level estimate computed only from decoded past,
+rescaled after prediction) makes one coefficient set serve quiet
+and loud passages -- the level-regime effect D2 measured, but
+without D2's second charged coefficient set, because the gain is
+derived, not transmitted. Distinct from C2 (transmitted envelope,
+closed). Test: AGC-normalized OLS-16 vs OLS-16, exact admission,
+level-automated slices first (Komiku-class, where D2's niche was).
+Gate: >= 0.1% admitted on a slice, >= 0.05% overall screening.
+Deeper variant: normalization inside NLMS (level-invariant
+adaptation rate). Decode cost: level tracker + scale per sample;
+integer division must be specified exactly.
+
+### E10. Shared-coefficient mid-to-side predictor
+Hypothesis: mid and side usually share spectral shape; predicting
+side with the mid leaf's coefficients scaled by one charged gain
+(plus optional sparse delta taps) replaces a full side coefficient
+set where the shape truly is shared, and the saved side-information
+is the win. Distinct from C12/inheritance (same stream, previous
+leaf) and kind-5 cross-FIR (side reads mid samples): coefficient
+sharing across streams. Test: exact side-leaf bits, shared+gain vs
+own coefficients, on shipped-stack leaf dumps. Gate: >= 0.05% of
+side-leaf bits exact. Deeper variant: shared coefficients with
+per-tap sign flips (charged bitmap). Decode cost: lower (fewer
+coefficient reads). Pool link: none.
+
+### E11. Dither-seed recovery lane
+Hypothesis: TPDF-dithered masters carry a pseudo-random LSB
+sequence generated by a small set of common PRNGs; if the seed is
+recovered (charged once per track), the dither component of every
+residual is known exactly and subtracts out. Forensic, slice-only,
+but the win on a hit is the full dither entropy. Distinct from B13
+(grid forensics): sequence recovery, not grid detection. Test:
+offline seed search against LSB planes of real 16-bit held-out
+tracks for a declared PRNG family list; report hit rate honestly,
+including zero. Gate: any verified hit with charged seed beating
+incumbent exact bits on that track; kill the family list after a
+full-corpus zero. Decode cost: PRNG per sample on hit tracks only.
+No AI/pool link.
+
+### E12. Lossy-codec frame-grid forensic lane
+Hypothesis: material decoded from MP3/AAC and re-exported as WAV
+carries the source codec's frame grid (1024/2048-sample spectral
+windows, band limits, scalefactor quantization); predictor reset
+or context switching aligned to a detected grid offset (charged
+once per track) prices the grid-boundary structure a grid-blind
+predictor averages over. Test: detect grid offset by residual-
+energy periodicity on real tracks, exact admission of grid-aligned
+context reset vs incumbent. Gate: >= 0.05% exact on detected-grid
+tracks, detection false-positive rate reported on clean controls.
+Deeper variant: spectral-hole-aware contexts (bands the source
+codec zeroed). Decode cost: counter + context select. Classification
+link: grid detection is a provenance classifier.
+
+### E13. Sample-rate-conversion kernel predictor
+Hypothesis: upsampled sources (44.1 kHz material in a 48 kHz
+file, and similar) lie near the range of a known interpolation
+kernel; taps placed at the kernel's fractional positions predict
+them almost exactly, where integer-lag LPC approximates the kernel
+poorly. Distinct from C6 (interchannel fractional delay) and B13
+(grid forensics): same-stream kernel-geometry prediction. Test:
+detect candidate rate ratios by spectral image energy, kernel-tap
+OLS vs OLS-16 exact admission on detected tracks, clean controls
+must refuse. Gate: >= 0.2% exact on detected slice. Deeper variant:
+per-leaf kernel phase search. Decode cost: fractional-tap reads
+via fixed polyphase table. Pool link: same-source tracks share the
+detected ratio (B15 territory, charged once).
+
+### E14. Pair-LUT waveform predictor
+Hypothesis: a frozen lookup table over quantized (x[n-1], x[n-2])
+pairs, trained on train performers and shipped in the format like
+the Mode-3 tables, predicts the nonlinear component of the next
+sample that linear stages miss -- a table, not a network, so
+decode is one lookup and the table bytes are charged once against
+the format, not per file. Distinct from the measured-negative
+generic neural predictor (per-sample MLP MACs) and D11 (expert
+bank): zero-MAC table prediction as a cascade input. Test: train
+LUT on train split, exact admission as an extra predictor input
+on held-out crops, table size declared. Gate: >= 0.1% exact
+held-out at <= 256 KiB table. Deeper variant: LUT over residual
+pairs inside the cascade; per-class tables (B1 link). AI link:
+the table is a distilled small model.
+
+### E15. Varispeed section copy
+Hypothesis: repeated sections are often replayed at a slightly
+different speed (tape varispeed, DJ pitch, sample playback at a
+different note); B12 section copy at ratio 1.0 misses them, while
+a copy with a charged resampling ratio (rational p/q, polyphase
+resampling at decode, exact residual) captures the repeat.
+Test: section-match search allowing ratios in [0.94, 1.06] on
+electronic/pop held-out tracks, exact charged bits vs B12 lane
+and incumbent. Gate: >= 0.1% exact on the slice. Deeper variant:
+ratio trajectory (slow drift) per copy. Decode cost: polyphase
+resampler per copied sample, integer-specified. Component/pool
+link: varispeed copies are the within-track form of B15 genealogy.
+
+### E1 + E2 + E5 prototype result (2026-12-21)
+
+Light-compute screening under a RAM-critical VM (other agents'
+held-out e8/e9 encodes in flight; this probe is single-threaded,
+mid channel only, ~118 blocks): held-out performers only (frozen
+extra3+extra4 split), 1 track per performer x 6 performers
+(Andy/Czech/Komiku/Kimiko/Cullah/Jesse), 3 s crops at 2 s offset,
+4096-blocks stride 2, OLS-16 + optimal Rice baseline 4,652,533
+bits, `tools/brainstorm4_probe.py` (`--self-test` verifies Rice
+exactness and planted sparse-lag / backward-map / trend recovery
+-- machinery only, no synthetic numbers below; note a linear
+Gaussian AR is time-reversible, so the E1 planted case is a
+backward many-to-one map, declared in the probe). The baseline is
+far weaker than the shipped decorrelation + cascade + bitplane/
+Mode-3 stack, so percentages are upper-bound screening numbers,
+not codec claims -- and D1's fate (-0.177% screening side bits to
+-0.0132% whole-file exact) is the calibration for how hard they
+shrink. All variants exact-admission scored, min(baseline,
+variant) + 1 flag bit/block, coefficients charged 12 bits each.
+
+- E1 reversed leaf: forced **+0.057%**, admitted **-0.025%**
+  (42/118 blocks win). Every performer negative admitted (Czech
+  -0.061%, Andy -0.032%, Kimiko -0.025%, Cullah -0.022%, Jesse
+  -0.012%, Komiku -0.001%) -- broad but shallow, the same shape
+  as D1's equal-cost shift. Verdict: **below the 0.05% screening
+  gate; do not build standalone.** Revisit only bundled with E2
+  geometry work (reversed sparse geometry is untested) or as a
+  DP-interval direction bit if DP admission becomes common.
+- E2 sparse geometry: Fibonacci forced +5.604% (adjacent-lag
+  information is real; pure Fibonacci starves the head), admitted
+  -0.102% (35/118, almost all Kimiko -0.349%). Dense+dyadic
+  hybrid (1..8, 12, 16, 24, 32, 48, 64, 128, 256): forced
+  +0.114%, admitted **-0.160%** (57/118 wins; Kimiko -0.481%,
+  Komiku -0.037%, Jesse -0.034%, Andy -0.031%, Cullah -0.010%,
+  Czech -0.008% -- every performer negative). Menu of both
+  geometries +3 bits: -0.158%, i.e. Fibonacci adds nothing over
+  the hybrid once charged. Verdict: **passes the 0.1% screening
+  gate; worth an exact trial** as an OLS-stage geometry option
+  (hybrid first) at effort >= 6, admitted against the final
+  incumbent per the D1 lesson, frame-start history rule declared
+  in syntax. Kill below 0.02% whole-file exact. Honest bounds:
+  the shipped cascade's long sign-sign stage may already absorb
+  part of the long-lag value, and Kimiko (solo piano, long
+  periodic structure) contributes most of the gain -- transfer
+  could be much smaller and slice-concentrated.
+- E5 polynomial detrend: forced +0.119%, admitted +0.003%
+  (the flag tax), **0/118 blocks win**. Verdict: **dead as
+  formulated**; LPC already prices trend. Revisit only if a
+  slice with genuine DC/infrasonic pathology is identified in
+  the corpus (none in this population).
+
+Combined reading: round 4's prototypes repeat round 3's split --
+geometry the shipped stack cannot express (sparse long taps at
+equal coefficient cost) shows a real, broad screening gain, while
+additive side channels (trend) and direction choice (reversed)
+do not survive charging at this scale. Priority: E2 exact trial
+first, then E3/E7 (cheap, orthogonal), with E11-E13 as forensic
+slice hunts whose value is binary and cheap to test offline.
