@@ -2231,3 +2231,161 @@ additive side channels (trend) and direction choice (reversed)
 do not survive charging at this scale. Priority: E2 exact trial
 first, then E3/E7 (cheap, orthogonal), with E11-E13 as forensic
 slice hunts whose value is binary and cheap to test offline.
+
+## D-series deeper prototype results (2026-12-21)
+
+After D1's exact rejection (-0.0132% whole-file, above) and D2
+below gate, the round-3 priority queue -- D4 (parity future
+context), D5/D6 (multi-pitch / comb), D7 (room echoes), D9
+(residual dictionary) -- was prototyped in full, several variants
+and controls each, plus the cheap D3 (Volterra), D10
+(quantized-state) and D11 (soft mixture, D2's deeper form)
+screens. D8/D12-D15 were not prototyped this round (ranking at
+the end). Probe: `tools/brainstorm3_dseries_probe.py`
+(`--self-test` verifies planted Volterra / comb / parity / LZ /
+echo recovery and Rice exactness -- machinery only, no synthetic
+numbers below). Data: held-out performers only (frozen
+extra3+extra4 split), 2 tracks per performer x 6 performers
+(Andy/Czech/Komiku/Kimiko/Cullah/Jesse), 6 s crops at 2 s offset,
+4096-blocks, mid+side, 1,768 stream-blocks, base OLS-16 +
+optimal Rice 70,860,291 bits. Every coefficient charged 12 bits,
+lags 10-12 bits, exact admission min(base, variant) + 1 flag bit
+per stream-block. Screening caveat as before: the shipped
+cascade + bitplane/Mode-3 stack is far stronger than this
+baseline and may already absorb part of any gain; D1's shrink
+(-0.177% screening to -0.0132% exact) is the calibration. A
+screening pass earns an exact trial admitted against the final
+incumbent (the D1 lesson); nothing below is integrated.
+
+#### D7 sparse echo taps: PASS, strongest lead
+
+Per-block oracle taps (top-|correlation| lags 64..4410, min
+separation 16, lags+coefficients charged, OLS refit): 4 taps
+forced **-0.186%**, admitted **-0.209%** (1,240/1,768 wins;
+every performer negative, Andy -0.549% to Kimiko -0.069%);
+8 taps admitted -0.139% (coefficient charge eats the extra
+taps). Against a pitch-1 control on voiced blocks oracle-4
+still admits -0.200%, so this is not periodicity in disguise.
+Honest within-track transfer (taps selected on the first half
+of each crop, applied to second-half blocks, lags charged once
+per track-stream, per-stream admission): 8 taps to 100 ms
+**-0.140%**, 16 taps to 20 ms -0.157%, 4 taps -0.112% -- the
+tap set is a real per-track property, not in-sample overfit,
+and most of the value is inside 20 ms. Gate (net positive
+after charging at track scale): **pass by a wide margin.**
+This subsumes E3's single free tap: 4 taps at -0.209% vs the
+single-tap form untested here, and the oracle search is
+exactly what an encoder would do. Exact trial form: additive
+sparse-tap leaf variant (4 taps, lag range and frame-start
+history rule declared in syntax), effort >= 6, admitted
+against the final incumbent; per-frame shared tap set as the
+deeper form if leaf-level transfer holds. Kill below 0.02%
+whole-file exact (the D1 gate). Decode cost 4 MACs/sample.
+
+#### D4 parity / 4-phase future context: PASS
+
+Residual magnitude-bucket context model, prequential-exact
+(Polya-urn closed form), equal context count (18) throughout,
+contexts reset per block; causal bucket model is -0.053% vs
+the Rice base, so the comparison is against a real coder.
+Parity (evens first, odds see both neighbours): mean context
+admitted -0.058%, max context **-0.080%** (1,622/1,768 wins),
+min -0.002%. Controls isolate the effect: left-only -0.012%,
+right-only -0.011%, causal lag-2 -0.016% -- neither neighbour
+alone explains it; the future neighbour jointly with the past
+is the gain. The named deeper variant, 4-phase lattice
+(order 0,2,1,3 mod 4), admits **-0.099%** (1,562/1,768;
+-0.032% over parity-max pairwise), every performer negative
+(Komiku shallowest at -0.037%, forced +0.107% there -- its
+residuals are the least neighbour-structured). Gate >= 0.05%
+held-out: **pass.** Exact trial form: 4-phase ordering inside
+the bitplane significance contexts (not a new coder), priced
+against the shipped incumbent on residual dumps first;
+kill if dump-level transfer < 0.02%. Decode cost: scatter
+store, four passes over the leaf.
+
+#### D5 multi-pitch / D6 comb: pitch-neighbour form passes, rest below gate
+
+The screening base has no pitch lane, so pitch-1 itself
+(-0.038% admitted) is mostly already shipped; the incremental
+pairwise numbers are the verdict. Second pitch lag over
+pitch-1: -0.014% admitted; third over second: -0.011% --
+polyphony as formulated is below the 0.2% slice gate
+everywhere (best slice Komiku -0.024%). But pitch-1 with
++-1 neighbours plus pitch-2 (fractional-period / period-jitter
+taps) admits **-0.134% over pitch-1** (662/1,372 wins; Andy
+-0.611%, Czech -0.200%, Cullah -0.099%, Jesse -0.062%,
+Komiku -0.056%, Kimiko -0.020% -- every
+performer negative, concentrated in delay/reverb-rich
+material). That is a pitch-lane variant, not multi-pitch:
+exact trial as neighbour taps in the shipped pitch stage,
+admitted against the final incumbent; kill below 0.02%
+whole-file. Comb teeth: comb-4 over pitch-1 -0.024%,
+comb-8 over comb-4 -0.018%, comb-16 worse -- **below gate**,
+the cascade/pitch already prices sustained periodicity at
+this scale. Revisit comb only shared across a section
+(coefficients charged once) if D7's tap syntax lands, since
+comb teeth are then a restricted tap set.
+
+#### D9 residual dictionary: DEAD as formulated
+
+Greedy LZ over base residuals, exact matches, escape-symbol
+pricing (literals pay -log2(1-p_escape), matches pay
+offset+length - log2(p_escape)): within-block dictionary
+1,058 matches, forced +0.010% even at an optimistic 12-bit
+match cost; across-block (previous frames seed) 20,947
+matches covering 84,415 symbols saving 428,894 Rice bits,
+but matches average only ~20 saved bits -- mostly short
+zero/quantized runs the entropy coder already prices cheaply
+-- so forced is +0.041% at 12-bit match cost, +0.398% at
+24-bit. Gate >= 0.1%: **fail by sign.** The exact-repeat
+structure lives in the waveform domain (B12 section copy,
+shipped), not in residuals. Revisit only over zigzag-byte
+alphabet with matches restricted to long runs in
+silence/quantized-tail slices, or not at all.
+
+#### D3 Volterra / D10 quantized-state / D11 soft mixture: below gate, niches named
+
+D3: sign-preserving squares (the original formulation) admit
+-0.007% total; true even-square Volterra form -0.008% total
+but -0.061% on Komiku (85/236 wins) and -0.018% over the
+sign-preserving form pairwise -- the even form is the right
+geometry, the magnitude is not there. Cubic -0.005%, forced
++2.67% (classical slices explode). Gate >= 0.2% on a slice:
+fail. Revisit only as a Komiku-class electronic slice lane
+bundled with other OLS-stage syntax, kill below 0.05% exact
+there. D10: best-k quantized state admits -0.006% total
+(794/1,768 wins, broad and shallow), Kimiko -0.009% (the
+96 kHz oversampled slice, as hypothesised), per-tap schedule
+no better than best-k. Gate >= 0.15%: fail; the bias/variance
+trade is real but two orders too small. Revisit only for
+high-sample-rate material if such slices grow in the corpus.
+D11: soft logistic mixture of two level experts admits
+-0.023% total, Komiku -0.097% (48/236) -- deeper than D2's
+hard gate (-0.015% mid-only) and the same niche, still far
+below the 0.2% gate; 4-expert quartile form -0.014%.
+Level-regime structure is a Komiku-class effect, not a
+general lane. Revisit only delta-charged (base + sparse loud
+correction) on electronic slices, as D2's verdict already
+said; D11's gate statistic adds nothing over D2's there.
+
+Combined reading: the two geometry ideas the shipped stack
+cannot express -- sparse long taps chosen per leaf/track
+(D7, -0.209%/-0.140%) and future-neighbour entropy context
+(D4 4-phase, -0.099%) -- pass their gates with broad win
+patterns, joining E2 sparse geometry (-0.160%) as the exact-
+trial queue; pitch-neighbour taps (D5 variant, -0.134% over
+pitch-1) are the cheap fourth. Everything that re-prices
+structure adaptation already tracks (D3/D9/D10/D11, comb,
+multi-pitch proper) fails by magnitude, not by sign -- the
+niches are named above and none justifies standalone syntax.
+Exact-trial order: D7 sparse taps first (largest, subsumes
+E3, syntax shared with E2 geometry), D4 4-phase on dumps,
+D5 neighbour taps, E2 hybrid geometry; all admitted against
+the final incumbent, all killed below 0.02% whole-file
+exact. Unprototyped D-ideas, ranked for the next round: D13
+learned search allocation (encoder-only, zero syntax risk),
+D14 mode-sequence DP (needs exact leaf-cost logging), D12
+block sequence prior (cheap, Mode-3-adjacent), D8 transient
+atoms (component link, heavier), D15 partial tracks
+(heaviest, sustained slices only).
