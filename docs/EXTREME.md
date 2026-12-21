@@ -1877,3 +1877,60 @@ unchanged (pool-only). Inheritance inside DP intervals is
 disabled in the encoder (interval cache is
 predecessor-independent); revisit if DP admission becomes
 common.
+
+#### D1 exact trial result (2026-12-21): REJECTED, below kill gate
+
+The kind-5 cross-16 variant from the D1 verdict above was built
+in full (syntax, decoder, Python decoder, crafted tests) and
+measured against the shipped stack, then not integrated: exact
+transfer is below the 0.02% whole-file kill gate. Form: kind-5
+order-0 escape + u2 form (1 = wide lags -8..+7, 2 = causal
+0..15 equal-tap control; forms 0/3 refused, old decoders refuse
+the escape, fail closed), orders {12,16}, effort >= 6, depth
+<= 1, len >= 8192, exact per-leaf admission with all syntax
+charged (escape + form + 8 extra coefficients).
+
+Leaf level (effort 6, frozen held-out 33, incumbent
+10,319,494 bits): wide admitted 10,294,306 (**-0.2441%**,
+13/33 tracks), causal control 10,308,644 (-0.1051%, 10/33),
+both forms 10,293,970 (-0.2473%). The future geometry beats
+the equal-tap causal control at leaf level too, and the leaf
+gate (>= 0.1%) passed -- but leaf wins are concentrated in few
+leaves and mostly do not survive frame-level search.
+
+Frame level (effort 6, 32768-sample single-frame crops, whole
+file bytes): first admission form (trial priced against the
+pre-final incumbent, winner-only finals after) regressed
+75_komiku by +156 B and netted only -6 B / 926,914
+(-0.0006%) over held-out 12 (-442 B / 984,354, -0.0449%,
+including 76_komiku -436 B). Root cause, confirmed from leaf
+dumps (identical mode/split tree, stream 0 identical): the
+cross-16 leaf was admitted against the pre-final incumbent,
+then gain-trend was skipped for the cross-16 incumbent and
+fine-mu / coefficient-descent / mode-3 / bundled / inherit
+finals priced only the winner, so a pre-final win could lose
+to incumbent-plus-finals. The principled fix -- defer the
+cross-16 trial until after all finals, admit strictly against
+the final incumbent, then offer mode-3 + bundled finals to a
+winning candidate -- removes the regression by construction
+(leaf-monotonic vs the off search; split/mode choices remain
+minima of monotonic options). With that fix (v2): **-130 B /
+984,354 = -0.0132%** over 13 tracks, **-85 B / 926,914 =
+-0.0092%** over held-out 12, no regressions (wins:
+76_komiku -45, 53_kimiko -28 causal, 92_jesse -26,
+44_komiku -23, 98_andy -8; all other tracks byte-identical).
+That is below the 0.02% whole-file kill gate, so the lane,
+its syntax and its tests were reverted unshipped; the patch
+and probe are preserved in the working notes outside the
+repo. Lesson kept: any future additive trial must be admitted
+against the final incumbent (after winner-only finals), never
+the pre-final one, or exact admission does not imply
+file-level monotonicity.
+
+Revisit only with a deeper variant that plausibly multiplies
+the transfer, trialled first on electronic/ambient material
+where the wins concentrate: per-leaf lag-window offset search,
+future taps of stream 0's residuals, future taps inside the
+cascade stages, or a per-frame coding-order bit -- or if the
+kind-5 leaf share of shipped encodes grows materially. Kill
+again below 0.02% whole-file exact.

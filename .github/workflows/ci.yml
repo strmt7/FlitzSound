@@ -21,7 +21,7 @@ jobs:
   # 60s, C API 0.5s) while every other job finished in <=7m, so
   # it alone set the wall time for the whole workflow. Unlike the
   # sanitizers/Windows matrices this stays FULL-SIZE (no
-  # FLITZSOUND_TEST_QUICK): the union of the 21 shards is all 23
+  # FLITZSOUND_TEST_QUICK): the union of the 22 shards is all 26
   # test groups exactly once, plus the C API tests, fuzz smoke
   # 2000 and the Python decoder conformance check on the core
   # shard -- exactly what the old serial ctest + conformance
@@ -117,7 +117,7 @@ jobs:
   # includes archival effort-9/10 encode searches, and -O0+ASan is
   # an order of magnitude slower than the Release core-linux job.
   # Fixes: -O1 (sanitizer-recommended, keeps instrumentation),
-  # 11 parallel shards by test group (union = full suite, plus the
+  # 12 parallel shards by test group (union = full suite, plus the
   # C API tests and fuzz smoke), and a hard 30-minute job timeout
   # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
@@ -180,10 +180,10 @@ jobs:
           ./build/flitzsound_c_tests
           ./build/flitzsound_fuzz_smoke 200
 
-  # Windows core: same 10 shards + quick fixtures as sanitizers.
+  # Windows core: 11 shards + quick fixtures (sanitizers: 12).
   # Serial full-size ctest here ran >1h45m without finishing
   # (archival e8/9/10 searches); core-linux remains the full-size
-  # normative run. Union of shards = all 23 groups + C API + fuzz.
+  # normative run. Union of shards = all 26 groups + C API + fuzz.
   core-windows:
     runs-on: windows-2025
     timeout-minutes: 30
