@@ -1719,10 +1719,22 @@ effort 8 the without-section encode also memoizes segment subtrees
 whose search is provably identical in both variants (nodes shorter
 than a section block, or with no gated block in range; stream 1
 additionally requires identical cross-residual buckets), so the
-with-section encode re-searches only candidate paths. The
-`section_measure` test asserts the measured delta and full totals
-equal `encode()` complete-file sizes with and without section
-history on stereo material with a winning section leaf. Graph
+with-section encode re-searches only candidate paths. Both
+variants run the complete file-encode search, bundled C4/C5,
+coefficient-inheritance, swap-order and DP trials included:
+those lanes were originally skipped under the instrument to save
+screening cost, on the mistaken argument that omitting a lane
+from both A/B variants keeps the delta exact -- it does not,
+whenever the lane wins asymmetrically, which is exactly how the
+wave-6 swap/inherit lanes broke the `section_measure` test on
+2026-12-20 (exact-head CI failure at 4c9110e; the sanitizer
+quick shard also timed out at 25 minutes on the added file-encode
+cost). The memo key therefore carries the previous LPC leaf's
+coefficients (inheritance input) and the decode order (swap
+input). The `section_measure` test asserts the measured delta
+and full totals equal `encode()` complete-file sizes with and
+without section history on stereo material with a winning
+section leaf. Graph
 density over the full probe slice (13 primary + 6 control tracks,
 full length): primary 397/422 candidate frames and 2484/3321
 gated blocks (74.8%); control 165/277 candidate frames and
@@ -1901,8 +1913,9 @@ each interior boundary is exact-refined by a proxy-screened
 +-8192 shift, and the whole mode-6 frame (inner decorrelation
 mode, interval counts and lengths all charged) is admitted
 only when strictly smaller than the plain frame payload. The
-trial is skipped under the section-measure instrument to keep
-that A/B exact.
+trial also runs under the section-measure instrument, which
+replicates the file encode exactly (see the instrument note
+above).
 
 Exact complete-file bytes, verified lossless, 3 s crops at 2 s
 offset from the licence-verified excerpts. First measurement
@@ -1969,10 +1982,10 @@ frame-level exact admission on effort-5 dumps: -0.0213% of
 leaf-entropy bits (bundle form, 193/297 frames), -0.0256%
 with time-varying alpha (not integrated). Encode cost roughly
 doubles for stereo frames at effort >= 5 (full segment search
-in both orders); decode cost unchanged. Skipped under the
-section-measure instrument and inside the sparse-PCM wrapper
-(inner payload stays modes 0-4). DP mode 6 + swap is not
-combined.
+in both orders); decode cost unchanged. Skipped inside the
+sparse-PCM wrapper (inner payload stays modes 0-4); runs under
+the section-measure instrument like every other lane. DP mode 6
++ swap is not combined.
 
 Coefficient inheritance (kind 3 order-0 escape form 0,
 effort >= 5, leaves >= 1024 samples): final-leaf exact trial
@@ -1984,8 +1997,9 @@ replaced by the 8-bit escape. Held-out exact replay:
 wins). Forms 1-3 (codebook index / delta / trajectory) are
 reserved and refused; codebook measured stronger (-0.3379%
 same-frame subset) and is the next revisit. Disabled inside
-DP intervals (interval cache is predecessor-independent) and
-under the section-measure instrument.
+DP intervals (interval cache is predecessor-independent); runs
+under the section-measure instrument, whose memo key carries
+the predecessor coefficients.
 
 DP lattice refinement (encoder-only): C8 DP lattice
 8192 -> 4096, interval lengths add 4096, boundary refinement

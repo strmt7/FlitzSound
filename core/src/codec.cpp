@@ -5206,7 +5206,12 @@ struct SegmentResult {
 // Memo for measure_section_history (effort 8 only, where segment
 // warm-starts and the effort-9 joint/DDS-extreme paths are inactive,
 // so a segment result depends only on stream, offset, length,
-// reference stream and cross-residual buckets). The without-section
+// reference stream, cross-residual buckets and the previous
+// LPC-bearing leaf's coefficients, which the coefficient-
+// inheritance trial reads; the cache key carries those coefficients
+// and the key prefix carries the decode order, so swapped-order
+// results (cross/reference taken from the other stream) never alias
+// plain-order ones). The without-section
 // encode of a frame populates it; the with-section encode reuses a
 // node when its search cannot differ between variants: either the
 // node is shorter than the 32768-sample section block (no section
@@ -5223,7 +5228,11 @@ struct SegmentMeasureCache {
     uint64_t frame_abs = 0;
     std::vector<char> gated_block; // By absolute 32768-sample block.
     bool reuse_phase = false;      // False: populate. True: reuse.
-    std::map<std::tuple<uint64_t, size_t, size_t>, SegmentResult>
+    // Key: (prefix, offset, len, prev order, prev shift, prev
+    // coeffs); prev order -1 = no previous LPC-bearing leaf.
+    std::map<std::tuple<uint64_t, size_t, size_t, int, int,
+                        std::vector<int32_t>>,
+             SegmentResult>
         entries;
     std::map<uint64_t, CrossResiduals> first_cross; // By prefix.
 
@@ -7441,10 +7450,12 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     // bounding the screening cost to final leaves.
     bool bundled_done = false;
     auto run_bundled = [&]() {
-        // Skipped under the section-measure instrument, like the
-        // DP trial: both A/B variants omit it, so the measurement
-        // stays exact and does not pay the bundled screening cost.
-        if (bundled_done || !params.try_c45 || params.measure_cache ||
+        // Runs under the section-measure instrument too: the
+        // instrument must replicate the file encode exactly, and
+        // a lane omitted from both A/B variants still breaks the
+        // measured delta whenever it wins asymmetrically (the
+        // 2026-12-20 section_measure CI failure).
+        if (bundled_done || !params.try_c45 ||
             !have_best_spec || best_spec.kind < 2 || len < 1024)
             return;
         bundled_done = true;
@@ -7458,12 +7469,14 @@ SegmentResult encode_segment_search(const std::vector<int64_t>& stream, size_t o
     // Held-out exact admission on effort-5 dumps: -0.29% on leaves
     // with a same-frame predecessor, -0.20% with a same-track
     // predecessor (docs/EXTREME.md "C-series deeper (wave 6)").
-    // Additive final-leaf trial like run_bundled; skipped under the
-    // section-measure instrument.
+    // Additive final-leaf trial like run_bundled; runs under the
+    // section-measure instrument too (see run_bundled). The
+    // measure cache key carries prev_lpc, since this trial makes
+    // a segment result depend on it.
     bool inherit_done = false;
     auto run_inherit = [&]() {
         if (inherit_done || !params.try_inherit ||
-            params.measure_cache || !prev_lpc || !have_best_spec ||
+            !prev_lpc || !have_best_spec ||
             best_spec.kind < 2 || len < 1024)
             return;
         inherit_done = true;
@@ -8507,7 +8520,11 @@ SegmentResult encode_segment(const std::vector<int64_t>& stream, size_t offset,
         return encode_segment_search(stream, offset, len, stream_bits,
                                      params, depth, reference,
                                      dump_context, cross, warm, prev_lpc);
-    const auto key = std::make_tuple(params.measure_prefix, offset, len);
+    const auto key = std::make_tuple(
+        params.measure_prefix, offset, len,
+        prev_lpc ? prev_lpc->order : -1,
+        prev_lpc ? prev_lpc->shift : 0,
+        prev_lpc ? prev_lpc->coeffs : std::vector<int32_t>{});
     const bool eligible =
         cache->eligible(offset, len, cross, params.measure_prefix);
     if (eligible && cache->reuse_phase) {
@@ -9322,14 +9339,18 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
             }
             if (measure_cache) {
                 // Cache identity: everything the segment search reads
-                // besides offset/length (stream content is fixed by
-                // mode/k/wasted for this frame).
+                // besides offset/length and prev_lpc (stream content
+                // is fixed by mode/k/wasted for this frame; decode
+                // order/swap fix which stream supplies the reference
+                // and cross residuals).
                 params.measure_prefix =
                     (static_cast<uint64_t>(frame.mode) << 56) ^
                     (static_cast<uint64_t>(
                          static_cast<uint32_t>(frame.generalized_k))
                      << 24) ^
                     (static_cast<uint64_t>(s) << 16) ^
+                    (static_cast<uint64_t>(swap ? 1 : 0) << 14) ^
+                    (static_cast<uint64_t>(di) << 13) ^
                     (static_cast<uint64_t>(wasted) << 8) ^
                     static_cast<uint64_t>(frame.stream_bits[s]);
                 if (di == 1 && frame.streams.size() == 2 &&
@@ -9461,10 +9482,14 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // decorrelation mode in swapped order with the full segment
     // search (warm-started from the winner's specs) and is admitted
     // only when the complete frame payload is strictly smaller, so
-    // it cannot regress a frame. Skipped under the section-measure
-    // instrument to keep that A/B exact.
+    // it cannot regress a frame. Runs under the section-measure
+    // instrument too: omitting it from both A/B variants broke
+    // the measured delta whenever it won asymmetrically
+    // (2026-12-20 section_measure CI failure); the measure cache
+    // prefix carries the decode order so swapped-order segment
+    // results never alias plain-order ones.
     if (effort >= 5 && audio.channels == 2 && len >= 8192 &&
-        allow_wrapped_modes && !measure_cache && !best.empty()) {
+        allow_wrapped_modes && !best.empty()) {
         ModeResult result = encode_mode(
             best_mode.first, best_mode.second,
             best_winning.empty() ? nullptr : &best_winning,
@@ -9500,11 +9525,12 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // (mode 6 + inner decorrelation mode + per-stream interval
     // counts/lengths, all charged) is admitted only when strictly
     // smaller than the plain frame payload, so it cannot regress
-    // a frame. Skipped under the section-measure instrument
-    // (measure_cache) to keep that A/B exact, and below 131072
-    // samples where boundary syntax cannot amortize.
+    // a frame. Runs under the section-measure instrument too
+    // (the instrument replicates the file encode; DP intervals
+    // themselves stay cache-free and section-free in both), and
+    // is skipped below 131072 samples where boundary syntax
+    // cannot amortize.
     if (params.try_c8_dp && len >= 131072 && allow_wrapped_modes &&
-        !measure_cache &&
         !best.empty()) {
         EffortParams dp_params = params;
         dp_params.section = nullptr;

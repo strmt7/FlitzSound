@@ -147,10 +147,13 @@ jobs:
             groups: "bar section"
           # section_measure alone: e8 encodes + measure with mode-3
           # mlp trials pushed the combined templates shard past
-          # the 15-minute step timeout under ASan (2026-12-19).
+          # the 15-minute step timeout under ASan (2026-12-19);
+          # wave-6 swap/inherit trials then pushed this shard past
+          # 25 minutes (2026-12-20), so quick mode skips both
+          # complete-file encodes and the step gets 30.
           - name: section-measure
             groups: "section_measure"
-            timeout: 25
+            timeout: 30
           - name: gain-trend
             groups: "gain_trend mode3"
           - name: bundled

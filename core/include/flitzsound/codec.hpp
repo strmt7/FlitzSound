@@ -160,7 +160,11 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
 // same size in both variants (the must-understand flag is one bit in a
 // fixed field, seek entries are fixed-size), and frame records carry
 // the same 12-byte overhead, so the file-size delta is exactly the sum
-// of per-frame payload deltas.
+// of per-frame payload deltas. Both variants run the complete file
+// encode search, including the bundled C4/C5, coefficient-
+// inheritance, swap-order and DP-segmentation trials: omitting a
+// lane from both variants would still break the delta whenever the
+// lane wins asymmetrically.
 //
 // A frame with no gated section candidate (|corr| >= 0.6 in any of its
 // 32768-sample blocks) encodes byte-identically in both variants: the

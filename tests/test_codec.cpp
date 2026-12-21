@@ -1592,20 +1592,22 @@ void test_section_measure() {
     flitzsound::EncodeOptions options;
     options.effort = 8;
     options.frame_samples = static_cast<uint32_t>(section);
-    const std::vector<uint8_t> with_section =
-        flitzsound::encode(audio, options);
-    // Quick mode skips the full without-section encode (mode-3
-    // mlp trials at effort 8 made this shard exceed sanitizer
-    // step timeouts); the measure delta below still proves the
-    // section lane wins, and full mode keeps the exact
-    // complete-file size equality.
+    // Quick mode skips both complete-file encodes (the wave-6
+    // swap/inherit trials on top of mode-3 mlp trials at effort 8
+    // pushed this shard past the sanitizer step timeout on
+    // 2026-12-20, and the measure instrument now replicates the
+    // full file search, lanes included); the measure delta below
+    // still proves the section lane wins, and full mode keeps the
+    // exact complete-file size equality.
+    std::vector<uint8_t> with_section;
     std::vector<uint8_t> without_section;
     if (!quick()) {
+        with_section = flitzsound::encode(audio, options);
         options.section_history = false;
         without_section = flitzsound::encode(audio, options);
         CHECK(with_section.size() < without_section.size());
+        CHECK(flitzsound::probe(with_section).section_history);
     }
-    CHECK(flitzsound::probe(with_section).section_history);
 
     flitzsound::SectionHistoryMeasureOptions measure_options;
     measure_options.effort = 8;
