@@ -139,3 +139,9 @@ wave-6 mode-3 tables (bundle refit train+validation, mlp48
 submode 1; docs/NEURAL.md wave-6 round) at the same efforts
 (5 and 8) and frame_samples 32768. Sizes 89531 / 89295 bytes
 (were 89551 / 89353).
+Also regenerated 2026-12-20: `bundled-c45-16` (85690 bytes)
+and `swap-inherit-16` (54813 bytes) re-encoded at effort 5
+from identical PCM (sha256 unchanged); both contained mode-3
+leaves coded with the superseded tables, so the wave-6 table
+change required their regeneration (CI pydecoder conformance
+caught this on the first wave-6 head).
