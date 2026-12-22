@@ -1628,6 +1628,62 @@ parallel -> I5 -> I4 + guard. I6 completion is no
 longer blocked on decisions, only on the helpers and a
 RAM-safe compile/smoke slot.
 
+### 9.13 Wave-35 amendment: authoring-readiness classification + remaining pins
+
+Precedence as §9. Read-only file-by-file audit vs
+§§9.7-9.12 at `7a36b4f`; no code authored, nothing
+compiled (held-out e8 runner active 18/33, RAM below
+the §9.8 gate), B1-B3 unchanged, no ratio claim.
+Verified: none of the R7/I6 files exist yet
+(`mode3_hook.hpp`, `ai449_dump.hpp`, `ai449_gate.hpp`,
+`ai449_candidate_stub.cpp`, I6 tool); only
+`tools/ai449_canonical.py` and `.gitignore` `ai449/`
+are in place. Classification: (D) docs-only, landable
+now; (A) code authorable now, inert only if not
+build-referenced, unverified until RAM-safe smoke —
+no file's existence checks its I-item (§9.11); (L)
+in the CI build, must not land before compile +
+conformance/round-trip bit-identity smoke.
+
+- (A) `core/include/flitzsound/mode3_hook.hpp` (new):
+  authored first; field/span names are its contract.
+- (L) `core/src/codec.cpp` R7 parameterisation +
+  dump `decode_index`/`channels`: same compile slot;
+  bit-identity construction argument only until smoke.
+- (A) `tools/ai449_dump.hpp`, `tools/ai449_gate.hpp`,
+  `tools/ai449_candidate_stub.cpp`, I6 tool (tools are
+  outside CMake). Dump loader must not copy the
+  extractor's silent empty-drop or `stream == 1` cross
+  rule (superseded §9.11).
+- (D) `mode3_tables.hpp`: no edit; adapter identity
+  transcription cross-checked at authoring.
+
+**Pinned wave 35 (methodological, no values invented):**
+loader aborts on missing per-leaf `decode_index`/
+`channels` (defaulting 0 would reintroduce the §9.11
+bug); sentinel check in I6 is existence-only as
+written (guard G1 verifies content); cross sourcing
+from decode_index-0 keeps the core's
+`entropy_method >= 0` first-decoded-only skip;
+§9.7 `--tables candidate-header`, §9.9 G5 "candidate
+header", and §9.1 "cross exactly when stream 1" are
+superseded wordings (§9.11 governs).
+
+**Still to pin before the named file is authored**
+(amend-in-writing, §9.10; none decided here): I6
+source path and whole argv grammar restated in one
+place (`--dumps` form, `--leaves` per split, repeatable
+`--split` vs one split per run, `--expect-tables-sha256`
+mandatory/for shipped, `--sentinel` without heldout);
+whether I6 writes a manifest/access entry or only
+write-once outputs + input hash-verification, and the
+build-flags macro name; dump `"version"` bump or not
+for the additive fields; `mode3_mlp_delta_q9` depth
+(shipped globals behind kind assert vs view spans);
+empty-leaf count reporting channel; full view span
+inventory (feat-delta step table implied by §9.12
+validation range, never listed).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

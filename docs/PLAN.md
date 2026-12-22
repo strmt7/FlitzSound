@@ -281,8 +281,9 @@ head in question, never inferred from this section.
    gain (form 1 is D7, not inheritance).
 3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
    freeze + wave-25 §9 + wave-26 §9.7 + wave-27 §9.8 +
-   wave-30 §9.9 guard contract + wave-33 §9.11 cross
-   correction + wave-34 §9.12 I6-blocker pins landed,
+   wave-30 §9.9 guard contract + wave-32 §9.10 R7/R8 pins +
+   wave-33 §9.11 cross correction + wave-34 §9.12 I6-blocker
+   pins + wave-35 §9.13 authoring-readiness pins landed,
    docs/AI_CORPUS449_FREEZE.md; I1-I6 authoring owed
    (R7 hook + I6 first, R8 validator core done wave 32,
    §9.10-9.12 pins incl. dump decode_index/channels),

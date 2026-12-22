@@ -1921,7 +1921,7 @@ revisit set. Seed variance at h64 was not measured
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
 Corpus-449 follow-up frozen as protocol in
-`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard);
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.13 wave-30/32/33/34/35 pins);
 I1-I6 implementation owed, dumps/training blocked
 (inheritance verdict+pin, audio mapping, heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3

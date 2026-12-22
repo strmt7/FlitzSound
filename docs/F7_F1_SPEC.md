@@ -23,12 +23,13 @@ bounds, exact evaluated post-quantisation; refit the final
 incumbent leaf, exact-admit after mode-3/bundled/inherit finals,
 inheritance sources excluded; screen v1 kinds 3+5 only (4/6/7
 excluded, declared); pitch/synth/NLMS excluded; B is
-selection-contaminated, frozen-33 only confirmatory; A/B counts
-verified vs manifest and frozen in the probe header pre-dump.
+selection-contaminated, frozen-33 only confirmatory; A/B target
+counts 43/44 derived once the §2.7g hash rule is chosen (rule
+unchosen wave 35; searching rules to hit 43/44 is a re-roll).
 Sequencing is likewise corrected by WAVE22: the screen runs
 only after D7+D4, the D5 verdict (queue position 5,
 before E2), plus a 3-track dump calibration (~637 MB raw
-bound; expected ceiling <= 0.10%; must not displace D7/D4) —
+bound; unsigned ceiling expectation <= 0.10%, referent unnamed, not a pass/fail threshold (§2.7d); must not displace D7/D4) —
 not in an early light slot as earlier sequencing below states.
 Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
 Wave-30: the reconciled parameter import has landed in
@@ -83,7 +84,7 @@ arm difference, not from ineligibility).
   minutes / <200 MB expectation is superseded — see the
   2026-12-22 update above). Sequencing per WAVE22 (superseding
   WAVE15): screen only after D7+D4, the D5 verdict, plus a
-  3-track dump calibration (~637 MB raw bound; expected ceiling <= 0.10%;
+  3-track dump calibration (~637 MB raw bound; unsigned ceiling expectation <= 0.10%, referent unnamed, not a pass/fail threshold (§2.7d);
   must not displace D7/D4); one heavy job at a time; never
   change a runner binary mid-run.
 - Common F-track protocol (WAVE13): select/freeze on validation
@@ -199,12 +200,13 @@ first (generic prior-art check + manifest verification:
 ### 2.5 Population, crops, dump
 
 14. Screen population: validation 87, performer-disjoint
-    A/B halves by a frozen hash rule; A = 43 tracks / 33
-    performers, B = 44 tracks / 31 performers
-    (manifest-derived); track list and hash frozen in the
-    probe header, no re-roll [W19:64-66]. A/B counts are
-    verified against the manifest and frozen in the probe
-    header pre-dump [W22:115-116]. The hash rule itself
+    A/B halves by a hash rule still to be chosen (§2.7g);
+    A = 43 tracks / 33 performers, B = 44 tracks / 31
+    performers are target counts derived once that rule is
+    chosen, not frozen counts (wave-34 §3 correction,
+    applied here wave 35; searching rules to hit 43/44
+    would be a re-roll). Track list and hash freeze in the
+    probe header pre-dump, no re-roll [W19:64-66]. The hash rule itself
     (algorithm, input string, seed) and the track lists
     are not in WAVE19/WAVE22 [OPEN until manifest
     verification freezes them].
@@ -214,9 +216,8 @@ first (generic prior-art check + manifest verification:
     former §3 "headline = confirmation half" mechanics:
     B is the screen/kill population, not a confirmation
     headline. No held-out-33 data at screen stage.
-16. Frozen-33 is assumed a subset of heldout-118 by
-    construction; the identity mapping needs manifest
-    verification before the gate. F7/F1 touches frozen-33
+16. Frozen-33 subset of heldout-118: identity mapping
+    verified (§2.8, closed per §2.7g; wave-35 stale fix). F7/F1 touches frozen-33
     once; heldout-118 is otherwise untouched (no
     double-count) [W19:67-69].
 17. Crops: manifest excerpts as-is at native rate/bits/
@@ -263,7 +264,7 @@ first (generic prior-art check + manifest verification:
 23. Sequencing: screen only after D7+D4 and the D5
     verdict (queue position 5, after D5, before E2),
     plus a 3-track dump calibration (approx. 637 MB raw
-    bound; expected ceiling <= 0.10%; must not displace
+    bound; unsigned ceiling expectation <= 0.10%, referent unnamed, not a pass/fail threshold (§2.7d); must not displace
     D7/D4); one heavy job at a time [W22:117-118;
     header]. Baseline includes surviving D5 in its
     then-current state, identically in all arms [W25, §4].
@@ -344,8 +345,10 @@ f. **Arm vs alpha-menu definition.** OPEN — screen
    freeze a table: per arm {loss (OLS/Huber), alpha
    set, menu-alpha vs shipped-lambda relation
    (replace/add, §2.7c), IRLS cap, forced vs
-   exact-admitted, exact-evaluation count}, role of A,
-   and the best-arm rule incl. tie-breaking (§2.7h).
+   exact-admitted}, role of A, and the best-arm rule.
+   (Exact-evaluation count and tie-breaking were frozen
+   in §2.7h wave 34; arm-tie 'simplest mechanism' remains
+   conditional on this unfrozen arm table — wave 35.)
    Recorded analysis (wave 34, inference, not
    ratification): plausible arms Off / F7-only (ridge
    OLS, 10-alpha menu) / F1-only (Huber IRLS) / F1+F7
@@ -477,8 +480,9 @@ decision (§2.7h); nothing here authorises a build while
   **selection-contaminated** [W22:115]; not a
   confirmation headline; no confirmatory claim from B or
   the full-87 rerun. Only confirmatory number: one-shot
-  frozen-33 e8 exact trial. Role of A OPEN (§2.7f); A
-  numbers diagnostics only. [PROPOSED, not ratified:
+  frozen-33 e8 exact trial. Role of A OPEN (§2.7f) —
+  diagnostics-only is one of three options, not decided
+  (wave-35 qualifier). [PROPOSED, not ratified:
   report A and B separately, never pooled, per-track
   delta and win/loss counts.]
 
@@ -514,7 +518,8 @@ decision (§2.7h); nothing here authorises a build while
    verification (wave 32, §2.8, not a legal FTO opinion;
    A/B rule/lists/hash still OPEN).
 1. Freeze §2.7 OPEN items blocking each stage.
-2. Heavy order: held-out runner, D7+D4, D5 verdict,
+2. Heavy order: held-out runner, inheritance verdict,
+   AI gate, D7+D4, D5 verdict,
    3-track dump calibration (after D5 verdict, wave-30
    queue decision; must not displace D7/D4), F7/F1 screen
    e6 validation-87 (queue 5, before E2 S7; E2 S7 waits
