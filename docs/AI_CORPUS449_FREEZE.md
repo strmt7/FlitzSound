@@ -2459,6 +2459,174 @@ unverified); §9.18.3(a)/(c)/(d) and §9.17 stand.
    the new pin is written. Any other existing-pin
    mismatch remains fail-closed abort (§9.20.2).
 
+### 9.23 Wave-44 amendment: registrar/executor argv, sentinel inputs, directory creation, synthetic roots
+
+Precedence as §9. Docs-only; B1-B3 unchanged, no ratio
+claim, nothing authorises dumps/training, and nothing
+here creates `ai449/`. Pins the §9.22-deferred argv/
+enumeration/directory/synthetic items insofar as they
+derive from §§9.8-9.22; what does not derive is named
+deferred in item 6, not invented. Flag names below are
+coined here (coordinator pins, no Greg product call);
+no numeric bound is coined.
+
+1. **Common argv form (extends §9.17.2/§9.16.6).**
+   Registrar and guard executor follow the I6 form:
+   no `--flag=value`, any flag order, no positionals/
+   `--`, values may not start with `-`, unknown/
+   duplicate singleton flag aborts, exit 0 success /
+   1 failure with exactly one stderr line. Registrar
+   mode is `--mode pin|sentinel` (not a positional, per
+   the no-positionals rule). Sole exception to the
+   leading-`-` rule: `--build-flags` (item 2), whose
+   value is whitespace-split exactly as §9.15.2 (each
+   token no whitespace/quote/backslash, empty aborts;
+   this resolves build_flags values such as `-O2`
+   necessarily starting with `-`). Registrar stdout is
+   empty in both modes (identities and sealed values
+   are never printed, §9.22.2); executor stdout/stderr
+   are empty until the completed marker exists (§9.9
+   observation rule), exit 0 only on completed, 1 on
+   refusal/killed. Refusal order: macro (§9.20.1,
+   registrar) -> grammar -> root/state -> residual/
+   existence -> hash verification -> write, all
+   refusals before any write except the §9.22.3 fail
+   `hash_verify` entry.
+2. **Registrar argv.** `--root <path>` is required in
+   both modes: gate root is exactly `ai449`; synthetic
+   root per item 5. All artifact paths derive from the
+   root (`<root>/pin.json`, `<root>/access`,
+   `<root>/guard/sentinel.json`,
+   `<root>/dump_manifest.json`,
+   `<root>/sealed/sealed_manifest.json`); no path flag
+   overrides them. Pin mode additionally requires
+   exactly: `--commit`, `--r7-hook-commit`,
+   `--r8-commit` (40 lowercase hex, §9.22.4),
+   `--inheritance-verdict integrated|killed`,
+   `--encoder <repo-relative path>`, `--build-flags
+   <string>` (item 1 exception; recorded split as
+   `build_flags`) -- the pin schema fields minus
+   timestamp/identity (§9.9). `--repin` is a valueless
+   flag required iff `pin.json` already exists
+   (§9.22.4 conditions then apply; §9.20.1 exactly two
+   modes, so re-pin is not a third mode); `--repin`
+   with no existing pin aborts, existing pin without
+   `--repin` aborts (§9.20.2). Sentinel mode
+   additionally requires, for each of the seven named
+   sentinel identities (§9.9 schema), a path +
+   expected-hash pair: `--candidate-model`,
+   `--candidate-bundle`, `--incumbent-model`,
+   `--incumbent-bundle`, `--pin`, `--dump-manifest`,
+   `--sealed-manifest`, each with a matching
+   `--<name>-sha256 <64 lowercase hex>`. The registrar
+   computes bytes + SHA-256 from the file and aborts
+   on hash mismatch before use (§9.8(d); §9.22.2 is
+   the sealed-manifest instance, extended here to all
+   seven). Fixed-path identities must name their
+   derived path exactly (`--pin` = `<root>/pin.json`,
+   etc.; `--candidate-bundle` =
+   `<root>/bundle/final331/bundle.txt`); candidate/
+   incumbent model and incumbent bundle paths are
+   caller-supplied repo-relative paths (their gate
+   locations are not pinned by §§9.9-9.22 and are not
+   pinned here). Role/fit_id are assigned by flag,
+   never caller-supplied: candidate model
+   `int_model/final331`, candidate bundle
+   `bundle_tables/final331`, incumbent model
+   `int_model/inc387`, incumbent bundle
+   `bundle_tables/inc387`, pin `encoder_pin/n/a`,
+   dump manifest `dump_manifest/n/a`, sealed manifest
+   `sealed_manifest/n/a` (§9.8 fit rules, §9.9 roles;
+   the sentinel schema annotates no roles, so this
+   assignment is a pin, not a quotation).
+3. **Sentinel `inputs` enumeration.** `inputs` is
+   exactly the seven named identities of item 2, no
+   more, no fewer, sorted by (path, role, fit_id)
+   (§9.22.3 sort), duplicates abort. Splits/corpus/
+   dump identities are pinned transitively via the
+   dump manifest, sealed hashes via the sealed
+   manifest; tool binaries are pinned via
+   `invocations[].tool`, not `inputs`. Guard G1
+   (§9.9) verifies `inputs` equals the named-field
+   set. `invocations` is NOT enumerated here: one INV
+   per guard subprocess invocation in G3-G7 step order
+   is the governing principle, but the exact list and
+   the mechanism supplying it to sentinel mode depend
+   on the unpinned I1/I3/I4 flag sets (§9.17) and are
+   §9.24. Sentinel authoring remains blocked on that;
+   this item does not make it authorable.
+4. **Executor argv.** `tools/ai449_guard.py --root
+   ai449 [--resume-attestation <string>]`: root must
+   be exactly `ai449` (synthetic-root executor
+   execution is refused until §9.24 pins synthetic
+   step tools; a synthetic sentinel is never a gate
+   input, §9.8). Sentinel/access/marker paths derive
+   from the root as in item 2. `--resume-attestation`
+   is required iff the state is the attempt-1 resume
+   (§9.8/§9.9), forbidden otherwise; its value is
+   recorded verbatim as `non_observation_attestation`,
+   non-empty, no leading `-`. Env/cwd/tool identity
+   are captured, not argv (§9.9 INV/TC, §9.10).
+   Recorded contradiction, not absorbed: §9.9 guard
+   text says executor binary is pinned in sentinel +
+   running marker, but the sentinel schema has no
+   executor field (only running does); schema
+   amendment or wording correction is §9.24.
+5. **Directory creation + synthetic roots.** No gate
+   tool creates directories (generalises §9.19.1/
+   §9.20.3/§9.16.4: every writer aborts if its parent
+   is absent). Creation is an invoking-parent step,
+   recorded in the wave audit, not an access entry
+   (it touches no held-out artifact): the parent
+   creates exactly the §9.9 tree directories -- root,
+   `access`, `inputs`, `dumps`, `sealed`,
+   `sealed/captures`, `rows_v2/{sel244,final331,
+   oneshot}`, `probe/{sel244,final331,oneshot}`,
+   `bundle/{sel244,final331}`, `models/{sel244,
+   final331}`, `manifests`, `guard` -- plus each
+   `models/<fit>/<arm>-s<seed>/` before that I2
+   launch. Gate-tree creation happens only after the
+   B1 verdict (never as part of a docs landing); an
+   existing directory is accepted, an existing file
+   or symlink at a directory path aborts. Synthetic
+   root: repo-relative, basename contains
+   `synthetic`, not under `ai449/`, not in corpus/
+   dump/row gate directories (§9.8); the same tree
+   and fixed artifact names apply beneath it, and
+   every identity path supplied in synthetic mode
+   must lie under the synthetic root. §9.8's "every
+   synthetic file/directory name contains `synthetic`"
+   is read as path-component containment (fixed names
+   `pin.json`, `000000.json` cannot contain it; cf.
+   §9.19.1 synthetic access dir): the root component
+   satisfies it, and `synthetic_smoke` recording
+   (§9.8) stands. Synthetic identities record their
+   actual repo-relative paths and can never satisfy a
+   gate check expecting `ai449/...`.
+6. **Still deferred, with blockers (not resolved
+   here).** (a) §9.18.3(a) crop-field data source:
+   B2-dependent (audio root/mapping + crop tool,
+   §9.6); no input artifact can be pinned before B2.
+   (b) §9.18.3(c) `meta_context` producer: still
+   unassigned (§9.20.4 constraint stands: not I2);
+   the role vocabulary (§9.9) has no meta-context
+   role and no producer process is named in
+   §§9.7-9.22, so assignment + schema amendment are
+   §9.24 coordinator work. (c) §9.18.3(d) captures:
+   writer already pinned (invoking parent, §9.20.4);
+   naming under `sealed/captures/<seq>.*` (§9.9)
+   remains unpinned -- §9.19.4 records the seq is not
+   the access seq, and no allocation rule derives
+   from §§9.8-9.22; §9.24. (d) §9.17 blockers stand
+   verbatim (I1/I3/I2 flag sets, triggers, build
+   lines, merge strategy, cfg serialisation, etc.);
+   item 3's `invocations` deferral is one instance.
+   Correction: §9.20.3's "still unpinned" list is
+   stale where it includes sealed-hash source and
+   commit format (resolved §9.21.2/§9.22.4); §9.22's
+   header list, as narrowed here, is current.
+   B1-B3 all still blocking; no `ai449/` created.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

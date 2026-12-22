@@ -239,3 +239,51 @@ committed output `<stage>.stderr.txt` captures stderr
 verbatim, superseding the four-file list. No silent
 timeout: an operator kill is an invalid attempt,
 partial outputs committed under that attempt suffix.
+
+## Wave-44 template clarifications (blanks still = not authorised)
+
+Verified wave 44: analyzer argv one-arg and the
+aggregate-equality integer field set match the code;
+the residual-dump header writer emits `effort`
+(core/src/codec.cpp) but the probe parses only
+version/frame_samples, so the uniform dump-header
+effort read remains owed code and its value remains
+unverified (requires the 105 dump headers at fill
+time, after recorded held-out 33/33). Clarifications,
+execution still gated as above:
+
+- Meta schema 1 gains `dump_effort` (value from the
+  pre-compile header read); "dump effort is recorded
+  in meta" previously named no meta field. The filled
+  template blank and meta `dump_effort` must agree.
+- Absent/non-uniform dump-header effort is a
+  pre-compile abort (disclosed, new dated amendment
+  required), not an "invalid attempt": attempt
+  suffixes are for executions, and the read happens
+  before compile, like hash mismatch.
+- The wave-43 exact-byte extrapolation formula
+  supersedes the original `calib wall x (194.6/9.40)`
+  constants for the 4 h stop; rounded/unsourced
+  constants must not be used (wave-42 provenance rule
+  stands for any other constant).
+- Calib-3 blanks must be exactly the probe's
+  alphabetical first-3 heldout jobs (what
+  `--max-tracks 3` will run), so byte sizes correspond
+  to the actual calibration run.
+- The fifth output is
+  `inherit-form2-<stage>-<pinned7>.stderr.txt`,
+  containing probe stderr then analyzer stderr,
+  verbatim, separated by a line
+  `--- analyzer stderr ---`; compile stderr, if any,
+  precedes both under `--- probe stderr ---` after a
+  `--- compile stderr ---` section. Empty sections
+  keep their separator line.
+- Template gains `filled_date ___` and
+  `pinned_commit ___` blanks; filling does not pin
+  execution to that commit -- execution-time HEAD
+  governs and all hashes are re-verified then, or a
+  new dated amendment is required.
+- "Splits label"/"dumpdir label" are repo-relative or
+  redacted labels (no personal paths, wave-41 rule);
+  "total dump bytes" is the sum of the 105 dump sizes
+  in the hash listing.

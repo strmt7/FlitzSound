@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave42 pointers). Historical top-10 items
+> from here" below (wave44 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave43)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave44)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -226,13 +226,13 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave 43 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave 44 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
 docs/WAVE36_AUDIT.md, docs/WAVE37_AUDIT.md,
 docs/WAVE38_AUDIT.md, docs/WAVE39_AUDIT.md,
-docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AUDIT.md);
+docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AUDIT.md, docs/WAVE44_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -264,7 +264,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) at 20/33 verified partial (not a claim;
+  (pre-h48, pre-C-deeper) at 21/33 verified partial (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -275,15 +275,15 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 20/33). CI green is
+1. **Held-out e8 runner to 33/33** (running, 21/33). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe complete, never compiled.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf
    bits (near-miss -> --topk 8); first run --max-tracks 3
    calibration with peak-RSS. Protocol pre-registered wave 40
    (docs/INHERIT_FORM2_PROTOCOL.md, wave-41 execution,
-   wave-42 reproducibility and wave-43 pre-compile
-   template amendments: "lower bound" = frozen-
+   wave-42 reproducibility, wave-43 pre-compile
+   template and wave-44 template-clarification amendments: "lower bound" = frozen-
    incumbent leaf accounting only, not whole-file;
    entropy_effort=5, try_bundled=true; exact input-
    hash format, expected hashes owed before compile;
@@ -308,7 +308,7 @@ head in question, never inferred from this section.
    registrar/hardening/leaf_id pins docs-only (§9.18.2
    pin/sentinel assignment superseded by §9.20
    registrar split; wave-42 §9.21 read-surface/
-   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, §9.23+ owed); no
+   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, wave-44 §9.23 argv/inputs/directory/synthetic pins, §9.24+ owed); no
    link/smoke for any of these; sole includer
    tools/ai_incumbent_parity.cpp (wave 37,
    uncompiled, not in CMake),
@@ -322,7 +322,7 @@ head in question, never inferred from this section.
    and §9.17 blockers stand; RAM-safe slot owes
    gate+rows syntax checks, access-log routine,
    registrar, §9.18.1 hardening, leaf_id tightening,
-   §9.21 parser), dumps blocked B1-B3 + §9.23+ pins +
+   §9.21 parser), dumps blocked B1-B3 + §9.24+ pins +
    §9.18.3(a)/(c)/(d) + §9.17 blockers): before D7+D4.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5
@@ -330,7 +330,7 @@ head in question, never inferred from this section.
 5. **F7/F1 screen** (parameter import landed wave 30,
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
-   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; freeze remaining §2.7a/b/c/d/e/h + remainder of §2.7g open
+   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; wave-44 §2.9 mechanics pins (IRLS/forcing/A-B+trigger/dump/cost-reporting/calibration mechanics; owner b/d/e/h unchanged); freeze remaining §2.7a + owner §2.7b/d/e/h open
    (b/d/e/h owner items, part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import

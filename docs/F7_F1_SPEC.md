@@ -747,6 +747,307 @@ gates the build or only a release is an unrecorded
 decision (§2.7h); nothing here authorises a build while
 §2.7 items remain OPEN.
 
+### 2.9 Wave-44 mechanics pins (coordinator methodological freeze, pre-dump, no saving read; owner items b/d/e/h unchanged)
+
+Scope: closes the mechanics remainder of §2.7c
+(IRLS), §2.7g (A/B rule, full-87 trigger, dump
+format/coverage), and the reporting/selection
+mechanics of §2.7b/§2.7d. It does NOT decide: any
+encoder-cost cap or consequence (§2.7b), any
+calibration size/RAM budget or proceed/stop
+consequence (§2.7d), any e8 pre-gate (§2.7e), the
+integration effort gate or formal-FTO stage
+(§2.7h), or the §2.7a baseline pin (which still does
+not exist). The screen still cannot run until §2.7a
+and the owner items are recorded and sequencing
+(D7+D4, D5 verdict, calibration) is satisfied.
+
+#### 2.9.1 IRLS numerics (§2.7c remainder, closed by this pin)
+
+Rows/features/target are exactly the shipped OLS/B14
+domain: wasted-bit-shifted decorrelated stream
+values; kind 3 has p = order features x[n-1-i];
+kind 5 has p = order + 8, adding reference features
+ref[n-j], j = 0..7, ref = first decoded stream in
+its wasted-bit-shifted domain, ref[k] = 0 for k < 0
+(decoder rule). Fit rows are n in [begin, offset+len),
+begin = max(offset, order); target y[n] = x[n]. G0/g0
+are the unweighted Gram/rhs over those rows,
+accumulated in double, rows ascending, upper triangle
+then mirrored, term association (w*f_i)*f_j and
+(w*f_i)*y (w = 1 unweighted). The diagonal basis is
+the ORIGINAL unweighted Gram for every arm and
+iteration: diagonal += alpha*tr(G0)/p +
+lambda_shipped, lambda_shipped = tr(G0)/p*1e-7 + 1.0
+(§2.7f add relation; shipped lambda in codec.cpp
+OLS/joint paths). Alpha therefore means the same
+thing in arms 1/2/3 and does not drift as Huber
+weights shrink. Arm 1 uses this same direct Gram
+(alpha = 0 is the shipped-lambda OLS solve in exact
+arithmetic; bitwise identity with the shipped
+lag-prefix Gram is not claimed).
+
+Initialisation is the incumbent itself: a_inc =
+q_i/2^shift (kind 5: c_i/2^shift appended), no
+initial solve. Initial float residuals r_n = y[n] -
+f_n.a_inc over the fit rows (no integer rounding/
+shift-floor). Scale is fixed for the whole variant:
+med = median(r_n), MAD = median(|r_n - med|),
+sigma_hat = 1.4826*MAD, delta = 1.345*sigma_hat.
+Median of an even count is the mean of the two middle
+values after ascending sort in double. If MAD == 0
+or sigma_hat/delta is non-finite, the variant fails
+closed to the incumbent and is counted; no epsilon
+floor is substituted.
+
+Exactly 10 Huber-weighted solves per variant (the
+§2.7f iteration-solve bound counts these; there is
+no eleventh initialisation solve): weights w_n = 1
+if |r_n| <= delta, else delta/|r_n| (r_n = 0 gives
+w_n = 1), recomputed from the current iterate's float
+residuals before each solve, delta fixed; solve
+(F^T W F + diag) a = F^T W y by the shipped
+partial-pivot double solver, pivot < 1e-18 fails
+closed. No convergence tolerance: the only early
+stop is a bitwise-identical successive iterate (a
+deterministic fixed point), with executed iterations
+counted. Any non-finite residual, weight, Gram
+entry, or coefficient fails the whole variant closed
+(previous iterates are never substituted). Only the
+final iterate is quantised (llround, incumbent shift,
+|scaled| <= 2^20, combined L1 <= min(64<<shift,
+2^22), identical-coefficient variants dropped) and
+exact-evaluated. Arms 2 and 3 use identical settings
+except alpha, so arm 3 at alpha = 0 is exactly arm 2
+(the §2.7f nested-identity precondition); mismatch
+halts the reading as an accounting bug.
+Fail-closed/rejected/identical counts are reported
+per arm and population (A/B separately). Efficacy is
+unmeasured; fixed-10/no-tolerance and incumbent-init
+are methodological choices, not evidence of gain.
+
+#### 2.9.2 Exact-evaluation forcing completion (wave-43 pin, completed)
+
+The forced identity is the triple (entropy method,
+mode, submode): method 0 Rice / 1 arithmetic / 2
+partitioned Rice / 3 bitplane; mode -1 unless method
+3; submode -1 unless method 3 mode 3, where submode
+0 = bundle, 1 = mlp48, and mode 4 = bundled C4/C5
+escape. (Shipped `write_leaf` returns only method/
+mode_out and the mode-3 submode is lost there, so the
+dump must record the triple from the winning call.)
+The dump records the triple plus the winning
+write_leaf call's allow_arith, entropy_effort, and
+try_bundled values and the full EntropyMeta. Forcing
+supersedes candidate generation: within the forced
+triple, sub-parameters are re-derived from the
+variant residuals by the shipped rules (Rice k;
+partitioned order and per-partition k; bitplane max
+plane; bundled forms re-trialled with no comparative
+admission bound). Comparative admission and
+byte-limit abandonment are disabled in the forcing
+path (unbounded limits): a forced variant larger
+than the incumbent still returns its exact bits. An
+empty payload from an unbounded trial is a probe bug
+and halts the reading, except bundled mode 4
+returning no applicable form, which counts as an
+exact-evaluation failure for that variant (exact arm
+retains the incumbent; forced accounting uses the
+incumbent with reason counted). Cross residuals,
+cross_offset, cascade, warmup, stream_bits, wasted,
+decorrelation, depth, and meta are identical to the
+incumbent leaf; only q_i (and kind-5 c_i) change;
+residuals are recomputed by the shipped integer path.
+Leaf bits exclude the segment-tree split bit
+(delta_bits excludes tree syntax); the probe measures
+write_leaf alone, not the try_exact writer. Before
+any arm is scored the probe asserts bit-for-bit
+recompute of every eligible incumbent leaf's exact
+bits and (method, mode, submode) under forcing, and
+byte-identical reconstruction of the whole Off
+excerpt file from the dump; either failure halts the
+reading. Recorded inconsistencies (arithmetic/
+bitplane with allow_arith false; submode 1 with
+entropy_effort < 8; mode 4 with try_bundled false)
+halt the reading. The shipped path does not force;
+the probe must add this forcing path (implementation
+owed, unverified).
+
+#### 2.9.3 A/B rule and full-87 trigger (§2.7g, closed by this pin)
+
+A/B assignment reuses the frozen corpus split hash,
+with no new seed and no rule search: bucket =
+int(sha256(performer.strip().lower().encode()).
+hexdigest()[:8], 16) % 100, performer exactly as
+tools/corpus_splits.py resolves it (performer, else
+artist, else file). Validation tracks (bucket
+60..79) split as A = bucket 60..69, B = bucket
+70..79. This is performer-disjoint by construction.
+Track lists (file values, byte-sorted), derived
+track/performer counts, and a SHA-256 of the
+canonical lists are recorded in the probe header
+pre-dump. The former 43/44-track and 33/31-performer
+figures are retired as targets: derived counts stand
+whatever they are, and comparing alternative rules
+against them, or re-rolling on an inconvenient
+split, is prohibited. Validity asserts only: A and B
+non-empty, disjoint, union = validation-87,
+performer-disjoint, no train/heldout track present;
+failure halts and is escalated, never repaired by a
+new rule. Lists/counts are deliberately not computed
+in this wave (computing alternatives invites
+rule-shopping); the coordinator applies this rule
+once, pre-dump.
+
+Full-87 trigger is automatic and unconditional: iff
+no selectable arm passes on B (exact-admitted
+aggregate saving_pct >= +0.02%, unrounded bytes,
+item 21), exactly one full-87 rerun of ALL
+selectable arms runs on the same pin, effort, and
+dumps, with passing/best recomputed on the full-87
+aggregate by the §2.7f rule (denominator = A_off +
+B_off excerpt bytes; never an average of
+percentages). If any arm passes on B there is no
+rerun, whatever A shows. Forced and global-alpha
+diagnostics cannot trigger it; an assert failure
+halts and cannot be repaired by rerunning. There is
+no second rerun and no discretionary near-miss
+trigger.
+
+#### 2.9.4 Dump format and coverage (§2.7g, closed by this pin)
+
+One dump file per excerpt track, same format for
+calibration and screen. Canonical binary, no
+compression, no optional fields: magic "F7D1", u32
+version = 1, u32 header length, header JSON (UTF-8,
+sorted keys), then records of u8 type + u64 payload
+length + payload + u32 CRC-32C of payload. Integers
+are little-endian fixed width (u64 counts/offsets/
+bits, i64 signal, u64 cross z, i32 coefficients, u8
+flags/method); strings are u32 length + UTF-8;
+arrays are u64 count + elements. Unknown version/
+type, trailing bytes, CRC mismatch, or any count
+exceeding remaining payload (checked before
+allocation) refuses the dump.
+
+Header: spec commit, encoder pin commit and binary
+SHA-256, effort, track file id, A/B label,
+manifest-set SHA-256, excerpt file SHA-256, sample
+rate/channels/bits-per-sample, frame sample lengths,
+Off excerpt bytes and SHA-256. Frame record (every
+frame, decode order): index, sample offset/length,
+decorrelation mode and generalized k, swapped flag,
+decode order, per-stream wasted bits and stream_bits,
+frame header bytes verbatim (covers DP/sparse/section
+wrappers), and for 2-channel frames the first-decoded
+stream's cross state (z array + known mask, by frame
+position). Leaf record (every leaf of every stream,
+decode order, all kinds): wave-42 identity fields
+(track, frame, stream in decode order, ordinal, kind,
+form-0 flag, form-0 source ordinal) plus stream
+index, interval index (0 if not DP-segmented),
+segment offset/length/depth, full PredictorSpec
+(order, shift, coeffs, cross_coeffs, pitch lag/gain,
+constant, cascade fields, inherit flag, section
+flags, synth block program for kind 6), entropy
+triple and winning-call parameters and EntropyMeta
+(§2.9.2), warmup, exact leaf bits excluding the
+split bit, the leaf's encoded bitstring with bit
+length, and eligibility/source flags (derived; probe
+asserts they reproduce the pass-1 walk). Eligible
+leaves additionally carry the signal window [base,
+offset+len) and, for kind 5, the reference window,
+with base/begin recorded (base = begin - max(order,
+7) for kind 5, begin - order otherwise, clamped at
+0; zero-fill rules of §2.9.1 apply outside).
+Unchanged leaves are reconstructed from their stored
+bitstrings; arm files reuse frame header bytes and
+recompute only seek-table offsets/total size (wave-43
+exception). A sidecar manifest records per-dump
+SHA-256, bytes, leaf and eligible-leaf counts. The
+existing residual dump (JSONL v1) is not this format
+and must not be reused as-is: it lacks pin/track
+identity, signal history, reference, cross state,
+exact bits, and submode. Scoring streams one track
+at a time; only aggregates are retained. No probe
+exists; dump size/RAM/coverage are unmeasured until
+calibration.
+
+#### 2.9.5 Cost reporting mechanics (§2.7b; report-only, no cap)
+
+Three quantities are reported separately and never
+conflated: (i) probe logistics wall/CPU time and peak
+RSS per phase (dump/Off encode, scoring per arm,
+reconstruction), monotonic clock, hardware, thread
+count, GPU on/off, cache state, and repetition count
+(fixed in the probe header before any B saving is
+read; every run reported, summary = median and
+range; a single screen pass is declared n = 1);
+(ii) work counts per eligible leaf and population:
+Gram multiply-adds (rows*p*(p+1)/2 + rows*p per Gram
+build), solves, IRLS iterations executed, exact
+evaluations, fail-closed/rejected/identical counts,
+with incumbent recompute-assert evaluations and
+dump/Off work counted separately from arm work, and
+forced/global-alpha reuse counted as zero extra
+evaluations; (iii) integrated-encoder cost, which
+the dump probe does not measure and must not be
+presented as measuring: it is measured only if/when
+an integrated build exists, as wall ratio vs the
+pinned baseline on identical hardware/tracks/effort.
+Peak RSS is the process peak (method recorded) per
+phase; if arms share a process, the cumulative peak
+is declared as such. No arm is killed, selected, or
+blocked on any of these numbers until the owner
+freezes a cap or ratifies report-only before B is
+read (§2.7b, unchanged).
+
+#### 2.9.6 Calibration mechanics (§2.7d; logistics-only, no budget)
+
+Calibration tracks are chosen by rule, not expected
+gain: order validation-87 by
+sha256("flitzsound-f7f1-calibration-v1" + NUL + file)
+ascending (tie: file byte order), skip any track
+whose performer (normalised as §2.9.3) matches an
+already-selected track, take the first 3; IDs are
+recorded in the probe header before dumping.
+Replacement is allowed only for an unreadable track
+or manifest mismatch (next in the same order,
+disclosed); large, slow, or low-coverage tracks are
+never replaced. Calibration dumps use §2.9.4, are
+throwaway (never reused for the screen; the screen
+re-dumps all 87 under its own header), and
+calibration mode must not score arms or emit any
+saving_pct field: it reports only dump bytes,
+eligible-leaf/sample coverage, recompute and
+Off-reconstruction assert results, wall/RAM per
+phase. Extrapolated 87-track dump size is reported
+three ways -- mean bytes/track x 87; bytes per
+excerpt-second x total validation seconds; bytes per
+channel-sample x total validation channel-samples --
+with the maximum as the headline logistics figure.
+Peak-RAM extrapolation assumes the §2.9.4
+one-track-at-a-time streaming (calibration peak per
+track reported; no linear-in-87 RAM claim). Whether
+the extrapolated size/RAM proceeds or stops, and the
+referent of the unsigned "<= 0.10%" ceiling
+expectation, remain owner decisions (§2.7d,
+unchanged); calibration itself evaluates no ceiling
+because it reads no saving.
+
+#### 2.9.7 Stale-text corrections (applied wave 44)
+
+§2.3 item 9 and §3 "any exact-arm per-track
+regression halts" are replaced by the wave-42 item-9
+disposition (regression with all asserts passing is
+a valid negative; assert failure halts). §3 Arms and
+§4 references to open bit-depth/kind-3 stereo
+eligibility are closed by the wave-43 eligibility
+completion. Pointers to OPEN IRLS/A/B/dump/trigger
+mechanics now point to §2.9.1/2.9.3/2.9.4. §2.7a/e/h
+and the owner parts of §2.7b/d remain open exactly as
+written.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
@@ -781,8 +1082,8 @@ decision (§2.7h); nothing here authorises a build while
   best = max saved bytes among B-passing arms) +
   forced/global-alpha + nested accounting +
   inheritance two-pass (wave-42 scope pins).
-  Screen still cannot run (§2.7a/b/c/d/e/g/h +
-  unlettered bit-depth/kind-3 stereo eligibility open).
+  Screen still cannot run (§2.7a + owner
+  §2.7b/d/e/h open; §2.9 wave-44 mechanics pins).
   Each arm
   reported forced (diagnostic) and exact-admitted
   [W19:61-63]; combined interaction measured in bytes,
@@ -796,8 +1097,9 @@ decision (§2.7h); nothing here authorises a build while
 - Report runtime/memory/dump size vs approx. 637 MB raw
   bound; encoder cost per eligible leaf vs cap still
   OPEN (§2.7b). Decoder cost zero: encoder-only.
-- Any exact-arm per-track regression halts reading as
-  accounting bug [W19:62-63].
+- Exact-arm per-track regression with all asserts
+  passing is a valid negative (wave-42 item-9
+  disposition, §2.9.7); only assert failure halts.
 
 ### Gates / kill
 - Per-arm kill `saving_pct < +0.02%` whole-file exact on
@@ -833,9 +1135,9 @@ D5 verdict + dump calibration (queue position 5, after
 D5, before E2 S7-S10). §2.7f closed waves 38-41
 (arm/best-arm rules are the decision surface;
 forced/global-alpha/nested/D_bits diagnostics
-report-only); remaining §2.7a/c/g + unlettered
-bit-depth/kind-3 stereo eligibility, owner
-§2.7b/d/e/h. Next steps are freezing the §2.7
+report-only); §2.9 wave-44 mechanics pins close
+§2.7c/g mechanics and §2.7b/d reporting mechanics;
+remaining §2.7a + owner §2.7b/d/e/h. Next steps are freezing the §2.7
 OPEN items and probe-header freeze (generic prior-art
 check + manifest verification done wave 32, §2.8,
 not a legal FTO opinion) — not code.

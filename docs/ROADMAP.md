@@ -19,7 +19,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
   -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
   -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial 20/33; Mode 3 h48
+  e8 re-measure pin `2c671d4` (pre-h48) partial 21/33; Mode 3 h48
   -0.3203% exact leaf bits (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -34,18 +34,18 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE43_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43). Light
-docs work (AI §9.14-9.22 landed, §9.23+ pins +
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE44_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43). Light
+docs work (AI §9.14-9.23 landed, §9.24+ pins +
 §9.18.3(a)/(c)/(d) + §9.17 blockers owed; class-(A) R7/helpers/I6 inert
 uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled), ai449_gate.hpp
 writer surface inert wave 39 syntax-check deferred/
-UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface + §9.22 parser/sealed/residual/re-pin pins docs-only; RAM-safe slot owes gate+rows syntax checks, access-log routine, registrar, §9.18.1 hardening, leaf_id tightening, §9.21 parser; no link/smoke
+UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface + §9.22 parser/sealed/residual/re-pin + §9.23 argv/inputs/directory/synthetic pins docs-only; RAM-safe slot owes gate+rows syntax checks, access-log routine, registrar, §9.18.1 hardening, leaf_id tightening, §9.21 parser; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp (uncompiled, not in CMake); codec.cpp + I1/I3/I2 bodies held for
-RAM-safe slot, §9.17 blockers stand except §9.18-9.22
-resolutions); F7 §2.7f closed waves 38-42 incl. accounting scope, §2.7g dump identity partially frozen wave 42, wave-43 reconciliation (arm/best-arm rules are the
+RAM-safe slot, §9.17 blockers stand except §9.18-9.23
+resolutions); F7 §2.7f closed waves 38-42 incl. accounting scope, §2.7g dump identity partially frozen wave 42, wave-43 reconciliation + wave-44 §2.9 mechanics pins (arm/best-arm rules are the
 decision surface; forced/global-alpha/nested/D_bits diagnostics
-report-only, cannot select/kill/gate/trigger), remaining §2.7a/c + remainder of §2.7g and owner
+report-only, cannot select/kill/gate/trigger), remaining §2.7a and owner
 b/d/e/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
 not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the
@@ -104,7 +104,7 @@ exact-head workflow run for that head; nothing here claims it.
       0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
       on 16-bit; TAK/ALS still unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      20/33 verified partial) and full-excerpt e9 (crops 11/11
+      21/33 verified partial) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix
