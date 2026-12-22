@@ -410,6 +410,50 @@ h. Missing opens (wave 33; part-frozen wave 34):
      a legal FTO opinion; shorthand must not read
      "FTO done/cleared".
 
+**§2.7 decision options sharpened (wave 37; options only,
+nothing decided or invented).** Anchors: kill/integrate
+0.02% whole-file exact (§2.6 items 21-22); hypothesised
+F1 0.02-0.10% / F7 0.00-0.03% unsigned judgement, not
+measurements (§2.1, §1); alpha menu 10, IRLS <=10
+iterations, exact eval <=10/arm/leaf; dump raw bound
+~159M channel-samples / ~637 MB int32 (§2.5 item 18); B14
+measured -0.218% total 9/9 crops e6 at ~2x e6 wall as
+outcome not gate. (b) Cap options: report-only
+indefinitely (current frozen state), wall-ratio cap vs
+pinned baseline, work cap (already bounded by menu/
+iteration/eval caps), peak-RSS cap -- each needs a
+consequence (kill arm / block integration / report-only);
+owner decides threshold+consequence or ratifies
+report-only; coordinator can freeze metric/reporting
+mechanics light. A cap tighter than B14's outcome would
+kill a lane whose hypothesised gain is smaller than B14's
+measured gain. (d) Ceiling options: delete it, name the
+referent (F1-only/F7-only/combined; combined is not the
+banned 0.10+0.03 sum) as expectation only, or promote to
+pass/fail (contradicts logistics-only part-freeze);
+owner decides only resource budget + proceed/stop
+consequence; selection rule/extrapolation mechanics are
+coordinator-freezable light. (e) Pre-gate options: none
+(best e6-B arm straight to the one frozen-33 e8 touch),
+e8 validation-B pre-gate, e8 full-87 pre-gate; trade-off
+is protecting the one-shot touch vs further selection on
+contaminated B + e8 slot time -- owner's risk-posture
+call; claim scoping/no-appeal recording freezable light,
+threshold value is not (reusing +0.02% needs explicit
+ratification). (f) Arm table/A role/best-arm rule are
+coordinator-freezable light pre-dump (PROPOSED items are
+coordinator-approval; owner informed of selection-bias
+posture): plausible 4-arm set vs reduced set, alpha=0
+lambda declaration (§2.7c), A diagnostics-only vs
+arm-selection (contradicts item 15) vs global-alpha
+diagnostic, best-arm max-B-saving vs simplest-passing vs
+a-priori combined. Not frozen wave 37. (h) Owner decides
+effort gate e6+ (B14 precedent; e6/e7 then unconfirmed)
+vs e8+ (only confirmatory trial) and formal-FTO stage
+(probe/build vs integration vs release); nothing else
+freezable, record decisions with owner+date before the
+relevant stage.
+
 ### 2.8 Manifest verification + generic prior-art check (wave 32)
 
 Manifest verification (light, text manifests only; no audio

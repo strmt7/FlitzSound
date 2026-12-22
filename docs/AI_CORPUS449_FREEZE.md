@@ -1811,6 +1811,92 @@ held as above).
    `milli % 16 == 0` and `-1984 <= milli <= 1984`;
    `step = milli / 16`.
 
+### 9.16 Wave-37 amendment: authoring-surface pins + class-(A) files authored
+
+Wave-37 audit found §§9.14-9.15 "unblocked on pins" true
+semantically but not literally file-by-file: no C++ API name
+was frozen except `kMode3TablesView` and the macro, and the
+items below would have forced invention. Pinned here as
+coordinator methodological pins (cf. §9.14; none is a Greg
+product call, B1-B3 and the §9.8 RAM gate unchanged, no
+ratio claim), then the five class-(A) files authored to
+them, inert/uncompiled (RAM below gate; no smoke ran, no
+I-item checked by existence): `mode3_hook.hpp`,
+`tools/ai449_dump.hpp`, `tools/ai449_gate.hpp`,
+`tools/ai449_candidate_stub.cpp`,
+`tools/ai_incumbent_parity.cpp`. Class-(L) `codec.cpp` hook
+implementation + dump v2 emission still held for the
+RAM-safe compile + bit-identity smoke; I6 cannot link until
+then. If a pin proves infeasible at compile/smoke time,
+amend here before the affected code is trusted.
+
+1. **Names/types (coined here).** `Mode3TablesKind
+   {kShipped,kCandidate}`; `Mode3TablesView {kind, identity
+   string_view, feature_count, hidden, 17 spans
+   span<const T>}` with §9.14.6 span names;
+   `Mode3EntropyMeta`/`Mode3CrossResiduals` mirrors (§9.12);
+   observer `std::function<void(uint16_t,int)>`;
+   `validate_mode3_tables_view(view, submode)` public so I6
+   validates before opening inputs;
+   `shipped_mode3_tables_view()` adapter in the header;
+   `ai449_candidate::kMode3TablesView` declared in the
+   header; hook `mode3_hook_payload_bits(view, submode,
+   residuals, cross_enabled, cross, cross_offset, meta,
+   observer) -> int64_t`, payload = range-coder finish
+   bytes*8 excluding header (§9.11). Stub feature_count/
+   hidden = 65/48; candidate feature_count 64|65 both legal.
+   Identity is not recomputable from spans (shipped blob vs
+   candidate bundle.txt bytes); validation is format +
+   expected-equality only.
+2. **Gate-helper scope.** `ai449_gate.hpp` is primitives
+   only: canonical JSON string/array, SHA-256 bytes/file,
+   streaming linkat write-once writer, build-flags parse,
+   13-key env capture. Manifest/access/capture writers are
+   I4 authoring, not authored now (avoids I1/I3/I4 mismatch).
+3. **I6 order/coverage.** Splits processed in `--split`
+   argv order; within a split, leaves-artifact order;
+   empty-leaf stdout lines in argv split order. Empty-leaf
+   count covers dumps of tracks present in the selected
+   leaves artifacts only; the comparator dump-manifest sum
+   and sealed `heldout_empty_leaves` are defined over the
+   same track set (zero-non-empty-leaf tracks excluded from
+   both sides; §9.14.5/§9.15.5 read with this definition).
+4. **Write-once outputs.** §9.8 procedure in streaming form
+   governs I6 rows/leaves; target existence checked before
+   opening inputs; `--out-rows` != `--out-leaves`; parent
+   dirs must exist; uncommitted temp renamed
+   `<target>.partial-<ts>` and logged as one stderr line
+   (I6 writes no access entry; comparator/guard capture is
+   the record).
+5. **Leaves/dump grammar.** Leaves: exact §9.3 header, LF
+   rows, no quoting (comma/quote/slash in track stem
+   aborts), 10 strict-integer columns, ubits parsed >=0
+   unused, leaf_id trusted from column, positive/unique,
+   tracks ascending/grouped, split column matches. Dump:
+   header version exactly 2 + required v1 fields
+   (`total_samples` unread, may be null); leaf required
+   fields exactly once (duplicate key aborts), strict
+   integers; non-empty leaf `segment_len = warmup +
+   coded.size()`, `warmup_values.size() = warmup`;
+   conflicting cross-source value at one index aborts,
+   same value accepted; frame with no source leaves gives
+   empty cross spans with `cross_enabled` still true, hook
+   bounds-checks all cross reads; meta copied as extractor
+   incl. NLMS gating, ranges only as loader-checked.
+6. **Argv/process/build.** No `--flag=value`, any flag
+   order, no positionals/`--`, values may not start with
+   `-`; `--leaves` splits at first `=`; unselected-split
+   `--leaves` aborts; expect-SHA exactly 64 lowercase hex;
+   sentinel must be an existing regular file; refusal
+   order macro -> grammar -> tables/submode/expect ->
+   sentinel -> output existence, all before opening inputs.
+   Exit 0 success (stderr empty), 1 failure (one stderr
+   line); stdout printed only after both outputs commit;
+   per-leaf CSV LF incl. last row; observer exceptions
+   propagate. Build line in the I6 header is exact; macro
+   records only `-std=c++20 -O2` (compiler/sources/`-o` via
+   invocation/binary identity); POSIX assumed.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

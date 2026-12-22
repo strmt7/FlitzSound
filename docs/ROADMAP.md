@@ -34,9 +34,10 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE36_AUDIT.md`. Light
-docs work (AI §9.14-9.15 pinning done, then R7 hook + I6
-authoring (codec.cpp held for RAM-safe slot), I1/I3 + I2 authoring; F7 §2.7
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE37_AUDIT.md`. Light
+docs work (AI §9.14-9.16 pinning done, class-(A) R7 hook +
+helpers + I6 authored inert uncompiled wave 37, codec.cpp
+held for RAM-safe slot), I1/I3 + I2 authoring; F7 §2.7
 remaining b/d/e/f/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
 not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the

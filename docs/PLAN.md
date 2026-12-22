@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave36 pointers). Historical top-10 items
+> from here" below (wave37 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -226,10 +226,11 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave 34 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave 37 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
-docs/WAVE34_AUDIT.md);
+docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
+docs/WAVE36_AUDIT.md, docs/WAVE37_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -284,10 +285,14 @@ head in question, never inferred from this section.
    freeze + wave-25 §9 + wave-26 §9.7 + wave-27 §9.8 +
    wave-30 §9.9 guard contract + wave-32 §9.10 R7/R8 pins +
    wave-33 §9.11 cross correction + wave-34 §9.12 I6-blocker
-   pins + wave-35 §9.13 authoring-readiness pins landed,
-   docs/AI_CORPUS449_FREEZE.md; I1-I6 authoring owed
-   (R7 hook + I6 first, R8 validator core done wave 32,
-   §9.10-9.15 pins incl. dump decode_index/channels),
+   pins + wave-35 §9.13 authoring-readiness pins +
+   wave-36 §9.14-9.15 pins + wave-37 §9.16 authoring-surface
+   pins landed, class-(A) R7/helpers/I6 authored inert
+   uncompiled,
+   docs/AI_CORPUS449_FREEZE.md; I1-I6 completion owed
+   (R7 header/helpers/I6 authored inert wave 37, codec.cpp
+   hook + smokes RAM-gated, R8 validator core done wave 32,
+   §9.10-9.16 pins incl. dump decode_index/channels),
    dumps blocked B1-B3): before any D7+D4 integration.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5

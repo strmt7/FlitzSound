@@ -1,4 +1,4 @@
-# Wave 36 — AI §9.14 pins, wave-35 corrections, next-lane readiness (2026-12-22)
+# Wave 36 — AI §9.14-9.15 pins, wave-35 corrections, next-lane readiness (2026-12-22)
 
 Coordinator respawn ~17:15 EET after wave 35 landed
 `8f46ebf`. Three parallel read-only child slices
@@ -12,9 +12,10 @@ gate; no builds/encodes/dumps/training. No new ratio
 numbers, no release/tag. CI only as exact-head workflow
 conclusion: `8f46ebf` run 51092568069 was in progress
 at authoring (NOT green then) and completed success
-before this commit was pushed; this commit's own CI is
-queued/in-progress, never green, until its exact-head
-conclusion exists.
+before this commit was pushed; `70e2eb5`'s own CI was
+queued/in-progress at authoring (later success, recorded
+in `07d7624`); `07d7624` CI status is its exact-head
+conclusion only, never green from this text.
 
 ## Landed
 
