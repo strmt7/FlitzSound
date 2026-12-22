@@ -61,3 +61,35 @@ compile/calibration at first freed slot → resolve F7/F1 items
 1–15 → D7+D4 S0–S6 (freeze G1–G5 first) → E2 S7–S9. One heavy
 job at a time; never change a runner binary mid-run; held-out
 e8 analyze only at 33/33.
+
+## Addendum: full child-audit findings (same wave)
+
+- D7D4 checklist additional freeze items: stage-2 denominator is
+  ambiguous — `76_komiku_we_need_a_plan` is in frozen 33, so
+  33-12=21 already includes 76 (design "minus 12 plus 76" = 22;
+  "never touched" false for 76). Freeze exclude-76 (20 tracks)
+  or keep 21 and drop untouched claim. Also: label sign
+  conventions (stage-2 saving-positive vs E2 delta-negative);
+  regression diagnose-vs-integrate-iff disposition; G5 premise
+  corrected (E2 also in WAVE10_AUDIT + E_TRACK_REVIEW, not only
+  WAVE11); G2 needed by S3, G5 by S7 (not both before S0);
+  stage-0 after S3 saves gate compute only, not build cost.
+- AI h64: gate arithmetic verified (237,799,409 = -0.3303% vs
+  adm; 23,860 bits better than h48). Mandatory dummy-log
+  dry-test still unevidenced — do before the one guarded run.
+  Unguarded `final_heldout.sh` neutralised 2026-12-22
+  (chmod 640, was executable; NOTES.md wording no longer
+  protects since validation bar passed).
+- Pool/component/players/GPU section verified accurate; stale
+  docs confirmed (README e6 -3.80% superseded same-day -4.19%,
+  e8 -4.99% headline, TAK unmeasured/Monkey's beaten, PLAN
+  387 vs 449, ROADMAP checkboxes) — fix README/ROADMAP/PLAN
+  together in a future docs pass; BENCHMARKS waits for e9 n=11.
+- Brainstorm round G ranked (light screens only, none displaces
+  queue): 1) encoder-only regret-guided search allocation +
+  mode-sequence DP; 2) within-track transient atom clustering
+  (D8); 3) entropy sequence prior (after h64 verdict);
+  4) exact quantisation-lattice co-design; 5) fractional
+  interchannel delay / cross-band; 6) sinusoidal partials /
+  lapped transform. All exact-admission vs final incumbent,
+  charged bytes, kill <0.02% whole-file.
