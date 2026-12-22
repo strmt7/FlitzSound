@@ -157,10 +157,12 @@ dictionary/history. If pooling wins, it must win through shared
 *statistical* state — pool-trained context/correction tables,
 component/template references with fuzzy matching, small AI
 models — where the shared state is a model of the pool, not a
-copy of its bytes. Those mechanisms are being prototyped
-separately; this document's format/workflow design stands ready
-for whichever of them first shows a charged, exact-size win
-against standalone `.fls`. Until then, exact-size admission would
+copy of its bytes. Those mechanisms were prototyped
+and measured below (shared delta tables, warm-start:
+negative through N=141); this document's format/workflow
+design is retained as the carrier contract for a future
+asset that first shows a charged, exact-size win against
+standalone `.fls`. Until then, exact-size admission would
 store every track standalone inside the pool, and no pool ratio
 claim is made.
 
@@ -339,7 +341,11 @@ combined is measured exactly rather than assumed additive, or
 (d) a template/component/classifier asset passes its own gate
 and needs the pool container as its carrier. The container and
 admission machinery stand ready for whichever asset first shows
-a charged, control-beating win.
+a charged, control-beating win. (Superseded in part
+2026-12-18: revisit conditions (a) and (b) were measured
+in the scaling section below and closed negative; (c)/(d)
+remain the only open revisit paths, per the banner at the
+top of this document.)
 
 ## Scaling to N = 50–100, same-album/artist, hierarchy (2026-12-18)
 

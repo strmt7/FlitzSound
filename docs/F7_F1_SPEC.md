@@ -361,6 +361,7 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    frozen-33 confirms, A decides nothing outside the
    full-87 branch below). Arm table, in order
    (order = arm-tie "simplest mechanism", §2.7h):
+<!-- F7F1-ARM-TABLE-BEGIN -->
    0. **Off** — incumbent exactly as pinned; denominator
       only, not a selectable arm, saving 0 by
       construction.
@@ -388,6 +389,7 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    3. **F1+F7** — Huber ridge IRLS (not sequential),
       <=10 iterations per alpha, menu item 3, add
       relation as arm 1 (<=10 variants/leaf).
+<!-- F7F1-ARM-TABLE-END -->
    Every arm reported forced (diagnostic only: forced
    results cannot select, kill, gate, or trigger the
    full-87 rerun) and exact-admitted (the only
@@ -1196,6 +1198,360 @@ trigger); §2.9.7's claim that pointers were corrected
 was incomplete for those three lines. Screen still
 cannot run (§2.7a pin + owner b/d/e/h + probe, which
 does not exist, + sequencing).
+
+### 2.11 Wave-46 mechanics pins (coordinator methodological
+freeze, pre-dump, no saving read; owner items b/d/e/h
+unchanged)
+
+Scope: dump provenance and Off-encode identity, dump
+schema completion, forcing/reconstruction completion,
+numerics and derivation canonicalisation, results and
+halt/touch accounting, cost/coverage completion. It
+decides no cap, budget, pre-gate, effort gate, or FTO
+stage, and coins no threshold. The screen still cannot
+run (§2.7a pin + owner b/d/e/h + probe, which does not
+exist, + sequencing).
+
+#### 2.11.1 Dump provenance and Off-encode identity
+
+The probe is a tools/ translation unit that includes
+core/src/codec.cpp (shipped probe precedent) and
+instruments the winning encode path internally;
+winning-call parameters, submode, EntropyMeta, syntax
+chunks, and cross state are captured at the winning
+try_exact replacement, never inferred from the
+bitstream. DP-frame records (re-encoded for record
+collection) are asserted writer-bit-identical to the
+cached interval writers that entered the payload;
+sparse-lane records are the inner frame's records.
+Off encode options are exactly: effort = screen (e6)
+or gate (e8) effort, frame_samples = 0 (auto),
+tags and picture empty, verify_after_encode = true,
+section_history = true, accelerator = null,
+residual_dump_path empty. Input is the excerpt WAV
+parsed by shipped read_wav (channel_mask preserved
+and recorded; no resampling, normalisation, dither,
+or truncation; non-RIFF/integer-PCM excerpts halt).
+Dump header additionally records canonical-PCM
+SHA-256, samples per channel, channel mask, nominal
+frame_samples, stage label (calibration/screen/gate),
+and probe-header SHA-256; scoring refuses a dump
+whose probe-header SHA-256 or stage does not match
+the scoring header. Off header is asserted tagless
+and pictureless, seek table present, total_samples =
+samples per channel. Encoder and probe are the same
+binary build: one compiler, recorded version, target
+architecture, and flags including FP contraction off
+and no fast-math (GCC/Clang -ffp-contract=off
+-fno-fast-math; MSVC /fp:precise), round-to-nearest,
+no x87 excess precision. EntropyMeta.depth is the
+decoder segment-tree depth (root 0; DP interval root
+0, docs/FORMAT.md); encoder-captured meta is asserted
+field-equal to decoder-derived meta per leaf, and a
+mismatch halts and is escalated as an encoder bug --
+the dump never silently stores encoder-only meta.
+Suspected instance queued for targeted verification
+before any e8 gate work (code inspection only, not
+executed wave 46): encoder DP meta.depth carries a
+frame depth_offset while decoder DP interval root
+depth is 0, so a mode-3 leaf winning inside a DP
+frame may encode with different probabilities than
+the decoder derives (verify-by-readback should then
+throw); any fix is encoder-affecting (§2.7a
+invalidation). Screen e6 is unaffected (DP is e>=8).
+Variant spec construction always resets
+cached_residuals/cached_offset/cached_len (the shipped
+residual cache is keyed by offset/len only); the
+probe asserts the cache is empty before every variant
+write_leaf. Cascade state is fresh per leaf, as
+shipped.
+
+#### 2.11.2 Dump schema completion
+
+Record order: for each frame in file order, its frame
+record, then its leaf records in bitstream order
+(stream decode order, then segment-tree left-to-right;
+DP intervals left-to-right). Leaf ordinal is the
+0-based rank within its stream in that order; chunk
+leaf references use the 0-based frame-local leaf index
+in bitstream order. Syntax chunks are maximal
+non-leaf bit runs between leaf references (no empty
+chunks); chunk = u8 tag (0 = bits: u64 bit length +
+MSB-first bytes; 1 = leaf reference: u64 frame-local
+index). Final zero padding is never stored: plain/DP/
+swapped payload padding and sparse inner-payload
+padding are recomputed as (-bits mod 8) zero bits at
+reconstruction; sparse wrapper byte-alignment bits
+are stored in their chunk and asserted zero with
+length (-preceding bits mod 8). Frame record
+additionally carries wrapper (u8: 0 plain, 1 DP,
+2 swapped, 3 sparse), sparse lane/grid/decim
+parameters and inner length when wrapper = 3, DP
+interval lengths when wrapper = 1, section-history
+flag, and per-stream stream_bits defined as
+pre-wasted-bits width (write_leaf effective width =
+stream_bits - wasted, asserted). Leaf DP interval
+index is i64, -1 when not DP-segmented (superseding
+§2.9.4 "0 if not DP"). PredictorSpec is stored in
+this exact order/widths: kind u8; synth_block u32;
+synth_blocks array (u64 count; per block admitted u8,
+coef_shift i32, partials array of freq_code u32 +
+coef[6] i32; non-admitted blocks store coef_shift 0
+and zero partials); cross_coeffs i32 array; order
+i32; shift i32; coeffs i32 array; pitch_lag i32;
+pitch_gain_q10 i32; section_history u8; segment_abs
+u64; uses_section_history u8; inherit_coeffs u8;
+use_nlms u8; nlms_order i32; nlms_mu_q14 i32;
+use_nlms2 u8; nlms2_order i32; nlms2_mu_q14 i32;
+use_signsign u8; signsig_order i32; signsig_step
+i32; signsig_mode u8; constant_value i64.
+lpc_source, template_values, x_prefix, and the
+residual cache are encoder-only and never stored.
+Inactive fields are stored as captured, never
+canonicalised; only fields write_leaf reads for the
+leaf kind are range-asserted. EntropyMeta is stored
+in shipped field order as i32 stream, stream_bits,
+wasted, decorr, depth, pred_kind, order, u8 nlms,
+i32 nlms_order, u8 stage2, u8 signsign (bools refuse
+values other than 0/1), and asserted consistent with
+frame/leaf/spec (meta.stream = original stream
+index, not decode order). Every leaf additionally
+stores warmup values (i64 array, count = warmup),
+entropy-payload bit offset within the leaf bitstring
+(header+warmup bits), cross-presence flag, and, for
+method-3 mode-4 leaves, the bundled form descriptor
+(has_c5 u8, alpha i32, has_c4 u8, threshold u64,
+use_cross u8) captured at the winning call. Cross
+state is z as u64 array plus known mask as u8 array,
+length = frame sample length (sparse: inner length).
+Dump filename is the track file value plus ".f7d1"
+in the stage directory; sidecar lines are in
+validation file-sorted track order (gate: frozen-33
+file-sorted) with exact keys {bytes, dump_file,
+eligible_leaves, leaves, probe_header_sha256, sha256,
+stage, track}. Canonical JSON everywhere (probe
+header, dump header, sidecar, results) is sorted
+keys, separators (",", ":"), ensure_ascii = false,
+allow_nan = false, UTF-8; header hashes are over the
+object bytes with no trailing newline; JSONL lines
+end with one LF. Dump header JSON has exactly the
+keys {ab_label, bits_per_sample, channels,
+channel_mask, effort, encoder_binary_sha256,
+encoder_pin_commit, excerpt_sha256, frame_lengths,
+manifest_set_sha256, nominal_frame_samples,
+off_bytes, off_sha256, pcm_sha256,
+probe_header_sha256, sample_rate,
+samples_per_channel, spec_commit, stage, track}.
+
+#### 2.11.3 Forcing and reconstruction completion
+
+Cross presence is reproduced exactly per leaf: modes
+0/1 force with cross = null even on the second
+decoded stream; mode 2 requires cross; mode 3 passes
+cross iff the captured cross-presence flag is set;
+mode 4 use_cross is the descriptor value. Cross
+contributors are exactly leaves with entropy method
+>= 0 (kinds 2/3/4/5/6/7); constant/verbatim leaves
+and warmup positions are unknown. Forced encoders
+call the shipped internal encoders directly
+(best_rice_bits/write_rice, encode_residuals_arith,
+partitioned-Rice loop as in write_residuals with
+strict-< order selection, encode_residuals_bitplane,
+encode_residuals_mode3, build_bundled_trial); no
+comparative admission, byte limits finite and
+provably non-binding (<= SIZE_MAX/16, checked without
+overflow). Bitplane/mode-3 max_plane =
+bit_width(max zigzag z) - 1, or 0 when all residuals
+are zero. Mode-4 reconstruction first re-encodes the
+captured descriptor form under arm cross state
+(C5 transform from arm partner residuals; excess
+coding re-derived by shipped exact comparison); if
+that form is inapplicable under arm cross (C4 excess
+empty or > n/4), it falls back to re-trialled bundled
+forms, then to mode-2 enhanced+cross, each fallback
+counted and reported, bits falling in D_bits; it does
+not halt for screening alone. Admission exact
+evaluation of a mode-4-incumbent variant uses the
+same descriptor-first rule. Unchanged second-stream
+leaves are reconstructed by splicing the stored
+leaf-bitstring prefix (first entropy-offset bits,
+warmup included) with the forced entropy payload
+from stored coded residuals. If arm cross state
+equals incumbent cross state (z and mask) for a
+frame, second-stream leaves splice verbatim and
+re-encode is asserted unnecessary; the changed
+trigger is coded-residual-sequence difference, not
+coefficient difference. Reference-stream PCM,
+section-template PCM, and warmup values are arm-
+invariant and asserted so. Arm frame payload length
+is asserted <= max_frame_payload before decode;
+exceeding it halts the reading as a reconstruction
+failure with no saving read for that arm. Seek-table
+patch values are byte offsets relative to header
+length (first entry 0, cumulative 12 + payload);
+header length, PCM SHA-256, must-understand flag,
+and all other header bytes are unchanged (no
+total-size field exists).
+
+#### 2.11.4 Numerics completion
+
+Alpha menu values are binary64 nearest to the decimal
+literals. Diagonal added once per fresh Gram copy as
+(alpha*tr(G0))/p + ((tr(G0)/p)*1e-7 + 1.0), tr(G0)
+summed in ascending index order. Gram entries each
+accumulate in ascending row order; residual dot
+products ascending index order; feature conversion
+asserts |stream value| < 2^53 (exact in binary64).
+Median sorts ascending in binary64; sigma_hat =
+1.4826*MAD and delta = 1.345*sigma_hat in that
+association. Fixed-point early stop is bitwise-
+identical successive iterate; executed solves are
+counted including the confirming solve. The solver is
+the shipped solve_linear algorithm reused from the
+included codec source (first-max partial pivot,
+shipped elimination/back-substitution order), never
+reimplemented. Quantisation is own coefficients then
+cross coefficients, scaled = c * (double)(1 << shift),
+reject non-finite or |scaled| > 2^20 before llround
+(half away from zero), then combined L1 bound.
+Arm-1 non-finite solve output counts under the
+non-finite-iterate reason. Dedupe retains smallest
+alpha; a variant identical to the incumbent counts
+identical-to-incumbent even if also identical to an
+earlier alpha, and global-alpha for such an alpha
+reports incumbent bits. Exact-admitted alpha ties
+(smallest exact bits) keep the smallest alpha;
+equal-to-incumbent bits never admit.
+
+#### 2.11.5 Derivation and canonicalisation
+
+A/B and calibration performer normalisation is
+CPython strip().lower() semantics; the derivation
+Python version is recorded in the probe header, the
+header lists (file + normalised performer, file-
+sorted per population) are authoritative, and the
+probe asserts partition of validation-87 and
+performer-disjointness from the header alone, never
+re-deriving buckets. Performer key present and
+non-empty is asserted for every validation track
+(file fallback halts). Canonical A/B list SHA-256 is
+over UTF-8 bytes "A\n" + each A file + "\n" + "B\n" +
+each B file + "\n". Manifest list order is real-v1,
+extra, extra2, ..., extra10; manifest-set SHA-256 is
+over the concatenated file bytes in that order and
+asserted equal to the §2.8 value. Calibration hash
+input is UTF-8 bytes of "flitzsound-f7f1-calibration-
+v1" + 0x00 + file; digest compared as bytes; file
+values asserted ASCII. The §2.7f arm table is
+delimited in this spec by HTML comment markers
+F7F1-ARM-TABLE-BEGIN/END (added in the same commit
+as this section); the probe-header arm_table string
+is the exact UTF-8 bytes between the marker lines,
+excluding the marker lines. Validation totals use
+samples_per_channel (not codec frames):
+channel_samples = sum(samples_per_channel *
+channels), seconds = sum(samples_per_channel /
+sample_rate) as exact rationals in file-sorted
+order. Calibration extrapolations are exact rational
+arithmetic reported as ceiling bytes; headline is
+the maximum of the three. Coverage reports
+eligible leaf count, sum of eligible len, sum of
+fit rows (offset+len-begin), sum of residual counts
+(len-warmup), total leaves, and total stream samples
+(sum over streams of frame length; sparse inner
+length declared separately).
+
+#### 2.11.6 Results, halt recovery, gate accounting
+
+Results is one canonical JSON object with exact
+top-level keys {arms, asserts, cost, diagnostics,
+effort, encoder_pin_commit, halt, populations,
+probe_header_sha256, spec_commit, stage, tracks}.
+All byte/bit quantities are integers; saving_pct is
+reported as a decimal string derived from the exact
+rational 100*saved_bytes/off_bytes, rounded half-
+even to 6 decimal places, and every kill/pass/gate
+decision is integer arithmetic (pass iff
+saved_bytes*5000 >= off_bytes). Per-track records
+(file-sorted) carry off_bytes and per-arm
+delta_bytes, leaf delta_bits sum, and D_bits;
+stratification (bits, channels, inner decorrelation
+mode, swapped, wrapper, kind, method/mode/submode,
+cascade presence) reports counts and leaf delta_bits
+only -- whole-file delta_bytes is never partitioned
+across strata. Global-alpha is leaf-level diagnostic
+only: no arm file, no D_bits, no whole-file saving.
+Off-arm D_bits is asserted 0. Halt recovery: before
+any saving for a stage has been computed, a probe
+bug fix creates an amended probe header (parent
+header SHA-256 and reason recorded), dumps are
+regenerated if dump or scoring semantics changed,
+and the rerun is disclosed; after any saving for
+that stage has been computed or read, no repair or
+rerun that changes dumps, arms, or scoring is
+permitted for that stage -- the result stands, or an
+assert failure discovered afterwards invalidates the
+saving and is escalated, never silently repaired.
+Probe headers form an amendment chain (calibration,
+screen, gate are distinct headers linked by parent
+SHA-256); a null owner decision blocks exactly the
+stage it gates (§2.7b: any A/B saving computation;
+§2.7d: screen dumping after calibration; §2.7e/h:
+gate scoring). The frozen-33 touch occurs when gate
+arm scoring computes a saving; gate dumping or
+assert failure before scoring is disclosed but is
+not the touch. Gate uses a separate header: effort
+8, best passing arm only, frozen-33 list (file-
+sorted, canonical SHA-256 over "FROZEN33\n" + each
+file + "\n"), ab_label null in dumps, encoder pin
+asserted identical to the screen pin, calibration
+not repeated (e8 dump size reported, no budget
+decision coined). Any encoder-affecting change
+between screen verdict and gate voids transfer of
+the verdict: re-screen on the new pin (disclosed
+re-selection on B) or the lane ends; the gate is
+never run on a different incumbent than the screen
+selected under.
+
+#### 2.11.7 Cost completion
+
+Work counts define: G0 builds per eligible leaf (one,
+shared across arms/alphas); weighted Gram builds per
+IRLS iteration per alpha; residual evaluations
+(initial plus per iteration); median sorts (two per
+IRLS variant); exact evaluations split into incumbent
+recompute-assert, arm admission, and reconstruction
+re-encode; forced/global-alpha reuse zero. Weighted
+Gram multiply-adds count (w*f_i)*f_j as 2 multiplies
++ 1 add per upper-triangle term. Per-arm wall is
+incremental wall in fixed arm order 0,1,2,3 within
+one scoring process, declared order-dependent, plus
+total scoring wall; shared work is charged to the
+first arm that executes it. Peak RSS is Linux VmHWM
+in KiB per process (method and unit recorded).
+Cost repetitions repeat scoring for wall/RSS only;
+the reported saving is always from the first
+repetition, and repetitions are asserted to produce
+identical integer results. Thread count is recorded;
+aggregation is integer addition in track-list order
+regardless of parallelism.
+
+#### 2.11.8 Stale-text corrections (applied wave 46)
+
+§2.7c "(encoder bound, stricter than the decoder's)"
+is corrected: combined L1 bound equals the decoder
+validate_spec bound; only the per-coefficient
+|scaled| <= 2^20 pre-rounding cap is stricter.
+§2.9.4 interval index and §2.10.6 "frames" are
+superseded by §2.11.2/§2.11.5. §2.4 item 11 "no
+further definition of kind 5" is superseded by the
+shipped definition (order LPC taps + 8 cross taps on
+the first decoded stream at lags 0..7, shared shift).
+Wave-43 stratified delta_bytes is superseded by
+§2.11.6 leaf-delta_bits stratification. §3 cost line
+points to §2.9.5/§2.11.7 with the cap still
+owner-open. Screen still cannot run (§2.7a + owner
+b/d/e/h + probe + sequencing).
 
 ## 3. Screen protocol (reconciled)
 

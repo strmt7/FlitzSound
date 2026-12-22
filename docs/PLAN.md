@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave44 pointers). Historical top-10 items
+> from here" below (wave46 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave44)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave46)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -232,7 +232,7 @@ docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
 docs/WAVE36_AUDIT.md, docs/WAVE37_AUDIT.md,
 docs/WAVE38_AUDIT.md, docs/WAVE39_AUDIT.md,
-docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AUDIT.md, docs/WAVE44_AUDIT.md);
+docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AUDIT.md, docs/WAVE44_AUDIT.md, docs/WAVE45_AUDIT.md, docs/WAVE46_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -283,7 +283,7 @@ head in question, never inferred from this section.
    calibration with peak-RSS. Protocol pre-registered wave 40
    (docs/INHERIT_FORM2_PROTOCOL.md, wave-41 execution,
    wave-42 reproducibility, wave-43 pre-compile
-   template and wave-44 template-clarification amendments: "lower bound" = frozen-
+   template, wave-44 and wave-45 template-clarification amendments: "lower bound" = frozen-
    incumbent leaf accounting only, not whole-file;
    entropy_effort=5, try_bundled=true; exact input-
    hash format, expected hashes owed before compile;
@@ -315,11 +315,12 @@ head in question, never inferred from this section.
    docs/AI_CORPUS449_FREEZE.md; I1-I6 completion owed
    (R7 header/helpers/I6 authored inert wave 37, codec.cpp
    hook + smokes RAM-gated, R8 validator core done wave 32,
-   §9.10-9.21 pins incl. dump decode_index/channels;
+   §9.10-9.25 pins incl. dump decode_index/channels;
    §9.18 resolves §9.17 item 3 except §9.18.3, §9.19
    resolves §9.18.3(b) as spec only, §9.20 resolves
-   §9.19.5(i)-(iii) as pins only, §9.18.3(a)/(c)/(d)
-   and §9.17 blockers stand; RAM-safe slot owes
+   §9.19.5(i)-(iii) as pins only, §9.18.3(a)
+   and §9.17 blockers stand (§9.18.3(c)/(d) resolved
+   §9.24 wave 45); RAM-safe slot owes
    gate+rows syntax checks, access-log routine,
    registrar, §9.18.1 hardening, leaf_id tightening,
    §9.21 parser), dumps blocked B1-B3 + §9.25+ pins +

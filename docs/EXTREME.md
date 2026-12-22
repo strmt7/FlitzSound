@@ -217,7 +217,7 @@ integer-deterministic. Neural-codec reconstruction (DAC/EnCodec) as
 predictor is measured poor in Trilobyte's appendix; do not replace
 the predictor with a perceptual codec.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE45_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE46_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
 
 ## Ranked architecture proposal
 
@@ -410,7 +410,7 @@ the honest negatives.
   bytes are not charged, or pool references that break standalone
   playback silently.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE45_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE46_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
 
 ## Sequenced plan with gates
 
@@ -2390,7 +2390,7 @@ niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
 D5 neighbour taps, E2 hybrid geometry (order superseded
-2026-12-22 queue (WAVE30/32, reaffirmed through wave44): held-out e8 -> inheritance -> AI-449 -> D7+D4
+2026-12-22 queue (WAVE30/32, reaffirmed through wave46): held-out e8 -> inheritance -> AI-449 -> D7+D4
 (D4 stage-0 at S3 exit) -> D5 -> F7/F1 screen verdict -> E2 S7); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13

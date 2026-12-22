@@ -362,3 +362,69 @@ this section governs.
   `peak_rss_method`. No additional keys. (Key names
   coined wave 45 as a naming pin; no numeric or
   authorising content.)
+
+## Wave-46 template clarifications (blanks still = not authorised)
+
+Clarifications only; no blank filled, no compile/run
+authorised, recorded held-out 33/33 gate unchanged.
+Where these conflict with the wave-45 stdout wording,
+this section governs.
+
+- `<stage>.stdout.jsonl` line order is the probe's
+  actual print order: header line, counts line, frame
+  aggregate line, track aggregate line, gate line --
+  five lines on a completed run. The gate line's
+  `pass`/`frame_incremental_pct` fields are ignored
+  (wave-41 rule); its presence is required on a
+  completed run and its absence marks truncation.
+  A stdout.jsonl missing any of the five lines, or
+  with extra lines, is an invalid attempt (calib
+  included; calib gate-line values carry no verdict).
+- Stderr sections: if a section's verbatim bytes do
+  not end with a newline, the wrapper appends exactly
+  one newline before the next separator (the appended
+  newline is framing, disclosed here, not verbatim
+  content); empty sections are separator line only.
+  If the analyzer never ran (probe failure/kill), the
+  analyzer section is present and empty; wrapper
+  errors go to the operator log, never into the
+  stderr file.
+- Meta types: `argv` is a JSON array of strings with
+  absolute splits/dumpdir/binary paths replaced by
+  their recorded labels (`splits_label`,
+  `dumpdir_label`, binary basename); all other
+  elements verbatim, `OMP_NUM_THREADS=2` recorded as
+  a leading `env:` element. `wall_s` is a JSON number
+  (seconds, monotonic, >=3 decimal places retained);
+  `peak_rss_kib`, `dump_count`, `dump_effort` are
+  JSON integers; `exit_code` is the child return code,
+  negative signal number if signal-killed (Python
+  `returncode` convention); `compiler_version` and
+  `python_version` are the exact first lines of
+  `g++ --version` / `python3 --version`;
+  `compile_flags` is the exact flag string from the
+  wave-41 compile line; `peak_rss_method` is one of
+  `rusage_children`, `cgroup_peak`, `proc_poll:<ms>`.
+- MemAvailable is read from `/proc/meminfo`
+  `MemAvailable` (KiB) immediately before each
+  invocation; GiB = 2^30 bytes; the 4x term is
+  4 x calib probe `peak_rss_kib` x 1024 bytes. A
+  pre-invocation or pre-compile abort commits no
+  stage files and consumes no attempt suffix; the
+  abort (stage, floor/hash/effort reason, observed
+  value) is recorded in the wave audit that reports
+  the execution, and the retry reuses the same
+  attempt number.
+- Gate/topk8 validity is the calib checklist scaled:
+  exit 0 both; header `split=heldout`, `stride=1`,
+  `threads=2`, `topk` 3 (gate) or 8 (topk8);
+  `split_entries=dumps_present=tracks_to_run=
+  tracks_done=105`; counts-line
+  `header_version_bad=primary_mismatch=
+  dump_order_violations=0`; frame `denom_bits>0`;
+  per-leaf rows = `scored_usable` = analyzer
+  `leaves`; frame/track aggregate equality on the
+  wave-43 field list. The 4 h stop compares
+  extrapolated wall > 14400 s in exact rational
+  arithmetic (calib `wall_s` x total bytes / calib-3
+  bytes, no float rounding at the boundary).

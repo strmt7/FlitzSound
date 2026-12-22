@@ -2762,6 +2762,206 @@ product call); no numeric bound is coined.
    naming collides across arms/seeds per fit.
    B1-B3 all still blocking; no `ai449/` created.
 
+### 9.25 Wave-46 amendment: manifest naming, executor/parent
+capture, sentinel-entry enumeration, §9.17 derivable pins
+
+Precedence as §9. Docs-only; B1-B3 unchanged, no ratio
+claim, nothing authorises dumps/training, and nothing
+here creates `ai449/`. Resolves the §9.24.5 manifest
+naming flag and the executor-env deferral, and pins
+parent identity, capture verification, and the §9.17
+items that derive from §§2/9.2-9.24; what does not
+derive is named deferred in item 7, not invented.
+Names below are coined here (coordinator pins, no Greg
+product call); no numeric bound is coined.
+
+1. **Manifest naming + in-guard prohibition (resolves
+   §9.24.5 flag).** Under `<root>/manifests/` exactly:
+   `dump-n/a.json`, `sealed-n/a.json`,
+   `probe_fit-<fit_id>.json`,
+   `stream-<fit_id>-<stream_role>.json`,
+   `training-<fit_id>-<arm>-s<seed>.json`,
+   `export-<fit_id>-<arm>-s<seed>.json`,
+   `selection-sel244-s<candidate_seed>.json`,
+   `parity-<fit_id>-<population>.json`. No other
+   manifest filename is valid; write-once collision
+   aborts (no overwrite, no suffix invention).
+   Schema amendments: `export` gains `arm,seed:I`;
+   `selection` gains `candidate_seed:I` (42|7);
+   `parity` `population` is closed:
+   `train|validation` (fit sel244) or
+   `train_validation` (fit final331). No manifest
+   file is written in-guard: oneshot stream/parity
+   accounting lives only in the sealed log and
+   result (a stream manifest's counts are held-out
+   observation before the completed marker, §9.9).
+   Manifest identity: role `manifest`, fit = manifest
+   fit_id, except selection = `selection_result`/`n/a`
+   (§9.9 fit rule) and dump/sealed = `manifest`/`n/a`.
+   Base enumeration, all kinds: `inputs` = every
+   identity read or hash-verified by the producer,
+   `outputs` = every identity written, each sorted
+   by (path, role, fit_id), duplicates abort; kind
+   identity fields must appear in inputs/outputs as
+   read/written respectively. `invocations` = the
+   producer's own INV first, then subprocess INVs in
+   run order (parity: comparator, then I6, §9.14.2).
+   The final331 chain records the selection identity
+   in probe_fit and training `inputs`.
+2. **Executor/child environment (resolves §9.24.5(b)
+   env deferral).** Every gate-tool launch, by parent
+   or executor, uses a clean environment: exactly the
+   enumerated 13 §9.8 keys with non-null values, set
+   as recorded; nothing is inherited. Cwd is `.`
+   (repo root), stdin closed, no shell. A tool that
+   proves to need another variable is amended here
+   before sentinel creation (ENV schema change),
+   never inherited ad hoc; synthetic smokes run under
+   the same rule, so the need surfaces pre-gate.
+   Parent launches the executor via its interpreter
+   with script path `tools/ai449_guard.py`; running
+   marker gains `executor_invocation:INV` (tool =
+   executor identity, argv as §9.23.4, env = the 13
+   keys as actually present, cwd `.`, stdin
+   `"closed"`). `executor_toolchain.interpreter` is
+   exactly `<basename(sys.executable)> <major.minor.
+   micro>` (no absolute/personal path); this format
+   applies to every Python TC. Executor aborts before
+   writing the running marker if any `PYTHON*` other
+   than `PYTHONHASHSEED`, or any `LD_*`, is present
+   in its environment. Resume (attempt 1) requires
+   executor_invocation and interpreter identical to
+   attempt 0 except attestation/attempt/timestamp;
+   mismatch is killed (§9.9). Failures before the
+   running marker exists (grammar/state/environment)
+   are refusals: exit 1, no marker, attempt not
+   consumed. After the running marker, every detected
+   failure writes the killed marker; an executor
+   crash writes nothing (parent never writes killed)
+   and follows the §9.8 resume path.
+3. **Parent identity + launch capture.** The invoking
+   parent is one C++ gate tool, `tools/ai449_parent
+   .cpp` (name coined here), on `ai449_gate.hpp`:
+   macro required before opening inputs (§9.14.2),
+   canonical write-once and access append in-process
+   (§§9.18.1/9.19; no Python duplicate of either).
+   Its mode/argv enumeration is §9.26 with the I1/I3
+   flag sets (§9.17); invariants pinned now: clean
+   env/cwd/stdin per item 2, never inherits a tty
+   for any gate subprocess, directory creation per
+   §9.23.5, capture allocation per §9.24.4,
+   invocations/meta_context writing per §9.24.2/.3,
+   identity recorded in every access entry it
+   appends and in the wave audit. Registrar and
+   executor launches redirect stdout/stderr to
+   `<root>/guard/launch/<tool>-<UTC>.{stdout,stderr}`
+   (tool = `registrar-pin|registrar-sentinel|
+   executor-attempt0|executor-attempt1`, counter
+   suffix on collision, `O_EXCL`, fsynced and hashed
+   after exit, hashes in the wave audit only).
+   Pin-mode launch captures may be opened at once;
+   sentinel-mode and executor captures are opened
+   only after the completed marker. Tree amendment:
+   §9.9 guard tree gains `invocations.json` and
+   `launch/`. Wrong-but-valid write-once correction,
+   before sentinel creation / before I2 launch only:
+   rename to `<name>.partial-<ts>` preserved (§9.8),
+   log `recovery_partial` for invocations (item 4),
+   wave-audit record for meta_context, then write
+   the replacement; after sentinel/I2 launch the
+   file is immutable and mismatch is fail-closed.
+4. **Capture/access verification + recovery (completes
+   §9.24.4).** Capture seq is `%06d`; names match
+   exactly `^[0-9]{6}\.(stdout|stderr)(\.partial-
+   [0-9]{8}T[0-9]{6}Z(-[0-9]+)?)?$`, partial seqs count
+   for allocation, any other name aborts. Parent
+   fsyncs the captures directory after creating the
+   pair, before launch. Signal-killed subprocess:
+   `exit_code = 128 + signal`, outcome fail.
+   `recovery_partial` entries: tool = recovering
+   process, argv recorded incl. an operator
+   attestation that no child of the crashed
+   invocation is still running, captures = the
+   partial pair (or the single partial file),
+   outputs empty, outcome pass; recovery without
+   that attestation aborts. Guard G1 additionally
+   verifies, before any gate number: every capture
+   identity referenced by the access chain exists
+   as a regular non-symlink file and hash-matches;
+   each capture is referenced by exactly one entry;
+   every non-partial capture file is referenced;
+   partial captures are referenced only by
+   `recovery_partial` entries. Any mismatch is
+   killed (§9.9). Hashing captures is identity
+   verification (§9.8(d)), not observation; contents
+   are never printed pre-completion.
+5. **Sentinel entry enumeration + materialised paths
+   (completes §9.24.1/.2).** Normal sentinel mode:
+   `hash_verify` inputs are exactly nine identities
+   -- the eight sentinel `inputs` plus the
+   `invocations` identity -- sorted by (path, role,
+   fit_id), outputs/captures empty; on mismatch the
+   fail entry records actual computed identities
+   (expected hashes are in argv) and no sentinel is
+   written (§9.22.3). `sentinel_create` inputs are
+   the same nine, outputs exactly `[sentinel]`,
+   captures empty. Crash recovery re-verifies all
+   nine files, parses `invocations.json` and requires
+   its list deep-equal to the sentinel `invocations`
+   copy, and only then appends the recovered
+   `sentinel_create`; missing/divergent invocations
+   file aborts recovery, never regenerated. Executor
+   G1 repeats the invocations existence/equality
+   check; divergence is killed. Fixed paths closing
+   §9.23.2 caller-supplied locations: candidate model
+   `<root>/models/final331/candidate-s42/model.bin`,
+   candidate TU `<root>/models/final331/candidate-
+   s42/candidate_tables.cpp`, incumbent model
+   `<root>/inputs/incumbent_model.bin`, incumbent
+   bundle `<root>/inputs/incumbent_bundle.bin`
+   (I5-materialised from shipped tables, §9.7;
+   identities `int_model/inc387`,
+   `bundle_tables/inc387`). Registrar sentinel mode
+   requires these exact paths, as for other
+   fixed-path identities.
+6. **§9.17 derivable pins.** (a) Signed cross:
+   `cross_r = z even ? z/2 : -((z+1)/2)` from
+   `cross_z` (exact inverse of the extractor/dump
+   encoding); `ai449_dump.hpp` exposes it (code owed,
+   RAM-safe slot), aborting on `z` with no int64
+   preimage. Features 40-43 consume `cross_r` at the
+   §9.11 decode-index sourcing, unchanged otherwise.
+   (b) Splits enumeration: gate splits abort unless
+   exactly train 244 / validation 87 / heldout 118
+   and both §2 frozen hashes match; duplicate file
+   key, duplicate track stem across all splits,
+   unknown split value, empty file/performer, or
+   comma/quote/slash in stem aborts; enumerated
+   track with missing dump, or dump file not
+   enumerated, aborts. Zero-non-empty-leaf tracks
+   stay in the dump manifest and win denominator
+   (§9.7), excluded from leaves artifacts (§9.16.3).
+   Synthetic subsets: `ti` is the index in that
+   synthetic enumeration; synthetic leaf_ids are
+   never gate-comparable. (c) Recorded consequence,
+   no gate change: a held-out track with zero >=256
+   leaves ties both arms (non-win, §5); two such
+   tracks make >=117/118 unreachable. Sealed
+   manifest/guard accounting stands as frozen.
+7. **Still deferred, with blockers.** (a)
+   §9.18.3(a) crop-field source: B2-dependent, as
+   §9.24.5(a). (b) `invocations` contents, synthetic
+   executor step tools, parent modes, and I1/I3/I2
+   flag sets/triggers/build lines/merge/cfg pins:
+   §9.17 blockers stand except item 6; sentinel and
+   parent authoring remain blocked on them. (c)
+   Role vocabulary stays 31 (§9.24.5); gate-header
+   code, §9.18.1 hardening, leaf_id tightening,
+   §9.21 parser, §9.19 access routine, and item 6(a)
+   cross_r are RAM-safe-slot code, none authored
+   here. B1-B3 all still blocking; no `ai449/`
+   created.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
