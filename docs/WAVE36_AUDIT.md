@@ -18,16 +18,22 @@ conclusion exists.
 
 ## Landed
 
-1. **AI §9.14** (`AI_CORPUS449_FREEZE.md`): all six
-   §9.13 remaining pins resolved as coordinator
+1. **AI §9.14 + §9.15 correction**
+   (`AI_CORPUS449_FREEZE.md`): six §9.13 pins addressed
+   as coordinator
    methodological pins from evidence — I6 path/argv
    grammar, manifest ownership + build-flags macro,
    dump `"version":2`, MLP view spans, empty-leaf
    stdout channel, 17-span view inventory. None is a
    Greg product call; I6 source path and macro name are
    coined in §9.14 and flagged as such, not sourced.
-   Class-(A) authoring unblocked on pins, still
-   uncompiled/inert until RAM-safe slot; class-(L)
+   Post-landing cross-check found gaps (I6 flags
+   destination, held-out empty-leaf source, MLP-global
+   wording, feat-delta conversion, duplicate split,
+   legacy v2 consumers); §9.15 closes them and retracts
+   "all resolved/unblocked" for §9.14 alone. Class-(A)
+   unblocked only with §9.15, still uncompiled/inert
+   until RAM-safe slot; class-(L)
    `codec.cpp` held for compile + bit-identity smoke.
    B1-B3 unchanged, no code authored.
 2. **Wave-35 corrections:** §9.13 (A) authorable-now
@@ -36,10 +42,10 @@ conclusion exists.
    only >=0 first-decoded sourced; `codec.cpp:9385,9776`);
    F7 §2.7f residual "diagnostics-only (current §3)"
    qualified option 1 of 3 undecided; stale PLAN
-   pointers (wave36, §9.10-9.14), PLAN inheritance form
+   pointers (wave36, §9.10-9.15), PLAN inheritance form
    wording (form-0 shipped; form-1=D7, form-2 codebook;
    form-3=D5 per D5_DESIGN, not stated in PLAN), ROADMAP
-   latest-audit wave36 + §9.14 gate; NEURAL §9.14 and
+   latest-audit wave36 + §9.14-9.15 gate; NEURAL §9.15 and
    EXTREME wave36 queue pointers. Note: wave35 froze no
    F7 §2.7 item — §2.7 part-frozen waves 33-34,
    remaining b/d/e/f/h sharpened wave 35 (audit only);
@@ -95,7 +101,7 @@ E2 S7. D7+D4 stage-0 is NOT immediate post-runner.
 
 - **AI:** shipped mlp48+bundle -0.3203% exact held-out
   leaf bits 111/111 (whole-file unmeasured); h64 gate
-  FAILED, mlp48 kept; corpus-449 §9.14 pins landed,
+  FAILED, mlp48 kept; corpus-449 §9.14-9.15 pins landed,
   I1-I6 code owed, dumps blocked B1+B2+B3.
 - **Pool/component:** closed excerpt scale, charged
   negative; revisit passing-asset/full-track only.

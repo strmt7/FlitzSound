@@ -1764,6 +1764,53 @@ it remains uncompiled/inert until the RAM-safe slot,
 and class-(L) `codec.cpp` still must not land before
 compile + bit-identity smoke.
 
+### 9.15 Wave-36 correction: §9.14 gaps closed, overstatement retracted
+
+Independent cross-check after §9.14 landed found gaps;
+"all six pins resolved / class-(A) unblocked" was
+overstated. This section supersedes §9.14 where they
+differ; only with §9.15 is class-(A) authoring
+unblocked on pins (still uncompiled/inert, class-(L)
+held as above).
+
+1. **Duplicate split:** duplicate `--split` value
+   aborts, like duplicate singleton flags.
+2. **I6 flags provenance:** parity manifest base
+   `toolchain:TC` is the comparator's own. Closed-schema
+   amendment: `parity` kind gains `i6_build_flags:[S]`.
+   I6 stdout is exactly: first line
+   `build_flags_json=<canonical JSON array of strings>`,
+   then the §9.14 empty-leaf lines, nothing else.
+   Comparator records the parsed array as
+   `i6_build_flags`; in-guard, the sealed capture is the
+   record. Macro flags must each contain no whitespace,
+   quote, or backslash (whitespace-split exact); empty
+   macro aborts before opening inputs.
+3. **Legacy v2 consumers:** not migrated means must not
+   run on v2 dumps. Extractor/adapt cross rule is still
+   `stream == 1` (wrong on swapped leaves, silently);
+   inheritance probe counts v2 headers bad but still
+   processes leaves. `tools/ai_fulltrack_residuals.cpp`
+   is a second v1 dump producer: its output is rejected
+   by `ai449_dump.hpp` until it emits v2 with
+   `decode_index`/`channels` in the same change.
+4. **MLP globals wording:** "no shipped-global read"
+   means no shipped *fitted-table* global. Odds/gelu
+   formula constants and correction/localmax/logit/
+   sigmoid globals remain read in both views (§9.11).
+5. **Held-out empty leaves:** §9.14 "no schema change"
+   retracted. Closed-schema amendment: `sealed` kind
+   gains `heldout_empty_leaves:I`; guard checks I6
+   heldout count against it, never the unsealed dump
+   manifest. Empty leaf = leaf with empty
+   `coded_residuals`, all splits.
+6. **Feat-delta conversion:** candidate TU converts
+   bundle.txt `feat_delta_milli` i32 to
+   `feat_delta_step` i8 exactly as
+   `gen_mode3_tables.py`: abort unless
+   `milli % 16 == 0` and `-1984 <= milli <= 1984`;
+   `step = milli / 16`.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

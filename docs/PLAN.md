@@ -287,7 +287,7 @@ head in question, never inferred from this section.
    pins + wave-35 §9.13 authoring-readiness pins landed,
    docs/AI_CORPUS449_FREEZE.md; I1-I6 authoring owed
    (R7 hook + I6 first, R8 validator core done wave 32,
-   §9.10-9.14 pins incl. dump decode_index/channels),
+   §9.10-9.15 pins incl. dump decode_index/channels),
    dumps blocked B1-B3): before any D7+D4 integration.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5
