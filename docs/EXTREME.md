@@ -217,7 +217,7 @@ integer-deterministic. Neural-codec reconstruction (DAC/EnCodec) as
 predictor is measured poor in Trilobyte's appendix; do not replace
 the predictor with a perceptual codec.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE43_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE45_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
 
 ## Ranked architecture proposal
 
@@ -410,7 +410,7 @@ the honest negatives.
   bytes are not charged, or pool references that break standalone
   playback silently.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE43_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE45_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier/full-track revisit only); component templates/VQ/NMF negative, B12 full-track owed, no ratio claimed.
 
 ## Sequenced plan with gates
 

@@ -287,3 +287,78 @@ execution still gated as above:
   redacted labels (no personal paths, wave-41 rule);
   "total dump bytes" is the sum of the 105 dump sizes
   in the hash listing.
+
+## Wave-45 template clarifications (blanks still = not authorised)
+
+Clarifications only; no blank filled, no compile/run
+authorised, recorded held-out 33/33 gate unchanged.
+Where these conflict with the wave-44 stderr wording,
+this section governs.
+
+- Every stage stderr file contains exactly three
+  sections in order, each introduced by its separator
+  line on its own line, even when empty:
+  `--- compile stderr ---`, `--- probe stderr ---`,
+  `--- analyzer stderr ---`. The compile section holds
+  the verbatim compile stderr in the calib3 attempt
+  that compiled; in gate/topk8 attempts it holds
+  exactly the single line `(compile stderr recorded
+  in the calib3 attempt file; not repeated)`. No other
+  text is added; a section's verbatim bytes follow its
+  separator line immediately.
+- `<stage>.stdout.jsonl` is the probe's stdout
+  verbatim (header line, frame/track aggregate lines,
+  counts line), captured by the wrapper without
+  addition or reordering. The wrapper writes nothing
+  to the probe's or analyzer's stdout/stderr; analyzer
+  stdout goes only to analyzer.json, and both stderrs
+  go only to the stage stderr file. A stdout.jsonl
+  missing any of the three line groups is an invalid
+  attempt.
+- `<pinned7>` is the first 7 hexadecimal characters of
+  the execution-time HEAD full SHA; `<stage>` in every
+  filename includes the attempt suffix (e.g.
+  `inherit-form2-calib3-a1-<pinned7>.stdout.jsonl`).
+  Meta `pinned_commit` is the execution-time HEAD. If
+  the filled template `pinned_commit` differs from
+  execution-time HEAD, execution must not proceed on
+  the old template: a new dated amendment recording
+  the execution commit (hashes re-verified) is
+  required before compile, even if all input hashes
+  still match.
+- MemAvailable floors, rechecked immediately before
+  each invocation: compile >=2 GiB; calib probe
+  >=2 GiB; calib analyzer >=1 GiB; gate probe, topk8
+  probe, and their analyzers >=max(1 GiB, 4x calib
+  probe peak RSS). Falling below the floor before an
+  invocation is a pre-invocation abort of that stage
+  (disclosed, no attempt suffix consumed for an
+  invocation that never started); it is not an invalid
+  attempt.
+- Extrapolated gate wall = calib probe `wall_s` (meta
+  probe sub-object only, excluding analyzer and
+  compile) x (total dump bytes / calib-3 dump bytes).
+  The 4 h stop compares this figure alone. Calib is
+  valid iff: probe and analyzer exit 0;
+  `split=heldout`, `stride=1`, `topk=3`, `threads=2`;
+  `split_entries=dumps_present=105`;
+  `tracks_to_run=tracks_done=3`;
+  `header_version_bad=primary_mismatch=dump_order_violations=0`;
+  `denom_bits>0`; per-leaf rows = `scored_usable` =
+  analyzer `leaves`; frame/track aggregate equality on
+  the wave-43 field list (integer fields and histogram
+  arrays), with `age_hist`/`best_age_hist` compared
+  elementwise as 31-element arrays.
+- Meta schema 1 top-level keys are exactly: `schema`
+  (=1), `stage`, `created_utc` (RFC 3339 UTC, seconds
+  precision, `Z` suffix), `pinned_commit`,
+  `binary_sha256`, `compiler_version`, `compile_flags`,
+  `python_version`, `splits_label`, `splits_sha256`,
+  `dumpdir_label`, `dump_set_sha256`, `dump_count`,
+  `dump_effort`, `git_status_porcelain` (empty string),
+  and invocation sub-objects `compile` (calib only),
+  `probe`, `analyzer`, each with exactly `argv`,
+  `exit_code`, `wall_s`, `peak_rss_kib`,
+  `peak_rss_method`. No additional keys. (Key names
+  coined wave 45 as a naming pin; no numeric or
+  authorising content.)

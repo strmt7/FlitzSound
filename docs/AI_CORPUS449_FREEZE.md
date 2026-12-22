@@ -2627,6 +2627,141 @@ no numeric bound is coined.
    header list, as narrowed here, is current.
    B1-B3 all still blocking; no `ai449/` created.
 
+### 9.24 Wave-45 amendment: executor identity, invocations form, meta_context producer, capture seq
+
+Precedence as §9. Docs-only; B1-B3 unchanged, no ratio
+claim, nothing authorises dumps/training, and nothing
+here creates `ai449/`. Pins the §9.23-deferred items
+insofar as they derive from §§9.8-9.23; what does not
+derive is named deferred in item 5, not invented.
+Names below are coined here (coordinator pins, no Greg
+product call); no numeric bound is coined.
+
+1. **Executor identity (resolves §9.23.4 contradiction
+   by schema amendment, not wording correction).**
+   §9.9 guard text ("binary pinned in sentinel +
+   running marker") stands; the sentinel schema was
+   the omission. Sentinel gains `executor:ID(tool_binary)`;
+   running marker gains `executor_toolchain:TC`
+   (Python shape §9.20.5(a): compiler/flags/
+   openmp_runtime null, interpreter = executor's
+   actual interpreter string recorded at G0, script =
+   executor identity). Registrar sentinel mode takes
+   an eighth path+expected-hash pair,
+   `--executor`/`--executor-sha256`, hash-verified
+   before use (§9.23.2 mechanism): gate path exactly
+   `tools/ai449_guard.py` (§9.10), synthetic path
+   under the synthetic root (§9.23.5); role/fit
+   `tool_binary`/`n/a` by flag. Sentinel `inputs` is
+   exactly the eight named identities, sorted as
+   §9.23.3 (supersedes its seven; subprocess tools
+   remain pinned via `invocations[].tool` only --
+   the executor is not a guard subprocess and has
+   no INV). G1 verifies running `executor` ==
+   sentinel `executor` == `executor_toolchain.script`;
+   mismatch is killed (§9.9). Executor env/cwd
+   capture location remains unpinned (item 5).
+2. **Sentinel `invocations` form (contents still
+   blocked, item 5).** The invoking parent writes
+   `<root>/guard/invocations.json` write-once,
+   canonical JSON, before sentinel creation:
+   `{schema:"ai449.invocations/1",invocations:[INV]}`,
+   identity role `invocations`, fit `n/a` (vocabulary
+   amendment, item 5). Registrar sentinel mode
+   requires `--invocations-sha256 <64 lowercase hex>`
+   (path fixed as above), hash-verifies and parses
+   it (§9.21), and copies the list verbatim into
+   sentinel `invocations`; the file identity is
+   recorded in the `hash_verify` and
+   `sentinel_create` access entries' `inputs`, not
+   in sentinel `inputs` (its content is pinned in
+   the sentinel itself). Exactly seven INVs, in
+   G3-G7 order: G3 probe dump-only; G4 I6 shipped
+   submode 0, submode 1; G5 I6 candidate submode 0;
+   G6 extractor cand331, extractor inc387; G7
+   evaluator. Each INV: closed keys (§9.9), argv
+   non-empty repo-relative elements (no absolute/
+   `..` component), `argv[0]` == `tool.path`, cwd
+   `.` (§9.20.5(c)), stdin `"closed"`, env exactly
+   the 13 §9.8 keys `S|null`, tool
+   `tool_binary`/`n/a` hash-verified against the
+   existing file before use (synthetic: tool paths
+   under the synthetic root). The registrar
+   validates form and count only, not step
+   semantics. The executor executes exactly this
+   list in order, no shell, enumerated env
+   set/unset exactly as recorded, stdin closed;
+   sealed-log `invocation` entries equal the list
+   in order; any extra/missing/deviating invocation
+   is killed. Non-enumerated environment inheritance
+   is not pinned here (item 5).
+3. **`meta_context` producer/role (resolves
+   §9.18.3(c)).** Producer is the invoking parent:
+   it alone knows arm/fit_id/rows/invocation before
+   launch; not I2 (§9.20.4), not the registrar
+   (exactly two modes, §9.20.1), not the executor
+   (sentinel-gated, §9.9). Before each initial I2
+   launch the parent writes the §9.11 schema
+   unchanged, canonical JSON write-once (§9.8), at
+   `<root>/models/<fit_id>/<arm>-s<seed>/meta_context.json`
+   (directory parent-created, §9.23.5; seed is in
+   the path and the invocation argv, not the
+   schema). Role vocabulary gains `meta_context`;
+   its fit_id is the schema `fit_id`, only
+   `sel244|final331`. I2 records its identity in
+   the training manifest `inputs`. The parent step
+   is recorded in the wave audit, like directory
+   creation; no new tool is created and no
+   orchestrator implementation exists yet. Resume/
+   restart meta-context handling and I2's
+   verification comparison remain §9.17; this item
+   pins the initial launch only, and an existing
+   `meta_context.json` aborts write-once until
+   then.
+4. **Capture seq naming (resolves §9.18.3(d)).**
+   Writer is the invoking parent (§9.20.4;
+   §9.18.3(d)'s "I4/guard authoring" is superseded).
+   Before launching a pre-sentinel subprocess the
+   parent scans `<root>/sealed/captures`: names are
+   exactly `^[0-9]{6}\.(stdout|stderr)$` or their
+   `.partial-<ts>` recovery forms (§9.8), any other
+   name aborts; seq = max existing seq + 1, genesis
+   0, above 999999 aborts (mirrors §9.19.2; the seq
+   is not the access seq, §9.19.4). The parent
+   creates both `<seq>.stdout` and `<seq>.stderr`
+   `O_EXCL` before launch and redirects the child's
+   stdout/stderr to them respectively, unprinted,
+   never inherited/tty; allocation is serial by
+   parent obligation and a crashed invocation's seq
+   is never reused. After exit the parent
+   fsyncs/closes/hashes both; the access entry
+   `captures` is exactly that pair, role
+   `sealed_capture`/`n/a`, sorted by path, for
+   subprocess kinds (`crop`/`encode_verify_dump`/
+   `leaves_only`) and empty for genesis and
+   in-process kinds (completes §9.19.3).
+5. **Still deferred, with blockers.** (a)
+   §9.18.3(a) crop-field source: B2-dependent, as
+   §9.23.6(a); no input artifact pinned before B2.
+   (b) `invocations` contents (actual argv/env
+   values, intermediate paths) and synthetic-root
+   executor step tools (§9.23.4): blocked on the
+   I1/I3/I4 flag sets, §9.17; item 2 does not make
+   sentinel authoring possible. Executor env/cwd
+   capture and non-enumerated env inheritance are
+   likewise unpinned. (c) §9.17 blockers stand
+   verbatim. Corrections: role vocabulary is 31
+   with items 2-3 (was 29, §9.18.1; gate-header
+   code owed, RAM-safe slot); §9.19.2's
+   parent-assignment sentence and §9.23.5's
+   supplied-identity scope are read as narrowed by
+   items 3-4 and §9.20.4 (the recording tool's own
+   identity, e.g. registrar in `sentinel_create`,
+   is not a supplied artifact identity). Flagged for
+   a future pin: `manifests/<kind>-<fit_id>.json`
+   naming collides across arms/seeds per fit.
+   B1-B3 all still blocking; no `ai449/` created.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

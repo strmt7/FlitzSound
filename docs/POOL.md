@@ -1,5 +1,12 @@
 # Pooled archive: many songs, one shared model
 
+Status (2026-12-22, wave 45 banner): closed negative at
+excerpt scale, charged negative through N=141 (see the
+N=50-141 scaling verdict below); revisit only as carrier
+for a passing asset or on full-track evidence. Design/
+workflow sections below are retained as the carrier
+contract, not a live queue item.
+
 Owner direction (2026-12-16): pooling many songs should compress
 better and better as the pool grows. Deleting songs from a pool means
 uncompressing the pool and recompressing the remaining songs, at a

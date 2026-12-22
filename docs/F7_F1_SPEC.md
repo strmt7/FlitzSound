@@ -1048,6 +1048,155 @@ mechanics now point to §2.9.1/2.9.3/2.9.4. §2.7a/e/h
 and the owner parts of §2.7b/d remain open exactly as
 written.
 
+### 2.10 Wave-45 mechanics pins (coordinator methodological
+freeze, pre-dump, no saving read; owner items b/d/e/h
+unchanged)
+
+#### 2.10.1 Cross-context arm reconstruction (validity)
+
+Leaf admission/selection is unchanged: exact bits are
+measured under the incumbent cross state (§2.9.2).
+Whole-file arm reconstruction is a separate, validity-
+preserving step. In a 2-channel frame, a first-decoded-
+stream eligible leaf admitted (exact arm) or applied
+(forced arm) with changed coefficients changes that
+leaf's coded (post-NLMS) residuals, hence the cross
+state the decoder derives for the second stream.
+Splicing second-stream bitstrings encoded under the
+incumbent cross state can therefore produce an invalid
+file, not merely a D_bits discrepancy. Reconstruction
+therefore: (i) rebuilds the arm cross state from the
+dump cross state by replacing, at offset+warmup, the
+coded residuals of every changed first-stream eligible
+leaf (known mask unchanged; constant/verbatim leaves
+contribute nothing, as shipped); (ii) re-encodes, under
+the arm cross state and their forced triple, every
+second-decoded-stream leaf with method 3 mode 2, 3, or
+4 -- eligible leaves with their selected variant spec,
+all other such leaves with their incumbent spec and
+coded residuals, which the dump therefore additionally
+stores for exactly those leaves; (iii) records the
+re-encoded bits separately from admission bits, the
+difference falling in D_bits, never in leaf delta_bits.
+Re-encode failure (incl. bundled no applicable form)
+halts the reading; no silent fallback. Every arm file
+is decoded with the pinned decoder and asserted to
+reproduce the Off PCM SHA-256 before any saving is
+read; failure halts. Forced/global-alpha accounting
+follows the same reconstruction for forced; global-
+alpha remains leaf-level diagnostic only, no arm file.
+
+#### 2.10.2 Non-leaf syntax reconstruction
+
+"Frame header bytes verbatim" (§2.9.4) is replaced by
+ordered syntax chunks: per frame, the dump stores the
+complete ordered sequence of non-leaf bitstrings and
+leaf references covering frame mode/swapped/generalised
+k, per-stream wasted bits, DP interval count/lengths,
+segment-tree split bits, sparse wrapper and its byte
+alignment, and final zero padding. The file header is
+stored verbatim as a template whose only patch fields
+are seek-table byte offsets. Arm reconstruction
+concatenates chunks with substituted leaf bitstrings,
+then recomputes each frame record's payload length and
+CRC-32C and the seek offsets; frame sample lengths and
+all other header bytes are asserted unchanged. Off
+reconstruction by this route must be byte-identical to
+the Off excerpt file (§2.9.2 assert, now well-defined).
+
+#### 2.10.3 Dump encoding completion
+
+Record types: 1 = frame, 2 = leaf; syntax chunks are
+an array inside the frame record. Method/mode/submode
+are i8 (the -1 sentinel is not a u8); generalised k,
+pitch lag/gain, constant are i64; form is u8 (kind-3
+order-0-escape form 0-3, 255 otherwise, so form-1/3
+incumbents at a post-D7/D5 pin are identifiable and
+excluded, never guessed from order); synth_block is
+u32 and signsig_mode u8, completing the PredictorSpec
+list. EntropyMeta is stored in shipped struct field
+order. Bitstrings (leaf and chunk) are MSB-first,
+zero-padded to a byte boundary, with explicit bit
+length; nonzero padding bits refuse the dump. CRC-32C
+is the shipped crc32c (reflected poly 0x82F63B78,
+init/final XOR). Header length counts the header JSON
+bytes only. The manifest-set SHA-256 is the §2.8
+concatenated-manifests value, not a new definition.
+The sidecar is JSONL, sorted keys, one line per dump.
+
+#### 2.10.4 Variant identity, failure taxonomy, micro-numerics
+
+Dedupe retains the smallest alpha; dropped alphas are
+recorded and global-alpha maps a dropped alpha to the
+retained variant's exact bits. Quantisation is the
+shipped rule: scaled = c * 2^shift, reject
+|scaled| > 2^20 before llround(scaled), combined
+(q_i + c_i) L1 bound as §2.7c. Arm 1 fail-closed
+(pivot/non-finite/quantisation) counts exactly as
+arms 2-3. Failure reasons are mutually exclusive, in
+precedence order: MAD-zero/non-finite scale; non-
+finite iterate; pivot; quantisation reject;
+identical-to-incumbent; identical-to-earlier-alpha;
+exact-evaluation failure; evaluated-not-admitted;
+admitted. Dot products and trace accumulate in
+ascending index order; the diagonal is
+(alpha*tr(G0)/p) + (tr(G0)/p*1e-7 + 1.0), added once
+to a fresh copy of the Gram per variant/iteration.
+
+#### 2.10.5 Forcing inconsistencies, completed
+
+§2.9.2's halt list additionally includes: method 3
+mode 3 (either submode) with winning-call
+entropy_effort < 5; mode 4 with allow_arith false;
+mode 2 without a cross state (incl. first-decoded
+stream). "Unbounded" forcing limits must be provably
+non-binding for the leaf's residual count; an
+implementation limit that can bind (incl. by overflow
+at SIZE_MAX) is a probe bug, not an exact-evaluation
+failure.
+
+#### 2.10.6 Probe header, derivation inputs, reading order
+
+The probe header is one canonical JSON object (sorted
+keys), SHA-256 recorded in the sidecar and results,
+frozen before calibration dumping, containing: spec
+commit and §2.7f arm table verbatim; encoder pin
+commit/binary SHA-256 and probe source commit/binary
+SHA-256, compiler and build flags; screen effort;
+manifest file list (the 11 §2.8 manifests) and
+manifest-set SHA-256; A/B rule, lists, counts, list
+SHA-256; calibration rule, selected IDs, and
+validation-87 totals (frames, channels, rate per track
+from excerpt headers, file-sorted; channel-samples =
+sum frames*channels, seconds = sum frames/rate in
+that order) for §2.9.6 extrapolation; cost repetition
+count, cache state, thread count; and the owner
+§2.7b/d/e/h decisions verbatim, or explicit nulls --
+any null blocks the stage it gates. Normalised
+performer identity is strip+lower of the §2.9.3
+resolved string. Calibration runs at screen effort on
+the §2.7a pin; an encoder-affecting change after
+calibration invalidates the calibration extrapolation
+as it invalidates dumps (§2.7a), requiring
+recalibration. Calibration wall/RAM uses §2.9.5
+reporting (every run, median/range, n declared).
+Owner decisions are recorded before any A or B
+saving_pct is computed or read, not only B: A
+diagnostics must not inform the §2.7b cap indirectly.
+Aggregation is integer bytes in track-list order;
+saving_pct is derived once from aggregates, decisions
+on the unrounded value (item 21).
+
+#### 2.10.7 Stale-text corrections (applied wave 45)
+
+§3 A/B, Gates trigger, and Sequencing lines that still
+called the A/B rule/trigger OPEN are corrected to
+§2.9.3 (rule frozen, lists underived, automatic
+trigger); §2.9.7's claim that pointers were corrected
+was incomplete for those three lines. Screen still
+cannot run (§2.7a pin + owner b/d/e/h + probe, which
+does not exist, + sequencing).
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
@@ -1061,11 +1210,10 @@ written.
   passing arm only (§2.6 item 22).
 
 ### A/B and the status of B
-- A/B target counts 43 tracks / 33 performers and
-  44 / 31, performer-disjoint, no re-roll — NOT yet
-  frozen lists: the hash rule is unchosen (§2.7g) and
-  counts are derived once it is chosen pre-dump;
-  searching rules to hit 43/33 would be a re-roll.
+- A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
+  B 70-79, performer-disjoint, no re-roll; 43/44
+  targets retired wave 44); lists/counts/hash are
+  derived once, pre-dump, by applying that rule.
 - B is the screen/kill population and is
   **selection-contaminated** [W22:115]; not a
   confirmation headline; no confirmatory claim from B or
@@ -1105,7 +1253,7 @@ written.
 - Per-arm kill `saving_pct < +0.02%` whole-file exact on
   B; at most one full-87 selection-contaminated
   anti-false-kill rerun (applies only when no arm passes
-  on B, §2.7f; trigger mechanism OPEN §2.7g).
+  on B, §2.7f; automatic trigger §2.9.3).
 - Integrate iff best passing arm `saving_pct >= +0.02%`
   exact on frozen-33 at e8, zero format/decoder change;
   PLAN format-lane gates inapplicable (B14-class). No
@@ -1114,7 +1262,7 @@ written.
 ### Sequencing
 0. Import (wave 30), generic prior-art check + manifest
    verification (wave 32, §2.8, not a legal FTO opinion;
-   A/B rule/lists/hash still OPEN).
+   A/B rule frozen §2.9.3, lists/hash underived).
 1. Freeze §2.7 OPEN items blocking each stage.
 2. Heavy order: held-out runner, inheritance verdict,
    AI gate, D7+D4, D5 verdict,

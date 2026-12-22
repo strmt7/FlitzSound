@@ -34,8 +34,8 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE44_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43). Light
-docs work (AI §9.14-9.23 landed, §9.24+ pins +
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE45_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44/45 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43, reaffirmed WAVE44/45). Light
+docs work (AI §9.14-9.24 landed, §9.25+ pins +
 §9.18.3(a)/(c)/(d) + §9.17 blockers owed; class-(A) R7/helpers/I6 inert
 uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled), ai449_gate.hpp
