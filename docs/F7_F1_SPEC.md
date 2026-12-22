@@ -125,7 +125,9 @@ first (generic prior-art check + manifest verification:
    excluded [W19:50-51]; pitch/synth/NLMS exclusion
    re-frozen [W22:114].
 2. Shrinkage target/form: ridge to zero,
-   `(G + alpha * tr(G)/p * I) a = g` [W19:52]; total
+   `(G + (alpha*tr(G)/p + lambda_shipped) * I) a = g`
+   [W19:52 as amended wave 39], `lambda_shipped =
+   tr(G)/p*1e-7 + 1.0`; total
    diagonal `+= alpha*tr(G)/p + tr(G)/p*1e-7 + 1.0`
    (add-lambda, §2.7f wave-38 freeze). `G`/`g`/`p`
    definitions were unstated in WAVE19/WAVE22 and were
@@ -147,7 +149,9 @@ first (generic prior-art check + manifest verification:
 ### 2.3 F1 robust refit
 
 6. Loss: Huber only, `delta = 1.345 * sigma_hat` with
-   `sigma_hat` from MAD, fixed; L1 dropped in v1
+   `sigma_hat` from MAD (whether sigma/delta is fixed
+   across iterations is OPEN §2.7c, wave-39 disambiguation);
+   L1 dropped in v1
    [W19:59]. The MAD estimator details (residual
    population, consistency constant, zero-MAD handling)
    and the Huber IRLS weight update are not stated
@@ -162,7 +166,8 @@ first (generic prior-art check + manifest verification:
    [W19:60-61; W22:110-111]. Post-quantisation rejection
    on L1/width bounds applies [W22:110-111], but the
    numeric bound values and the coefficient rounding rule
-   are not stated in WAVE19/WAVE22 [OPEN, §2.7].
+   were not stated in WAVE19/WAVE22; frozen wave 33
+   §2.7c (llround, |scaled| <= 2^20, combined L1 bound).
 9. Admission: per-leaf exact admission, strictly-less
    than the incumbent leaf; forced arm is diagnostic
    only; any exact-arm per-track regression is an
@@ -210,8 +215,8 @@ first (generic prior-art check + manifest verification:
     would be a re-roll). Track list and hash freeze in the
     probe header pre-dump, no re-roll [W19:64-66]. The hash rule itself
     (algorithm, input string, seed) and the track lists
-    are not in WAVE19/WAVE22 [OPEN until manifest
-    verification freezes them].
+    are not in WAVE19/WAVE22 [OPEN §2.7g; manifest
+    verification §2.8 did not freeze A/B].
 15. **B is selection-contaminated; frozen-33 is the only
     confirmatory population** [W22:115]. This supersedes
     the WAVE19 draft "headline = B" [W19:66] and the
@@ -256,8 +261,8 @@ first (generic prior-art check + manifest verification:
     (equivalently saved bytes `< ceil(0.0002 * off)`)
     [W19:80-81]. Screen on B; one full-87 scaled rerun is
     permitted, selection-contaminated, anti-false-kill
-    only [W19:81-83]. The exact trigger/decision rule
-    for that rerun is not stated [OPEN, §2.7].
+    only [W19:81-83]. Applies only when no arm passes
+    on B (§2.7f wave 38); trigger mechanism OPEN §2.7g.
 22. Gate: the best passing arm touches frozen-33 once at
     e8; integrate iff frozen-33 exact
     `saving_pct >= +0.02%` with zero format/decoder
@@ -274,7 +279,7 @@ first (generic prior-art check + manifest verification:
     ridge/shrinkage; clean-room, no originality claim)
     done wave 32 (§2.8); formal-FTO gating decision open.
 
-### 2.7 OPEN items (blocking; no sourced value — do not invent)
+### 2.7 items (f core + forced/global-alpha frozen waves 38-39; rest OPEN, blocking)
 
 a. **Baseline re-pin post-D5.** Rule frozen, pin does not
    exist yet; WAVE19 "post-h64-verdict pin" superseded.
@@ -357,8 +362,9 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
       only, not a selectable arm, saving 0 by
       construction.
    1. **F7-only** — OLS ridge, alpha menu item 3 (10
-      values), one alpha per leaf jointly over kind-5
-      `q_i`+`c_i`; **add** relation: diagonal +=
+      values), one alpha per eligible leaf: kind 3 over
+      `q_i` alone, kind 5 jointly over `q_i`+`c_i`
+      (arms 2-3 same eligible kind-3/5 population); **add** relation: diagonal +=
       `alpha*tr(G)/p + lambda_shipped`,
       `lambda_shipped = tr(G)/p*1e-7 + 1.0` (§2.7c), so
       alpha=0 reproduces the shipped-lambda OLS solve —
@@ -381,11 +387,7 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
       relation as arm 1 (<=10 variants/leaf).
    Every arm reported forced (diagnostic only: forced
    results cannot select, kill, gate, or trigger the
-   full-87 rerun; forced-alpha definition — which
-   alpha forced per leaf, behaviour on IRLS fail-closed/
-   quantisation rejection — is NOT yet pinned and must
-   freeze before probe so diagnostics are comparable)
-   and exact-admitted (the only
+   full-87 rerun) and exact-admitted (the only
    decision surface, items 9/21-22). **Role of A:
    diagnostics-only** — A and B reported separately,
    never pooled, per-track exact-admitted delta_bytes
@@ -394,12 +396,28 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    conservatively: it would contaminate A; item 15
    itself only makes B selection-contaminated and
    frozen-33 the sole confirmatory population).
-   Global-alpha diagnostic (item 3): same alpha applied
-   to every eligible leaf, exact-admitted per leaf vs
-   incumbent, reported for A and B separately, no
-   decision reads it; which arm it applies to and
-   whether alpha=0 is included are NOT yet pinned —
-   freeze before probe. **Best passing arm:** passing =
+   **Forced and global-alpha diagnostics FROZEN wave 39**
+   (coordinator methodological freeze, decision-free,
+   pre-dump, no saving read): for each eligible leaf and
+   selectable arm, the forced variant is the surviving
+   distinct post-quantisation variant with smallest exact
+   leaf bits (equal-bit alpha tie -> smallest alpha;
+   F1-only alpha=0 only), applied for diagnostic
+   accounting even when >= incumbent; if every variant
+   fails closed / is rejected post-quantisation / is
+   dropped coefficient-identical to incumbent, forced
+   leaf = incumbent, forced delta contribution 0, reason
+   counted. Forced reported separately A/B, cannot
+   select/kill/gate/trigger rerun; whole-file forced
+   accounting remains subject to inheritance-source
+   two-pass definition below. Global-alpha applies to
+   F7-only only: each item-3 menu alpha incl. 0 applied
+   to every eligible leaf, exact-admitted per leaf only
+   when strictly smaller than incumbent (failed/rejected/
+   identical retain incumbent), reported separately A/B,
+   alpha=0 labelled OLS-refit/no-shrinkage, no decision
+   reads it. Both reuse already exact-evaluated variants,
+   add no exact evaluations. **Best passing arm:** passing =
    exact-admitted aggregate B `saving_pct >= +0.02%`
    (unrounded aggregate bytes, item 21); best = maximum
    aggregate saved bytes on B among passing arms
@@ -418,7 +436,9 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    freeze, to close before probe: nested-arm
    multiplicity (F1+F7 variant set contains F1-only's
    alpha=0 Huber solve, so exact-admitted F1+F7 >=
-   F1-only by construction and max-saved selection
+   F1-only conditional on identical IRLS settings across
+   arms 2-3 except alpha — to pin in §2.7c — and
+   max-saved selection
    structurally favours the 10-variant arm; cost
    reporting must dedupe or declare the double count)
    and inheritance-source accounting (item 10 excludes
@@ -430,7 +450,9 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    accounting). The probe header must
    reproduce this arm table verbatim with the spec
    commit that froze it, before any dump. This freeze
-   closes §2.7f only: §2.7a baseline re-pin, §2.7c IRLS
+   closes §2.7f core only (forced/global-alpha added
+   wave 39; nested-arm/inheritance opens above remain):
+   §2.7a baseline re-pin, §2.7c IRLS
    numerics remainder (incl. diagonal basis above),
    §2.7g, and owner items b/d/e/h (parts of b/d are
    coordinator-freezable mechanics; only threshold/
@@ -489,7 +511,7 @@ iterations, exact eval <=10/arm/leaf; dump raw bound
 ~159M channel-samples / ~637 MB int32 (§2.5 item 18); B14
 measured -0.218% total 9/9 crops e6 at ~2x e6 wall as
 outcome not gate. (b) Cap options: report-only
-indefinitely (current frozen state), wall-ratio cap vs
+indefinitely (interim report-only state; §2.7b requires a cap freeze or owner ratification of report-only before B is read), wall-ratio cap vs
 pinned baseline, work cap (already bounded by menu/
 iteration/eval caps), peak-RSS cap -- each needs a
 consequence (kill arm / block integration / report-only);
@@ -515,7 +537,7 @@ coordinator-freezable light pre-dump (PROPOSED items are
 coordinator-approval; owner informed of selection-bias
 posture): plausible 4-arm set vs reduced set, alpha=0
 lambda declaration (§2.7c), A diagnostics-only vs
-arm-selection (contradicts item 15) vs global-alpha
+arm-selection (rejected conservatively wave 38; not a literal item-15 contradiction) vs global-alpha
 diagnostic, best-arm max-B-saving vs simplest-passing vs
 a-priori combined. Not frozen wave 37; superseded by
 the §2.7f wave-38 freeze above. (h) Owner decides
@@ -598,13 +620,16 @@ decision (§2.7h); nothing here authorises a build while
   the full-87 rerun. Only confirmatory number: one-shot
   frozen-33 e8 exact trial. Role of A frozen wave 38
   (§2.7f): diagnostics-only, A/B separate never pooled,
-  per-track delta/win-loss; A decides nothing.
+  per-track delta/win-loss; A decides nothing outside
+  the §2.7g full-87 branch, where A bytes are pooled
+  and can flip passing/best.
 
 ### Arms
 - Frozen wave 38 — §2.7f arm table (Off denominator /
   F7-only / F1-only / F1+F7, add-lambda relation,
   best = max saved bytes among B-passing arms).
-  Screen still cannot run (§2.7a/b/c/d/e/g/h open).
+  Screen still cannot run (§2.7a/b/c/d/e/g/h open, plus
+  §2.7f nested-arm/inheritance accounting).
   Each arm
   reported forced (diagnostic) and exact-admitted
   [W19:61-63]; combined interaction measured in bytes,
@@ -624,7 +649,8 @@ decision (§2.7h); nothing here authorises a build while
 ### Gates / kill
 - Per-arm kill `saving_pct < +0.02%` whole-file exact on
   B; at most one full-87 selection-contaminated
-  anti-false-kill rerun (trigger OPEN).
+  anti-false-kill rerun (applies only when no arm passes
+  on B, §2.7f; trigger mechanism OPEN §2.7g).
 - Integrate iff best passing arm `saving_pct >= +0.02%`
   exact on frozen-33 at e8, zero format/decoder change;
   PLAN format-lane gates inapplicable (B14-class). No

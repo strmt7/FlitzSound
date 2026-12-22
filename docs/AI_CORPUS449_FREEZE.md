@@ -1926,12 +1926,13 @@ product call):
 1. **Files.** I1/I2/I3 are in-place extensions of
    `tools/ai_diverse_extract.cpp` /
    `tools/ai_mlp_train_fast.cpp` /
-   `tools/prob_primitives_wave3_probe.cpp` (the §9.5
-   invocation names; no new tool file, no duplicated
+   `tools/prob_primitives_wave3_probe.cpp`
+   (extractor/trainer §9.5 invocation names; probe file
+   behind §9.5 `wave3_probe`; no new tool file, no duplicated
    feature/bundle/trainer body to diverge). Legacy
    non-gate behaviour is retained unless a §9.18 pin
    explicitly retires it; gate behaviour is additive
-   behind the pinned gate-mode triggers. Shared code
+   behind gate-mode triggers to be pinned in §9.18+ (I2's already pinned §9.11). Shared code
    only via `ai449_dump.hpp` / `ai449_gate.hpp` /
    `ai449_rows.hpp` -- no third copy of dump loading,
    gate primitives, or row math as the end state
@@ -1944,24 +1945,23 @@ product call):
    population restated (v1/non-swapped synthetic only,
    since legacy tools must not run on v2 dumps,
    §9.15.3) -- a §9.18 pin, not assumed here.
-2. **Argv grammar form.** All three tools follow the
-   §9.16 I6 form: no `--flag=value`, any flag order, no
-   positionals/`--`, values may not start with `-`,
-   unknown/duplicate singleton flag aborts, exit 0/1,
-   one stderr line on failure, build-flags macro
-   `FLITZSOUND_AI449_BUILD_FLAGS` required before opening
-   inputs (gate tools always). Exact flag sets are NOT
+2. **Argv grammar form.** In gate mode, all three tools
+   follow the §9.16 I6 form: no `--flag=value`, any flag
+   order, no positionals/`--`, values may not start with
+   `-`, unknown/duplicate singleton flag aborts, exit
+   0/1, one stderr line on failure, build-flags macro
+   `FLITZSOUND_AI449_BUILD_FLAGS` required in gate mode
+   before opening inputs. Legacy non-gate invocation
+   (incl. positionals) retained per item 1. Exact flag sets are NOT
    pinned here -- see blockers; coining them without the
    manifest-writer decision would invent interfaces.
-3. **Manifest/access writers.** Not assigned by
-   §§9.7-9.16 (§9.16.2 deferred them to I4 to avoid
-   I1/I3/I4 mismatch, but leaves/dump/sealed/stream/
-   probe-fit/training manifests are produced by I1/I3/I2
-   runs, §9.9 schemas). Blocker: assign each manifest
-   kind to its producing tool vs I4 comparator, and pin
-   the canonical-JSON writer surface in
-   `ai449_gate.hpp` (currently primitives only), before
-   authoring any body that must emit one.
+3. **Manifest/access writers.** Writer code deferred to
+   I4 (§9.16.2), but emitting-run ownership unassigned
+   for kinds dump/sealed/stream/probe_fit/training
+   (plus leaves_v2.csv artifact) produced by I1/I3/I2
+   runs (§9.9 schemas); export/selection/parity likewise
+   to pin. Resolved wave 39 by §9.18 (writer surface +
+   assignment), except §9.18.3 sub-blockers.
 
 **Blockers to authoring bodies (exact missing pins):**
 - Cross-cutting: splits enumeration abort rules
@@ -2006,7 +2006,9 @@ product call):
   flag set reconciling §9.5 trainer argv with
   `--features`/`--loss`, `--meta-context`,
   `--softmin-grad-check` (§9.11), `--init`/
-  `--start-epoch` (§9.8); checkpoint naming and sidecar
+  `--start-epoch` (§9.8) — flag set extending §9.5
+  trainer argv (already incl. `--features`/`--loss`)
+  with `--meta-context` etc.; sidecar
   writer surface (deep ID/INV/ENV validation is Python-
   core only today, §9.10); meta-context verification
   (which argv/env/row hashes, compared how);
@@ -2017,6 +2019,62 @@ coordinator pins to land in writing (§9.18) before the
 RAM-safe authoring slot, exactly as §9.14-9.16 did for
 R7/I6. Until then I1/I3/I2 remain owed, dumps/training
 blocked B1-B3 + I1-I6 checked with smokes.
+
+### 9.18 Wave-39 amendment: manifest writer surface + assignment
+
+Precedence as §9. Written before any corpus-449 dump/
+refit/training; B1-B3 unchanged, no ratio claim, nothing
+here authorises dumps/training. Resolves §9.17 item 3
+only; every other §9.17 blocker stands verbatim (pins
+for them are §9.19+, not §9.18).
+
+1. **Writer surface.** `tools/ai449_gate.hpp` gains the
+   canonical-JSON writer surface §9.11 assigned to it:
+   typed `JsonValue` (null/bool/int64/string/array/
+   object only; no float type exists), `canonical_json`
+   + `canonical_json_bytes` (§9.8: compact, keys sorted
+   by UTF-8 bytes recursively, duplicate keys abort,
+   single final LF in the bytes form), `check_closed_keys`
+   (§9.9 closed keys, null only where listed, duplicate
+   keys abort in the check itself), `Identity` +
+   `identity_json` + `identity_of_file` (materialised
+   files only; role/fit_id validated against the
+   §9.8+§9.9 vocabularies, 29 roles / 5 fit_ids;
+   repo-relative path, 64-char lowercase hex, bytes
+   >= 0), `env_json` (exactly the 13 §9.8 keys),
+   `invocation_json` (INV, stdin "closed", tool role
+   tool_binary), `toolchain_json` (TC; C++ tools set
+   compiler/flags/openmp_runtime and null interpreter/
+   script, Python tools the converse — coined pin
+   derived from §9.8 toolchain paragraph),
+   `ratio_json` (den > 0), and
+   `write_canonical_json_once` (§9.8 write-once via
+   WriteOnceWriter; returns the written file's
+   Identity). Authored inert wave 39; syntax-check
+   status recorded in WAVE39_AUDIT, no smoke, no I-item
+   checked. The streamed eval_full identity form (§9.8)
+   is NOT this surface: its field mapping against §9.9
+   ID remains unpinned. Hash-vector smoke (§9.10)
+   belongs to the RAM-safe slot, not this landing.
+2. **Assignment.** Each manifest kind is written by its
+   producing tool via item 1, never by I4 after the
+   fact: stream -> I1, probe_fit -> I3, training and
+   checkpoint_meta -> I2, export -> I5, selection and
+   parity -> I4 (§9.14.2), pin/sentinel/running/killed/
+   sealed_log/result/completed -> I4 guard executor
+   (§9.9). I6 writes none (§9.14.2). Manifest fit_id
+   equals its identity fit_id (dump/sealed n/a, §9.8).
+3. **Still blocked within item 3.** (a) dump/sealed
+   assembly: I1 leaves-only pass (§9.7/§9.8(c)) writes
+   both, but the crop-field data source (tracks[]
+   total/start/len/source_sha256/crop_pcm_sha256,
+   sealed crop_aggregates) has no pinned input
+   artifact; B2-dependent, pin before I1 authoring.
+   (b) Pre-sentinel access entries: shared-log routine
+   surface (seq allocation, chain-head read) unpinned;
+   entry schema §9.9 stands. (c) meta_context producer
+   unassigned (§9.11 schema; I2 consumes). (d) Capture
+   writers (sealed/captures) remain I4/guard authoring.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

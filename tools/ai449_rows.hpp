@@ -99,8 +99,20 @@ inline void validate_row_v2(const RowV2& r) {
     if (r.p_bundle < 1 || r.p_bundle > 32767)
         rows_fail("row v2 p_bundle out of Q15 range");
     if (r.bit > 1) rows_fail("row v2 bit not 0|1");
+    for (int i = 0; i < 65; ++i)
+        if (r.feat[i] < -127)
+            rows_fail("row v2 feat below -127 clamp");
+    if (r.leaf_id <= 0) rows_fail("row v2 leaf_id not > 0");
     if (r.feat[64] != bundle_logit_feat(r.p_bundle))
         rows_fail("row v2 feat[64] != logit_feat(p_bundle)");
+}
+
+inline void validate_bundle_row(const BundleRow& r) {
+    if (r.pad) rows_fail("bundle row pad nonzero");
+    if (r.p_bundle < 1 || r.p_bundle > 32767)
+        rows_fail("bundle row p_bundle out of Q15 range");
+    if (r.bit > 1) rows_fail("bundle row bit not 0|1");
+    if (r.leaf_id == 0) rows_fail("bundle row leaf_id zero");
 }
 
 // Candidate math (freeze section 1), double precision,
@@ -120,11 +132,13 @@ inline double sigmoid_stable(double x) {
 // CE_mlp in nats: softplus(L) - y*L, where the caller
 // forms L = logit(p_enh/32768) + delta (float delta).
 inline double ce_mlp_nats(double logit_l, int y) {
+    if (y != 0 && y != 1) rows_fail("ce_mlp y not 0|1");
     return softplus_stable(logit_l) - y * logit_l;
 }
 
 // CE_bundle in nats from the stored Q15 p_bundle.
 inline double ce_bundle_nats(int p_bundle, int y) {
+    if (y != 0 && y != 1) rows_fail("ce_bundle y not 0|1");
     if (p_bundle < 1 || p_bundle > 32767)
         rows_fail("ce_bundle p_bundle out of Q15 range");
     const double p = p_bundle / 32768.0;

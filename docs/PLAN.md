@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave39)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -226,7 +226,7 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave 38 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave 39 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
@@ -263,7 +263,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) at 19/33 verified partial (not a claim;
+  (pre-h48, pre-C-deeper) at 20/33 verified partial (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -274,7 +274,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 19/33). CI green is
+1. **Held-out e8 runner to 33/33** (running, 20/33). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe complete, never compiled.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf
@@ -288,9 +288,13 @@ head in question, never inferred from this section.
    wave-33 §9.11 cross correction + wave-34 §9.12 I6-blocker
    pins + wave-35 §9.13 authoring-readiness pins +
    wave-36 §9.14-9.15 pins + wave-37 §9.16 authoring-surface
-   pins + wave-38 §9.17 I1/I3/I2 surface/blockers landed,
-   class-(A) R7/helpers/I6 + ai449_rows.hpp authored inert
-   uncompiled,
+   pins + wave-38 §9.17 I1/I3/I2 surface/blockers + wave-39 §9.18 manifest-writer surface/assignment landed,
+   class-(A) R7/helpers/I6 authored inert uncompiled
+   (wave 37); ai449_rows.hpp authored inert, single-TU
+   syntax-checked only (wave 38); ai449_gate.hpp canonical-
+   JSON writer surface authored inert wave 39 (§9.18,
+   syntax-check status in WAVE39_AUDIT); no link/smoke/
+   includer for any of these,
    docs/AI_CORPUS449_FREEZE.md; I1-I6 completion owed
    (R7 header/helpers/I6 authored inert wave 37, codec.cpp
    hook + smokes RAM-gated, R8 validator core done wave 32,
@@ -302,7 +306,7 @@ head in question, never inferred from this section.
 5. **F7/F1 screen** (parameter import landed wave 30,
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
-   (wave 32, not a legal FTO opinion); §2.7f frozen wave 38; freeze remaining §2.7a/b/c/d/e/g/h
+   (wave 32, not a legal FTO opinion); §2.7f core + forced/global-alpha diagnostics frozen waves 38-39; freeze remaining §2.7a/b/c/d/e/g/h + §2.7f nested-arm/inheritance accounting
    (b/d/e/h owner items, part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import

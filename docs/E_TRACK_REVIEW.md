@@ -295,7 +295,7 @@ PLAN queue head: cumulative held-out re-measure (item 1) and
 inheritance codebook form (item 2, −0.179% of all-leaf bits
 screening) remain larger/prerequisite work.
 
-## 4. Single next prototype step (implementable detail)
+## 4. Single next E-track prototype step (queue-last per PLAN item 6, wave-39 label fix; implementable detail)
 
 **Step: E2 hybrid geometry exact trial, final-incumbent admission,
 whole-file bytes, pre-committed kill gate — built so its syntax
