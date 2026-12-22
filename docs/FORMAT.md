@@ -14,7 +14,7 @@ pseudocode (including the learned correction table in the appendix),
 sufficient to write an independent decoder from this document alone.
 That was proven on 2026-12-16 by `tools/pydecoder.py`, a pure-Python
 decoder written from this document without consulting the reference
-codec source, and it is kept in parity since: it decodes all 16
+codec source, and it is kept in parity since: it decodes all 17
 valid conformance vectors bit-exactly (including the sparse-PCM
 mode-5 lanes, the kind-6 synth program added 2026-12-17, the
 section-history vector added 2026-12-19, the method-3 mode-3

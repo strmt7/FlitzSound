@@ -241,7 +241,7 @@ Remaining freeze blockers:
       explicitly in FORMAT.md. Pure Python, ~0.1x realtime: a
       conformance tool, not a player.
 - [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
-      (12 valid/6 invalid) and must be regenerated at freeze
+      (17 valid/6 invalid) and must be regenerated at freeze
 - [x] Held-out evaluation vs FLAC-8/Monkey's/OptimFROG/Sac
       (above); [ ] TAK/ALS + cumulative-stack re-measure +
       full-excerpt e9; publish complete receipts
