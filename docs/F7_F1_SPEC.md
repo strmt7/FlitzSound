@@ -38,7 +38,8 @@ B selection-contaminated, frozen-33 only confirmatory;
 saving_pct sign convention in §2.1). §2.7 lists the items
 still OPEN after the import; those, plus dump
 calibration, remain owed before any build or probe
-(FTO + manifest verification done wave 32, §2.8).
+(generic prior-art check + manifest verification done
+wave 32, §2.8 — not a legal FTO opinion).
 Provenance: the WAVE19 freeze draft was not-yet-ratified
 as written; WAVE22 ratifies item 15 and freezes the
 remaining gaps, amending WAVE19; the done-flag comes
@@ -46,8 +47,9 @@ from the E2 finals convention and is a new freeze, not a
 WAVE19/22 parameter. The owed import is reconciled, with
 provenance per parameter, WAVE19 as amended by WAVE22,
 NOT verbatim — the superseded kinds 3-7 eligibility is
-excluded (v1 kinds 3+5 only, per WAVE22). That import landed wave 30; FTO + manifest verification
-done wave 32 (§2.8); dump calibration and the §2.7 opens
+excluded (v1 kinds 3+5 only, per WAVE22). That import landed wave 30; generic prior-art check +
+manifest verification done wave 32 (§2.8, not a legal
+FTO opinion, no patent search); dump calibration and the §2.7 opens
 remain owed before any build. E2 S7 waits for the F7/F1 screen
 verdict, not the import alone (wave-30 queue decision;
 E2_DESIGN §8 item 11(i); S7 is plumbing + pin/state +
@@ -70,9 +72,13 @@ arm difference, not from ineligibility).
   validation crops (WAVE13).
 - **F7**: shrinkage menu. Hypothesised 0.00–0.03%, near-zero build
   cost (WAVE11). Nothing else about F7 is defined anywhere.
-- Both are clean-room implementations of known generic methods
-  (Huber/IRLS, ridge named in WAVE11); no originality claim;
-  **prior-art/FTO check required before any build** (WAVE11/13).
+- Both are to be clean-room implementations of known generic
+  methods (Huber/IRLS, ridge named in WAVE11); no originality
+  claim. Generic prior-art check done wave 32 (§2.8); it is
+  not a legal FTO opinion and no patent search was done.
+  Whether a formal FTO opinion gates build or only release
+  is an unrecorded coordinator/Greg decision (WAVE11/13
+  required the check before any build).
 - Screened **together in one probe** (WAVE13; its light-slot /
   minutes / <200 MB expectation is superseded — see the
   2026-12-22 update above). Sequencing per WAVE22 (superseding
@@ -96,7 +102,8 @@ item 15 and freezes the gaps it lists, governs on conflict;
 [OPEN] = no sourced value exists; do not invent one.
 This import authorises no build, dump, or probe by itself:
 dump calibration and the OPEN items in §2.7 remain owed
-first (FTO + manifest verification: §2.8, wave 32).
+first (generic prior-art check + manifest verification:
+§2.8, wave 32; not a legal FTO opinion).
 
 ### 2.1 Sign convention (binding)
 
@@ -161,8 +168,10 @@ first (FTO + manifest verification: §2.8, wave 32).
 ### 2.4 Eligibility and placement
 
 10. Eligible leaves, v1: final-incumbent leaves of kinds
-    **3 and 5 only**, order >= 1, len >= 8192 (unit of
-    `len` not stated in WAVE19), inheritance sources
+    **3 and 5 only**, order >= 1, len >= 8192 samples
+    (unit sourced wave 33: B14 lane, docs/CODEC.md
+    "segments >= 8192 samples"; not stated in WAVE19),
+    inheritance sources
     excluded [W19:57-58 as amended by W22:111-114].
     **Superseded and explicitly excluded:** the WAVE19
     draft eligibility "kinds 3/4/5/6/7" [W19:57] does not
@@ -210,11 +219,16 @@ first (FTO + manifest verification: §2.8, wave 32).
     verification before the gate. F7/F1 touches frozen-33
     once; heldout-118 is otherwise untouched (no
     double-count) [W19:67-69].
-17. Crops: 20 s excerpts from 0:30; "whole-file" means
-    complete excerpt-file bytes including header
-    [W19:70-71]. Channel/bit-depth handling and tracks
-    shorter than the excerpt window are not stated
-    [OPEN, §2.7].
+17. Crops: manifest excerpts as-is at native rate/bits/
+    channels (wave-33 freeze; validation-87 as manifested:
+    79x 20 s from 0:30, 4 full-track, 1 full-utterance,
+    3 unspecified; 6 tracks <50 s cannot yield 0:30+20 s,
+    so WAVE19's uniform crop does not describe the
+    population). "Whole-file" means complete excerpt-file
+    bytes including header [W19:70-71]; denominator
+    heterogeneity declared. Kind 5 eligible only as
+    second stream of a 2-channel frame; kind 3 any stream
+    incl. mono.
 18. Dump: per-leaf signal/history/config/exact bits, with
     a bit-for-bit recompute assert, and the encoder pin
     recorded in the header [W19:71-73]. The former
@@ -253,16 +267,20 @@ first (FTO + manifest verification: §2.8, wave 32).
     D7/D4); one heavy job at a time [W22:117-118;
     header]. Baseline includes surviving D5 in its
     then-current state, identically in all arms [W25, §4].
-    Prior-art/FTO check (generic Huber/IRLS,
+    Generic prior-art check (generic Huber/IRLS,
     ridge/shrinkage; clean-room, no originality claim)
-    before any build.
+    done wave 32 (§2.8); formal-FTO gating decision open.
 
 ### 2.7 OPEN items (blocking; no sourced value — do not invent)
 
 a. **Baseline re-pin post-D5.** Rule frozen, pin does not
-   exist yet; WAVE19 "post-h64-verdict pin" superseded;
-   no re-pin/invalidation rule if D7/D4/D5/AI changes
-   after dumps.
+   exist yet; WAVE19 "post-h64-verdict pin" superseded.
+   Invalidation rule frozen wave 33: any encoder-affecting
+   change (code, tables, effort/portfolio parameters)
+   after dumps invalidates dump + screen; re-dump on the
+   new pin. Docs-only changes do not. Pin itself closes
+   only when D7+D4+D5 verdicts are recorded and the exact
+   head/binary is named.
 b. **Encoder-cost cap.** No value/metric/hardware stated
    [W19:87-88]. Cost driver: up to 10 alpha × up to 10
    IRLS iterations per eligible leaf, exact-evaluated
@@ -273,6 +291,18 @@ c. **IRLS numerics.** Initialisation, Huber weight
    G/g/p definitions, rounding rule, numeric L1/width
    bounds all unstated. Only delta, ≤10 iterations,
    fail-closed, post-quantisation exact are frozen.
+   Frozen wave 33 from shipped code: G/g/p/rows/signal/
+   history per the OLS/B14 gain-trend paths; quantisation
+   llround, |scaled| <= 2^20, combined L1 <=
+   min(64<<shift, 2^22) (encoder bound, stricter than the
+   decoder's); double precision, partial-pivot solve,
+   pivot < 1e-18 fails closed; kind/order/shift/cascade
+   retained, identical-coefficient variants dropped.
+   Still open: menu alpha vs shipped
+   lambda = tr(G)/p*1e-7 + 1.0 (replace or add; alpha=0
+   is not the incumbent fit), MAD population/constant/
+   zero handling, sigma fixed vs updated, Huber weight
+   update, initialisation, convergence.
 d. **Calibration decision rule.** Which 3 tracks, what
    measured, what "ceiling <= 0.10%" ceilings, pass/fail
    to proceed: unstated.
@@ -285,12 +315,23 @@ f. **Arm vs alpha-menu definition.** Arms never
    A under per-leaf exact-admitted alpha (the B
    contamination mechanism), best-arm selection rule.
    Any reading is an inference requiring ratification.
-g. Also unstated: A/B hash rule + track lists,
-   frozen-33⊂118 mapping, dump format/coverage, crop
-   channel/bit-depth/short-track handling, `len` unit,
-   channel/stereo eligibility, full-87 rerun trigger.
+g. Also unstated: A/B hash rule + track lists (obvious
+   performer-hash variants do not reproduce 43/33,
+   wave-33 check; rule must be chosen and lists frozen
+   pre-dump, counts then derived — searching rules to
+   hit the counts would be a re-roll), dump
+   format/coverage, full-87 rerun trigger.
+   Closed: frozen-33⊂heldout-118 (wave 32, §2.8);
+   `len` unit = samples, crop = manifest excerpt native,
+   kind-5 channel eligibility (wave 33, items 10/17).
+h. Missing opens (wave 33): integration effort gate
+   (cited as a §2.7 open in E2_DESIGN, absent here;
+   B14 precedent effort >= 6, F7/F1 gate is e8 — e6+ vs
+   e8+ undecided), done-flag set point/re-entry,
+   alpha/arm tie-breaking, exact-evaluation count vs
+   screened subset, formal-FTO gating (build vs release).
 
-### 2.8 Manifest verification + prior-art/FTO check (wave 32)
+### 2.8 Manifest verification + generic prior-art check (wave 32)
 
 Manifest verification (light, text manifests only; no audio
 read, no dump): the 11 manifests in `docs/corpus/`
@@ -316,7 +357,7 @@ the probe header must still record rule + lists + hash
 pre-dump. Licence state is as recorded per manifest; this
 check re-verified counts/splits/hashes, not licences.
 
-Prior-art/FTO check (generic methods only, as scoped in §1
+Generic prior-art check (generic methods only, as scoped in §1
 and §2.6 item 23): Huber M-estimation dates to Huber
 (1964), IRLS is its standard solver, ridge shrinkage to
 Hoerl & Kennard (1970) / Tikhonov regularisation (1943),
@@ -326,15 +367,18 @@ originality claimed, clean-room implementation required
 (no code copied from any existing implementation; record
 provenance if a reference is consulted while coding).
 Encoder-only refit with zero format/decoder change means
-no decoder-side technique is introduced. This discharges
-the spec's prior-art check at the generic-method level; it
+no decoder-side technique is introduced, but that does not
+bound encoder-method claims. This discharges the spec's
+prior-art check at the generic-method level only; it
 is not a legal freedom-to-operate opinion and no
 patent-database search was performed — application-specific
 claims (e.g. robust LPC refit in a lossless codec) were
 not searched, so residual legal risk is recorded, not
-cleared. If Greg wants a formal FTO opinion before a
-release, that is a separate legal step; nothing here
-authorises a build while §2.7 items remain OPEN.
+cleared. Shorthand references to this section must not
+read "FTO done/cleared". Whether a formal FTO opinion
+gates the build or only a release is an unrecorded
+decision (§2.7h); nothing here authorises a build while
+§2.7 items remain OPEN.
 
 ## 3. Screen protocol (reconciled)
 
@@ -388,8 +432,9 @@ authorises a build while §2.7 items remain OPEN.
   re-selection after frozen-33 touch.
 
 ### Sequencing
-0. Import (wave 30), FTO + manifest verification
-   (wave 32, §2.8; A/B rule/lists/hash still OPEN).
+0. Import (wave 30), generic prior-art check + manifest
+   verification (wave 32, §2.8, not a legal FTO opinion;
+   A/B rule/lists/hash still OPEN).
 1. Freeze §2.7 OPEN items blocking each stage.
 2. Heavy order: held-out runner, D7+D4, D5 verdict,
    3-track dump calibration (after D5 verdict, wave-30
@@ -407,8 +452,9 @@ WAVE19 draft as amended by WAVE22 ratification of item 15
 and its frozen gaps); the screen is queued after D7+D4 +
 D5 verdict + dump calibration (queue position 5, after
 D5, before E2 S7-S10). Next steps are freezing the §2.7
-OPEN items and probe-header freeze (FTO + manifest
-verification done wave 32, §2.8) — not code.
+OPEN items and probe-header freeze (generic prior-art
+check + manifest verification done wave 32, §2.8,
+not a legal FTO opinion) — not code.
 
 Sequencing vs D5/E2 (frozen wave-25): screen/integration run
 with D5 verdict recorded; baseline includes surviving D5 in

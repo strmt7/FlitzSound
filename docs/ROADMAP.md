@@ -33,9 +33,11 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 
 ## Live queue
 
-Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7/D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE30_AUDIT.md`. Light
-docs work (F7 FTO/manifest, AI I1-I6 authoring, stale fixes)
+Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE32_AUDIT.md`. Light
+docs work (AI R7 hook + I6, I1/I3 + I2 authoring; F7 §2.7
+freeze decisions; generic prior-art check done wave 32,
+not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the
 exact-head workflow run for that head; nothing here claims it.
 

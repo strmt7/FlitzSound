@@ -1428,6 +1428,112 @@ I5 (candidate header per R7 view) -> I4 + guard. Each file
 authored against §§9.7-9.10; no file's existence checks
 its I-item — smokes in a RAM-safe slot do.
 
+### 9.11 Wave-33 amendment: cross-reconstruction correction + authoring pins
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training; B1-B3 unchanged, no ratio claim, nothing here
+authorises dumps/training; compiling/smoking remains
+RAM-gated (§9.8). Wave-33 audit found §§9.4/9.7-9.10 not
+yet authorable file-by-file: one hard contradiction plus
+interface gaps, pinned/decided below. If a pin proves
+infeasible at authoring time, amend here in writing before
+the affected code lands — never after seeing a gate number.
+
+**Cross reconstruction (blocking correction).** Core gives
+cross residuals to the second *decoded* stream, not
+stream 1: swap trial at effort >= 5, stereo, len >= 8192
+(`core/src/codec.cpp` encode_mode swap; decode_order
+swapped, cross passed when decode index == 1, built from
+first-decoded records). Extractor/probe assume stream 1
+always (`tools/ai_diverse_extract.cpp` `cross_enabled =
+lf.stream == 1`; probe likewise), and dump records carry
+no decode-order/channel field, so on swapped leaves their
+`p_enh`/features/`p_bundle` diverge from decoder state
+and I6-as-extractor would match the probe, not shipped
+core payload — breaking §1.2 parity. Frozen: dump leaf
+lines gain `decode_index` and `channels` fields (core
+change, lands before the B1 pin is recorded, like R7/R8;
+if it lands after, the pin is re-recorded); extractor,
+probe and I6 use cross source = decode_index 0 stream of
+the same frame, `cross_enabled = (decode_index == 1 &&
+channels == 2)`. No swap disabling, no swapped-leaf
+exclusion (either would change the §2 population).
+
+**R7 view scope.** The tables view replaces only the
+fitted `mode3_tables.hpp` arrays. Correction/localmax/
+logit/sigmoid/odds/gelu tables remain shipped constants
+in both views (candidate refit replaces only bundle.txt
+sections; odds/gelu are formula constants). Hook returns
+exact payload bits excluding the 27/28-bit header charge.
+Observer is submode-0 only; a non-null observer in
+submode 1 throws. Empty leaves and max_plane > 62 throw.
+All identity/shape/submode mismatches throw before coding
+(span sizes, value ranges, hidden 48, feature_count
+64|65, 64-char lowercase-hex identity; shipped kind
+implies MLP present + features 64, candidate kind implies
+MLP absent), no fallback (§9.10).
+
+**Candidate entry + identity (I6/I5).** Candidate tables
+enter I6 at compile time, not as a runtime header path:
+I5 emits a namespaced candidate TU exposing
+`flitzsound::ai449_candidate::kMode3TablesView`; I6 argv
+`--tables shipped|candidate`. View identity kind is
+explicit (shipped blob vs candidate bundle.txt bytes);
+I6 takes `--expect-tables-sha256 <hex>`, checked against
+the view before opening dumps/leaves. Candidate +
+submode 1 is refused before opening any input.
+
+**I6 population/rows.** I6 argv gains repeatable
+`--split train|validation|heldout`; heldout requires
+`--sentinel <path>` to exist. Per-row output offsets are
+probe-identical (p_bundle u16 @0, bit u8 @2, pad u8=0 @3,
+leaf_id u32 @4) so the extractor join is shared between
+`--bundle-dump` and `--bundle-rows`; submode-1 rows file
+is empty write-once; per-leaf CSV header is
+`leaf_id,payload_bits`. Pre-sentinel consumers must not
+read held-out rows: per-split leaves artifacts, or the
+§9.8 permitted-access list is amended before authoring —
+one of the two, recorded here when chosen. Shared dump
+loader `tools/ai449_dump.hpp` (leaf/track/cross/meta) is
+adopted by I6 first, then I1/I3 — no third copy.
+
+**G3/G7.** Probe `--dump-only` requires
+`--bundle <bundle.txt>` import (all sections, effective-
+cfg equality checked; no fit, no baseline cache, no
+aggregate print). G7 payload assertion reads: incumbent
+submode 0/1 + candidate bundle submode 0 (candidate
+submode 1 does not exist).
+
+**Writers/comparator.** Manifest/access/capture writing
+is a shared C++ helper `tools/ai449_gate.hpp` (canonical
+JSON, SHA-256 via core hash header, linkat write-once,
+env/argv capture, build-flags macro; gate mode aborts if
+the macro is absent) — not a Python orchestrator, and
+`tools/ai449_canonical.py` alone is never the sole gate
+check (its validator core leaves seed/checkpoint/rows/
+invocation untyped). Parity comparator is a named Python
+tool using `ai449_canonical.py` for canonical JSON,
+assigned with I4.
+
+**Trainer meta-context (I2).** `--meta-context` closed
+schema: `{schema:"ai449.meta_context/1", arm, fit_id,
+rows:[ID], invocation:INV}`; trainer verifies argv/env/
+row hashes and refuses absolute/`..` output paths in gate
+mode. Gate mode = `--meta-context` present; a run with
+candidate features/loss but no meta-context aborts before
+training. Grad-check interface: `--softmin-grad-check`
+(scalar per-row central difference, synthetic smoke).
+Exporter/weights-to-pt `--gate-export` + deep sidecar
+validation remain I5.
+
+**Authoring order (light, unchanged):** R7 header + core
+parameterisation (incl. dump `decode_index`/`channels`)
+-> shared dump/gate helpers -> I6 -> I1/I3 and I2 in
+parallel -> I5 -> I4 + guard. Each file authored against
+§§9.7-9.11; no file's existence checks its I-item —
+smokes in a RAM-safe slot do. I1/I3/I2 file-by-file scope
+is recorded in docs/WAVE33_AUDIT.md.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
