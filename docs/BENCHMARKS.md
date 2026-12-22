@@ -47,9 +47,9 @@ measured, no pooling of unlike results.
 
 ## Results
 
-_No frozen-corpus claim yet. The run below is a synthetic smoke corpus
-only — it proves the measurement pipeline and gives a first signal, and
-must not be quoted as a general music result._
+_Frozen held-out 33 results are below (2026-12-19). The synthetic
+smoke run immediately below proves the pipeline only and must not be
+quoted as a general music result._
 
 ### 2026-12-14 synthetic smoke corpus (not a claim)
 
@@ -457,13 +457,12 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4`: 14/33 verified partial,
-26,620,214 B — partial only, no total/ratio claim. Mode 3 h48:
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 15/33 verified
+partial — partial only, no total/ratio claim. Mode 3 h48:
 -0.3203% exact held-out leaf bits, 111/111, whole-file
-unmeasured (not in crop rows above). h64 training done
-2026-12-22 04:30 UTC, guarded gate running (<=237,799,409
-bits AND >=110/111). HEAD `9f708bd` exact-head CI run
-50967301657 SUCCESS.
+unmeasured (not in crop rows above). h64 guarded gate FAILED
+2026-12-22: union 237,819,397 > gate 237,799,409 bits
+(111/111), mlp48 kept, no re-run (docs/WAVE21_AUDIT.md).
 Superseded-length exact e8 points, not pooled: monkeybars
 131072-frame 278,890 vs FLAC-8 307,628 (-9.34%); 69632-frame
 monkeybars 152,685 vs 172,523 (-11.50%), brahms 183,199 vs

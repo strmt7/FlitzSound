@@ -76,7 +76,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
       0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
       on 16-bit; TAK/ALS still unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      14/33 verified partial) and full-excerpt e9 (crops 11/11
+      15/33 verified partial) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix
@@ -85,8 +85,8 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
       flag); richer table keys measured +0.09pp, below gate, not
       integrated; Mode 3 h48 union integrated -0.3203% exact
       held-out leaf bits 111/111 (whole-file unmeasured); h64
-      training done 2026-12-22, guarded gate running
-      (<=237,799,409 bits AND >=110/111)
+      guarded gate FAILED 2026-12-22 (237,819,397 >
+      237,799,409 bits, mlp48 kept)
 - [ ] Decode speed on named phone/Windows hardware
 
 ## M1.5 — Library-level compression (CLOSED negative at scale: pooled archive charged negative, N=50-141; see docs/LIBRARY_MODEL.md. Revisit only as carrier for a passing asset or same-album/full-track evidence.)
