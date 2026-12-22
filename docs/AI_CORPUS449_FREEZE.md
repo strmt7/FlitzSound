@@ -1930,7 +1930,7 @@ product call):
    (extractor/trainer §9.5 invocation names; probe file
    behind §9.5 `wave3_probe`; no new tool file, no duplicated
    feature/bundle/trainer body to diverge). Legacy
-   non-gate behaviour is retained unless a §9.18 pin
+   non-gate behaviour is retained unless a §9.19+ pin
    explicitly retires it; gate behaviour is additive
    behind gate-mode triggers to be pinned in §9.18+ (I2's already pinned §9.11). Shared code
    only via `ai449_dump.hpp` / `ai449_gate.hpp` /
@@ -1944,7 +1944,7 @@ product call):
    §8 equivalence smokes therefore need their
    population restated (v1/non-swapped synthetic only,
    since legacy tools must not run on v2 dumps,
-   §9.15.3) -- a §9.18 pin, not assumed here.
+   §9.15.3) -- a §9.20+ pin, not assumed here.
 2. **Argv grammar form.** In gate mode, all three tools
    follow the §9.16 I6 form: no `--flag=value`, any flag
    order, no positionals/`--`, values may not start with
@@ -2015,7 +2015,7 @@ product call):
   `--softmin-grad-check` stdout/exit contract;
   control-equivalence scope given 72->80-byte rows.
 None of these is a Greg product decision; all are
-coordinator pins to land in writing (§9.18) before the
+coordinator pins to land in writing (§9.19+) before the
 RAM-safe authoring slot, exactly as §9.14-9.16 did for
 R7/I6. Until then I1/I3/I2 remain owed, dumps/training
 blocked B1-B3 + I1-I6 checked with smokes.
@@ -2075,6 +2075,103 @@ for them are §9.19+, not §9.18).
    entry schema §9.9 stands. (c) meta_context producer
    unassigned (§9.11 schema; I2 consumes). (d) Capture
    writers (sealed/captures) remain I4/guard authoring.
+
+### 9.19 Wave-40 amendment: access-log routine spec
+
+Precedence as §9. Docs-only freeze; B1-B3 unchanged, no
+ratio claim, nothing authorises dumps/training. Resolves
+§9.18.3(b) as a pin only: the routine is NOT authored
+here (authoring + the deferred wave-39 syntax checks of
+`ai449_gate.hpp`/`ai449_rows.hpp` belong to the RAM-safe
+slot; stacking uncompiled code on an uncompiled surface
+at critical RAM would hide divergence). Every other
+§9.17 blocker and §9.18.3(a)/(c)/(d) stand; further pins
+are §9.20+.
+
+1. **Surface (names coined here).** In
+   `flitzsound::ai449` (`tools/ai449_gate.hpp`, RAM-safe
+   slot): `enum class AccessKind` with exactly the nine
+   §9.9 `access_kind` values; `AccessEntryInput{kind,
+   optional<Identity> tool, vector<string> argv,
+   vector<Identity> inputs/outputs/captures,
+   optional<int64> exit_code, optional<bool>
+   outcome_pass}`; `AccessHead{int64 seq, string sha256,
+   Identity identity}`; `append_access_entry(access_dir,
+   input) -> AccessHead`; `read_access_head(access_dir)
+   -> AccessHead` (sentinel/completed pinning). Caller
+   cannot supply seq, prev hash, or timestamp (routine
+   derives/stamps `utc_timestamp_now()`). `access_dir`
+   repo-relative (gate: exactly `ai449/access`; synthetic
+   smokes: a `synthetic`-named dir outside `ai449/`,
+   §9.8); directory must already exist -- the routine
+   never creates directories (creation assignment stays
+   open, fail-closed, not invented here).
+2. **Seq/chain.** Scan dir; ignore only `.`/`..`; chain
+   entries match exactly `^[0-9]{6}\.json$` and are
+   regular files by `lstat` (symlink aborts); recovered
+   partials (`<seq>.json.partial-<ts>(-<n>)?`, §9.8) are
+   non-chain, ignored for seq/head; any other name --
+   including an unrecovered temp -- aborts (recovery
+   first). Seq set exactly `{0..max}` contiguous; empty
+   dir admits genesis only (seq 0, prev null), non-empty
+   refuses genesis; `max == 999999` aborts (no widening
+   past the §9.9 pattern). Prev = SHA-256 of previous
+   entry file exact bytes. Write via
+   `write_canonical_json_once` (role `access_entry`,
+   fit_id `n/a`), re-hash written file, abort on identity
+   mismatch. No automatic retry on EEXIST (concurrent
+   appender): abort, output unused until logged; appends
+   serial by caller obligation, no lock artifact invented.
+   Append after access completes, before output used
+   (§9.9) is a caller obligation the routine cannot
+   enforce. Subprocess kinds (`crop`/`encode_verify_dump`/
+   `leaves_only`) are appended by the invoking parent
+   after child exit; parent/orchestrator assignment
+   itself remains §9.18.3(d) work.
+3. **Field validation.** Closed 12 keys (§9.9); null only
+   `prev_entry_sha256`/`tool`/`exit_code`/`outcome`.
+   Genesis: tool null, argv/inputs/outputs/captures
+   empty, exit/outcome null. Other kinds: prev non-null
+   hash, tool non-null `tool_binary`/`n/a`, argv non-empty
+   with no empty/absolute/`..`-component element (argv[0]
+   vs tool path equality deliberately unchecked; guard
+   compares). Subprocess kinds: exit non-null and
+   outcome == (exit==0 ? pass : fail), mismatch aborts.
+   In-process kinds (`splits_identity`, `hash_verify`,
+   `sentinel_create`, `recovery_partial`,
+   `post_completed_open`): exit null, outcome required.
+   Every identity `validate_identity`; captures also
+   role `sealed_capture`/fit `n/a` (path prefix is
+   caller/guard obligation, preserving synthetic use);
+   duplicate `(path,role)` in one entry aborts. No
+   aggregate field exists by construction.
+4. **Non-capabilities (stated, not hidden).** The routine
+   guarantees filename contiguity, prev-hash linkage, and
+   own-entry schema only. It does NOT verify prior
+   entries' schema/kind/prev fields or timestamp
+   monotonicity (no C++ canonical-JSON parser exists;
+   whole-chain verification remains guard G1, §9.9).
+   Capture naming is not allocated here: §9.9
+   `sealed/captures/<seq>...` is recorded as NOT the
+   access seq (append-after-access makes that impossible
+   without reservation); naming stays §9.18.3(d).
+5. **Contradictions recorded wave 40, not silently
+   fixed.** (i) §9.18.2 assigns pin/sentinel to the I4
+   guard executor, but the executor refuses unless
+   sentinel-written (§9.9) and pin is needed pre-dump
+   (dump manifest `pin:ID`); dump/sealed/leaves/access/
+   meta/capture writers are absent from the §9.18.2 list.
+   Writer assignment for pin/sentinel must be re-pinned
+   (§9.20+) before I1/I4 authoring -- until then that
+   assignment is broken, not a plan. (ii) §9.18.1
+   enforcement is weaker than its wording in places
+   (`toolchain_json` accepts any null combination,
+   `env_json` checks count not key names, `invocation_json`
+   does not check argv/cwd relativity, identity path check
+   admits `./`/`//`/trailing slash): hardening or wording
+   correction owed in the RAM-safe slot with syntax check.
+   (iii) `BundleRow.leaf_id` u32 vs `RowV2.leaf_id` i32
+   join range unpinned. None of these is a Greg decision.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

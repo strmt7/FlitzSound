@@ -3,8 +3,8 @@
 Coordinator wave39, light/docs/inert only: RAM available
 ~93-238 MiB during the wave, held-out e8 runner active
 throughout and undisturbed (no builds/encodes/heavy
-compute; single-TU syntax check of the new gate surface
-DEFERRED for RAM safety, recorded below, not claimed).
+compute; single-TU syntax checks of the new gate surface and
+wave-39 rows edits DEFERRED for RAM safety, recorded below, not claimed).
 Four parallel read-only child tracks (wave38 claims audit;
 AI corpus-449 next step; F7 §2.7 opens; next-lane
 readiness + pool/component), findings cross-checked by
@@ -47,6 +47,7 @@ the coordinator against the files before landing.
    RAM available ~115 MiB with runner RSS ~732 MiB at
    decision time; run
    `c++ -std=c++20 -fsyntax-only -Icore/include -x c++ tools/ai449_gate.hpp`
+   and the same for `tools/ai449_rows.hpp`
    in the first RAM-safe slot and record result; until
    then this surface is authored inert UNCOMPILED.
 2. **Rows validation hardening** (`tools/ai449_rows.hpp`,
@@ -71,7 +72,7 @@ the coordinator against the files before landing.
    cannot run.
 4. **Wave38 audit corrections**: syntax-check attribution
    fixed in PLAN/NEURAL/ROADMAP (R7/helpers/I6 uncompiled
-   wave 37; rows header syntax-checked only wave 38;
+   wave 37; rows header syntax-checked wave 38, wave-39 edits deferred/uncompiled;
    gate surface wave 39 uncompiled); F7 "A decides
    nothing" qualified with full-87 exception (§3 +
    arm table kind-3 case stated; nested-arm >= made

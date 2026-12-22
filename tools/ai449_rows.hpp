@@ -5,8 +5,10 @@
 // Shared row-v2 / candidate-math primitives for the
 // corpus-449 I1 extractor and I2 trainer
 // (docs/AI_CORPUS449_FREEZE.md sections 1, 2, 9.7, 9.11,
-// 9.17). Class (A): authored inert in wave 38,
-// single-TU syntax-checked only (tools are outside
+// 9.17). Class (A): authored inert wave 38, single-TU
+// syntax-checked then; wave-39 validation edits are
+// syntax-check DEFERRED/UNCOMPILED (WAVE39/40_AUDIT).
+// Tools are outside
 // CMake; no includer yet, no link); no smoke
 // has run and no I-item is checked by this file existing.
 // Scope pinned section 9.17: only the fully-pinned

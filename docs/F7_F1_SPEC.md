@@ -158,9 +158,10 @@ first (generic prior-art check + manifest verification:
    [OPEN, §2.7]. "Entropy-loss" is not defined beyond
    this robust loss in WAVE19/WAVE22.
 7. IRLS: at most 10 iterations, fail-closed to the
-   incumbent [W19:60]. Initialisation, convergence rule,
-   singular-Gram / stability safeguards, and arithmetic
-   precision are not stated [OPEN, §2.7].
+   incumbent [W19:60]. Initialisation and convergence rule
+   are not stated [OPEN, §2.7c]; singular-Gram safeguard
+   (partial-pivot, pivot < 1e-18 fail-closed) and double
+   precision frozen §2.7c (wave-40 stale fix).
 8. Quantisation: incumbent order and shift retained;
    exact size evaluated post-quantisation only
    [W19:60-61; W22:110-111]. Post-quantisation rejection
@@ -200,7 +201,9 @@ first (generic prior-art check + manifest verification:
     forgo an additional candidate-level F7/F1 refit in v1
     [W25/W26, §4; header]. Channel/stereo-mode and
     bit-depth eligibility beyond kinds 3+5 are not
-    stated [OPEN, §2.7].
+    stated [OPEN, §2.7; wave-40: no §2.7 letter owns
+    bit-depth / kind-3 stereo-mode eligibility -- assign
+    or close before probe, not assumed].
 13. Efforts: screen at e6, gate at e8 [W19:58]. The
     e6-to-e8 transfer rule is not frozen [OPEN, §2.7].
 
@@ -432,16 +435,51 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    full-87 aggregate (selection-contaminated, disclosed;
    in that branch A bytes are pooled, so A tracks CAN
    flip passing/best — the diagnostics-only rule above
-   does not hold there). Named opens inherited by this
-   freeze, to close before probe: nested-arm
-   multiplicity (F1+F7 variant set contains F1-only's
-   alpha=0 Huber solve, so exact-admitted F1+F7 >=
-   F1-only conditional on identical IRLS settings across
-   arms 2-3 except alpha — to pin in §2.7c — and
-   max-saved selection
-   structurally favours the 10-variant arm; cost
-   reporting must dedupe or declare the double count)
-   and inheritance-source accounting (item 10 excludes
+   does not hold there). Nested-arm multiplicity accounting FROZEN
+   wave 40 (coordinator methodological freeze,
+   decision-free, pre-dump, no saving read): accounting/
+   reporting only -- arms, menu, admission, kill,
+   best-arm, gate, rerun unchanged; NO multiplicity
+   penalty/adjustment to any saving/threshold/selection
+   (that would contradict the frozen best-arm rule and
+   needs a new freeze before B is read); this diagnostic
+   cannot select/kill/gate/trigger the full-87 rerun.
+   Identity precondition: the future §2.7c freeze MUST
+   use identical IRLS settings in arms 2 and 3 except
+   alpha, else the arm difference is not attributable to
+   shrinkage; until §2.7c freezes, nested identity is
+   UNVERIFIED (gross counts only, no dedupe credit, no
+   >= claim). Counts per eligible leaf, per population
+   (A, B separately; full-87 only in its frozen branch):
+   s2/s3 attempted solves (fail-closed attempt counts,
+   pre-solve convergence stop does not), e2 in {0,1},
+   e3 <= 10 distinct surviving post-quantisation
+   variants exact-evaluated; gross G_s, G_e <= 11/leaf.
+   Shared-solve credit = s2 iff identity holds and arm
+   3 alpha=0 solve sequence equals arm 2's (asserted;
+   mismatch halts reading as accounting bug); shared-eval
+   credit = 1 iff e2=1 and arm 3 alpha=0 surviving
+   variant has identical quantised coefficients, status
+   and exact bits, else 0 (failed/rejected/identical in
+   both earns none). Unique U = G - credits (U_e <= 10/
+   leaf). Report gross, credits, unique AND executed
+   counts with cache on/off declared in probe header;
+   wall/RSS (§2.7b) measured on executed work only, never
+   derived from unique counts. No credit across arm 1
+   (OLS) vs arms 2-3. Decomposition (diagnostic): per
+   leaf exact-admitted B_inc/B2/B3 (incumbent on ties,
+   alpha tie smallest); conditional on identity,
+   B3 <= B2 <= B_inc per leaf, menu increment
+   m = B2-B3 >= 0 bits, report sum(m), arm saved bits,
+   leaf counts B3<B2 / B3=B2<B_inc / B3=B_inc, A/B
+   separate, never pooled outside frozen full-87.
+   Whole-file saved3-saved2 is an arithmetic difference
+   only, NO >= claim, until inheritance accounting
+   closes. Violation of B3<=B2 under claimed identity or
+   any count bound halts reading as accounting bug;
+   leaves never dropped to repair it. Remaining named
+   open inherited by this freeze: inheritance-source
+   accounting (item 10 excludes
    inheritance sources, but shipped code makes every
    kind-3/4/5/7 leaf a prev_lpc predecessor, so source
    status depends on later leaves and per-leaf exact
@@ -450,8 +488,9 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    accounting). The probe header must
    reproduce this arm table verbatim with the spec
    commit that froze it, before any dump. This freeze
-   closes §2.7f core only (forced/global-alpha added
-   wave 39; nested-arm/inheritance opens above remain):
+   closes §2.7f core (forced/global-alpha wave 39,
+   nested-arm accounting wave 40; inheritance open
+   above remains):
    §2.7a baseline re-pin, §2.7c IRLS
    numerics remainder (incl. diagonal basis above),
    §2.7g, and owner items b/d/e/h (parts of b/d are

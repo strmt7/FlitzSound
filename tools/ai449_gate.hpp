@@ -9,7 +9,9 @@
 // Scope pinned sections 9.16/9.18: primitives plus the
 // canonical-JSON writer surface (typed JsonValue, closed-
 // key check, Identity/ENV/INV/TC/ratio serialisers,
-// write-once canonical JSON file; wave 39, inert).
+// write-once canonical JSON file; wave 39, inert,
+// syntax check DEFERRED/UNCOMPILED, WAVE39/40_AUDIT).
+// Section 9.19 access-log routine is spec-only, not here.
 // Manifest/access/capture writer *bodies* are I1-I4
 // authoring per section 9.18 assignment and are NOT here;
 // this header alone is never the sole gate check (9.11).

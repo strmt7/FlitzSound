@@ -34,15 +34,19 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE39_AUDIT.md`. Light
-docs work (AI §9.14-9.18 landed, §9.18+ pins owed;
-class-(A) R7/helpers/I6 authored inert uncompiled wave 37,
-ai449_rows.hpp inert single-TU syntax-checked only wave 38,
-ai449_gate.hpp writer surface inert wave 39; no link/smoke/
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE40_AUDIT.md`. Light
+docs work (AI §9.14-9.19 landed, §9.20+ pins + remaining
+§9.18.3 sub-blockers owed; class-(A) R7/helpers/I6 inert
+uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
+wave 38; wave-39 edits deferred/uncompiled), ai449_gate.hpp
+writer surface inert wave 39 syntax-check deferred/
+UNCOMPILED, §9.19 access-log spec docs-only; no link/smoke/
 includer for any; codec.cpp + I1/I3/I2 bodies held for
-RAM-safe slot, §9.17 blockers except item 3); F7 §2.7f core
-+ forced/global-alpha frozen waves 38-39, remaining
-§2.7a/c/g + §2.7f nested/inheritance opens and owner
+RAM-safe slot, §9.17 blockers stand except §9.18/9.19
+resolutions); F7 §2.7f core + forced/global-alpha
+diagnostics frozen waves 38-39 (report-only; cannot
+select/kill/gate/trigger), nested-arm accounting frozen
+wave 40, remaining §2.7a/c/g + §2.7f inheritance opens and owner
 b/d/e/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
 not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the
