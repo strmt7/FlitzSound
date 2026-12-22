@@ -87,6 +87,30 @@ only E screening pass, queued after D7/D4 sharing its syntax.
 - Inheritance/component-history: undecided at e8 frame size,
   probe extension is the next cheap decisive test.
 
+## E2 design and inheritance probe spec (same wave)
+
+E2 hybrid sparse geometry (lags 1-8,12,16,24,32,48,64,128,256;
+16 coeffs replacing dense OLS-16, kind-3 only, len >= 4096,
+offset >= 256, effort >= 6): screening -0.160% admitted vs a
+weak OLS-16+Rice mid-only baseline (Kimiko -0.481% vs next
+-0.037%), judged ~0.00-0.04% whole-file. Syntax allocated
+kind-3 order 33 (verified free/refused at `08ef2c9`), avoiding
+D7 form 1, inheritance form 2, D4 bundled escape; mandatory
+contiguous-1..16 control arm separates mechanism from gate.
+Gate: held-out-33 e6 crops, kill if aggregate > -0.02%
+whole-file; >70% single-performer saving demotes to effort>=8
+slice lane. Open decisions before coding: finals treatment,
+inheritance-after-hybrid state, EntropyMeta order, D7+E2
+composition order, gate-population harmonization with D7.
+
+Inheritance extended-probe spec is ready (form-2 header
+11+ue(age-2) pre-NLMS, like-for-like current-cascade base,
+per-stream ring kinds 3/4/5/7 cap 32, ages 2..32, per-leaf
+JSONL + union aggregates + age histograms, dumps_all held-out
+stride 1, load pre-filter mandatory, OMP threads <= 2).
+Gate >= 0.03% frame incremental leads to a whole-file 20 s
+trial only, never directly to build.
+
 ## Queue from here
 
 1. Harvest runners (held-out scoped claim; e9 crop n=10; h64
