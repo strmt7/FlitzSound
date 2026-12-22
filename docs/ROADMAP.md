@@ -19,7 +19,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
   -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
   -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial 18/33; Mode 3 h48
+  e8 re-measure pin `2c671d4` (pre-h48) partial 19/33; Mode 3 h48
   -0.3203% exact leaf bits (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -34,11 +34,13 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE37_AUDIT.md`. Light
-docs work (AI §9.14-9.16 pinning done, class-(A) R7 hook +
-helpers + I6 authored inert uncompiled wave 37, codec.cpp
-held for RAM-safe slot), I1/I3 + I2 authoring; F7 §2.7
-remaining b/d/e/f/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE38_AUDIT.md`. Light
+docs work (AI §9.14-9.17 pinning done, class-(A) R7 hook +
+helpers + I6 + ai449_rows.hpp authored inert (syntax-
+checked only, no link/smoke/includer)
+waves 37-38, codec.cpp + I1/I3/I2 bodies held for RAM-safe
+slot, §9.17 blockers); F7 §2.7f frozen wave 38, remaining
+owner b/d/e/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
 not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the
 exact-head workflow run for that head; nothing here claims it.
@@ -96,7 +98,7 @@ exact-head workflow run for that head; nothing here claims it.
       0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
       on 16-bit; TAK/ALS still unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      18/33 verified partial) and full-excerpt e9 (crops 11/11
+      19/33 verified partial) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix

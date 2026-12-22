@@ -125,14 +125,16 @@ first (generic prior-art check + manifest verification:
    excluded [W19:50-51]; pitch/synth/NLMS exclusion
    re-frozen [W22:114].
 2. Shrinkage target/form: ridge to zero,
-   `(G + alpha * tr(G)/p * I) a = g` [W19:52]. Definitions
-   of `G`, `g`, and `p` are not stated in WAVE19/WAVE22
-   [OPEN, §2.7].
+   `(G + alpha * tr(G)/p * I) a = g` [W19:52]; total
+   diagonal `+= alpha*tr(G)/p + tr(G)/p*1e-7 + 1.0`
+   (add-lambda, §2.7f wave-38 freeze). `G`/`g`/`p`
+   definitions were unstated in WAVE19/WAVE22 and were
+   frozen wave 33 from shipped OLS/B14 paths (§2.7c).
 3. Alpha menu, per leaf, exact-admitted:
    `{0, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2,
    1e-1}` (10 values). Global-alpha is diagnostic only
-   [W19:52-54]. How this per-leaf menu relates to the
-   screen arms is not defined [OPEN, §2.7].
+   [W19:52-54]. Menu-to-arm relation frozen wave 38
+   (§2.7f: add-lambda, per-arm alpha sets).
 4. Selection/charging: encoder-only; no new syntax or
    index; decoder and format unchanged; ties keep the
    incumbent [W19:54-56]. Zero format/decoder change is
@@ -309,11 +311,15 @@ c. **IRLS numerics.** Delta, <=10 iterations,
    decoder's); double precision, partial-pivot solve,
    pivot < 1e-18 fails closed; kind/order/shift/cascade
    retained, identical-coefficient variants dropped.
-   Still open: menu alpha vs shipped
-   lambda = tr(G)/p*1e-7 + 1.0 (replace or add; alpha=0
-   is not the incumbent fit), MAD population/constant/
-   zero handling, sigma fixed vs updated, Huber weight
-   update, initialisation, convergence.
+   Menu alpha vs shipped lambda decided wave 38
+   (§2.7f: add; alpha=0 = shipped-lambda OLS solve, not
+   necessarily the incumbent leaf fit). Still open:
+   IRLS diagonal basis (tr(G)/p from original unweighted
+   Gram vs each iteration's Huber-weighted Gram — part
+   of the arm definition, must freeze before probe),
+   MAD population/constant/zero handling, sigma fixed
+   vs updated, Huber weight update, initialisation,
+   convergence.
 d. **Calibration decision rule.** PART-FROZEN wave 34:
    calibration is logistics-only — dump bytes/track,
    eligible-leaf coverage, bit-for-bit recompute assert,
@@ -339,33 +345,97 @@ e. **e6->e8 transfer.** OPEN (wave-34 scoping): frozen
    already-contaminated B), and which efforts an e8
    pass authorises (§2.7h). Integration claim scoped
    to exactly the effort(s) trialled.
-f. **Arm vs alpha-menu definition.** OPEN — screen
-   cannot run. Arms never enumerated in W19/W22; former
-   §3 list PROPOSED, not frozen. Before any dump,
-   freeze a table: per arm {loss (OLS/Huber), alpha
-   set, menu-alpha vs shipped-lambda relation
-   (replace/add, §2.7c), IRLS cap, forced vs
-   exact-admitted}, role of A, and the best-arm rule.
-   (Exact-evaluation count and tie-breaking were frozen
-   in §2.7h wave 34; arm-tie 'simplest mechanism' remains
-   conditional on this unfrozen arm table — wave 35.)
-   Recorded analysis (wave 34, inference, not
-   ratification): plausible arms Off / F7-only (ridge
-   OLS, 10-alpha menu) / F1-only (Huber IRLS) / F1+F7
-   (ridge IRLS); F1-only at alpha=0 also removes
-   shipped lambda (alpha=0 is not the incumbent, §2.7c)
-   and must be declared as such or lambda retained
-   explicitly; per-leaf exact-admitted alpha is priced
-   in exact bits and does not generalise, so the B
-   contamination mechanism is arm/global-parameter
-   selection on B, not alpha fitting — A is therefore
-   diagnostics-only (§3 option 1 of 3, undecided),
-   arm-selection
-   population (contradicts item 15), or global-alpha
-   diagnostic population; spec does not choose.
-   "Best passing arm" (§2.6) is used but undefined:
-   max-B-saving vs simplest-passing vs a-priori
-   combined must be chosen pre-dump.
+f. **Arm vs alpha-menu definition. FROZEN wave 38**
+   (coordinator methodological freeze, pre-dump, no
+   saving read; to be reported to owner via
+   WAVE38_AUDIT — coordinator freeze, not owner
+   ratification; selection-bias posture: B selects,
+   frozen-33 confirms, A decides nothing outside the
+   full-87 branch below). Arm table, in order
+   (order = arm-tie "simplest mechanism", §2.7h):
+   0. **Off** — incumbent exactly as pinned; denominator
+      only, not a selectable arm, saving 0 by
+      construction.
+   1. **F7-only** — OLS ridge, alpha menu item 3 (10
+      values), one alpha per leaf jointly over kind-5
+      `q_i`+`c_i`; **add** relation: diagonal +=
+      `alpha*tr(G)/p + lambda_shipped`,
+      `lambda_shipped = tr(G)/p*1e-7 + 1.0` (§2.7c), so
+      alpha=0 reproduces the shipped-lambda OLS solve —
+      NOT necessarily the incumbent leaf fit (incumbent
+      may come from autocorrelation/Levinson, B14, DDS,
+      inherit/bundled finals; there alpha=0 is a fresh
+      OLS refit whose wins must be reported separately
+      as OLS-refit/no-shrinkage, not shrinkage gain).
+      Identical-coefficient variants dropped post-
+      quantisation; <=10 variants/leaf, <=9 only when
+      the drop fires. Shrinkage is not confounded with
+      lambda removal.
+   2. **F1-only** — Huber IRLS, <=10 iterations,
+      alpha set {0} meaning no menu shrinkage, shipped
+      lambda retained in every iteration solve (alpha=0
+      here does NOT remove lambda); exact evaluation of
+      the final quantised variant only (<=1/leaf).
+   3. **F1+F7** — Huber ridge IRLS (not sequential),
+      <=10 iterations per alpha, menu item 3, add
+      relation as arm 1 (<=10 variants/leaf).
+   Every arm reported forced (diagnostic only: forced
+   results cannot select, kill, gate, or trigger the
+   full-87 rerun; forced-alpha definition — which
+   alpha forced per leaf, behaviour on IRLS fail-closed/
+   quantisation rejection — is NOT yet pinned and must
+   freeze before probe so diagnostics are comparable)
+   and exact-admitted (the only
+   decision surface, items 9/21-22). **Role of A:
+   diagnostics-only** — A and B reported separately,
+   never pooled, per-track exact-admitted delta_bytes
+   and win/loss counts; A cannot select/kill/gate/
+   trigger a rerun (arm-selection on A is rejected
+   conservatively: it would contaminate A; item 15
+   itself only makes B selection-contaminated and
+   frozen-33 the sole confirmatory population).
+   Global-alpha diagnostic (item 3): same alpha applied
+   to every eligible leaf, exact-admitted per leaf vs
+   incumbent, reported for A and B separately, no
+   decision reads it; which arm it applies to and
+   whether alpha=0 is included are NOT yet pinned —
+   freeze before probe. **Best passing arm:** passing =
+   exact-admitted aggregate B `saving_pct >= +0.02%`
+   (unrounded aggregate bytes, item 21); best = maximum
+   aggregate saved bytes on B among passing arms
+   (same denominator, so max saving_pct); exact
+   saved-bytes tie -> lower table index. No passing
+   arm = all killed on B, subject only to the §2.7g
+   full-87 anti-false-kill rerun, which applies ONLY
+   when no arm passes on B (if an arm passes on B,
+   B-best stands; no later rerun recomputes it): if
+   that rerun is triggered under a future §2.7g freeze,
+   passing/best are recomputed by this same rule on the
+   full-87 aggregate (selection-contaminated, disclosed;
+   in that branch A bytes are pooled, so A tracks CAN
+   flip passing/best — the diagnostics-only rule above
+   does not hold there). Named opens inherited by this
+   freeze, to close before probe: nested-arm
+   multiplicity (F1+F7 variant set contains F1-only's
+   alpha=0 Huber solve, so exact-admitted F1+F7 >=
+   F1-only by construction and max-saved selection
+   structurally favours the 10-variant arm; cost
+   reporting must dedupe or declare the double count)
+   and inheritance-source accounting (item 10 excludes
+   inheritance sources, but shipped code makes every
+   kind-3/4/5/7 leaf a prev_lpc predecessor, so source
+   status depends on later leaves and per-leaf exact
+   admission alone does not guarantee whole-file delta;
+   needs a two-pass definition, incl. forced-arm
+   accounting). The probe header must
+   reproduce this arm table verbatim with the spec
+   commit that froze it, before any dump. This freeze
+   closes §2.7f only: §2.7a baseline re-pin, §2.7c IRLS
+   numerics remainder (incl. diagonal basis above),
+   §2.7g, and owner items b/d/e/h (parts of b/d are
+   coordinator-freezable mechanics; only threshold/
+   consequence/budget are the owner's) remain open, so
+   the screen still cannot run.
 g. Also unstated: A/B hash rule + track lists (obvious
    performer-hash variants do not reproduce 43/33,
    wave-33 check; rule must be chosen and lists frozen
@@ -447,7 +517,8 @@ posture): plausible 4-arm set vs reduced set, alpha=0
 lambda declaration (§2.7c), A diagnostics-only vs
 arm-selection (contradicts item 15) vs global-alpha
 diagnostic, best-arm max-B-saving vs simplest-passing vs
-a-priori combined. Not frozen wave 37. (h) Owner decides
+a-priori combined. Not frozen wave 37; superseded by
+the §2.7f wave-38 freeze above. (h) Owner decides
 effort gate e6+ (B14 precedent; e6/e7 then unconfirmed)
 vs e8+ (only confirmatory trial) and formal-FTO stage
 (probe/build vs integration vs release); nothing else
@@ -525,15 +596,16 @@ decision (§2.7h); nothing here authorises a build while
   **selection-contaminated** [W22:115]; not a
   confirmation headline; no confirmatory claim from B or
   the full-87 rerun. Only confirmatory number: one-shot
-  frozen-33 e8 exact trial. Role of A OPEN (§2.7f) —
-  diagnostics-only is one of three options, not decided
-  (wave-35 qualifier). [PROPOSED, not ratified:
-  report A and B separately, never pooled, per-track
-  delta and win/loss counts.]
+  frozen-33 e8 exact trial. Role of A frozen wave 38
+  (§2.7f): diagnostics-only, A/B separate never pooled,
+  per-track delta/win-loss; A decides nothing.
 
 ### Arms
-- Not frozen — §2.7f. Screen cannot run until arm
-  enumeration + alpha-menu relation ratified. Each arm
+- Frozen wave 38 — §2.7f arm table (Off denominator /
+  F7-only / F1-only / F1+F7, add-lambda relation,
+  best = max saved bytes among B-passing arms).
+  Screen still cannot run (§2.7a/b/c/d/e/g/h open).
+  Each arm
   reported forced (diagnostic) and exact-admitted
   [W19:61-63]; combined interaction measured in bytes,
   never by adding percentages [W19:78-80].

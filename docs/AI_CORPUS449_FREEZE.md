@@ -1897,6 +1897,127 @@ amend here before the affected code is trusted.
    records only `-std=c++20 -O2` (compiler/sources/`-o` via
    invocation/binary identity); POSIX assumed.
 
+### 9.17 Wave-38 amendment: I1/I3/I2 authoring surface + blockers
+
+Precedence as §9. Written before any corpus-449 dump/
+refit/training; B1-B3 unchanged, no ratio claim, nothing
+here authorises dumps/training. Wave-38 audit of I1/I3/I2
+against §§1-9.16 found the same pattern as §9.16:
+semantics pinned, file-by-file surface not. Authoring the
+three tool bodies now would force invention (below) and,
+uncompiled at critical RAM, would either duplicate
+853+478+2,220 lines of legacy extractor/trainer/probe or
+edit those legacy tools with no compile/smoke to catch
+divergence. That is recorded as a blocker, not papered
+over: I1/I3/I2 bodies are authored in the RAM-safe slot
+together with compile + synthetic smokes, against the
+pins coined here. What was fully pinned is authored now,
+inert/uncompiled except one single-TU syntax check of the
+new header (RAM-gated, recorded in WAVE38_AUDIT; no link,
+no smoke, no I-item checked): `tools/ai449_rows.hpp`
+(row-v2 80-byte layout + offsets, bundle-row 8-byte join
+record, feat[64], soft-min loss/gradient double-
+precision (exact sigmoid/softplus form, no LUT; not
+cross-platform bit-exact),
+row validation incl. the §1 feat[64] load assertion).
+
+Coordinator methodological pins (coined here, none a Greg
+product call):
+1. **Files.** I1/I2/I3 are in-place extensions of
+   `tools/ai_diverse_extract.cpp` /
+   `tools/ai_mlp_train_fast.cpp` /
+   `tools/prob_primitives_wave3_probe.cpp` (the §9.5
+   invocation names; no new tool file, no duplicated
+   feature/bundle/trainer body to diverge). Legacy
+   non-gate behaviour is retained unless a §9.18 pin
+   explicitly retires it; gate behaviour is additive
+   behind the pinned gate-mode triggers. Shared code
+   only via `ai449_dump.hpp` / `ai449_gate.hpp` /
+   `ai449_rows.hpp` -- no third copy of dump loading,
+   gate primitives, or row math as the end state
+   (until I1 adopts the rows header and deletes the
+   extractor copy, the header is a third copy of
+   round_div/clamp/logit_feat; present state, not
+   hidden). The §9.11 decode-index
+   cross rule replaces `stream == 1` in gate mode;
+   §8 equivalence smokes therefore need their
+   population restated (v1/non-swapped synthetic only,
+   since legacy tools must not run on v2 dumps,
+   §9.15.3) -- a §9.18 pin, not assumed here.
+2. **Argv grammar form.** All three tools follow the
+   §9.16 I6 form: no `--flag=value`, any flag order, no
+   positionals/`--`, values may not start with `-`,
+   unknown/duplicate singleton flag aborts, exit 0/1,
+   one stderr line on failure, build-flags macro
+   `FLITZSOUND_AI449_BUILD_FLAGS` required before opening
+   inputs (gate tools always). Exact flag sets are NOT
+   pinned here -- see blockers; coining them without the
+   manifest-writer decision would invent interfaces.
+3. **Manifest/access writers.** Not assigned by
+   §§9.7-9.16 (§9.16.2 deferred them to I4 to avoid
+   I1/I3/I4 mismatch, but leaves/dump/sealed/stream/
+   probe-fit/training manifests are produced by I1/I3/I2
+   runs, §9.9 schemas). Blocker: assign each manifest
+   kind to its producing tool vs I4 comparator, and pin
+   the canonical-JSON writer surface in
+   `ai449_gate.hpp` (currently primitives only), before
+   authoring any body that must emit one.
+
+**Blockers to authoring bodies (exact missing pins):**
+- Cross-cutting: splits enumeration abort rules
+  (missing dump, duplicate stem, zero-non-empty-leaf
+  track, leaf_id ti-universe on synthetic subsets);
+  signed cross residuals for I1 features 40-43
+  (`ai449_dump.hpp` carries cross_z+known only;
+  un-zigzag derivation unpinned); per-tool Build lines
+  (legacy `-ffast-math -march=native` trainer vs §9.7
+  exact-double soft-min; OpenMP vs determinism);
+  gate-mode triggers for I1/I3 and legacy-retention
+  list; stdout/exit grammar per tool.
+- I1: flag set reconciling §9.5 (`--cap-rows 180000
+  --full-eval`, positionals) with §9.7 (`--leaves-only` |
+  `--bundle-dump`/`--bundle-rows`, `--fit-id`, `--emit`,
+  `--leaves`) and §9.10 G6; splits/dumpdir/outdir inputs;
+  sentinel flag for oneshot emit; per-split leaves
+  artifacts (§9.12) vs combined `leaves_v2.csv` (§9.2)
+  emission in the leaves-only pass; stream path mapping
+  under `ai449/rows_v2/` (§9.9); cap counter recording;
+  held-out aggregate suppression channel (sealed manifest
+  writer, item 3 above).
+- I3: `cfg_effective` serialisation + bundle.txt
+  import validation/reconstruction (unexported
+  `Warm.cross`, cs freq-vs-q1, section strictness --
+  dump-only cfg equality cannot be authored as
+  pinned); deterministic merge strategy (thread-index
+  merge still varies with N; per-track aggregates vs
+  fixed partitioning); flag set reconciling legacy
+  positionals + cfg-name
+  + `WAVE3_*` env (§9.5) with `--fit-splits` /
+  `--dump-all-leaves` (§9.7), `--dump-only` + `--bundle`
+  (§9.10-9.11); gate-mode trigger; baseline-cache
+  disable + aggregate-print suppression mechanics;
+  deterministic `psum` merge site (§9.8); write-once
+  bundle/dump outputs and probe-fit manifest writer.
+- I2: meta-context JSON parsing/verification surface
+  (no C++ canonical-JSON parser exists; gate header is
+  encode-only); soft-min numerics pairing (candidate
+  exact-double logit0/CE_bundle vs control LUT
+  bit-identity); checkpoint/sidecar inventory+naming;
+  flag set reconciling §9.5 trainer argv with
+  `--features`/`--loss`, `--meta-context`,
+  `--softmin-grad-check` (§9.11), `--init`/
+  `--start-epoch` (§9.8); checkpoint naming and sidecar
+  writer surface (deep ID/INV/ENV validation is Python-
+  core only today, §9.10); meta-context verification
+  (which argv/env/row hashes, compared how);
+  `--softmin-grad-check` stdout/exit contract;
+  control-equivalence scope given 72->80-byte rows.
+None of these is a Greg product decision; all are
+coordinator pins to land in writing (§9.18) before the
+RAM-safe authoring slot, exactly as §9.14-9.16 did for
+R7/I6. Until then I1/I3/I2 remain owed, dumps/training
+blocked B1-B3 + I1-I6 checked with smokes.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
