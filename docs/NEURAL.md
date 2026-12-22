@@ -1852,3 +1852,35 @@ leaf-admission-bits figure on e5 hybrid crops, not a
 whole-file or full-track compression claim. No
 physical-hardware speed number exists (shared throttled VM
 only).
+
+## Wave-7 round: mlp64 guarded gate FAILED, mlp48 kept (2026-12-22)
+
+mlp64x2 cap180k ep12 seed 42 raw weights, train+validation,
+integer export verified 0 mismatches / 200,000 validation rows.
+Guarded one-shot held-out measurement (sentinel
+2026-12-22T05:15:20Z, model 33,918 B, SHA-256
+ba530b031be0ec75eb3225546b11df4abde01e888c2feb09e3bdd1bdd3a2af2e),
+same population as wave-6 (111 tracks, 797 leaves, 23,594,686
+residuals, exact current admission 238,587,464 bits), finished
+2026-12-22T06:08:44Z, gate_rc=3:
+
+| variant | exact bits | vs admission | leaf wins | track wins |
+|---|---:|---:|---:|---:|
+| bundle alone | 238,156,751 | -0.1805% | 622/797 | 111/111 |
+| mlp64 alone | 237,921,703 | -0.2790% | 786/797 | 111/111 |
+| union min(bundle, mlp64) | 237,819,397 | -0.3219% | 790/797 | 111/111 |
+
+Pre-registered gate was union <= 237,799,409 bits (-0.3303%,
+>=0.010 pp better than mlp48 union 237,823,269) AND >=110/111
+track wins. Wins passed (111/111) and all population invariants
+held (bundle cross-check 0 mismatches), but union bits missed
+the gate by 19,988 bits: mlp64 union is only 3,872 bits
+(0.0016 pp) better than mlp48 union, below the 0.010 pp
+integration margin. Per protocol: **not integrated, mlp48
+remains the shipped mode-3 submode 1 at -0.3203%**, EMA
+variants quarantined unevaluated, held-out not re-touched, no
+re-run. Width 48->64 alone is therefore not a sufficient lever
+at cap180k/ep12; revisit only via isolated width/length
+levers, larger cap, new-offset crops, or corpus-449 round with
+a fresh pre-registered gate. Leaf-admission-bits figure on e5
+hybrid crops, not a whole-file claim.

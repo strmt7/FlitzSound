@@ -159,3 +159,18 @@ before it (numbers never carried across incumbent pins).
    gate. Light now: freeze D7D4 G3/G4, F7/F1 gap fixes A1–A5,
    D5 scheduling decision, table-versioning decision.
 4. No new heavy compute until a runner finishes (RAM).
+
+## Addendum 06:13 UTC: h64 gate FAIL, held-out 15/33
+
+Guarded one-shot finished 2026-12-22T06:08:44Z, gate_rc=3:
+union 237,819,397 bits (-0.3219% vs adm 238,587,464), wins
+111/111, invariants held, bundle cross-check 0 mismatches.
+Gate required <=237,799,409: missed by 19,988 bits. Better
+than h48 union 237,823,269 by only 3,872 bits (0.0016 pp),
+below the pre-registered 0.010 pp margin — **not integrated,
+mlp48 kept at -0.3203%**, no EMA, no re-run (recorded in
+docs/NEURAL.md wave-7 section). Held-out e8: track 15
+87_cullah_reigning_fire verified (2,010,038 B, enc 4,382.7 s)
+→ **15/33**, track 16 102_musopen_tchaikovsky_symphony6_ii
+(24-bit) encoding. RAM still ~129 MiB available with held-out
+running, so inheritance heavy slot not yet freed.
