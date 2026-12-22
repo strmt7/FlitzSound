@@ -509,7 +509,7 @@ BLOCKED (missing input / decision outside this document):
 - [ ] B2. Corpus audio root + per-track file mapping, verified
   against the 11 manifests (§2). Not in repo; exact missing input.
 - [ ] B3. Heavy slot: held-out e8 runner finished; RAM no longer
-  critical. Queue order §6/head of this doc.
+  critical. Queue order: head of this doc / `docs/PLAN.md` ranked queue.
 
 Must implement + smoke (light work, before dumps/training; none of
 this code exists today — verified by grep at `ac9e812`: no
@@ -533,7 +533,7 @@ probe parameter, no full-population union evaluator):
 - [ ] I5. Exporter/gen updates for 65-feature layer 0 (§1) with
   NumPy-reference parity on synthetic + validation rows.
 
-Only when B1–B3 and I1–I5 are all checked, with smokes recorded,
+Only when B1–B3 and I1–I6 are all checked, with smokes recorded,
 may dumps start; training follows the §2→§3→§4 order. Any change
 to §§1–7 after that point is a re-freeze before the affected
 measurement, never after seeing its result.
@@ -694,6 +694,100 @@ choosing it is not a protocol change, violating criteria is.
 <256 share unknown until dumps; definition independent of it,
 no threshold pre-registered. I1-I6 code/dumps/training remain
 blocked B1-B3; nothing here authorises starting them.
+
+### 9.7 Wave-26 amendment: artifact sequence, interfaces, guard, determinism
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training; closes WAVE26 audit gaps 1-8. No ratio claim.
+Authoring I1-I6 code is light work; compiling/smoking waits
+for RAM, dumps/training still require B1-B3 + I1-I6 checked.
+
+Sequence (no step may be reordered or merged silently):
+splits.json -> extractor leaves-only pass (all 449,
+`leaves_v2.csv` + dump manifest) -> per fit (sel244, then
+final331 only after selection): probe fit+dump -> extractor
+join/emit that fit's streams -> trainer (control+candidate)
+-> weights-to-pt -> int-export -> gen candidate bundle
+header -> I6 parity -> selection evaluator -> (final331
+refit chain) -> sentinel -> guard oneshot. Held-out eval
+rows, held-out probe/I6/evaluator runs and held-out stdout
+aggregates are forbidden pre-sentinel; `leaves_v2.csv`
+held-out rows are sealed (hash recorded, A/counts not read
+or printed) until inside the guard. §3 cross-check
+populations: sel244 `validation_eval_full` and, inside
+guard only, oneshot cand331; final331 bundle parity via
+I6-vs-probe on train+validation >=256 leaves.
+
+Interfaces (argv recorded verbatim; unknown flag = abort):
+extractor gains `--leaves-only` | `--bundle-dump
+<split>=<path>` (repeatable) `--fit-id <sel244|final331|
+oneshot> --emit <stream,...> --leaves <leaves_v2.csv>`;
+emit list must match §9.2 for that fit, held-out emit
+refused unless `--fit-id oneshot` + sentinel present.
+Probe gains `--fit-splits train[,validation]` and
+`--dump-all-leaves`: training dump emits every leaf incl.
+<256 with variant bits field = -1 for <256 (never the
+`INT64_MAX/4` sentinel, never gated on); eval dump stays
+>=256-only; extractor filters <256 out of every eval
+stream and asserts eval <256 share = 0. Join ordinal =
+coding ordinal within leaf (all rows, pre-cap); cap
+subsampling applies after join, counter recorded.
+Evaluator: `ai_union_eval <selection|oneshot> --rows ...
+--leaves ... --model ... --manifest ... [--sentinel ...
+--result ...]`, refuses manifest role != `eval_full`
+(§9.2) and, in oneshot mode, missing/mismatched sentinel.
+I5: exporter/gen gain explicit 64|65 layer-0 mode (control
+64 path retained bit-identical) + incumbent-model
+reconstruction mode emitting canonical shipped-mlp48
+`model.bin` from `mode3_tables.hpp` arrays. I6:
+`ai_incumbent_parity --tables <shipped|candidate-header>
+--submode <0|1> --dumps ... --leaves ... --out-rows ...
+--out-leaves ...`; candidate tables allow submode 0 only
+(submode 1 candidate refused, not evaluated); per-row
+output = 8-byte `(p_bundle u16, bit u8, leaf_id u32,
+pad u8=0)`, per-leaf CSV `leaf_id,payload_bits`.
+I6 core access: probability hook in core (no copied loop);
+hook lands before B1 pin is recorded, else pin re-recorded
+pre-dump with inheritance verdict unchanged, else stop.
+
+Schemas/hashes: manifests + sentinel + result are canonical
+JSON (sorted keys, UTF-8, LF, no trailing spaces),
+write-once via temp+rename, abort if target exists.
+Bundle SHA = exported `bundle.txt` bytes (candidate) /
+shipped blob bytes (incumbent); model SHA = int-export
+`.bin` (candidate) / canonical reconstructed `.bin`
+(incumbent); float checkpoint SHA recorded, never a gate
+identity. Definitions: `planes=max_plane+1` (all-zero
+leaf => 1), `track`=file stem, `split` in
+{train,validation,heldout}, leaf ordinal among non-empty
+leaves of that track, empty-leaf counts in dump manifest,
+per-track win denominator = split-manifest track count
+(zero-non-empty-leaf track counts, U=0 both arms),
+<256 share denominator = emitted training rows, crop PCM
+SHA over interleaved little-endian PCM at native depth,
+no header. Guard: sentinel -> oneshot -> result state
+machine, each transition write-once; all held-out tool
+stdout/stderr to sealed log (hash in result, opened only
+after result written); crash before result = resume only
+if sentinel+inputs hash-identical, else §7 kill.
+
+Determinism: probe fit reductions in sorted-track order
+regardless of thread count (smoke: 1 vs N threads export
+hash-equal); probe baseline cache disabled for gate runs
+(no `/tmp` reuse); compiler/flags/OpenMP env/binary SHA-256
+recorded for every gate tool; seed-7 band evaluator
+recomputes control in the same run. Trainer numerics:
+soft-min head gradient in double, exact sigmoid/softplus
+(no LUT), central-difference check on first 1024 emitted
+sel244 training rows, eps 1e-6, rel tol 1e-5; only
+(64,bce) and (65,softmin) combos accepted, others abort;
+EMA weights refused for export/gate (raw final only);
+resume only with identical argv+row hashes, checkpoint
+selection = final epoch, never best-of. Export parity
+rows: first 200,000 emitted rows of sel244
+`validation_eval_full` (selection) / final331
+`validation_train` (final; no final331 validation-eval
+exists, §9.2), control and candidate alike.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

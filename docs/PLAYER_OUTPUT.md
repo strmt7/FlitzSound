@@ -11,11 +11,10 @@ a .fls/.flsound file-type association + initial-activation
 handling, second-launch instance redirection not implemented).
 Evidence so far is CI only — compile-verified in CI only.
 Last cited CI evidence: exact-head workflow success at
-`a7c1a05` (run 51013626294, docs/WAVE24_AUDIT.md), postdating
-2026-12-21 file activation (`20017d7` ancestor); no player code
-changed `a7c1a05..be2a5e2` (docs+README only, verified
-2026-12-22). No CI/runtime claim for `be2a5e2` here, no app-job
-durations quoted for that run, no hardware verification.
+`0ca8c47` (run 51028533335, exact-head success verified
+wave-26; prior `be2a5e2` run 51022001503 success). No player code
+changed `a7c1a05..0ca8c47` (docs+README only, verified
+2026-12-22). No hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and
 no bit-perfect or exclusive claim is made anywhere in the UI

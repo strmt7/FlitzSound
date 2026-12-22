@@ -268,12 +268,12 @@ wave25 (docs/WAVE25_AUDIT.md).
    figure is not the gate quantity; do not quote it as expected
    gain (form 1 is D7, not inheritance).
 3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
-   freeze + wave-25 §9 residual pins landed, docs/AI_CORPUS449_FREEZE.md; I1-I6 code owed, blocked B1-B3): before any D7/D4 integration.
+   freeze + wave-25 §9 residual pins + wave-26 §9.7 artifact/interface/guard pins landed, docs/AI_CORPUS449_FREEZE.md; I1-I6 code owed, dumps blocked B1-B3): before any D7/D4 integration.
 4. **D4 stage-0 -> D7+D4 S0-S6**, then **D5 pitch-neighbour**
-   (design + wave-25 §12 sequencing/picker/touch-point freezes, docs/D5_DESIGN.md), gates per WAVE22.
-5. **F7/F1 screen** after D7+D4 verdicts + dump calibration
+   (design + wave-25 §12 + wave-26 §12.9 freezes, docs/D5_DESIGN.md), gates per WAVE22.
+5. **F7/F1 screen** after D5 verdict + dump calibration
    (item-15 ratified WAVE22; ceiling <=0.10%).
-6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation landed docs/E2_DESIGN.md; G5 partial freeze wave-25, S7 re-freeze required). E3/E10, E11-E13, search-slope: deferred, unscheduled.
+6. **E2 order-33 S7-S9** after D5 and F7/F1 verdicts (consolidation docs/E2_DESIGN.md; G5 partial freeze wave-25 + §8.10 matrix/parity wave-26, S7 pin/state re-freeze required). E3/E10, E11-E13, search-slope: deferred, unscheduled.
 7. **Corpus scale** continues (449 licence-verified tracks at
    round 10): every AI/table/template result is data-bound.
    Pool/component directions revisit only as carriers for a

@@ -5,11 +5,13 @@ Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (806 lines, vs `b56528d`),
 `WAVE15_AUDIT.md`. No code written, no gate run, no ratio claim.
 Screening numbers in the design are upper bounds, never codec claims.
 
-Baseline restated 2026-12-22 at HEAD `be2a5e2` (wording only,
+Baseline restated 2026-12-22 at HEAD `0ca8c47` (wording only,
 pre-S0; S0 hash capture still owed, do not run S0 while heavy
-queue ahead/RAM critical): `e58378d..be2a5e2` docs+README only,
+queue ahead/RAM critical): `e58378d..0ca8c47` docs+README only,
 zero code drift; flag-off baseline **"code-identical to
-`e58378d`, HEAD `be2a5e2`"**. S0 must re-verify diff and capture
+`e58378d`, HEAD `0ca8c47`"**. CI: `be2a5e2` run 51022001503
+success; `0ca8c47` run 51028533335 completed success
+(verified wave-26 before push). S0 must re-verify diff and capture
 hashes, esp. if inheritance/AI code lands first.
 
 ## Frozen rules (apply to every slice)
@@ -54,7 +56,7 @@ hashes, esp. if inheritance/AI code lands first.
   stage, commit recorded in the results file. Effort-8 spot check
   is a post-pass follow-up, not part of the gate.
 - **Sequencing:** one heavy job at a time, behind live runners /
-  RAM. E2 slices S7–S9 only after D7+D4 verdicts; E2 gate is
+  RAM. E2 slices S7–S9 only after D7+D4, D5 and F7/F1 verdicts; E2 gate is
   all-33 binding (kill if aggregate > −0.02%), per WAVE11
   amendments. Integration is S10, per surviving lane only;
   S10 hardwiring of surviving D7 waits for D5 verdict incl.
@@ -100,10 +102,20 @@ hashes, esp. if inheritance/AI code lands first.
 - Entry: S0 exit; G3 frozen (WAVE22).
 - Do: `EffortParams.try_echo/try_phase4` (effort ≥ 6) via
   EncodeOptions + CLI (WAVE13; design §5's mutable-global probe
-  override is superseded — confirm, G3); propagation to
-  `encode_frame_plain`, sparse-PCM inner frames and
-  section-measure A/B identically; forced off in `dp_params`;
-  `mode_out` value 5 = phase-4; dump fields for lane emission.
+  override is superseded — confirm, G3); explicit bool on
+  `encode_frame`/`encode_frame_plain`, no global; propagation
+  identically to whole-file incl. every e10 epoch partition,
+  sparse-PCM inner frames, `StreamEncoder` (honoured, never
+  silently ignored; streaming byte-identity test) and
+  section-measure A/B (`SectionHistoryMeasureOptions` gains
+  both bools, identical both arms); forced off in
+  `dp_params`; C API no exposure; `mode_out` value 5 =
+  phase-4; dump fields for lane emission. Strip-on-entry
+  mirror of D5 §12.6: echo/phase-4 specs stripped before
+  gain-trend/fine-mu/descent/DDS derivations, debug assert
+  none enters `dds_refine_cascade`, stripped
+  `prev_lpc`/`last_lpc_spec`, `compute_residuals`/
+  `decode_segment` branches named in S2/S3.
 - Exit: flag-off byte-identity vs S0; flag-on with no lane code
   yet also byte-identical; no public-API growth beyond the freeze.
 
@@ -176,13 +188,14 @@ hashes, esp. if inheritance/AI code lands first.
 - Exit / verdict per lane: integrate iff stage 1 ≥ 0.02%, no
   per-track regression, stage 2 aggregate ≥ 0 — else revert lane
   unshipped, record negative in EXTREME.md with revisit
-  conditions (design §9). Only then S10 integration per surviving
-  lane: FORMAT.md normative text, pydecoder parity, one
+  conditions (design §9). S10 hardwiring of surviving D7
+  waits for the D5 verdict incl. diagnostic arm (D5 §12.1);
+  S10 integration per surviving lane only after that: FORMAT.md normative text, pydecoder parity, one
   conformance vector per shipped lane (existing vectors asserted
   byte-identical, not regenerated), `echo_phase4` test group in
   every CI shard matrix, decode-cost statement, no speed claim
   without named-hardware measurement. E2 S7–S9 start only after
-  both D7 and D4 verdicts are recorded.
+  D7+D4, D5 and F7/F1 verdicts are recorded (queue above).
 
 ## Gaps G1–G5 — status (G1–G4 frozen; G5 partial, S7 re-freeze)
 

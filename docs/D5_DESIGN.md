@@ -729,3 +729,23 @@ pydecoder / conformance / test-group integration surface
    as snapshot-parallel competitor set {D7,D5,E2/control}
    (`docs/E2_DESIGN.md` §8); D5 gate placement unchanged.
    §11 DEFERRED "window/normalization" now window only.
+9. **Wave-26 corrections (binding).** §12 supersession also
+   covers §§1/2/5/8/10 where they conflict: esp. §2
+   measure-cache `header_bits`/`base_key` neighbour-aware
+   instruction is superseded by item 6 strip-on-entry
+   (those lambdas are DDS-internal, NOT neighbour-aware);
+   §10 picker-deferred and checklist-stage-2 items
+   superseded by items 3/1; §5 sequential finals read via
+   item 8 snapshot at E2 S7 only. Touch-points additionally
+   named: `compute_residuals` encoder branch,
+   `decode_segment` reconstruction branch, sparse-lag OLS
+   helper (§2); `estimate_leaf_bits` exact header retains
+   existing base header (kind `u3`, NLMS flag/cascade
+   fields as `write_leaf` emits) plus neighbour fields.
+   Picker window deferral scoped honestly: window choice
+   plus insufficient-history rule (offset <4096:
+   shift/clamp/shrink/skip) and `ac[l]` summation/FFT
+   padding for non-8192 windows are all pre-registered
+   before any gate encode, never chosen from gate data.
+   S1 plumbing owed identically to `try_echo`/`try_phase4`
+   is frozen in `docs/D7D4_CHECKLIST.md` S1 (wave-26).

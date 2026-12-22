@@ -5,8 +5,8 @@ amended wave-25 (§8, binding). This is the **single reference**
 for E2 and a **partial** freeze of checklist gap G5
 (`docs/D7D4_CHECKLIST.md` G5; `docs/WAVE24_AUDIT.md` §E2). It
 does **not** discharge G5: discharge requires the mandatory S7
-re-freeze (§8) instantiating pin/survivor matrix and recording
-the F7/F1 parity choice. S7 must not start on this doc alone
+re-freeze (§8) instantiating pin + applicable survivor-state
+row (F7/F1 parity frozen wave-26, §8 item 10). S7 must not start on this doc alone
 beyond that re-freeze. It
 supersedes the scattered E2 prose in `docs/E_TRACK_REVIEW.md` §4,
 `docs/WAVE10_AUDIT.md` "E2 design", and `docs/WAVE11_AUDIT.md`
@@ -504,7 +504,41 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
    unexplained else revert; e8 breadth does not promote to
    e≥6. General pass => hardwire e≥6. Mutually exclusive S10
    outcomes, not rollout stages.
-9. **F7/F1 sequencing** as `docs/F7_F1_SPEC.md` wave-25 note.
-   Remaining S7 deferrals only: pin/survivor instantiation,
-   F7/F1 parity offer-vs-forgo if integrated. §6 items 5-7 /
-   §7 item 4 performer/switch/matrix BLOCKED wording superseded.
+9. **F7/F1 sequencing** as `docs/F7_F1_SPEC.md` wave-25 note,
+   parity superseded by item 10. §6 items 5-7 / §7 item 4
+   performer/switch/matrix BLOCKED wording superseded.
+10. **Wave-26: conditional survivor-state matrix + F7/F1
+    parity (binding).** Canonical finals sequence, frozen
+    once: incumbent finals -> `run_gain_trend ->
+    run_mode3_final -> run_bundled -> run_inherit ->
+    [run_f7f1_final if integrated] -> [run_phase4_final if
+    D4 live] -> snapshot -> [D7 if live] -> [D5 if live] ->
+    [E2/control iff hybrid_mode != 0]`; ties keep earlier;
+    per-candidate done-flags (D7/D5/E2/control each own
+    theirs); competitors construct from snapshot only.
+    Predecessor states {absent, killed, hardwired, flag-ON
+    recorded value} apply identically in off/hybrid/control
+    arms: live D7/D5 competitors run in the off arm too
+    (arms differ only in `hybrid_mode`; flag-off
+    byte-identity preserved); absent/killed predecessors
+    run nowhere, counted in S9 header. F7/F1 parity:
+    E2 and control both forgo lag-aware F7/F1 refit in v1
+    if F7/F1 integrated (hybrid is not plain kind-3;
+    refit unscreened; forgoing in both arms preserves the
+    lag-set-only arm difference) — declared bias in S9
+    header, revisit only as post-gate composition lane.
+    Halt/kill: if any live predecessor cannot run its
+    competitor step in the off arm byte-identically to the
+    S7 pin, S7 entry halts and this matrix is re-frozen in
+    writing; no predecessor-off diagnostic is pooled.
+    Gate unchanged (>=0.02% aggregate, zero unexplained
+    regressions, integer concentration rule). Remaining
+    deferrals, named honestly: S7 pin + applicable state
+    row only for S7 entry; before S8 also owed (light,
+    no compute): eligibility conjunction + form-0-hybrid
+    ruling, finals-mechanics closure (both-shifts-fail,
+    ridge/solver/rounding, cross-field identity), e8-slice
+    population + explained-regression evidence schema,
+    warm-start/inherited-feasibility wording. S10-only:
+    leaf len cap, descent revisit. S8 must not start with
+    pin/state row unfilled.

@@ -1,5 +1,12 @@
 # D7 + D4 exact whole-file trial: implementable design note
 
+Supersession banner (wave-26): where this note conflicts with
+`docs/D7D4_CHECKLIST.md` / `docs/D5_DESIGN.md` §12, those win:
+stage 2 = confirmation-20 (not 21; 33-12-76), G3 plumbing
+(EncodeOptions+CLI, no mutable global), form allocation
+1=D7, 2=inheritance codebook, 3=D5, D7 S10 waits for D5
+verdict incl. diagnostic arm.
+
 Status: design only, written 2026-12-21 against FlitzSound `main`
 `b56528d` ("D-series deeper: D4/D5/D6/D7/D9 (+D3/D10/D11) held-out
 prototypes, D7+D4 pass screening"). Nothing below is integrated, no

@@ -24,7 +24,8 @@ excluded, declared); pitch/synth/NLMS excluded; B is
 selection-contaminated, frozen-33 only confirmatory; A/B counts
 verified vs manifest and frozen in the probe header pre-dump.
 Sequencing is likewise corrected by WAVE22: the screen runs
-only after D7+D4 plus a 3-track dump calibration (~637 MB raw
+only after D7+D4, the D5 verdict (queue position 5,
+before E2), plus a 3-track dump calibration (~637 MB raw
 bound; expected ceiling <= 0.10%; must not displace D7/D4) —
 not in an early light slot as earlier sequencing below states.
 Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
@@ -44,8 +45,8 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
 - Screened **together in one probe** (WAVE13; its light-slot /
   minutes / <200 MB expectation is superseded — see the
   2026-12-22 update above). Sequencing per WAVE22 (superseding
-  WAVE15): screen only after D7+D4 plus a 3-track dump
-  calibration (~637 MB raw bound; expected ceiling <= 0.10%;
+  WAVE15): screen only after D7+D4, the D5 verdict, plus a
+  3-track dump calibration (~637 MB raw bound; expected ceiling <= 0.10%;
   must not displace D7/D4); one heavy job at a time; never
   change a runner binary mid-run.
 - Common F-track protocol (WAVE13): select/freeze on validation
@@ -197,7 +198,8 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
    clean-room, no originality claim) — before any build (WAVE11/13).
 3. Freeze: population, crops, A/B split, denominators, arms,
    F1/F7 parameterisations, baseline pin.
-4. Screen probe only after D7+D4 completes and the 3-track dump
+4. Screen probe only after D7+D4 and the D5 verdict complete
+   and the 3-track dump
    calibration has run (~637 MB raw bound; expected ceiling
    <= 0.10%; must not displace D7/D4); select on A, headline
    on B, forced + exact-admitted.
@@ -225,8 +227,7 @@ form-1/form-3/hybrid incumbents skipped and counted, never
 refitted v1. If integrated, `run_f7f1_final` after
 `run_inherit()`, before phase-4/snapshot competitors D7/D5/E2;
 competitors must beat F7/F1-refitted snapshot, candidates not
-F7/F1-refitted v1. Deferred to E2 S7 re-freeze with reason:
-whether E2/control candidate gets lag-aware F7/F1 refit
-(parity, unscreened interaction) or forgoes it (declared bias,
-D7/D5 precedent) — depends on F7/F1 integration/winning form;
-S7 records choice before S8, implicit = not a gate run.
+F7/F1-refitted v1. Parity frozen wave-26
+(`docs/E2_DESIGN.md` §8 item 10): E2 and control both forgo
+lag-aware F7/F1 refit in v1 if integrated, declared bias in
+S9 header; no S7 choice remains.
