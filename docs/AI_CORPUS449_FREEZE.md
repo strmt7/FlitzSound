@@ -538,6 +538,163 @@ may dumps start; training follows the §2→§3→§4 order. Any change
 to §§1–7 after that point is a re-freeze before the affected
 measurement, never after seeing its result.
 
+
+## 9. Wave-25 amendment: residual pins (WAVE24 §AI 1-5)
+
+Precedence: written before any corpus-449 dump/refit/training.
+Where §9 conflicts with §§1-8, §9 wins (esp. §2 row-file naming,
+§§4-5 gate formulas as real-valued `leaves.csv` comparisons,
+§8 I1/I4 scope). B1-B3 and §7 kill conditions unchanged. No
+ratio claim.
+
+### 9.1 `p_bundle` for <256-residual training rows
+Training rows stay drawn from all leaves under the cap. For a
+<256 leaf, `p_bundle` = bundle state machine of the fit in
+force (tables fitted ≥256-only; fit population unchanged) run
+fresh on that leaf in coding order, cross info exactly when
+stream 1 of a stereo frame, as for a ≥256 leaf. `feat[64]`/
+`CE_bundle`/soft-min loss unchanged; no sentinel, masking, or
+exclusion in either arm. Rationale: exclusion changes the §2
+population/cap, a sentinel invents a probability no decoder
+state produces, masking changes the §1 loss; the 256 floor is
+an admission/fit filter, not a property of bundle state.
+Disclosed: <256 rows are off-admission (mode 3 never trialled
+there), as in shipped h48 training; manifest records per-split
+<256 training-row count/share (diagnosis only, not a gate
+input, no adjustment triggered). Training row-dump emits every
+leaf incl. <256 (join verifies `(max_plane+1)*n` rows + bit
+sequence, abort on mismatch); §9.4 parity harness imposes no
+256 floor. Bundle fitting and eval streams remain ≥256-only.
+
+### 9.2 Row-file naming/versioning/order
+Bare `validation_eval.bin`/`heldout_eval.bin` are banned in the
+corpus-449 tree (today they denote the hash-selected
+35k-capped subset §4 bans for gates). Hash-capped smoke files
+carry `_evalcap35k`, never gate inputs; evaluator (I4) refuses
+any gate input whose manifest role is not `eval_full`.
+Canonical write-once layout (new fit = new directory, abort if
+target exists): `leaves_v2.csv` (§9.3, all splits);
+`rows_v2/sel244/{train_train,validation_eval_full}.bin`
+(244 fit); `rows_v2/final331/{train_train,validation_train}.bin`
+(331 fit; no final331 validation-eval stream — selection is
+the only validation evaluation); guard-only
+`rows_v2/oneshot/heldout_eval_full.{cand331,inc387}.bin`
+(inc387 differs only in `p_bundle`/`feat[64]` from shipped
+387 bundle; features 0-63/`p_enh`/bits/leaf ids identical,
+verified in guard). `eval_full` is a logical stream: file or
+streamed, provided logical bytes/order/SHA-256 in manifest are
+identical; training files materialised. Order frozen: track
+base name asc, leaf ordinal asc, coding order; thread count
+must not affect bytes (I1 smoke: 1 vs N threads hash-equal).
+`leaf_id=(ti+1)*1,000,000+leaf_ordinal`, `ti` in sorted list
+of all 449 dumps regardless of subsetting; gate artifacts from
+one all-449 pass. Empty leaves excluded everywhere, counted.
+Manifest per stream before use: role, split, fit id, bundle
+tables SHA-256, dump-manifest hash, row/leaf/≥256 counts,
+<256 share, logical-bytes SHA-256, generator argv + binary
+SHA-256. Mismatch vs §2 = stop/kill (§7).
+
+### 9.3 `A_leaf`/U precision and gate arithmetic
+`leaves.csv` `%.3f` is not a gate input. I1 writes
+`leaves_v2.csv`: `leaf_id,track,split,stream,n,planes,
+other_ubits,plain_ubits,enh_ubits,current_ubits`, integer
+micro-bits `llround(x*1e6)` (plain/enh incl. 27-bit header),
+`current_ubits = n>=256 ? min(other,plain,enh) : other` of the
+quantized components; evaluator recomputes and aborts on
+mismatch, never recomputes `A_leaf` from doubles. Per ≥256
+leaf `CE_ubits=llround(CE_bits*1e6)`, `CE_bits` accumulated in
+coding order over `logcost[p][bit]=-log2(p/32768)` /
+`-log2(1-p/32768)` IEEE double, `p in [1,32767]` asserted
+(`logcost[0]` never read). Exact payloads enter as
+`payload_bits*1,000,000`, no per-leaf whole-bit rounding.
+`U_ubits = sum over ALL split leaves of min(current_ubits,
+28,000,000+CE_bundle_ubits, 28,000,000+CE_mlp_ubits)` (§4;
+§5 exact form substitutes payload terms); <256 leaves
+contribute `current_ubits` only (summing only eval-stream
+leaves is non-conforming); every ≥256 leaf appears exactly
+once with `planes*n` rows else abort. `A_ubits=sum
+current_ubits`; int64 (assert `<9e17`); both arms same binary,
+same run. Thresholds exact integer:
+selection `margin_ubits >= ceil_div(A_val_ubits,12500000000)*10^6`;
+seed-7 band upper `< ceil_div(3*A_val_ubits,25000000000)*10^6`;
+one-shot `>= ceil_div(A_held_ubits,10000000000)*10^6`
+(= ceil(0.00008/0.00012/0.00010 * A) bits, no float compare).
+Per-track wins: strict per-track `U_ubits`. Quantization error
+≤1 micro-bit/leaf; `CE_ubits` last-ulp `log2` dependence is
+contained by same-binary/same-run, cross-platform bit
+reproducibility not claimed.
+
+### 9.4 Incumbent arm + parity harness (extends §8: new I6)
+I6: tool running the core mode-3 loop (submode 0 bundle,
+submode 1 shipped mlp48) leaf-by-leaf from dumps +
+`leaves_v2.csv`, reconstructing residuals/cross/cross-offset
+(`segment_offset+warmup`)/entropy metadata as the extractor
+does; emits per-row `(p_bundle,bit,leaf_id)` + per-leaf exact
+payload bits both submodes, no 256 floor. Tables explicit:
+shipped `mode3_tables.hpp` (incumbent) or I5 candidate header
+(parity). Incumbent arm is NOT probe-generated (shipped tables
+exist only in the blob; any probe refit is a different bundle).
+Incumbent exact union via I4 from `inc387` stream + shipped
+mlp48 weights (hash recorded), same exact path as candidate;
+harness asserts per-leaf evaluator bundle/mlp payload ==
+core submode-0/1 payload inside guard before unsealing
+(failure = §7 invariant kill) and as pre-shot smoke on
+synthetic+train leaves. No incumbent number on validation-87.
+I1 extended: `leaves_v2.csv`, deterministic order/global
+`leaf_id`, all-leaf `p_bundle` join, manifest. I4 extended:
+full-population accounting incl. <256, micro-bit gates,
+manifest-role refusal, I6 incumbent. §1.2 parity discharged by
+I6: candidate core submode-0 vs probe `p_bundle`, 0 mismatches,
+on `sel244/validation_eval_full` and `final331` training rows
+(asymmetry as frozen, not widened/narrowed). §3 cross-check:
+evaluator exact bundle payload == probe variant bits − 27
+(probe includes 27-bit header; union charges 28), 0
+mismatches. Probe `adm` exact admission never mixed with
+extractor ideal-bits `current_ubits`.
+
+### 9.5 Invocations/permutation/init/crop
+No gate artifact may rely on a differing tool default; argv
+recorded verbatim in manifest (paths only free variables):
+encode `flitzsound encode --effort 5 --dump-residuals
+<dump.jsonl> <crop.wav> <out.fls>`; extractor
+`ai_diverse_extract <splits.json> <dumpdir> <outdir>
+--cap-rows 180000 --full-eval` (defaults 120000/35000-hash
+differ); probe per fit/split `WAVE3_DUMP=.. WAVE3_LEAVES=
+<leaves_v2.csv> WAVE3_DUMP_ALL=1 [WAVE3_EXPORT_TABLES=..]
+wave3_probe <splits.json> <dumpdir> <split> dump449:<§3 cfg
+verbatim>` (cfg name must start `dump`); trainer
+`ai_mlp_train_fast --hidden 48 --depth 2 --epochs 8 --bs
+16384 --seed <42|7> --lr 2.8e-3 --wd 1e-4 --ema 0.999
+--features <64|65> --loss <bce|softmin> --files <..> --out
+<..>` (default hidden 32; control 64/bce, candidate
+65/softmin, same row files; `--files` order selection
+`sel244/train_train.bin`, final `final331/train_train.bin,
+final331/validation_train.bin`). Trainer order pinned as
+shipped: 262144-row blocks per file in `--files` order, block
+shuffle `mt19937(seed*100+ep)`, within-block
+`mt19937(seed*1000003+ep*1315423911u+bi)`, `bi` = shuffled-list
+ordinal, not original index — recorded, not "fixed".
+Candidate init same-seed, NOT paired, must not be "fixed":
+`mt19937(seed)`, per layer weights row-major then biases,
+uniform `+-1/sqrt(fan_in)`, fan_in 65 vs 64 shifts all later
+draws; head drawn then zeroed; no dummy draws. Toolchain/
+stdlib recorded (`uniform_real_distribution` impl-defined).
+Crop exact integer: `len_target=(384*sample_rate+62)/125`,
+`start=min(8*sample_rate,max(0,total-len_target))`,
+`len=min(len_target,total-start)` frames; no resample/gain/
+dither/remix/bit-depth change; manifest per track
+total/start/len/rate/channels/bits, source SHA-256 vs corpus
+manifest, decoded + crop PCM SHA-256, tool+version+argv.
+
+### 9.6 Deferred with reason
+Crop/decode tool binary: depends on B2 audio formats not in
+repo; §9.5 acceptance criteria/manifest pinned, tool recorded
+before first dump (bit-exact decode, sample-accurate slice);
+choosing it is not a protocol change, violating criteria is.
+<256 share unknown until dumps; definition independent of it,
+no threshold pre-registered. I1-I6 code/dumps/training remain
+blocked B1-B3; nothing here authorises starting them.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

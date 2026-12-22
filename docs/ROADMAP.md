@@ -61,8 +61,8 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - [x] Measured comparisons vs FLAC-8/WavPack-5 on synthetic and
       real-music corpora (BENCHMARKS.md)
 - [ ] Encoder speed: pruning landed (NLMS top-1 base at effort <=5,
-      depth gates, prefix ranking); GPU candidate ranking and SIMD
-      still open. Fast/Balanced/Archival profile definitions owed.
+      depth gates, prefix ranking); GPU candidate ranking wired
+      (M2), AVX2/NEON SIMD landed 2026-12-16; physical-GPU open. Fast/Balanced/Archival profile definitions owed.
 
 ## M1 — Codec competitiveness (in progress)
 
@@ -99,7 +99,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 
 ## M1.5 — Library-level compression (CLOSED negative at scale: pooled archive charged negative, N=50-141; see docs/LIBRARY_MODEL.md. Revisit only as carrier for a passing asset or same-album/full-track evidence.)
 
-## M2 — GPU acceleration (kernels done, integration open)
+## M2 — GPU acceleration (kernels + encoder ranking done, physical-GPU open)
 
 - [x] Vulkan compute backend: candidate residual-energy kernel and
       autocorrelation/Gram kernel (lags 0-32), CPU reference for both,
@@ -164,7 +164,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
       docs/PLAYER_OUTPUT.md); ACTION_VIEW file open implemented,
       compile-verified only
 
-## M5 — Format freeze and release readiness (not started)
+## M5 — Format freeze and release readiness (in progress; 1.0 freeze not done)
 
 Spec review 2026-12-15: docs/FORMAT.md cross-checked field by field
 against core/src/codec.cpp and flitzsound_c.cpp. Fixed in code:
@@ -241,6 +241,7 @@ Remaining freeze blockers:
       consulting the reference codec source, decodes all valid
       conformance vectors bit-exactly, rejects all invalid ones
       (17 valid / 6 invalid as of 2026-12-20, including sparse-PCM,
+      section-repeat (B12 section history, must-understand bit 0),
       synth, method-3 mode-3 bundle/mlp, bundled C4/C5,
       swap-inherit and the seek-coverage/payload-cap invalids;
       manifest in tests/conformance/, checked in CI on every

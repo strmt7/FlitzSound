@@ -627,3 +627,105 @@ cap (only if measured cost demands it, never a gate change);
 effort-8 spot check (post-pass follow-up, not gate); FORMAT.md /
 pydecoder / conformance / test-group integration surface
 (post-gate per G4, specified in Section 8).
+
+## 12. Wave-25 amendments (binding; supersede §§0/3/4/6/7/9/11 where they conflict)
+
+1. **Sequencing vs S10 (resolves diagnostic-arm contradiction).**
+   If D7 passes S6, S10 hardwiring of D7 (removing
+   `try_echo`/`--try-echo`, unconditional e≥6 echo) must not
+   land until the D5 verdict incl. diagnostic arm (stage 1,
+   plus stage 2 if passed) is recorded; until then `try_echo`
+   stays default-off opt-in (G3). Retaining an opt-out through
+   S10 was rejected: G3 never froze default-on semantics, it
+   would add a second temporary API state/removal with ambiguous
+   byte-identity baselines. Non-byte-changing S10 pieces
+   (FORMAT/pydecoder/conformance) may proceed. D4 hardwiring
+   unblocked, but no stack-default change between D5 baseline
+   capture and verdict. Formal recorded deferral/kill of D5
+   without gate waives diagnostic arm in that record; silent
+   lapse does not. D7 killed at S6: vacuous. Baseline = post-
+   D7+D4 stack as it stands at D5 start, D7 `try_echo` ON in
+   both gate arms, D4 hardwired or `try_phase4` ON in both,
+   flag states in results header; judged only on marginal over
+   that baseline. Diagnostic arm (only if D7 passed): primary-12
+   full 2x2 on same pinned binary regardless of stage-1 outcome,
+   before verdict/revert; report byte marginals
+   `marginal_on/off`, `overlap=marginal_off-marginal_on`;
+   percentages name own denominator, never subtracted; not
+   pooled into gate.
+2. **Gate-depth scoping.** Depth ≤1 is not a length floor in
+   general: `segment_gate_depth(nominal)` uses nominal size;
+   nominal ≤16384 depth-1 segments can be <8192, partial final
+   frames likewise. Only full frames nominal ≥32768 (and
+   exactly 16384) imply len ≥8192. D5 eligibility is explicit
+   `len>=8192`, never via gate depth; strictly tighter than
+   shipped pitch in small-nominal/partial frames.
+3. **Peak picker: window choice only deferred, rest frozen.**
+   Pre-register before any gate encode, no retune after stage-1.
+   Input: leaf's own decorrelated wasted-bit-shifted stream,
+   frame coordinates; never probe mid/side (screening
+   `side=L-mid` vs shipped mode-1 `side=L-R`, modes 0/2/3/4 also
+   trialled — screened population not reproduced exactly),
+   PCM, reference, or residuals. Window contiguous in-frame,
+   not past leaf end, no pre-frame PCM; pre-registration states
+   start/end/length/insufficient-history rule (screening always
+   had 4096 pre-history). Score: window mean subtracted, biased
+   `ac[l]/ac[0]`; other normalizations (e.g. `find_pitch`
+   overlap-normalized >0.5) ineligible without design amendment
+   — 0.25 does not transfer. Candidates lags 21..1023 only
+   (20/1024 endpoints never maxima in probe; format range is
+   headroom, not encoder widening), local maxima (plateaus
+   eligible), score strictly >0.25. Ordering descending score,
+   ties smaller lag; greedy; reject `l` if earlier `q` has
+   `|l-m*q|<=max(2,0.02*l)` m=1..4 (2% of candidate lag) or
+   `|l-q|<=4`; `p`=strongest, `p2`=second, never re-sorted.
+   Default: probe-faithful 8192 window centred on leaf start.
+4. **Field order** is fixed syntax order dense `q_0..`, then
+   taps `g_-1,g_0,g_+1,g_2` for lags `p-1,p,p+1,p2` — not
+   numeric lag order (`p2<p-1` possible; suppression keeps `p2`
+   outside `p+-4`). Never sort taps or swap `p`/`p2`.
+5. **Andy share:** per-performer screening rates (Andy -0.611%
+   etc.) are over own pitch-1 bits in two-peak blocks; share of
+   total saving is not derivable (denominators absent) and must
+   not be quoted as "-0.611% of -0.134%".
+6. **Internal representation/touch-points frozen.**
+   `PredictorSpec` gains `bool pitch_neighbour=false; int
+   neighbour_p=0, neighbour_p2=0; array<int32,4>
+   neighbour_coeffs{}` (syntax order); invariant kind 3,
+   no inherit/cross/synth/section, kind-4 pitch fields unused,
+   `coeffs` dense only. `clear_pitch_neighbour()` resets fields
+   + `cached_residuals`; every derivation calls it.
+   `warmup_count` need=`max(order,p+1,p2)`; `write_leaf`
+   neighbour branch first, `EntropyMeta pred_kind=3`, dense
+   order; decoder `prev_lpc` and encoder `last_lpc_spec` store
+   dense-only stripped copies; `validate_spec` invariant +
+   ranges + combined L1; `estimate_leaf_bits` exact header
+   (escape 6+2, ue bits, 6+5, exact se bits, warm-up), no flat
+   allowance, screen may only skip; `same_spec` includes all
+   four fields; dump additive fields, version stays 1.
+   DDS-internal `header_bits`/`base_key`/`spec_key` are NOT
+   made neighbour-aware: neighbour specs stripped before DDS
+   (warm-start at `encode_segment_search` entry, gain-trend/
+   fine-mu/descent/DDS derivations strip incumbent copy, debug
+   assert none enters `dds_refine_cascade`); retaining taps in
+   DDS needs design amendment. `SegmentMeasureCache` key
+   unchanged conditional on identical flag state both A/B,
+   frame-local picker, stripped `prev_lpc`; exactness comment
+   updated. GPU: candidate CPU-only. C API: no exposure ever
+   needed (default-off pre-gate, unconditional at integration).
+7. **Flag propagation frozen.** `encode_frame`/`_plain` gain
+   explicit `bool try_pitch_neighbour`; `EffortParams` = flag
+   && e≥6, no global. Forwarded identically: whole-file incl.
+   every e10 epoch partition (never compare across flag states;
+   never-larger bound within state), sparse-PCM inner;
+   `dp_params` forced false; `StreamEncoder` honours it (no
+   silent ignore; streaming byte-identity tests);
+   `SectionHistoryMeasureOptions` gains the bool, identical
+   both A/B (same owed to `try_echo`/`try_phase4` in S1);
+   CLI `--try-pitch-neighbour`. Integration removes
+   EncodeOptions+CLI+section-measure fields together; kill
+   removes all + syntax/tests in one revert (G4).
+8. E2 interaction: at E2 S7, D5 sequential placement is read
+   as snapshot-parallel competitor set {D7,D5,E2/control}
+   (`docs/E2_DESIGN.md` §8); D5 gate placement unchanged.
+   §11 DEFERRED "window/normalization" now window only.

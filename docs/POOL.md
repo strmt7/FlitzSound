@@ -29,7 +29,7 @@ buys at N = 1, 5, 10, 25, same-artist vs cross-artist, with all
 bytes charged. That is what the probe below measures, on a proxy
 residual representation, before any format commitment.
 
-## Pool format (design, not yet implemented;
+## Pool format (core profile design, not implemented in core; container prototype below;
 pool profile mode TBD, not method-3 mode 3)
 
 A pool is a single archive file (working extension `.flpool`),

@@ -1,8 +1,13 @@
-# E2 hybrid sparse geometry — consolidated frozen design (G5)
+# E2 hybrid sparse geometry — consolidated design (G5 partial freeze; S7 re-freeze required)
 
-Wave-23 light consolidation, 2026-12-22, at HEAD `ac9e812`. This is
-the **single frozen reference** for E2, discharging checklist gap G5
-(`docs/D7D4_CHECKLIST.md` G5; `docs/WAVE22_AUDIT.md` E2 line). It
+Wave-23 light consolidation, 2026-12-22, at HEAD `ac9e812`,
+amended wave-25 (§8, binding). This is the **single reference**
+for E2 and a **partial** freeze of checklist gap G5
+(`docs/D7D4_CHECKLIST.md` G5; `docs/WAVE24_AUDIT.md` §E2). It
+does **not** discharge G5: discharge requires the mandatory S7
+re-freeze (§8) instantiating pin/survivor matrix and recording
+the F7/F1 parity choice. S7 must not start on this doc alone
+beyond that re-freeze. It
 supersedes the scattered E2 prose in `docs/E_TRACK_REVIEW.md` §4,
 `docs/WAVE10_AUDIT.md` "E2 design", and `docs/WAVE11_AUDIT.md`
 "E2 order-33" where they conflict with §3 below; where a source is
@@ -405,3 +410,101 @@ numbered amendments, and are frozen in §2/§3 above. WAVE10's open
 decisions (finals treatment, inheritance-after-hybrid,
 EntropyMeta order, D7+E2 composition, gate harmonisation) are all
 closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
+
+## 8. Wave-25 amendments (binding; supersede §§2/3/5/6/7 where they conflict)
+
+1. **Performer mapping frozen** (was BLOCKED; derivable from
+   `docs/corpus/extra3-manifest.json`+`extra4-manifest.json`
+   under `tools/corpus_splits.py` rule; held-out 33 = exactly
+   extra3+extra4 heldout): Komiku 44,45,46,75,76,77 (6);
+   Kimiko Ishizaka 53-59 (7); Cullah 81-87 (7); Jesse Spillane
+   88-93 (6); Andy G. Cohen 98,99,100 (3); Czech National
+   Symphony Orchestra (Musopen Symphony) 101-104 (4).
+   Concentration integer arithmetic: `S=off-hybrid` bytes over
+   33, `S_p` per performer; fires iff `S>0` and `10*S_p>7*S`
+   for some p (share >100% possible, still fires); `S<=0`
+   vacuous, kill rule governs. Table copied into S9 results
+   header before gate encodes; unknown prefix halts as
+   population error, never grouped ad hoc.
+2. **Control switch frozen:** `EncodeOptions.try_hybrid` /
+   `try_hybrid_control` bools, CLI `--try-hybrid` /
+   `--try-hybrid-control`; both set = error. `hybrid_mode`
+   0/1/2 from options only at e≥6 else 0, no global; identical
+   propagation plain/sparse-inner/section A/B/e10 epochs,
+   forced 0 in `dp_params`. Control differs only in lag set
+   contiguous 1..16, `hybrid_lags=false`, plain order-16 syntax;
+   all other rules shared code parameterised by lag set. Flags
+   removed at S10 or kill revert.
+3. **Arm matrix rule frozen, instantiation at S7:** arms differ
+   only in `hybrid_mode`; baseline = main at S7 pin; each
+   predecessor (D7/D4/D5/F7/F1/inheritance/AI survivor) in
+   exactly its pin state identically in all arms (hardwired /
+   flag-ON / absent); no predecessor-off diagnostic pooled.
+   S7 re-freeze records pin, verdicts/states, flag-off identity
+   before S8 — only instantiation deferred (verdicts absent).
+4. **Finals-parity mechanics frozen.** Scored/fit positions
+   `[offset,offset+len)`, frame-local history; one float OLS
+   (ridge `trace/16*1e-7+1`); quantise at both shifts 12 and
+   14, drop failing shift, both exact-trialled (no estimate
+   pre-screen), winner smaller charged leaf, tie shift 12.
+   Candidate spec = snapshot copy, base replaced (kind 3,
+   order 16, hybrid per arm, shift/coeffs, `lpc_source=1`),
+   inherit/cross/pitch/synth/section/template/x_prefix/echo/
+   neighbour cleared, cache reset; NLMS cascade copied
+   unchanged; `EntropyMeta pred_kind=3, order=16`; cross
+   entropy input snapshot's. Done-flags never cleared/reused/
+   set by candidate trials (own once-only state per arm).
+   Mode-3+bundled(+phase-4 if live) offered inside every
+   candidate exact trial via `try_exact` params. Fine-mu and
+   lag-aware gain-trend only `len>=8192`, only shift winner:
+   fine-mu shipped neighbours, screen ref snapshot bits, top-2
+   exact; gain-trend shipped decay grid, taper `exp(-a*lag/len)`,
+   candidate shift, screen-then-exact top-5, shipped
+   screen<snapshot gate. Strict complete-bits admission vs
+   snapshot. Coefficient descent/DDS NOT offered v1 any effort
+   (descent e9-only shipped, vacuous at e6 gate; e9 asymmetry
+   declared, revisit S10 only) — replaces "descent iff
+   incumbent" wording.
+5. **Snapshot competitors + eligibility.** Sequence: incumbent
+   finals incl. `run_f7f1_final` if integrated, `run_phase4_final`
+   if D4 survived, then snapshot; competitors constructed in
+   parallel from snapshot, mutually exclusive, trial order
+   D7 echo, D5 pitch-neighbour, E2/control; at most one replaces
+   snapshot iff strictly smallest; ties keep earlier (E2 must
+   strictly beat snapshot and predecessors). Candidate sets are
+   snapshot/sequential-equivalent (cascade copied unchanged)
+   given snapshot eligibility. E2 eligible iff snapshot plain
+   dense kind-3: explicit order 1..32 or form-0 inheritance
+   (counts separate). Form-1/form-3/order-33/kind!=3 snapshot
+   ineligible, skips counted by kind/form; snapshot taken
+   before every competitor final whatever hardwire state.
+   D7/D5 eligibility remains snapshot kind≥2 (asymmetry
+   declared). No composition trialled v1; construction must
+   not mutate snapshot.
+6. **Warm-up 256:** `need=256` hybrid leaf and form-0 inheriting
+   leaf whose predecessor is hybrid (`hybrid_lags` copied by
+   inherit variant, decoder form-0, `prev_lpc`/`last_lpc_spec`);
+   stored `min(len,256-offset)` if offset<256 else 0, crafted
+   files included. Encoder refuses E2 at offset<256;
+   `run_inherit` unchanged, warm-up charged in trial. Cache
+   key/`same_spec`/dump/estimate header gain `hybrid_lags`.
+   Sibling warm-start strips `hybrid_lags` for DDS seeding.
+7. **Zero unexplained regressions binding both arms:** any
+   per-track `hybrid>off` or `control>off` halts gate reading;
+   diagnose, never average/auto-kill; split-flip explained
+   only with per-node evidence, bytes stay in aggregates;
+   integration (general or slice) requires zero unexplained
+   on final pin; fix re-runs all 33 all arms; unexplained at
+   verdict = gate fail, cannot become slice.
+8. **Slice/hardwire reconciled:** concentration fires (pass +
+   zero unexplained) => e≥8 slice only: hardwire mode 1 iff
+   e≥8, decoder accepts order 33 any effort, FORMAT/CODEC
+   declare concentration + e≥8 emission, e6/e7 byte-identical
+   to pre-E2, conditional on held-out-33 e8 aggregate >0 zero
+   unexplained else revert; e8 breadth does not promote to
+   e≥6. General pass => hardwire e≥6. Mutually exclusive S10
+   outcomes, not rollout stages.
+9. **F7/F1 sequencing** as `docs/F7_F1_SPEC.md` wave-25 note.
+   Remaining S7 deferrals only: pin/survivor instantiation,
+   F7/F1 parity offer-vs-forgo if integrated. §6 items 5-7 /
+   §7 item 4 performer/switch/matrix BLOCKED wording superseded.

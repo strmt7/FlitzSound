@@ -1853,9 +1853,9 @@ against the shipped cascade+entropy). Decoder-known-start
 trajectory (previous leaf's coefficients interpolating to the
 current leaf's, delta-charged) is real but small: -0.0466%
 same-frame subset, -0.0355% same-track subset — much smaller
-than plain inheritance. Revisit only under the reserved
-inheritance form 3 (below), if inheritance syntax is ever
-extended.
+than plain inheritance. Revisit only if inheritance syntax is ever extended — form 3
+is no longer free (D5; forms 0 inheritance, 1 D7, 2 codebook,
+3 D5).
 
 C12 coefficient inheritance: INTEGRATED frame-scope
 (docs/FORMAT.md "Coefficient inheritance", docs/CODEC.md).
@@ -1872,8 +1872,8 @@ independence and is not integrated — shipped long frames
 should cover most leaves). Codebook-index form is stronger
 still (-0.3379% same-frame subset, -0.2338% same-track,
 275/315 wins, about -0.179% of all-leaf bits) and
-delta-from-previous admits -0.026%/-0.027%; both are reserved
-forms 1/2 of the inheritance escape, revisit next — codebook
+delta-from-previous admits -0.026%/-0.027%; codebook is reserved form 2 (form 1 D7, form 3 D5, neither
+inheritance; delta-from-previous unallocated), revisit codebook
 first, with the codebook charge and decoder state priced
 exactly. The same-performer pool codebook verdict above is
 unchanged (pool-only). Inheritance inside DP intervals is
@@ -2321,8 +2321,9 @@ taps) admits **-0.134% over pitch-1** (662/1,372 wins; Andy
 Komiku -0.056%, Kimiko -0.020% -- every
 performer negative, concentrated in delay/reverb-rich
 material). That is a pitch-lane variant, not multi-pitch:
-exact trial as neighbour taps in the shipped pitch stage,
-admitted against the final incumbent; kill below 0.02%
+exact-trial form superseded by docs/D5_DESIGN.md (kind-3
+form-3 leaf, §12 freezes), admitted vs final incumbent;
+kill below 0.02%
 whole-file. Comb teeth: comb-4 over pitch-1 -0.024%,
 comb-8 over comb-4 -0.018%, comb-16 worse -- **below gate**,
 the cascade/pitch already prices sustained periodicity at
@@ -2384,7 +2385,9 @@ multi-pitch proper) fails by magnitude, not by sign -- the
 niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
-D5 neighbour taps, E2 hybrid geometry; all admitted against
+D5 neighbour taps, E2 hybrid geometry (order superseded
+2026-12-22 WAVE24/25 queue: inheritance -> AI-449 -> D4/D7
+-> D5 -> F7/F1 -> E2); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13
 learned search allocation (encoder-only, zero syntax risk),

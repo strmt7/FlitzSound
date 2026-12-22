@@ -46,7 +46,7 @@ milestone state and remaining gaps.
    WinUI 3 on Windows 11, Kotlin/Compose/Media3 on Android — over one shared
    C++ core. Plays `.fls` plus common formats (MP3, AAC/M4A, FLAC, ALAC,
    Opus, Vorbis, WAV, WMA and long-tail formats via OS decoders first and a
-   trimmed LGPL FFmpeg fallback). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+   trimmed LGPL FFmpeg fallback, not yet bundled). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 3. **GPU acceleration** for compression (and batch decompression) on
    Windows and mobile GPUs, with a CPU path that is always complete and
    normative: a file must never require a GPU to decode. See

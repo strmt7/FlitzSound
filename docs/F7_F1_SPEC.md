@@ -215,3 +215,18 @@ draft); the screen is queued after D7+D4 + dump calibration (queue
 position 5, after D5, before E2 S7-S9 - WAVE22 heavy-compute
 queue). Next steps are the FTO check and probe-header freeze,
 not a coordinator decision and not code.
+
+Sequencing vs D5/E2 (frozen wave-25): screen/integration run
+with D5 verdict recorded; baseline includes surviving D5 in
+then-current state identically in all arms. F7/F1 v1 "kinds
+3+5" = plain dense kind 3 (explicit order ≥1; not form-0
+inheritance, D7 form-1, D5 form-3, E2 order-33) and kind 5;
+form-1/form-3/hybrid incumbents skipped and counted, never
+refitted v1. If integrated, `run_f7f1_final` after
+`run_inherit()`, before phase-4/snapshot competitors D7/D5/E2;
+competitors must beat F7/F1-refitted snapshot, candidates not
+F7/F1-refitted v1. Deferred to E2 S7 re-freeze with reason:
+whether E2/control candidate gets lag-aware F7/F1 refit
+(parity, unscreened interaction) or forgoes it (declared bias,
+D7/D5 precedent) — depends on F7/F1 integration/winning form;
+S7 records choice before S8, implicit = not a gate run.

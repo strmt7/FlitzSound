@@ -1920,3 +1920,9 @@ revisit set. Seed variance at h64 was not measured
 (compute stagger); the 0.0155 pp validation margin is
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
+Corpus-449 follow-up frozen as protocol in
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25 residual pins);
+I1-I6 implementation owed, dumps/training blocked
+(inheritance verdict+pin, audio mapping, heavy slot/RAM) — no
+corpus-449 model trained/integrated yet; corpus-387 Mode 3
+claims above unchanged.

@@ -221,7 +221,7 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-wave22 (docs/WAVE22_AUDIT.md).
+wave25 (docs/WAVE25_AUDIT.md).
 
 ### Where we stand now (measured, scoped)
 
@@ -268,13 +268,13 @@ wave22 (docs/WAVE22_AUDIT.md).
    figure is not the gate quantity; do not quote it as expected
    gain (form 1 is D7, not inheritance).
 3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
-   freeze addendum landed 2026-12-22, docs/AI_CORPUS449_FREEZE.md; WAVE24 residual pins owed before I1/I4): before any D7/D4 integration.
+   freeze + wave-25 §9 residual pins landed, docs/AI_CORPUS449_FREEZE.md; I1-I6 code owed, blocked B1-B3): before any D7/D4 integration.
 4. **D4 stage-0 -> D7+D4 S0-S6**, then **D5 pitch-neighbour**
-   (design landed docs/D5_DESIGN.md; WAVE24 sequencing fix owed), gates per WAVE22.
+   (design + wave-25 §12 sequencing/picker/touch-point freezes, docs/D5_DESIGN.md), gates per WAVE22.
 5. **F7/F1 screen** after D7+D4 verdicts + dump calibration
    (item-15 ratified WAVE22; ceiling <=0.10%).
-6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation landed docs/E2_DESIGN.md; G5 not fully discharged, WAVE24). E3/E10, E11-E13, search-slope: deferred, unscheduled.
-8. **Corpus scale** continues (449 licence-verified tracks at
+6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation landed docs/E2_DESIGN.md; G5 partial freeze wave-25, S7 re-freeze required). E3/E10, E11-E13, search-slope: deferred, unscheduled.
+7. **Corpus scale** continues (449 licence-verified tracks at
    round 10): every AI/table/template result is data-bound.
    Pool/component directions revisit only as carriers for a
    passing asset, per their recorded conditions.

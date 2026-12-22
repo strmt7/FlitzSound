@@ -1,6 +1,6 @@
 # Player output paths: honest bit-perfect design
 
-Status (2026-12-21): Android native-depth chain and
+Status (2026-12-22): Android native-depth chain and
 albums/artists/playlists implemented; Windows
 albums/artists/playlists implemented, WASAPI exclusive probe-only
 (the render pipeline below is the design it probes for, not
@@ -9,15 +9,13 @@ shipped code). File activation added 2026-12-21 on both platforms
 opening a file with the app silently did nothing; Windows gained
 a .fls/.flsound file-type association + initial-activation
 handling, second-launch instance redirection not implemented).
-Evidence so far is CI only — the players are compile-verified
-in CI only. Docs head at this update: `ac9e812` (docs head
-only; no CI or runtime claim for that head is made here). The
-last cited CI evidence, app-android (unit tests + debug APK +
-unsigned release AAB) and app-windows (WinUI build + unsigned
-MSIX) passing on exact head 08a7351 (run 50736291529, workflow
-success, 36m34s; app jobs 3m55s/2m56s), predates the
-2026-12-21 file activation above (docs/WAVE22_AUDIT.md), so it
-does not cover that feature.
+Evidence so far is CI only — compile-verified in CI only.
+Last cited CI evidence: exact-head workflow success at
+`a7c1a05` (run 51013626294, docs/WAVE24_AUDIT.md), postdating
+2026-12-21 file activation (`20017d7` ancestor); no player code
+changed `a7c1a05..be2a5e2` (docs+README only, verified
+2026-12-22). No CI/runtime claim for `be2a5e2` here, no app-job
+durations quoted for that run, no hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and
 no bit-perfect or exclusive claim is made anywhere in the UI

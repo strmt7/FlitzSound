@@ -5,16 +5,21 @@ Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (806 lines, vs `b56528d`),
 `WAVE15_AUDIT.md`. No code written, no gate run, no ratio claim.
 Screening numbers in the design are upper bounds, never codec claims.
 
-Verified baseline to restate at S0: `e58378d..a1c5824` = 3 docs
-files, zero code drift; flag-off baseline is **"code-identical to
-`e58378d`, HEAD `a1c5824`"**. Design anchors therefore remain
-code-valid; re-verify, do not assume, if HEAD moves before S0.
+Baseline restated 2026-12-22 at HEAD `be2a5e2` (wording only,
+pre-S0; S0 hash capture still owed, do not run S0 while heavy
+queue ahead/RAM critical): `e58378d..be2a5e2` docs+README only,
+zero code drift; flag-off baseline **"code-identical to
+`e58378d`, HEAD `be2a5e2`"**. S0 must re-verify diff and capture
+hashes, esp. if inheritance/AI code lands first.
 
 ## Frozen rules (apply to every slice)
 
 - **Syntax freeze** (WAVE13): D7 = kind-3 order-0 escape form 1;
-  inheritance form 2 reserved only, decoder keeps refusing;
-  E2 = kind-3 order 33. Forms 2–3 / bundled `has_c5=0,has_c4=0`
+  inheritance codebook form 2 reserved only, decoder keeps
+  refusing; form 3 allocated to D5 pitch-neighbour
+  (`docs/D5_DESIGN.md`, not implemented, decoder keeps refusing,
+  `u2` form space then exhausted, no renumbering if D7 killed);
+  E2 = kind-3 order 33. Forms 1–3 / bundled `has_c5=0,has_c4=0`
   (D4) are refused today, so old decoders fail closed. Assign
   meaning only to previously refused codes (format 0.1 pre-release).
 - **Exact-admission rule (D1 lesson, design §1.4/§5):** a lane is
@@ -51,7 +56,11 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
 - **Sequencing:** one heavy job at a time, behind live runners /
   RAM. E2 slices S7–S9 only after D7+D4 verdicts; E2 gate is
   all-33 binding (kill if aggregate > −0.02%), per WAVE11
-  amendments. Integration is S10, per surviving lane only.
+  amendments. Integration is S10, per surviving lane only;
+  S10 hardwiring of surviving D7 waits for D5 verdict incl.
+  diagnostic arm (`docs/D5_DESIGN.md` §12.1). Queue (WAVE24):
+  held-out -> inheritance -> AI corpus-449 before D7/D4
+  integration; D4 stage-0 -> D7+D4 S0-S6 -> D5 -> F7/F1 -> E2.
 
 ## Denominators and kill criteria (predeclared, do not move)
 
@@ -78,7 +87,8 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
 ## Slices S0–S6 — entry / exit gates
 
 ### S0 — Baseline capture
-- Entry: compute slot free; gaps G1–G5 below frozen in writing.
+- Entry: compute slot free, queue ahead cleared/re-sequenced;
+  G1 advisory, G2/G3/G4 frozen, G5 partial/S7 re-freeze (below).
 - Do: record HEAD, verify `e58378d..HEAD` diff is docs-only (or
   re-anchor design line refs if code moved); capture flag-off
   reference outputs/hashes on conformance PCM + primary-12 crops
@@ -87,7 +97,7 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
   above confirmed against the actual diff. No code change.
 
 ### S1 — Plumbing (~200 LOC, WAVE13 estimate)
-- Entry: S0 exit; flag mechanism + default frozen (G3).
+- Entry: S0 exit; G3 frozen (WAVE22).
 - Do: `EffortParams.try_echo/try_phase4` (effort ≥ 6) via
   EncodeOptions + CLI (WAVE13; design §5's mutable-global probe
   override is superseded — confirm, G3); propagation to
@@ -112,7 +122,7 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
   byte-identity; decoder accepts nothing the design refuses.
 
 ### S3 — D4 encoder (~220 LOC)
-- Entry: S2 exit; D4 stage-0 decision frozen (G2).
+- Entry: S2 exit; G2 frozen, stage 0 mandatory at S3 exit.
 - Do: `try_phase4` final-leaf only, residual count ≥ 256; inside
   `write_residuals`, phase-4 (enhanced, + cross variant when
   cross residuals exist, trial both) admitted only if complete
@@ -122,7 +132,8 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
   (D1 bug shape at entropy level).
 - Exit: round-trip at effort 6 with dump-proven phase-4 emission;
   lanes-off vs on byte-identity where no phase-4 leaf emitted;
-  flag-off byte-identity vs S0. Stage 0 run here if G2 requires it.
+  flag-off byte-identity vs S0. Stage 0 run here (mandatory, G2); kill removes D4 stage-1
+  variant + decoder/flag in one revert (G4).
 
 ### S4 — D7 decoder-first (~430 LOC)
 - Entry: S1 exit (may precede/follow S2–S3 only if finals order
@@ -159,7 +170,7 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
 ### S6 — Gate runs (~15–50 CPU-min stage 1, design §6.3)
 - Entry: S3 + S5 exits; binary pinned to one commit; RAM allows
   build + one worker; results file pre-created with denominators.
-- Do: stage 0 if frozen in (G2); stage 1 four variants on
+- Do: stage 1 four variants (D4 only if stage 0 passed) on
   primary-12 (+76 reported); stage 2 confirmation-20 only for
   lane(s) passing stage 1. Verify decode SHA-256 per file.
 - Exit / verdict per lane: integrate iff stage 1 ≥ 0.02%, no
@@ -173,46 +184,26 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
   without named-hardware measurement. E2 S7–S9 start only after
   both D7 and D4 verdicts are recorded.
 
-## Gaps to freeze before S0/S1 (unresolved in sources)
+## Gaps G1–G5 — status (G1–G4 frozen; G5 partial, S7 re-freeze)
 
-- **G1 — Secondary-criteria conflict.** Design §6.4 predeclares
-  secondary criteria (≥ 4 of 12 primary tracks win; no single
-  track > 50% of total saving; otherwise stage 2 decides and
-  concentration is reported). The WAVE11/13/15 plan states only
-  aggregate ≥ 0.02% + per-track-regression-diagnose, with no
-  secondary criteria. Freeze: are §6.4 criteria binding, advisory,
-  or dropped? If binding, what exactly does "stage 2 decides"
-  override — and is that decided before seeing stage-1 numbers?
-- **G2 — D4 stage 0.** Design §6.1 mandates dump/leaf pricing
-  before whole-file, kill D4 if admitted saving < 0.02% of
-  incumbent leaf bits; the S0–S6 slice plan has no explicit
-  stage-0 slice. Freeze: mandatory or optional, probe form
-  (C++ probe replaying final leaves through `write_residuals`
-  vs stage-1 read at leaf granularity — dumps lack cross
-  residuals and leaf byte sizes), exact denominator, and whether
-  a stage-0 kill skips S4/S5 or only D4's stage-1 variant.
-  D7 has no dump stage by design; confirm that asymmetry.
-- **G3 — Flag default.** Design §5: `try_echo/try_phase4` from
-  effort ≥ 6 plus a probe override (mutable global, no public
-  API before the gate). WAVE13: EncodeOptions + CLI, not global.
-  Freeze: mechanism, and default state pre-gate — on at effort ≥ 6
-  (changes shipped encoder output before any verdict) vs default
-  off / opt-in until S6 passes. This decides what flag-off
-  byte-identity and CI actually prove during S1–S5.
-- **G4 — Pre-gate commit policy.** Design §8 ships FORMAT.md /
-  pydecoder / conformance / tests only if a lane passes, and D1
-  precedent reverts lane+syntax+tests unshipped. Freeze: do
-  S1–S5 slices land on `main` incrementally (flag state per G3),
-  land as one commit after S6, or stay uncommitted until verdict?
-  Include: exact-head CI requirement per landing, what a revert
-  must remove, and whether decoder support for a killed lane may
-  remain (it must not silently become format surface).
-- **G5 — No standalone E2 doc.** E2 exists only as WAVE11 prose
-  + 5 amendments (representation, clear/assign list, warm-start
-  bias, denominators/performer mapping/arm matrix, flag
-  propagation); there is no `E2_*.md` design/trial doc comparable
-  to the 806-line D7D4 design. Freeze before S7: write that doc
-  (syntax, finals placement vs D7/D4 survivors, all-33 gate
-  denominators, mechanism-rule denominators) and confirm E2
-  sequencing/arm matrix against whichever of D7/D4 survived —
-  E2/D7 are snapshot-parallel mutually exclusive per WAVE11.
+- **G1 advisory** (WAVE21/22): design §6.4 secondary criteria
+  reported not binding; binding = stage1 ≥0.02% + zero
+  unexplained regressions + stage2 aggregate ≥0.
+- **G2 frozen** (WAVE22): D4 stage 0 mandatory at S3 exit,
+  primary-12+76 crops e6/frame32768, kill if <0.02% of
+  final-incumbent charged leaf bits lanes-off; pass authorises
+  stage 1 only. D7 no dump stage.
+- **G3 frozen** (WAVE22): `EncodeOptions` `try_echo/try_phase4`
+  default OFF + CLI, `effort>=6` gating, no mutable global;
+  survivor hardwired S10 (D7 subject to D5 §12.1) field removed,
+  killed lane field removed with it. S1 also adds
+  `SectionHistoryMeasureOptions` flags (D5 §12.7).
+- **G4 frozen** (WAVE22): S1–S5 incremental main, one
+  slice/commit, exact-head CI success before next; pre-gate
+  decoder experimental, FORMAT/pydecoder/conformance silent
+  until S10; killed lane removed in one revert restoring refusal.
+- **G5 partial, not discharged:** `docs/E2_DESIGN.md` §8 wave-25
+  freezes mapping/switch/matrix-rule/finals/eligibility/warm-up/
+  regressions/slice; S7 re-freeze instantiates pin/survivors and
+  F7/F1 parity choice. No gap blocks S0 wording; S0 entry still
+  requires compute slot + queue ahead cleared/re-sequenced.
