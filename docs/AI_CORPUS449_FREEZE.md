@@ -1930,9 +1930,9 @@ product call):
    (extractor/trainer §9.5 invocation names; probe file
    behind §9.5 `wave3_probe`; no new tool file, no duplicated
    feature/bundle/trainer body to diverge). Legacy
-   non-gate behaviour is retained unless a §9.20+ pin
+   non-gate behaviour is retained unless a §9.21+ pin
    explicitly retires it; gate behaviour is additive
-   behind gate-mode triggers to be pinned in §9.20+ (I2's already pinned §9.11). Shared code
+   behind gate-mode triggers to be pinned in §9.21+ (I2's already pinned §9.11). Shared code
    only via `ai449_dump.hpp` / `ai449_gate.hpp` /
    `ai449_rows.hpp` -- no third copy of dump loading,
    gate primitives, or row math as the end state
@@ -1944,7 +1944,7 @@ product call):
    §8 equivalence smokes therefore need their
    population restated (v1/non-swapped synthetic only,
    since legacy tools must not run on v2 dumps,
-   §9.15.3) -- a §9.20+ pin, not assumed here.
+   §9.15.3) -- a §9.21+ pin, not assumed here.
 2. **Argv grammar form.** In gate mode, all three tools
    follow the §9.16 I6 form: no `--flag=value`, any flag
    order, no positionals/`--`, values may not start with
@@ -2015,7 +2015,7 @@ product call):
   `--softmin-grad-check` stdout/exit contract;
   control-equivalence scope given 72->80-byte rows.
 None of these is a Greg product decision; all are
-coordinator pins to land in writing (§9.20+) before the
+coordinator pins to land in writing (§9.21+) before the
 RAM-safe authoring slot, exactly as §9.14-9.16 did for
 R7/I6. Until then I1/I3/I2 remain owed, dumps/training
 blocked B1-B3 + I1-I6 checked with smokes.
@@ -2086,7 +2086,7 @@ here (authoring + the deferred wave-39 syntax checks of
 slot; stacking uncompiled code on an uncompiled surface
 at critical RAM would hide divergence). Every other
 §9.17 blocker and §9.18.3(a)/(c)/(d) stand; further pins
-are §9.20+.
+are §9.21+.
 
 1. **Surface (names coined here).** In
    `flitzsound::ai449` (`tools/ai449_gate.hpp`, RAM-safe
@@ -2164,7 +2164,7 @@ are §9.20+.
    (dump manifest `pin:ID`); dump/sealed/leaves/access/
    meta/capture writers are absent from the §9.18.2 list.
    Writer assignment for pin/sentinel must be re-pinned
-   (§9.20+) before I1/I4 authoring -- until then that
+   (§9.20) before I1/I4 authoring -- until then that
    assignment is broken, not a plan. (ii) §9.18.1
    enforcement is weaker than its wording in places
    (`toolchain_json` accepts any null combination,
@@ -2334,6 +2334,71 @@ is checked. Every other §9.17 blocker and
    stands). Conditional arithmetic only: if ti <= 448
    and leaf_ordinal < 1,000,000, leaf_id <=
    449,999,999, inside the join domain.
+
+### 9.21 Wave-42 amendment: canonical-JSON read surface, sealed-hash source, sentinel access ordering
+
+Docs-only freeze; B1-B3 unchanged, no ratio claim,
+nothing authorises dumps/training. Pins the parser
+surface §9.20.3 crash recovery and sealed-hash
+extraction silently require (no C++ canonical-JSON
+parser exists; the gate header is encode-only,
+§9.17/§9.19), the sealed-hash value source, and
+append ordering around the sentinel `access_head`.
+Registrar/executor authoring remains blocked on
+argv grammars, sentinel `inputs`/`invocations`
+enumeration, commit-string format, re-pin procedure,
+`ai449/` directory creation, and synthetic-smoke
+paths (§9.22+); §9.18.3(a)/(c)/(d) and §9.17
+blockers stand.
+
+1. **Read surface (code owed, RAM-safe slot).**
+   `parse_canonical_json(bytes) -> JsonValue` in
+   `tools/ai449_gate.hpp`, accepting exactly the
+   §9.8 canonical form and nothing else: single
+   final LF, sorted non-duplicate object keys,
+   integer-only numbers (no `-0`, no leading zeros,
+   int64 range), §9.8 string escapes only, valid
+   UTF-8, no BOM, no insignificant whitespace, no
+   trailing data. Depth and total-size bounds are
+   coined at authoring and recorded with the code;
+   exceeding either aborts. Typed accessors
+   `object_get`, `as_string`/`as_int`/`as_array`/
+   `as_object` abort on type mismatch or missing
+   key (never default); `identity_from_json`
+   requires exactly the closed identity key set
+   and passes `validate_identity`. A parse failure
+   is fail-closed abort everywhere; there is no
+   lenient/partial-read mode, and parsed values are
+   never re-serialised for identity purposes
+   (identities hash the original bytes).
+2. **Sealed-hash source.** Sentinel mode reads
+   exactly `ai449/sealed/sealed_manifest.json`:
+   hash-verify its identity before use (§9.8(d)),
+   parse via item 1, extract only
+   `sealed_leaves_sha256` and
+   `heldout_dump_sha256` (identical fields in the
+   sealed and sentinel schemas, §9.9; §9.8(e)
+   permits reading them). No other sealed field is
+   read into use, printed, or logged. The sealed
+   manifest identity is recorded in the
+   `sentinel_create` entry `inputs`. Any other
+   source for these values is invalid.
+3. **Sentinel access ordering.** All `hash_verify`
+   logging for identities the registrar pins
+   completes before the `read_access_head`
+   snapshot; between that snapshot and the
+   `sentinel_create` append, the registrar appends
+   nothing else, so `sentinel_create` is exactly
+   the entry immediately after `access_head`
+   (executor G1, §9.20.3). Crash recovery (§9.20.3)
+   reads (sentinel parse, head-prefix verification,
+   matching-entry search) are folded into the
+   recovered `sentinel_create` entry's `inputs`;
+   recovery appends no other entry. Pin mode
+   (§9.20.2) additionally refuses if any residual
+   dump file exists under `ai449/`, not only if a
+   dump manifest exists: a pin after dump bytes
+   exist is too late regardless of manifest state.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

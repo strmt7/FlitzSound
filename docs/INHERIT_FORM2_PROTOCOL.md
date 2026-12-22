@@ -19,7 +19,14 @@ codebook (ring age 2..32, cap 32/stream, header
 seek-safe) is the gate; track scope reported only.
 Candidates deduped, ranked by coefficient distance, top-K
 (default 3) exact-scored, so the measured gain is a lower
-bound. Gate: frame incremental
+bound within this frozen-incumbent leaf accounting only
+(stream-0 cross-context knock-on to stream 1 ignored;
+stream 1 conditioned on dump coded residuals, stale when
+replay_mismatch>0; ring = incumbent coefficients). It is
+not a bound on whole-file integration gain; the whole-file
+exact trial remains the arbiter. Entropy scoring is
+probe-hardcoded entropy_effort=5, try_bundled=true,
+identical in all arms; dump effort is recorded in meta. Gate: frame incremental
 `sum[min(base,inherit) - min(base,inherit,codebook)] /
 sum[base over ALL scored usable kind-3 leaves] >= 0.03%`
 (leaf-bit denominator, not whole-file). Prior screening
@@ -169,3 +176,33 @@ places. Amendments:
   applies to topk8 and analyzer as well). If
   extrapolated gate wall exceeds 4 h, stop and re-plan
   rather than starting.
+
+## Wave-42 reproducibility amendments (not run)
+
+- Input-hash line format is exact: one
+  `<filename>:<size>:<sha256>` line per dump, sorted
+  by filename, each line LF-terminated, no extra
+  trailing newline beyond the last line's. Expected
+  splits/dump-set hashes must be pre-registered in a
+  dated amendment before compile once the artefact
+  location is fixed; recording hashes only in meta
+  after choice does not satisfy this.
+- Analyzer exact argv and `python3 --version` first
+  line are recorded in meta; "exact argv" covers
+  compile, probe, and analyzer.
+- Compile process-tree peak RSS uses one named
+  method recorded in meta (cgroup peak preferred;
+  /proc polling only with its interval recorded);
+  method is identical across stages.
+- Verdict record reports usable/scored/
+  excluded_guard/primary_mismatch counts and
+  declares kind-3 coverage (usable vs total kind-3)
+  unknown from probe output; no coverage floor is
+  claimed until the probe emits a total.
+- Any probe/analyzer code change after an invalid
+  attempt is a new pin: all stages rerun, prior
+  attempts disclosed; a valid pass/kill at any pin
+  binds and bars re-pin shopping.
+- Extrapolation constants must carry provenance in
+  calib meta; unsourced constants do not satisfy
+  the 4 h stop check.

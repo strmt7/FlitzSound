@@ -204,17 +204,19 @@ must never be pooled with FlitzSound measurements.
   Relative to that FLAC: Sac −11.0%, OFR −9.0%, ALS −6.6%,
   Monkey's −5.5%. Encode times: Sac `--best` 4:37:00, OFR 0:09,
   ALS 0:15, Monkey's 0:01. This is 16-bit material where these
-  codecs shine; our current honest points are −4.19% vs FLAC-8 on
-  the mostly-24-bit 9-excerpt set (effort 6) and −2.28% on the
-  performer-disjoint held-out split (effort 5) — different corpus,
-  different depth mix, **not** a head-to-head.
+  codecs shine. Matched head-to-head since done on the
+  frozen held-out 33 (docs/BENCHMARKS.md): FlitzSound e8
+  90,763,381 B, −4.99% vs FLAC-8, beats Monkey's -c5000
+  (91,320,084 B) by 0.61%, behind OptimFROG max
+  (89,387,325 B) by 1.54%; Sac --high −13.33% on the
+  16-bit slice. Not SOTA; TAK/ALS remain licence-blocked.
 - Martijn van Beurden's comparison (audiograaf.nl, revision 6,
   FLAC 1.4.3 / TAK 2.3.3 / OptimFROG 5.100 / Monkey's 10.17 /
   MP4 ALS RM23, CD + hi-res + multichannel) is the most careful
   public multi-codec study; use its methodology (per-source graphs,
   speed vs size) as the template.
 
-## Matched run plan (in order)
+## Matched run plan (historical; Monkey's/OptimFROG/Sac run done, TAK/ALS still licence-blocked)
 
 1. **Monkey's + OptimFROG + Sac first** (clear licences): fetch to
    scratch outside the repo, pin version + SHA-256, build `mac`

@@ -282,7 +282,7 @@ first (generic prior-art check + manifest verification:
     ridge/shrinkage; clean-room, no originality claim)
     done wave 32 (§2.8); formal-FTO gating decision open.
 
-### 2.7 items (f core + forced/global-alpha frozen waves 38-39; rest OPEN, blocking)
+### 2.7 items (f closed waves 38-41; rest OPEN, blocking)
 
 a. **Baseline re-pin post-D5.** Rule frozen, pin does not
    exist yet; WAVE19 "post-h64-verdict pin" superseded.
@@ -523,15 +523,45 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    D_bits is not asserted zero (byte padding and
    unchanged-leaf entropy context, e.g. cross-residual
    context, can contribute); it is reported, never
-   absorbed into leaf deltas. Item 9 stands unchanged:
-   any exact-arm per-track whole-file regression halts
-   the reading as an accounting bug. Report counts per
+   absorbed into leaf deltas. Item 9 disposition
+   (wave-42 freeze, owner-visible): a per-track
+   whole-file regression in an exact arm, with leaf
+   deltas and D_bits separately reported and all
+   tree/form-0/header asserts passing, is a valid
+   negative result for that arm (saving computed
+   as-is, kill rules apply normally), not an
+   accounting bug -- D_bits context effects can
+   legitimately outweigh leaf gains. Assert failure
+   still halts the reading as an accounting bug. Report counts per
    population: form-0 leaves, marked source leaves by
    kind, otherwise-eligible leaves excluded as sources,
    and final eligible leaves. This freeze changes no
    arm, menu, admission, kill, best-arm, gate, or rerun
    rule, and grants no whole-file >= claim for
    saved3-saved2. §2.7f is then fully closed.
+   Wave-42 accounting-scope pins (decision-free):
+   delta_bits = variant minus incumbent complete
+   leaf bits (kind/order/shift/coefficient syntax +
+   NLMS syntax + warmup + entropy payload) under
+   identical per-leaf entropy method/mode; pass 2
+   additionally freezes wasted-bits, per-leaf
+   entropy method/mode, frame count/sizes, and file
+   header/metadata (asserted byte-identical), so
+   D_bits cannot silently absorb re-chosen entropy
+   modes. Kinds 0/1/2/6 never update `prev_lpc`
+   (shipped decoder semantics); `prev_lpc` persists
+   across DP intervals within a stream; streams are
+   walked in decode order (swapped order recorded).
+   Kind-5 source exclusion forgoes c_i-only refit
+   in v1, declared conservative. Dump identity
+   (§2.7g, partial freeze): each dump leaf record
+   carries track id, frame index, stream index in
+   decode order, leaf ordinal within frame/stream,
+   kind, form-0 flag, and (for form-0) the source
+   leaf ordinal from pass 1; the probe asserts the
+   source links reproduce the decoder `prev_lpc`
+   walk before any arm is scored. Dump
+   format/coverage otherwise remain OPEN.
    The probe header must
    reproduce this arm table verbatim with the spec
    commit that froze it, before any dump. This freeze
@@ -711,10 +741,13 @@ decision (§2.7h); nothing here authorises a build while
   and can flip passing/best.
 
 ### Arms
-- Frozen wave 38 — §2.7f arm table (Off denominator /
+- Frozen waves 38-41 — §2.7f arm table (Off denominator /
   F7-only / F1-only / F1+F7, add-lambda relation,
-  best = max saved bytes among B-passing arms).
-  Screen still cannot run (§2.7a/b/c/d/e/g/h open).
+  best = max saved bytes among B-passing arms) +
+  forced/global-alpha + nested accounting +
+  inheritance two-pass (wave-42 scope pins).
+  Screen still cannot run (§2.7a/b/c/d/e/g/h +
+  unlettered bit-depth/kind-3 stereo eligibility open).
   Each arm
   reported forced (diagnostic) and exact-admitted
   [W19:61-63]; combined interaction measured in bytes,
@@ -762,7 +795,12 @@ F7/F1 items 1-15 are imported into §2/§3 (wave 30;
 WAVE19 draft as amended by WAVE22 ratification of item 15
 and its frozen gaps); the screen is queued after D7+D4 +
 D5 verdict + dump calibration (queue position 5, after
-D5, before E2 S7-S10). Next steps are freezing the §2.7
+D5, before E2 S7-S10). §2.7f closed waves 38-41
+(arm/best-arm rules are the decision surface;
+forced/global-alpha/nested/D_bits diagnostics
+report-only); remaining §2.7a/c/g + unlettered
+bit-depth/kind-3 stereo eligibility, owner
+§2.7b/d/e/h. Next steps are freezing the §2.7
 OPEN items and probe-header freeze (generic prior-art
 check + manifest verification done wave 32, §2.8,
 not a legal FTO opinion) — not code.

@@ -1921,14 +1921,16 @@ revisit set. Seed variance at h64 was not measured
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
 Corpus-449 follow-up frozen as protocol in
-`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.19 wave-30/32/33/34/35/36/37/38/39/40 pins);
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.21 wave-30/32/33/34/35/36/37/38/39/40/41/42 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.21 read-surface/sealed-hash/ordering pins);
 I1-I6 completion owed (R7/helpers/I6 authored inert
 uncompiled wave 37; ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled); ai449_gate.hpp
 writer surface inert wave 39 syntax-check deferred/
-UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke/
-includer for any), dumps/training blocked
+UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke
+for any; sole includer tools/ai_incumbent_parity.cpp
+uncompiled), dumps/training blocked
 (B1-B3 incl. inheritance verdict+pin/audio mapping,
-remaining §9.17/§9.18.3 pins, heavy slot/RAM) — no
+§9.22+ pins + §9.18.3(a)/(c)/(d) + §9.17 blockers,
+heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3
 claims above unchanged.

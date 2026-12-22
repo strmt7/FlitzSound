@@ -227,7 +227,7 @@ a planning flag, not legal advice.
 | Rank | Proposal | Est. gain | Decode cost | Encode cost | Patent / licence risk |
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | EXTREME search tier: joint DDS/CMA over predictor + decorrelation + segmentation + entropy hyperparams, exact-size objective, GPU-batched | 0.5-2.0% | 0 | 10-100x e8 | Low: generic optimization |
-| 2 | Pooled archive: shared priors/tables/component dictionary, exact admission, charged amortization | 0% standalone; 0.5-5% pooled, slice-dependent | lookup | rebuild on change | Low if original; corpus licence care |
+| 2 | Pooled archive: shared priors/tables/component dictionary, exact admission, charged amortization (SUPERSEDED wave 42: closed negative at excerpt scale, charged negative through N=141; carrier/full-track revisit only, docs/POOL.md) | 0% standalone; 0.5-5% pooled was a pre-measurement estimate, not a result | lookup | rebuild on change | Low if original; corpus licence care |
 | 3 | Adaptation persistence across seek checkpoints (cascade + entropy state snapshots) | 0.1-0.6% | state load | low | Low |
 | 4 | Context/fractional bias correction after cascade (CDCCR-style, original design) | 0.05-0.3% | ~1 lookup/sample | low | Low-medium: published method, implement generically |
 | 5 | Per-segment decorrelation/rotation jointly with predictor order | 0.1-0.5% | tiny | medium | Medium: OptimFROG/ALS adjacent; generic rotation math |
@@ -2386,7 +2386,7 @@ niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
 D5 neighbour taps, E2 hybrid geometry (order superseded
-2026-12-22 queue (WAVE30/32, reaffirmed through wave40): held-out e8 -> inheritance -> AI-449 -> D7+D4
+2026-12-22 queue (WAVE30/32, reaffirmed through wave42): held-out e8 -> inheritance -> AI-449 -> D7+D4
 (D4 stage-0 at S3 exit) -> D5 -> F7/F1 screen verdict -> E2 S7); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13

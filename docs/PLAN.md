@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave40 pointers). Historical top-10 items
+> from here" below (wave42 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave41)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave42)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -299,13 +299,16 @@ head in question, never inferred from this section.
    (WAVE39/40_AUDIT); wave-40 §9.19 access-log spec is
    docs-only, routine not authored; wave-41 §9.20
    registrar/hardening/leaf_id pins docs-only (§9.18.2
-   assignment broken -- do not author I1/I4 under it;
-   registrar split pinned §9.20, §9.21+ owed); no link/smoke/
-   includer for any of these,
+   pin/sentinel assignment superseded by §9.20
+   registrar split; wave-42 §9.21 read-surface/
+   sealed-hash/ordering pins, §9.22+ owed); no
+   link/smoke for any of these; sole includer
+   tools/ai_incumbent_parity.cpp (wave 37,
+   uncompiled, not in CMake),
    docs/AI_CORPUS449_FREEZE.md; I1-I6 completion owed
    (R7 header/helpers/I6 authored inert wave 37, codec.cpp
    hook + smokes RAM-gated, R8 validator core done wave 32,
-   §9.10-9.20 pins incl. dump decode_index/channels;
+   §9.10-9.21 pins incl. dump decode_index/channels;
    §9.18 resolves §9.17 item 3 except §9.18.3, §9.19
    resolves §9.18.3(b) as spec only, §9.20 resolves
    §9.19.5(i)-(iii) as pins only, other blockers stand),
@@ -316,7 +319,7 @@ head in question, never inferred from this section.
 5. **F7/F1 screen** (parameter import landed wave 30,
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
-   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-41 (core, forced/global-alpha, nested-arm, inheritance two-pass; diagnostic only); freeze remaining §2.7a/b/c/d/e/g/h + unlettered bit-depth/kind-3 stereo eligibility open
+   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-41 (core, forced/global-alpha, nested-arm, inheritance two-pass; arm/best-arm rules are the decision surface, diagnostics report-only); freeze remaining §2.7a/b/c/d/e/g/h + unlettered bit-depth/kind-3 stereo eligibility open
    (b/d/e/h owner items, part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import
