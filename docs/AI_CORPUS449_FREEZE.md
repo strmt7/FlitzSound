@@ -789,6 +789,260 @@ rows: first 200,000 emitted rows of sel244
 `validation_train` (final; no final331 validation-eval
 exists, §9.2), control and candidate alike.
 
+### 9.8 Wave-27 amendment: pins + remaining deferrals (sealing, identity, guard)
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training recorded in the repo; pins the wave-27 cross-check
+gaps in §9.7. No ratio claim. Where this section conflicts
+with §2 (held-out aggregate timing), §4 (EMA restore on
+resume), §9.1/§9.2 (`<256` share form), §9.6 (authorisation),
+or §9.7 (sealing/order/guard wording), §9.8 wins; §§1-8
+otherwise stand, incl. §7 kills and B1-B3.
+
+**Authorisation.** Authoring I1-I6 code is authorised now,
+file-by-file against §§9.7-9.8. Compiling/smoking is gated
+on a RAM-safe slot, frozen definition: the held-out e8
+runner has finished, OR `MemAvailable >= 2 GiB` on two
+readings >= 60 s apart and still >= 2 GiB at launch; a
+compile/smoke must not disturb the held-out runner.
+Dumps and training remain blocked on B1-B3 plus I1-I6
+checked with smokes recorded; code existence authorises
+neither. This supersedes §9.6's "I1-I6 code … blocked".
+
+**Sealing is procedural only.** `leaves_v2.csv`, dumps, and
+sealed manifests/logs are plain files readable by anyone
+with filesystem access; no encryption or access-control
+claim is made. Sealing = the access rules below +
+write-once + logging. Any held-out access not enumerated
+here, or any enumerated access not logged, is a §7 guard
+violation. Each permitted pre-sentinel access is logged in
+the dump manifest `heldout_access` list (tool, normalised
+argv, input/output identities, timestamp; no aggregate
+values copied into the log). The complete permitted
+pre-sentinel held-out accesses are:
+(a) splits/corpus-manifest identities and the held-out
+track list (already recorded in the repo);
+(b) per-track crop + effort-5 encode + verify-by-readback
++ residual-dump writing (§2/§9.5), tool stdout/stderr
+captured unprinted, only pass/fail and output identities
+recorded;
+(c) extractor leaves-only pass over all 449 dumps writing
+`leaves_v2.csv`, and computing held-out leaf/`>=256`/
+residual counts, `A_total`, dump/row hashes, and crop/
+manifest aggregates into a write-once sealed manifest
+only — not printed, read, or used pre-sentinel; the dump
+manifest records only the sealed manifest's identity;
+(d) consumer hash-verification of the leaves file, dumps,
+or sealed manifest (reading bytes to hash is a permitted
+logged access; values are not inspected or printed), which
+must complete **before using** the artifact, not before
+reading it for the hash;
+(e) sentinel creation reading sealed hash values and
+artifact identities only.
+Everything else is forbidden pre-sentinel: held-out row
+emit, probe/I6/evaluator/trainer held-out runs, reading or
+printing held-out counts/`A_total`/per-track values,
+opening the sealed manifest/log, real-data held-out
+smokes. §2 is superseded only in timing for held-out:
+its counts/`A_total`/hashes are recorded sealed before
+training and revealed/checked inside the guard;
+train/validation follow §2 unchanged. Inside the guard,
+held-out tools run only via the oneshot sequence, stdout/
+stderr to the sealed log.
+
+**Sealed hashes.** The sealed leaves hash is SHA-256 over
+the exact bytes of the held-out rows of `leaves_v2.csv`
+as written, in file order, each row including its
+terminating LF (the writer emits LF after every row,
+incl. the last), header excluded, no normalisation or
+extra separator. Each held-out residual-dump JSONL is
+hashed separately under the same rule (exact file bytes
+as written, LF-terminated lines, no header), one SHA-256
+per file keyed by repo-relative path, never concatenated.
+Both are recorded in the sentinel. Inside the guard,
+before any gate number (CE/U/per-track) is computed, the
+guard recomputes both and compares to the sentinel;
+mismatch = killed marker + §7 kill.
+
+**Artifact identity.** Every gate artifact is identified
+by `{path, sha256, bytes, role, fit_id}` (SHA-256 of exact
+file bytes); a path alone is not an identity, and a
+consumer must verify hash+length before using it (above).
+Paths are repo-relative only: forward slashes, relative
+to the repo root, no absolute/`~`/`..` components;
+recorded argv paths are normalised to repo-relative
+(superseding §9.5 verbatim path spelling only). Closed
+role vocabulary: `splits, corpus_manifest, dump_manifest,
+sealed_manifest, residual_dump, leaves, row_stream,
+probe_dump, bundle_tables, candidate_header,
+float_checkpoint, int_model, manifest, tool_binary,
+sentinel, running_marker, sealed_log, result,
+completed_marker, killed_marker`; unknown role = abort.
+Closed fit-id vocabulary: `sel244, final331, oneshot,
+inc387, n/a`. `n/a` for splits, corpus/dump/sealed
+manifests, residual dumps, leaves, tool binaries,
+sentinel, running/killed/completed markers, sealed log,
+and result; `sel244`/`final331` for that fit's streams,
+probe dumps, bundle, candidate header, checkpoints, and
+models (seed is a separate field); `oneshot` for held-out
+streams/probe dumps; `inc387` for the shipped bundle/model
+identities. Residual dumps (each file), candidate header,
+and float checkpoints are all identified this way; a
+checkpoint hash is recorded for provenance/resume, never
+a gate identity (§9.7). Self-identity is excluded: no file
+contains its own identity; a manifest lists its inputs/
+outputs except itself, its own identity being recorded by
+its consumer/next manifest. The result and sealed-log
+identities are recorded in the companion manifest, which
+is the completed marker (below); the completed marker's
+own identity is reported in the final report, recorded
+nowhere in-band. A streamed (non-materialised) `eval_full`
+stream is identified by `{role, fit_id, logical sha256,
+logical bytes, row count, producing argv, input
+identities}`; the evaluator hashes logical bytes as
+received and writes no result if the hash mismatches.
+
+**Canonical JSON** (manifests, sentinel, markers, result,
+companion; not retroactive): compact, no whitespace except
+a single final LF; object keys sorted lexicographically by
+UTF-8 bytes, recursively; UTF-8 without BOM, invalid UTF-8
+or duplicate keys rejected; strings escape only `"`, `\`,
+and controls `< 0x20` (`\b \f \n \r \t`, else `\u00xx`
+lowercase hex), `/` unescaped, non-ASCII raw UTF-8;
+numbers are integers only (decimal, no leading zeros, no
+`-0`, int64 range), strings/booleans/null/arrays/objects
+otherwise; ratios are exactly `{"den":D,"num":N}` with
+`D > 0`, values as measured, not reduced. This does not
+apply retroactively to `splits.json`: its frozen §2 hash
+stands over the `corpus_splits.py` output format, and it
+must not be rewritten to canonical form. The `<256` share
+is recorded as `{"den":<emitted training rows>,
+"num":<<256 training rows>}`, superseding §9.1/§9.2.
+
+**Write-once.** Create the temp file in the target's
+directory as `.<target>.tmp-<pid>-<random>` with `O_EXCL`,
+write, `fsync` the file, then `linkat(temp, target, 0)`
+(plain `link` equivalent), which fails `EEXIST` if the
+target exists — never rename-over, truncate, or fall back
+if linkat is unavailable (fail instead); `fsync` the
+directory, unlink the temp, `fsync` the directory again.
+A leftover temp or partial target found on recovery is
+renamed to `<target>.partial-<UTC YYYYMMDDTHHMMSSZ>`
+(counter suffix on collision), preserved for audit, and
+logged; it is never a valid artifact and never silently
+deleted. The sealed log is never deleted; a partial
+sealed log is renamed `.partial-<ts>` and stays sealed.
+
+**Guard states, markers, transitions.** Markers live
+beside the sentinel: `sentinel.json`,
+`oneshot.running-<attempt>.json` (attempt 0, then 1 only
+on the declared resume), `oneshot.killed.json`,
+`result.json`, and `oneshot.completed.json` (the
+companion manifest = completed marker, containing result
++ sealed-log identities). Presence of a marker is the
+state; all markers write-once as above.
+
+| From | Event | To |
+|---|---|---|
+| no-sentinel | write sentinel | sentinel-written |
+| sentinel-written | write running-0 | running |
+| sentinel-written | crash, no running marker | sentinel-written (initial start still allowed, attestation below; not a resume) |
+| running | crash, no observation, resume unused | running via running-1 (the one declared resume) |
+| running | kill condition / crash after observation / second crash / identity mismatch | killed (write killed marker: reason, stage, sentinel+running identities) |
+| running | sealed log closed+fsynced, then result, then completed marker | completed |
+| completed, killed | any further oneshot attempt | forbidden (§7) |
+
+Sentinel contents retain §5 (candidate model SHA-256,
+candidate bundle-tables SHA-256, dump/row manifest hash,
+gate formula as the §9.3 integer formula string,
+timestamp) plus sealed hashes (above), all pre-existing
+input identities, and the argv/env/cwd/binary hashes of
+every oneshot tool. It cannot pin in-guard intermediates,
+outputs, log, or result, and does not claim to.
+Resume: at most ONE declared resume total (§5), declared
+in running-1 before restarting, requiring a recorded
+non-observation attestation (no held-out number,
+aggregate, sealed log, partial output, or result was
+observed; partials inspected for existence only) and
+identical argv + enumerated env + cwd (repo-relative) +
+binary hashes + pre-existing input hashes; host/pid/time
+may differ and are recorded. Crashed-attempt intermediates
+are preserved `.partial-<ts>`, never reused, and
+regenerated. Each in-guard intermediate is hashed as
+produced and chained in the sealed log: entry =
+identity + producer argv + input identities +
+`prev_entry_sha256` (genesis = sentinel SHA-256; on
+resume, the partial log's file hash, computed unopened,
+is the first chained entry); the result lists the
+intermediate identities and final chain head. The sealed
+log (per attempt) is closed and flushed/`fsync`ed before
+the result is written; the result contains its hash; the
+completed marker is written last; sealed logs are opened
+only after the completed marker exists.
+
+**Determinism / order.** One order wins everywhere —
+extractor, leaves file, row streams, probe reductions:
+track base name ascending (tie-break: split, then
+repo-relative dump path; unresolved duplicate = abort),
+leaf ordinal ascending, coding order. This supersedes
+§9.7's split-manifest order; thread count may change
+scheduling, never summation order. Trainer summation is
+exempt: it follows the §9.5 shuffled block/batch order
+and recorded thread count, with no cross-thread-count
+bit-reproducibility claimed (§4). I3 is charged with
+fixing the probe's thread-local double `psum` merge to a
+fixed merge order (thread-index/track order, independent
+of completion order); smoke: 1 vs N threads export
+hash-equal, recorded before any fit is trusted.
+
+**Manifests: toolchain/env.** Compiler name+version,
+flags, and OpenMP runtime are recorded only where
+applicable (C++ tools); for other tools those fields are
+present with value `null` (Python tools record interpreter
+version + script identity instead). A missing field
+aborts; a `null` field does not. The env object enumerates
+exactly `WAVE3_DUMP, WAVE3_LEAVES, WAVE3_DUMP_ALL,
+WAVE3_EXPORT_TABLES, OMP_NUM_THREADS, OMP_SCHEDULE,
+OMP_DYNAMIC, OMP_PROC_BIND, OMP_PLACES, PYTHONHASHSEED,
+TZ, LANG, LC_ALL` plus any tool-specific variables
+declared in that tool's manifest schema; unset is
+recorded as `null`, set-empty as `""`, neither aborts.
+Resume env identity compares these values incl. nulls.
+
+**Trainer resume / exporter.** Declared resume only:
+`--init <raw checkpoint> --start-epoch <next epoch>` added
+to the §9.5 argv, all other argv + row-stream identities
+identical, declared in the manifest/report; there is no
+`--init-ema` (passing it aborts), EMA state is not
+restored (re-initialised from the raw weights at resume,
+still quarantined; supersedes §4), Adam state is fresh
+(zero moments; LR schedule position from `--start-epoch`).
+Checkpoint metadata carries `kind: raw|ema`; the exporter
+must refuse any checkpoint whose kind is not `raw`.
+Resume only before that arm's validation is seen (§4).
+
+**Smokes.** Synthetic smokes: generator tool/script
+identity + parameters + a fixed seed chosen and recorded
+in the smoke manifest before the run (not tuned); every
+synthetic file/directory name contains `synthetic`, its
+manifest records `synthetic_smoke` (outside the gate
+role vocabulary), and it
+never lives in corpus/dump/row gate directories and is
+never a gate input (evaluator refuses it). Real-data
+smokes only after B1+B2, and only on train/validation;
+held-out real-data access remains guard-only.
+
+**Remaining deferrals** (not pinned here, by reason):
+B1 encoder pin (inheritance verdict not recorded in the
+repo as landed); B2 audio root/mapping and the crop/decode
+tool choice (§9.6 criteria pinned, tool recorded before
+first dump); B3/RAM-safe slot timing; I1-I6 implementation
+and their smokes; all run-time hashes/identities/counts
+(recorded when produced, not pre-claimed); decode-cost
+measurement on physical hardware. Nothing in this list
+authorises starting dumps or training early.
+
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

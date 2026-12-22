@@ -5,7 +5,9 @@ Status: design only, written 2026-12-22 against FlitzSound `main`
 been measured for D5, and no number below is a codec claim. This doc
 is the "light design doc first" required by the WAVE22 D5 DECISION
 (`docs/WAVE22_AUDIT.md`): pitch-neighbour (-0.134% screening) is
-scheduled fourth, after D7+D4 S6 and before E2 S7, reusing the G3
+scheduled fourth, after D7+D4 S6, before F7/F1 and E2 S7
+(queue wave-26/27: held-out -> inheritance -> AI-449 ->
+D4/D7 -> D5 -> F7/F1 -> E2), reusing the G3
 flag plumbing, with gate stage-1 >= 0.02%, zero unexplained
 regressions, stage-2 (20 tracks) aggregate >= 0, else revert
 unshipped. Every item below is either **FROZEN** or explicitly
@@ -749,3 +751,111 @@ pydecoder / conformance / test-group integration surface
    before any gate encode, never chosen from gate data.
    S1 plumbing owed identically to `try_echo`/`try_phase4`
    is frozen in `docs/D7D4_CHECKLIST.md` S1 (wave-26).
+10. **Wave-27: picker pre-registration + E2 construction
+    ruling (binding).** Picker window is frozen now, not
+    at gate time. Definitions: `stream` is the segment's
+    decorrelated wasted-bit-shifted stream for the frame,
+    `frame_len = stream.size()`, `offset` is the segment
+    offset in frame coordinates, and `len` is the segment
+    length. "Segment" here means an eligible terminal leaf
+    or the effort-9 close-split parent segment of Section 5;
+    the close-split parent is not a leaf, and the same
+    `len>=8192` eligibility applies to it. The window is
+    `[start, start+8192)` with
+    `start = max(0, offset-4096)`. There is no upper clamp
+    in the formula and no near-end shift: eligibility gives
+    `offset+len<=frame_len` and `len>=8192`, hence
+    `offset<=frame_len-8192` and
+    `offset-4096<=frame_len-12288`, so an upper clamp at
+    `frame_len-8192` could never trigger; it may appear
+    only as a defensive assertion
+    (`start<=frame_len-8192`), never as a shift rule.
+    Likewise `frame_len>=8192`, so no shrink/skip case
+    exists and the window is always exactly 8192 samples,
+    in-frame and not past the segment end. Insufficient
+    history is therefore shift-right only: `offset<4096`
+    gives `start=0`; `offset>=4096` gives the desired
+    `[offset-4096, offset+4096)`. The window may include
+    the segment's own samples after its start (non-causal
+    picker; `p`/`p2` are transmitted and the decoder never
+    runs the picker — declared).
+    Frame-start deviation, declared: the window always
+    includes at least 4096 segment samples (exactly the
+    first 4096 when `offset>=4096`; `8192-offset>4096`
+    when `offset<4096`), but pre-history is only `offset`
+    samples when `offset<4096` and zero at `offset=0`,
+    whereas the probe always had 4096 samples of
+    pre-history. Exact admission protects the emitted
+    bytes (Section 5 monotonicity) but does not make this
+    picker population probe-identical; the gate measures
+    this declared population, frame-start segments
+    included.
+    Score, bit-frozen: let `w[0..8192)` be the window
+    samples. The mean is
+    `mean = (sum_{i=0}^{8191} (double)w[i]) / 8192.0`,
+    summed in ascending `i` in double precision, and
+    `x[i] = (double)w[i] - mean` explicitly for every `i`.
+    Compute `ac[0] = sum_{i=0}^{8191} x[i]*x[i]` and
+    `ac[l] = sum_{i=0}^{8191-l} x[i]*x[i+l]` (8192-l
+    terms) for every lag `l` in 20..1024, each sum in
+    ascending `i`, double precision, direct summation.
+    No FFT in gate runs, period — no bit-identity
+    exception. Score is `ac[l]/ac[0]` in double.
+    Candidate lags remain 21..1023 only (item 3); lags 20
+    and 1024 are computed solely as endpoint neighbours
+    for the local-maximum test and are never candidates.
+    Local maximum is the probe plateau rule:
+    `score[l] >= score[l-1]` and `score[l] >= score[l+1]`
+    (plateaus eligible). Threshold, ordering, and
+    suppression as item 3 unchanged. The autocorrelation
+    multiplication count is exactly
+    `8192 + sum_{l=20}^{1024} (8192-l) = 7,716,542`
+    multiplications per picker invocation (mean,
+    subtractions, additions, and divisions excluded);
+    its cost relative to encode is unmeasured — no
+    "negligible" claim is made, and the on/off
+    encode-time ratio is reported per Sections 5/7.
+    Floating-point contraction must be off in the gate
+    binary (`-ffp-contract=off`, or `/fp:strict` on MSVC),
+    and the compiler and that flag are recorded in the
+    gate results header; without contraction off, picker
+    scores are not reproducible and the run does not
+    satisfy this bit-freeze. `ac[0]==0` => no candidate,
+    counted in the named counter `picker_skip_ac0`
+    reported in the gate results header. This closes the
+    item-9 deferral; retuning window/normalization after
+    stage-1 requires a design amendment and a fresh gate,
+    never silent retune.
+    E2 interaction superseded by E2_DESIGN Section 8
+    item 11(a), read conditionally: snapshot-parallel D5
+    is rejected, and D5 keeps sequential construction in
+    every E2 arm, but "after echo" applies only when D7
+    and D5 are both live and effective in that arm
+    (hardwired or flag-ON, at effort>=6). If D7 is killed,
+    absent, or flag-OFF there is no echo step to follow:
+    D5 placement collapses per Section 5 to after
+    `run_inherit()`
+    (with `run_phase4_final()` intervening iff D4
+    survives / is flag-ON). If D5 itself is killed or
+    flag-OFF, no D5 candidate is constructed in any arm.
+    D5 gate placement unchanged.
+    S1 scope: the wave-27 S1 additions in
+    D7D4_CHECKLIST S1 govern the D7/D4 flags
+    (`try_echo`/`try_phase4`) only; they do not govern
+    `try_pitch_neighbour` by reference. D5 adopts the
+    following analogous rules explicitly for
+    `try_pitch_neighbour`: (i) requested at effort<6 is
+    silent-0 (not an error; effective value false), with
+    both requested and effective values recorded in the
+    gate results header; (ii) cache: the
+    `SegmentMeasureCache` is per-frame and its key is
+    unchanged within an identical flag state (item 6);
+    if that cache's lifetime ever extends beyond a single
+    flag state, its key must be partitioned by the
+    `try_pitch_neighbour` flag state before such reuse —
+    entries are never shared across flag states;
+    (iii) neighbour dump fields always present, default 0
+    when the lane is off (dump version stays 1; old-reader
+    compatibility test required, as in checklist S1). No
+    "both-flags" rule applies to D5; that term is not
+    used for `try_pitch_neighbour`.

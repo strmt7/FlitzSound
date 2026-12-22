@@ -56,7 +56,10 @@ hashes, esp. if inheritance/AI code lands first.
   stage, commit recorded in the results file. Effort-8 spot check
   is a post-pass follow-up, not part of the gate.
 - **Sequencing:** one heavy job at a time, behind live runners /
-  RAM. E2 slices S7–S9 only after D7+D4, D5 and F7/F1 verdicts; E2 gate is
+  RAM. E2 slices S7–S10 only after D7+D4, D5 and F7/F1 verdicts
+  (F7 parameter import owed before S7; S7 = plumbing +
+  pin/state + done-flag/DP recording, S10 deferrals remain;
+  sequencing item 11 -> F7 import -> S7 -> S8 -> S9 -> S10); E2 gate is
   all-33 binding (kill if aggregate > −0.02%), per WAVE11
   amendments. Integration is S10, per surviving lane only;
   S10 hardwiring of surviving D7 waits for D5 verdict incl.
@@ -90,7 +93,8 @@ hashes, esp. if inheritance/AI code lands first.
 
 ### S0 — Baseline capture
 - Entry: compute slot free, queue ahead cleared/re-sequenced;
-  G1 advisory, G2/G3/G4 frozen, G5 partial/S7 re-freeze (below).
+  G1 advisory, G2/G3/G4 frozen, G5 partial (S7 plumbing +
+  pin/state + done-flag/DP recording owed; below).
 - Do: record HEAD, verify `e58378d..HEAD` diff is docs-only (or
   re-anchor design line refs if code moved); capture flag-off
   reference outputs/hashes on conformance PCM + primary-12 crops
@@ -116,6 +120,23 @@ hashes, esp. if inheritance/AI code lands first.
   none enters `dds_refine_cascade`, stripped
   `prev_lpc`/`last_lpc_spec`, `compute_residuals`/
   `decode_segment` branches named in S2/S3.
+  Wave-27 S1 additions, corrected wave-28: the
+  section-measure cache is per-frame and both A/B arms carry
+  identical flag values, so exact reuse across arms is
+  intended and no flag component is needed in the key for
+  that lifetime; partition entries + `first_cross` by flag
+  state only if cache lifetime extends beyond one frame /
+  one flag state. Flag set at effort<6: effective value is
+  silent 0, not an error, and the gate results header
+  records requested and effective `try_echo`/`try_phase4`
+  independently (each flag separately). Dump fields:
+  exactly one scheme — fields always present, default 0
+  when lane off, dump version stays 1 (not absent-when-off);
+  an old-reader compatibility test is required. e10 epoch
+  partitions never compare across flag states (D5 §12.7
+  mirror). Canonical finals sequence at E2 S7 is
+  E2_DESIGN §8 items 10-11, not this checklist alone;
+  item 11 supersedes item 10's D7/D5 construction.
 - Exit: flag-off byte-identity vs S0; flag-on with no lane code
   yet also byte-identical; no public-API growth beyond the freeze.
 
@@ -194,10 +215,11 @@ hashes, esp. if inheritance/AI code lands first.
   conformance vector per shipped lane (existing vectors asserted
   byte-identical, not regenerated), `echo_phase4` test group in
   every CI shard matrix, decode-cost statement, no speed claim
-  without named-hardware measurement. E2 S7–S9 start only after
-  D7+D4, D5 and F7/F1 verdicts are recorded (queue above).
+  without named-hardware measurement. E2 S7–S10 start only after
+  D7+D4, D5 and F7/F1 verdicts are recorded and the F7
+  parameter import is done (queue above).
 
-## Gaps G1–G5 — status (G1–G4 frozen; G5 partial, S7 re-freeze)
+## Gaps G1–G5 — status (G1–G4 frozen; G5 partial, S7 owed)
 
 - **G1 advisory** (WAVE21/22): design §6.4 secondary criteria
   reported not binding; binding = stage1 ≥0.02% + zero
@@ -215,8 +237,13 @@ hashes, esp. if inheritance/AI code lands first.
   slice/commit, exact-head CI success before next; pre-gate
   decoder experimental, FORMAT/pydecoder/conformance silent
   until S10; killed lane removed in one revert restoring refusal.
-- **G5 partial, not discharged:** `docs/E2_DESIGN.md` §8 wave-25
-  freezes mapping/switch/matrix-rule/finals/eligibility/warm-up/
-  regressions/slice; S7 re-freeze instantiates pin/survivors and
-  F7/F1 parity choice. No gap blocks S0 wording; S0 entry still
+- **G5 partial, not discharged:** `docs/E2_DESIGN.md` §8
+  wave-25/26/27 freezes mapping/switch/matrix/finals/
+  eligibility/warm-up/regressions/slice/parity/construction;
+  S7 is plumbing + pin/state + done-flag/DP recording
+  (not pin/state only; F7/F1 parity frozen wave-26, no S7
+  parity choice remains), the F7 parameter import is owed
+  before S7, and S10 deferrals remain.
+  Sequencing: E2 item-11 light freezes -> F7 import ->
+  S7 -> S8 -> S9 -> S10. No gap blocks S0 wording; S0 entry still
   requires compute slot + queue ahead cleared/re-sequenced.

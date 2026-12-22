@@ -1,7 +1,7 @@
 # E2 hybrid sparse geometry — consolidated design (G5 partial freeze; S7 re-freeze required)
 
 Wave-23 light consolidation, 2026-12-22, at HEAD `ac9e812`,
-amended wave-25 (§8, binding). This is the **single reference**
+amended wave-25/26/27 (§8 items 1-11, binding). This is the **single reference**
 for E2 and a **partial** freeze of checklist gap G5
 (`docs/D7D4_CHECKLIST.md` G5; `docs/WAVE24_AUDIT.md` §E2). It
 does **not** discharge G5: discharge requires the mandatory S7
@@ -542,3 +542,213 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
     warm-start/inherited-feasibility wording. S10-only:
     leaf len cap, descent revisit. S8 must not start with
     pin/state row unfilled.
+11. **Wave-27: pre-S8 light freezes (binding; supersedes
+    §§3.1/3.3/5/8.4/8.5/8.10 where they conflict).** Closure
+    downgraded: the §8 item-10 deferral list is discharged
+    **except** (i) S7 pin + instantiated state row, (ii)
+    done-flag recording (f), (iii) F7 import (i), (iv) S10
+    deferrals (leaf len cap, descent revisit). Sequencing,
+    one wording everywhere: item-11 light freezes -> F7
+    screen/verdict (after D7+D4/D5 verdicts) -> S7 plumbing
+    + pin/state -> S8 encoder -> S9 gate -> S10
+    integrate/kill. S8 must not start with (i)-(iii) open.
+    (a) *Construction ruling + pin:* D7->D5 keep their
+    sequential gate/integration construction **only when
+    live** (hardwired/flag-ON, (c)); flag-present-OFF/
+    absent/killed/deferred predecessors run nowhere, in
+    every arm. When live, D5 is built from the
+    then-incumbent after echo (D5_DESIGN) in every arm;
+    snapshot-parallel D7/D5 construction is rejected (it
+    changes predecessor behaviour). E2/control alone is
+    constructed from the pre-competitor snapshot and must
+    strictly beat the sequential D7/D5 winner (ties keep
+    the earlier sequential winner). Declared bias: E2 is
+    not constructed from a D7/D5 winner; admission is
+    exact complete-bits, construction non-parallel. **Pin
+    = commit + full flag/state config** (predecessor state
+    row (c), hybrid_mode, effort/framing, table hashes).
+    Off-arm (hybrid_mode=0) byte-identity to the pin is a
+    **halt test, not a construction guarantee**: pin must
+    be taken in the identical predecessor config (incl.
+    flag-present-OFF states); any byte difference is a
+    bug/halt (§8 item 10), never explained away.
+    (b) *Isolated trial:* no mutating `try_exact` on the
+    incumbent. Snapshot = node state {`best_leaf`
+    SegmentResult in full: writer, records, winning_spec,
+    has_winning_spec, winning_len, last_lpc_spec,
+    has_last_lpc, used_section_history; best_spec,
+    best_bits, have_best_spec, done-flag states} + node
+    inputs {stream, offset, len, stream_bits, depth,
+    EffortParams (incl. entropy_meta), reference, cross,
+    warm, prev_lpc, dump_context}. `cross`
+    (CrossResiduals) is a node input, not snapshot-derived.
+    "Residuals" means exactly `best_spec.cached_residuals`
+    state (present-and-valid, or reset/absent, in which
+    case the trial recomputes deterministically without
+    mutating the snapshot). Isolated trial returns
+    {charged bits, spec, complete SegmentResult} and
+    mutates nothing; winner installation (replacing
+    best_leaf/best_spec/best_bits together) is the only
+    mutation. Competitor-internal mode-3/bundled/phase-4
+    trials use their own once-only state, never consume
+    incumbent done-flags.
+    (c) *State vocabulary + slot semantics:* each
+    predecessor is recorded at S7 in exactly one state
+    {absent, killed (stage named), deferred,
+    flag-present-OFF, flag-ON (value recorded),
+    hardwired}, with slot meaning: D7 = post-snapshot
+    competitor, then D5 = post-snapshot competitor built
+    after D7; D4 = entropy final (phase-4, inside snapshot
+    and candidate trials, not a competitor); F7/F1 =
+    pre-snapshot refit final (`run_f7f1_final` after
+    inherit, moves the snapshot; candidates not refitted,
+    (e)). Inheritance-codebook and AI tables are **not
+    slots**: identity only (hash/version), as pinned,
+    because they move the snapshot. Omitted
+    snapshot-movers, likewise recorded with state/identity
+    in the row: form-0 inheritance, C4/C5 bundled + DP
+    segmentation, gain-trend, mode-3 bundle, mlp48,
+    correction table, local-max table, cross tables.
+    Inclusion: hardwired/flag-ON run in all arms;
+    flag-present-OFF/absent/killed/deferred run nowhere
+    (a). **Deferred rule:** a predecessor landing after
+    S9 creates a new gate baseline — E2 gate re-run on
+    that baseline, results never pooled with the old.
+    State row verbatim in S9 header (not "counted").
+    (d) *Eligibility conjunction:* terminal leaf (or gated
+    e9 close-split parent, (f)) AND hybrid_mode!=0 AND
+    effort>=6 AND len>=4096 (no cap v1) AND offset>=256
+    AND not DP interval AND snapshot plain dense kind-3:
+    explicit order 1..32, inherit_coeffs=false,
+    hybrid_lags=false, cascade allowed/copied — or form-0
+    whose **predecessor-leaf geometry is dense, recovered
+    via prev_lpc identity** (prev_lpc order/shift/coeffs/
+    hybrid_lags are what form-0 inherits; snapshot spec
+    alone does not prove geometry). Form-0 after hybrid
+    ineligible (`form0_hybrid`); form-0 after D7/D5/F7
+    eligible iff prev_lpc geometry dense, counted
+    separately. Full stale-field invariant: snapshot spec
+    carries no section/template/x_prefix/cross_coeffs/
+    echo/neighbour/pitch/synth fields, kind=3, and
+    cached_residuals absent-or-consistent with spec;
+    any stale field = ineligible, counted, never silently
+    cleared to manufacture eligibility. Kind!=3 (incl.
+    kind-5 F7-refitted), form-1/form-3/order-33 likewise
+    ineligible. Skip-count population: every node reaching
+    the E2 step with hybrid_mode!=0 at effort>=6
+    (terminal + gated close-split), one mutually
+    exclusive reason per node in fixed priority order;
+    nodes never reaching the step are not in the
+    population and not counted.
+    (e) *Finals mechanics:* fit positions
+    [offset, offset+len) both arms (offset>=256 makes any
+    max() vacuous), frame-local history. Ridge Gram
+    diagonal `+= trace/16*1e-7+1`, trace over the 16 lag
+    diagonals; solver = shipped partial-pivot
+    `solve_linear` (pivot <1e-18 fails), rounding =
+    shipped `quantize_coefficients` llround with
+    finite/width/L1 checks. Fail counting **per shift**
+    (12 and 14 separately): solver fail `ols_fail[shift]`,
+    quantise/L1 fail `quant_fail[shift]`; one shift
+    surviving trials alone, both failing = no candidate,
+    snapshot/sequential winner stands, never fallback to
+    incumbent coeffs. Candidate cross_coeffs cleared;
+    cross entropy input = node-input cross (b) iff
+    present, else no cross variant trialled. Gain screen
+    **supersedes §8.4** ("screen<snapshot", snapshot-bits
+    reference): screen quantity and reference in the same
+    units — partitioned-Rice screen bits
+    (`gain_trend_screen_bits`: partitioned-Rice payload +
+    coefficient header) for variant vs candidate pre-gain
+    spec; complete charged bits decide admission only.
+    Lag-aware gain refit required: taper `exp(-a*lag/len)`
+    over actual lags, winner retains hybrid_lags (and
+    fine-mu winner likewise). F7 eligibility (frozen
+    here, (i)): len>=8192, kinds 3+5, inheritance sources
+    excluded. Control plain kind-3 at len>=8192 is thus
+    F7-eligible but forgoes refit to preserve the
+    lag-set-only arm difference (len 4096-8191 ineligible
+    regardless); D7 form-1 / D5 form-3 candidates are
+    F7-**ineligible**, not a parity choice — do not cite
+    their forgoing as parity. Declared bias: gate
+    conservative vs a refitted-candidate counterfactual;
+    hybrid-control difference is lag-set-only, interaction
+    with refit unmeasured (not "unbiased").
+    (f) *Done-flags/close-split/DP:* done-flag recording
+    remains an open deferral: per-final eligibility gate,
+    set point, and re-entry recorded at S7 from shipped
+    code before S8 (mode-3 has no done-flag and runs at
+    split/close-split/terminal; gain/bundled/inherit flags
+    set only after eligibility passes, so done != ran).
+    Close-split insertion point is the shipped gated
+    block only: after the initial split-vs-leaf comparison
+    (split_bits < best_bits), e9 `dds_extreme`,
+    len>=8192, and (`joint_flags & 129` or split within
+    1% of leaf); E2/control step there after
+    `run_inherit()`, before the final
+    best_bits<split_bits return; ties keep split/earlier
+    winner. Len 4096-8191 parents never receive
+    close-split E2. DP: hybrid_mode forced 0, D7/D5 forced
+    off; **whether phase-4 and F7 run inside DP intervals
+    is open, recorded explicitly at S7**, identical across
+    arms once recorded.
+    (g) *Warm-start/inherit:* hybrid warm spec stripped of
+    hybrid_lags for both exact warm trial and DDS seed
+    (dense interpretation, exact admission protects bytes,
+    bias declared in S9 header); no hybrid warm exact
+    candidate v1 — §3.1 disjunction deleted. Shipped
+    `run_inherit` copies `best_spec`, then overwrites
+    kind=3/order/shift/coeffs from prev_lpc and clears
+    {cross_coeffs, pitch_lag, pitch_gain_q10,
+    synth_block, synth_blocks, section_history,
+    uses_section_history, template_values, x_prefix,
+    cached_residuals}, sets inherit_coeffs=true; E2 adds
+    exactly one assignment, hybrid_lags from prev_lpc —
+    all other best_spec fields (cascade etc.) retained as
+    shipped. `winning_spec` (largest split leaf,
+    warm-start for next segment) and `last_lpc_spec`
+    (last LPC leaf in decode order, inheritance source)
+    are distinct states; both carry hybrid_lags when the
+    leaf is hybrid, as does decoder prev_lpc, which
+    shipped code updates for kinds 3/4/5/7 (not 6).
+    (h) *e8 slice + evidence:* population = same frozen
+    33, 20 s excerpts, effort 8, production framing, arms
+    slice-on vs off (control not required), denominator
+    off-arm bytes; pass iff aggregate saving >0 bytes AND
+    zero unexplained per-track regressions, concentration
+    re-reported not re-gated; failure = revert, no e6
+    promotion. Pin/predecessor states: identical S7 pin +
+    state row as the S9 header; any change = new baseline
+    (c). Per-node trial instrumentation (per-node dump
+    diff, split-flip proof) does not exist yet: **owed S8
+    tooling**, named as such, required before S9 verdict
+    evidence can be produced. Per regressed track: arm
+    bytes, per-node dump diff (offset/len/depth, snapshot
+    vs winner kind/form/order, bits), split-flip proof
+    (split vs leaf bits both arms at named node),
+    classification {bug-fixed+full rerun, split-flip,
+    unexplained}; bug fix re-runs **all 33, both arms**
+    (full-rerun scope), never only the regressed track;
+    unexplained at verdict = fail (§8.7).
+    (i) *Flag propagation + F7 import:* hybrid flags
+    propagate plain/sparse-inner/section A/B/e10
+    epochs/StreamEncoder identically, incl. swapped
+    (mode-7) and all decorrelation modes, forced 0 in
+    dp_params, C API none. Both-flags-set validation added
+    at **every** entry point: `encode()`, StreamEncoder,
+    section-measure (`measure_section_history`;
+    `SectionHistoryMeasureOptions` gains the hybrid
+    fields), and CLI. Flag set at effort<6 = silent 0
+    recorded in results header. Measure-cache key prefix
+    gains arm identity (hybrid_mode) and key gains prev
+    hybrid_lags (prev order/shift/coeffs alone would
+    alias dense/hybrid predecessors); dump header records
+    hybrid_mode; `same_spec`/dump/estimate header gain
+    hybrid_lags (§8.6). F7: importing ratified WAVE19/22
+    parameters into F7_F1_SPEC is owed light work before
+    S7, not blocked on the pin; but the F7 **done-flag
+    and effort gate are new freezes** (no ratified source
+    to import — done-flag per (f), effort-gate value
+    frozen as a new decision at import time, both
+    recorded as new in F7_F1_SPEC), never described as
+    imports.

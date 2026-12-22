@@ -29,6 +29,33 @@ before E2), plus a 3-track dump calibration (~637 MB raw
 bound; expected ceiling <= 0.10%; must not displace D7/D4) —
 not in an early light slot as earlier sequencing below states.
 Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
+Wave-27 honesty note, corrected wave-28: ratified is not
+parameterised into the body — §2 below still marks shrunk
+object/menu/loss/IRLS/eligibility UNDEFINED and §3
+contains PROPOSED mechanics (not wholly proposed: known
+protocol and gates are also stated there), and the
+parameters have not been reconciled into §2/§3 (header
+summaries above exist but do not discharge §2/§3).
+Provenance: the WAVE19 freeze draft was not-yet-ratified
+as written; WAVE22 ratifies item 15 and freezes the
+remaining gaps, amending WAVE19; the done-flag comes
+from the E2 finals convention and is a new freeze, not a
+WAVE19/22 parameter. The owed import is reconciled, with
+provenance per parameter, WAVE19 as amended by WAVE22,
+NOT verbatim — the superseded kinds 3-7 eligibility is
+excluded (v1 kinds 3+5 only, per WAVE22). That import,
+plus the dump calibration and the FTO check, is owed
+before any build, and the import before E2 S7 can
+instantiate the `run_f7f1_final` slot (E2_DESIGN §8 item
+11(i); S7 is plumbing + pin/state + done-flag/DP
+recording, S10 deferrals remain; sequencing item 11 ->
+F7 import -> S7 -> S8 -> S9 -> S10); until then this spec
+alone does not authorise implementation.
+E2/control/D7/D5 candidates forgo an ADDITIONAL
+candidate-level F7/F1 refit in v1 — the incumbent they
+must beat may already include the F7/F1 refit (E2 §8
+items 10-11; control forgoes to preserve the lag-set-only
+arm difference, not from ineligibility).
 
 ## 1. What is actually known (audits)
 
@@ -192,8 +219,12 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
    by WAVE22 on the WAVE19 draft.
 1. Items 1-15 and item-15 are ratified/frozen by WAVE22 on the
    WAVE19 draft (see update above); remaining pre-probe work is
-   the FTO check and the frozen probe header (A/B counts verified
-   vs manifest). Queue position 5: after D5, before E2 S7-S9.
+   the reconciled parameter import into §2/§3 (provenance per
+   parameter, WAVE19 as amended by WAVE22, not verbatim;
+   superseded kinds 3-7 eligibility excluded), the dump
+   calibration, the FTO check before any build, and the frozen
+   probe header (A/B counts verified vs manifest). Queue
+   position 5: after D5, before E2 S7-S10 (import before S7).
 2. Prior-art/FTO check (generic Huber/IRLS, ridge/shrinkage;
    clean-room, no originality claim) — before any build (WAVE11/13).
 3. Freeze: population, crops, A/B split, denominators, arms,
@@ -214,8 +245,9 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
 
 F7/F1 items 1-15 and item-15 are ratified (WAVE22 on the WAVE19
 draft); the screen is queued after D7+D4 + dump calibration (queue
-position 5, after D5, before E2 S7-S9 - WAVE22 heavy-compute
-queue). Next steps are the FTO check and probe-header freeze,
+position 5, after D5, before E2 S7-S10 - WAVE22 heavy-compute
+queue). Next steps are the reconciled parameter import,
+dump calibration, FTO check and probe-header freeze,
 not a coordinator decision and not code.
 
 Sequencing vs D5/E2 (frozen wave-25): screen/integration run
@@ -226,8 +258,11 @@ inheritance, D7 form-1, D5 form-3, E2 order-33) and kind 5;
 form-1/form-3/hybrid incumbents skipped and counted, never
 refitted v1. If integrated, `run_f7f1_final` after
 `run_inherit()`, before phase-4/snapshot competitors D7/D5/E2;
-competitors must beat F7/F1-refitted snapshot, candidates not
-F7/F1-refitted v1. Parity frozen wave-26
-(`docs/E2_DESIGN.md` §8 item 10): E2 and control both forgo
-lag-aware F7/F1 refit in v1 if integrated, declared bias in
-S9 header; no S7 choice remains.
+competitors must beat the F7/F1-refitted snapshot (the
+incumbent may include F7/F1); candidates forgo an
+ADDITIONAL candidate-level F7/F1 refit in v1. Parity
+frozen wave-26 (`docs/E2_DESIGN.md` §8 item 10): E2 and
+control both forgo lag-aware candidate-level F7/F1 refit
+in v1 if integrated, declared bias in S9 header; no S7
+parity choice remains (S7 plumbing + pin/state +
+done-flag/DP recording and the pre-S7 F7 import remain).

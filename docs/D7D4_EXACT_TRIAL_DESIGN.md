@@ -5,7 +5,16 @@ Supersession banner (wave-26): where this note conflicts with
 stage 2 = confirmation-20 (not 21; 33-12-76), G3 plumbing
 (EncodeOptions+CLI, no mutable global), form allocation
 1=D7, 2=inheritance codebook, 3=D5, D7 S10 waits for D5
-verdict incl. diagnostic arm.
+verdict incl. diagnostic arm. Wave-27, corrected wave-28:
+canonical finals sequence at E2 S7 is E2_DESIGN §8
+items 10-11 (D7->D5 sequential, E2/control from
+snapshot); item 11 supersedes item 10's D7/D5
+construction. S7 is plumbing + pin/state +
+done-flag/DP recording, the F7 parameter import is owed
+before S7, and S10 deferrals remain (sequencing:
+item 11 -> F7 import -> S7 -> S8 -> S9 -> S10). This
+note has no F7/D5/E2 slot and must not be followed for
+order beyond D7+D4.
 
 Status: design only, written 2026-12-21 against FlitzSound `main`
 `b56528d` ("D-series deeper: D4/D5/D6/D7/D9 (+D3/D10/D11) held-out
