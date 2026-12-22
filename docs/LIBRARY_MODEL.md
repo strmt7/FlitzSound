@@ -1,5 +1,7 @@
 # Library-level compression: shared model, dictionary and history
 
+> Status (2026-12-22): library/pool/component mechanisms below are measured negative at excerpt scale (pool charged negative through N=141, docs/POOL.md; component templates/VQ/NMF negative). Revisit only as carrier for a passing asset or on full-track evidence. B12 section copy is the exception: crop receipt only, full-track measurement owed, no full-track ratio claimed (docs/CODEC.md). Owner-direction framing below is historical.
+
 Owner direction (2026-12-14): do not stop at per-track compression.
 Compress the whole music library with a small local AI model, in the
 spirit of the experimental shared-model/dictionary work in FlitzFS and
@@ -394,7 +396,7 @@ pool prototype with group-local delete/repack measurement;
 fuzzy history + correction on electronic/pop; coherence-sketch
 candidate recall vs brute force on the corpus.
 
-## Prototype 4: transform-domain pattern reuse (2026-12-16, negative)
+## Prototype 4a: transform-domain pattern reuse (2026-12-16, negative)
 
 Greg's pattern-library direction tested in the transform domain:
 spectral templates / drum-loop-sample fingerprints reused across
@@ -551,7 +553,7 @@ also below gate). Pooling gains, if they exist at library scale,
 must come from mechanisms other than conditioned context tables
 and coefficient priors.
 
-## Prototype 4: cross-song pattern library (2026-12-16)
+## Prototype 4b: cross-song pattern library (2026-12-16)
 
 Owner direction: a library of most-common patterns reused across many
 songs. Tested as gain-shape vector quantization of residuals

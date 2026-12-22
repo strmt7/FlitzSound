@@ -341,11 +341,13 @@ combined is measured exactly rather than assumed additive, or
 (d) a template/component/classifier asset passes its own gate
 and needs the pool container as its carrier. The container and
 admission machinery stand ready for whichever asset first shows
-a charged, control-beating win. (Superseded in part
-2026-12-18: revisit conditions (a) and (b) were measured
-in the scaling section below and closed negative; (c)/(d)
-remain the only open revisit paths, per the banner at the
-top of this document.)
+a charged, control-beating win. (Superseded 2026-12-18/22: revisit conditions (a) and
+(b) were measured in the scaling section below and closed
+negative; condition (c) delta+warm combined is also closed
+as a standalone lane -- it may only be measured as part of
+a carrier/full-track revisit under (d). Carrier/full-track
+is the only open revisit path, per the banner at the top
+of this document.)
 
 ## Scaling to N = 50–100, same-album/artist, hierarchy (2026-12-18)
 

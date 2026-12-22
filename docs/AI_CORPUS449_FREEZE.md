@@ -2962,6 +2962,46 @@ product call); no numeric bound is coined.
    here. B1-B3 all still blocking; no `ai449/`
    created.
 
+### 9.26 Wave-47 amendment: blocking surface, env supersession
+
+Docs-only; B1-B3 unchanged, no ratio claim, nothing
+authorises dumps/training, no `ai449/`. Wave-46 shorthand
+"I1/I3 flag sets + parent modes are the single blocking
+surface" understates it. The full spec-owed surface is:
+I1, I3 and I2 flag sets/triggers; parent modes/argv/step
+order; invocations contents (7 INVs); evaluator (G7), I5
+and parity-comparator flag sets; synthetic executor step
+tools; per-tool build lines/binary locations/env values;
+§9.18.3(a) crop-field source (B2-dependent). Registrar
+code is authorable now (form/count validation only);
+sentinel artifact creation, executor (G8 result source =
+evaluator output interface) and parent (modes unpinned)
+are not. RAM-safe code still owed: gate roles 29 -> 31
+(`invocations`,`meta_context` absent in ai449_gate.hpp),
+parser, access routine, §9.18.1 hardening, rows leaf_id
+tightening, dump cross_r exposure; registrar/executor/
+parent/evaluator/comparator do not exist.
+Env supersession (resolves §9.25.2 vs §9.24.2/§9.8
+contradiction): the INV env object records exactly the 13
+§9.8 keys, each string-or-null; the launch environment
+contains exactly the non-null entries and nothing else.
+§9.25.2 "with non-null values" is withdrawn. Per-step
+values (incl. WAVE3_* null outside probe gate mode, OMP
+set, PYTHONHASHSEED, TZ/LANG) are pinned with the flag
+grammar, not here.
+Invocations count reconciled: G3(1)+G4(2)+G5(1)+G6(2:
+extractor cand331 and inc387 as two INVs)+G7(1) = 7.
+Stream manifests exist only for sel244/final331 (oneshot
+cand331/inc387 would collide; in-guard prohibition stands).
+Parent access entries for subprocess kinds: tool = parent
+identity, argv = child argv, child binary identity in
+inputs, captures = allocated pair.
+Not decided here: I2 build flags (-ffast-math/-march=native
+legacy vs exact-double soft-min; either choice may be a
+re-freeze for owner ratification), threads value, any
+§1-§7 parameter, B1/B2/B3. Flag/mode grammar authoring
+remains the next AI lane; no grammar is coined wave 47.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

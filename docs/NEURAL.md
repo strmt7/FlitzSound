@@ -1,6 +1,6 @@
 # Autonomous AI compression program
 
-> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE43_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf bits (111/111, whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141. e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
+> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE47_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf bits (111/111, whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141. e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
 
 Owner direction (2026-12-14): integrate autonomous AI into the
 software to significantly enhance compression — extensive rounds of
@@ -1932,7 +1932,7 @@ UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp
 uncompiled), dumps/training blocked
 (B1-B3 incl. inheritance verdict+pin/audio mapping,
-§9.22+ pins + §9.18.3(a)/(c)/(d) + §9.17 blockers,
+§9.26 flag-grammar pins + §9.18.3(a) + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46),
 heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3
 claims above unchanged.

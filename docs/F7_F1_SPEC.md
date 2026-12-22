@@ -1553,6 +1553,64 @@ points to §2.9.5/§2.11.7 with the cap still
 owner-open. Screen still cannot run (§2.7a + owner
 b/d/e/h + probe + sequencing).
 
+### 2.12 Wave-47 mechanics pins (coordinator freeze, pre-dump,
+no saving read; owner b/d/e/h unchanged, no thresholds coined)
+
+2.12.1 Manifest-hash correction: §2.11.5's manifest-set
+SHA-256 definition (concatenated file bytes in listing
+order) is withdrawn -- it does not reproduce the §2.8
+value. The manifest-set SHA-256 is SHA-256 over, for each
+of the 11 manifests in sorted repo-relative path order,
+path bytes + 0x00 + file bytes + 0x00, asserted equal to
+`635c2a4e422067e6ebea5c04314a1b035fbe5f2c0f1aaff4915382acde943bb3`.
+Listing order (real-v1, extra, ..., extra10) governs
+listing only, never hashing.
+2.12.2 DP meta.depth: targeted verification is owed before
+the §2.7a baseline pin and any calibration/screen dump,
+not only before e8 gate work. Code inspection (wave 47,
+not executed): DP encoder meta.depth is inflated by >=1
+vs decoder for admitted DP frames (frame depth_offset
+inherited, interval search at interval gate depth); only
+method-3 mode-3 leaves read it (feature 35). Pass requires
+a recorded e8 encode with an admitted mode-6 DP frame
+containing >=1 method-3 mode-3 leaf, encoder EntropyMeta
+field-equal to decoder-derived meta for every leaf of
+that frame, verify-by-readback passing; no such frame/leaf
+is inconclusive, not a pass. Any fix is encoder-affecting;
+the fix record must state whether portfolio gate depth
+(depth+depth_offset gates) is preserved separately or
+changed. A fix after screen dumps invalidates dump+screen.
+2.12.3 Layout completion: before calibration dumping, the
+spec (or a probe-header table whose SHA-256 is in every
+dump header) freezes exact field order/width/null encoding
+for frame/leaf records, chunk array, sparse parameters,
+DP interval lengths, winning-call parameters, bundled
+descriptor inactive values, entropy offset for method -1
+leaves, section-history flag semantics, meta-consistency
+formulas; and exact probe-header/results interior key sets
+for calibration/screen/full-87/gate stages. No dump under
+an unfrozen layout; layout change after dumping
+invalidates dumps (§2.7a).
+2.12.4 Mode-4 fallback scope: §2.11.3 descriptor-first
+fallback applies identically to admission exact evaluation
+and reconstruction, screen and gate; it supersedes the
+wave-42 identical-method/mode condition and §2.10.1
+halt-on-re-encode-failure for mode-4-incumbent leaves
+only. Fallback bits are admission bits (in delta_bits),
+each step counted per arm/population; re-trialled bundled
+forcing uses a non-binding incumbent bound; mode-2
+fallback replicates write_residuals method-3 mode-2 syntax.
+2.12.5 Owner-null mapping (§2.11.6) is a default, not a
+decision: an owner-recorded earlier FTO stage (§2.7h) or
+e8 pre-gate (§2.7e) blocks that stage until recorded, with
+pre-gate mechanics frozen in the probe header first.
+2.12.6 §2.11.5 performer assertion supersedes artist/file
+fallbacks for validation tracks (all 449 carry performer
+at this pin). §2.11.1 "same binary build" = one
+compiler/flags/architecture; encoder/probe binaries hashed
+separately (§2.10.6). Screen still cannot run (§2.7a +
+owner b/d/e/h + probe does not exist + sequencing).
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

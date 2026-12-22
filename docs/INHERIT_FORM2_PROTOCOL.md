@@ -428,3 +428,22 @@ this section governs.
   extrapolated wall > 14400 s in exact rational
   arithmetic (calib `wall_s` x total bytes / calib-3
   bytes, no float rounding at the boundary).
+
+## Wave-47 clarifications (blanks/gate unchanged)
+
+- Meta argv redaction covers every path element:
+  splits/dumpdir by recorded labels, binary and compile
+  `-o` output by basename, per-leaf/analyzer paths
+  repo-relative. No absolute/personal path in committed meta.
+- `wall_s` serialised as a JSON number with exactly six
+  decimal places (custom serialisation; plain float dump
+  does not satisfy this).
+- Stderr framing appended-newline rule also applies at end
+  of file: non-empty analyzer bytes not ending in newline
+  get exactly one appended. Empty section = separator line
+  plus its newline only.
+- A probe failing before printing still commits stdout.jsonl
+  verbatim, including an empty file; omission is itself an
+  invalid attempt. Missing/extra lines remain invalid.
+Execution still gated on recorded held-out 33/33; blanks
+still not authorised.
