@@ -5,6 +5,10 @@ these rules. This discipline is inherited from FlitzZip/FlitzFS/FlitzRAM:
 complete-size accounting, exact readback, claims bound to the environment
 measured, no pooling of unlike results.
 
+Sign convention: signed % is (FlitzSound - reference)/reference,
+so negative is smaller/better; "pp" gains are improvement
+magnitudes and labelled as such.
+
 ## Rules
 
 1. **Identical PCM input** for every codec; decoded PCM SHA-256 must equal

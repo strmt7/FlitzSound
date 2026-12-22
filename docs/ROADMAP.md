@@ -16,10 +16,17 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - Frozen performer-disjoint held-out split, 33 tracks, effort 5:
   **-2.28% vs FLAC-8, -0.05% vs WavPack-5** — the honest
   generalization estimate. Corpus 449 licence-verified tracks (rounds 1-10 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only).
+- Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
+  -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
+  -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
+  e8 re-measure pin `2c671d4` (pre-h48) partial 15/33; Mode 3 h48
+  -0.3203% exact leaf bits (whole-file unmeasured); h64 gate
+  FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
 - Honest gaps: encoder is archival-slow at high effort (tens of
   seconds to minutes per 20 s excerpt on a throttled VM), decode
-  ~9x realtime single-threaded before parallel frame decode,
+  24.8x realtime (pop e6) / 14.7x (Haydn e6), median of 11,
+  throttled VM with parallel frame decode (2026-12-16),
   OptimFROG/SAC still ahead on ratio, no physical-GPU or
   real-device measurements yet, format is 0.1 pre-release and may
   still change.
@@ -35,8 +42,9 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
       decoder, CRC-32C + PCM SHA-256, tags, seek table,
       verify-by-readback on every encode
 - [x] CLI encode/decode/info/test; WAV integer PCM I/O
-- [x] Test suite + ASan/UBSan + fuzz smoke green in CI
-      (Linux/Windows/Android core, both apps, gpu-linux)
+- [x] Test suite + ASan/UBSan + fuzz smoke in CI
+      (Linux/Windows/Android core, both apps, gpu-linux); green
+      claimed only per exact-head workflow conclusion
 - [x] Fuzz campaign 2026-12-15 (ASan/UBSan, optimized build):
       20,000 structured mutations (byte stomps, truncations,
       insertions, bit flips, extreme 4/8-byte length/count fields)

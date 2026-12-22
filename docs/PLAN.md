@@ -219,7 +219,9 @@ This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
 discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
-BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run 50967301657 SUCCESS).
+BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
+50967301657 SUCCESS, historical). Queue/standing below updated
+wave22 (docs/WAVE22_AUDIT.md).
 
 ### Where we stand now (measured, scoped)
 
@@ -230,9 +232,9 @@ BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run 50967301657 SUCC
   above (-4.50% e8) are stale.
 - Shipped since the last plan: Mode 3 union, then wave-6 mlp48 +
   bundle at -0.3203% exact held-out **leaf bits** (111/111
-  tracks; whole-file gain unmeasured); h64 training done
-  2026-12-22, guarded gate running (<=237,799,409 bits AND
-  >=110/111, EMA quarantined); bundled C4/C5 + C8 DP segmentation; swap-order frames;
+  tracks; whole-file gain unmeasured); h64 guarded gate FAILED
+  2026-12-22 (union 237,819,397 > gate 237,799,409 bits, 111/111;
+  mlp48 kept, EMA quarantined, no re-run; docs/WAVE21_AUDIT.md); bundled C4/C5 + C8 DP segmentation; swap-order frames;
   coefficient inheritance; DP lattice 4096; B12 section-copy and
   B14 gain-trend lanes; sparse-PCM and MDL synth lanes.
 - Closed/negative since the last plan, with revisit conditions
@@ -246,43 +248,33 @@ BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run 50967301657 SUCC
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  at 14/33 verified partial (26,620,214 B, not a claim); e9
+  (pre-h48, pre-C-deeper) at 15/33 verified partial (not a claim;
+  at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
   e10 vacuous at this crop length; full-excerpt e9 still owed;
   players/CI hygiene.
   Do not quote cumulative stack gains until the held-out re-run
-  concludes with exact-head CI success.
+  concludes; CI green is a separate exact-head conclusion.
 
 ### Ranked queue from here
 
-1. **Finish the measuring instrument**: cumulative held-out
-   e8 (then e9 subset) re-measure + exact-head CI green. Every
-   lane below is priced against this incumbent; without it,
-   screening numbers cannot be converted to claims (D1 lesson).
-2. **Inheritance codebook form** (reserved form 1): largest
-   named unshipped exact lead (-0.179% of all-leaf bits
-   screening, 275/315 wins). Price codebook charge + decoder
-   state exactly; admit against final incumbent.
-3. **E2 sparse tap geometry exact trial**: hybrid geometry
-   passed round-4 screening at -0.160% admitted (every performer
-   negative, Kimiko-led). OLS-stage option at effort >= 6,
-   final-incumbent admission, kill below 0.02% whole-file.
-4. **Mode-3 feature round (E7 disagreement + E6 residue)**:
-   data scale and width bought the wave-6 gain; richer features
-   were explicitly left untested. Validation-selected,
-   >= 0.01 pp gate, held-out touched once.
-5. **E3 one free long sparse tap** and **E10 shared-coefficient
-   side predictor**: cheap exact trials on existing leaf dumps,
-   orthogonal to the cascade.
-6. **Forensic slice hunts (E11 dither seed, E12 lossy grid,
-   E13 SRC kernel)**: binary value, offline-cheap, honest zero
-   reporting; any hit is a slice lane, not a general claim.
-7. **Search-tier slope**: e9 crop slope decided (-0.933% vs e8,
-   crop scope); full-excerpt e9/e10 decide whether
-   more joint search or model structure gets the next budget;
-   D13 learned budget allocation and D14 mode-sequence DP remain
-   the encoder-only multipliers if search is the slope.
+1. **Held-out e8 runner to 33/33** (running, 15/33). CI green is
+   a separate exact-head workflow conclusion, not a queue item.
+2. **Inheritance form-2 codebook**: probe complete, never compiled.
+   Gate: frame incremental >=0.03% of scored usable kind-3 leaf
+   bits (near-miss -> --topk 8); first run --max-tracks 3
+   calibration with peak-RSS. The -0.179% all-leaf screening
+   figure is not the gate quantity; do not quote it as expected
+   gain (form 1 is D7, not inheritance).
+3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
+   freeze addendum required, WAVE22): before any D7/D4 integration.
+4. **D4 stage-0 -> D7+D4 S0-S6**, then **D5 pitch-neighbour**
+   (design doc first; WAVE22 decision), gates per WAVE22.
+5. **F7/F1 screen** after D7+D4 verdicts + dump calibration
+   (item-15 ratified WAVE22; ceiling <=0.10%).
+6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation doc
+   owed). E3/E10, E11-E13, search-slope: deferred, unscheduled.
 8. **Corpus scale** continues (449 licence-verified tracks at
    round 10): every AI/table/template result is data-bound.
    Pool/component directions revisit only as carriers for a
