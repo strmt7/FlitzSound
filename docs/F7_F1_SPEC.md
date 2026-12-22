@@ -281,16 +281,26 @@ a. **Baseline re-pin post-D5.** Rule frozen, pin does not
    new pin. Docs-only changes do not. Pin itself closes
    only when D7+D4+D5 verdicts are recorded and the exact
    head/binary is named.
-b. **Encoder-cost cap.** No value/metric/hardware stated
-   [W19:87-88]. Cost driver: up to 10 alpha × up to 10
-   IRLS iterations per eligible leaf, exact-evaluated
-   post-quantisation.
-c. **IRLS numerics.** Initialisation, Huber weight
-   update, MAD/sigma_hat definition, convergence,
-   singular-Gram/stability safeguards, precision,
-   G/g/p definitions, rounding rule, numeric L1/width
-   bounds all unstated. Only delta, ≤10 iterations,
-   fail-closed, post-quantisation exact are frozen.
+b. **Encoder-cost cap.** OPEN (wave-34 pre-registration;
+   no value/metric/hardware sourced [W19:87-88], none
+   invented — B14's ~2x e6 wall was an outcome, not a
+   gate). Cost driver, per arm: F7-only <=10 solves,
+   F1-only <=10 IRLS iterations at one alpha, combined
+   <=10 alpha x <=10 iterations; exact evaluation per
+   final quantised variant, not per iteration. No arm is
+   killed, selected, or blocked from integration on
+   encoder cost until a cap {metric, denominator,
+   hardware/pin, threshold, consequence} is frozen in
+   the probe header BEFORE any B saving_pct is read.
+   Until then cost is reported only: exact evaluations
+   and solves per eligible leaf, wall ratio vs the
+   pinned baseline on identical hardware/tracks/effort,
+   peak RSS. A cap set after seeing B savings is
+   post-hoc and must be declared as such. Screen-budget
+   (core-hours/RAM logistics) is a separate constraint,
+   not this product cap.
+c. **IRLS numerics.** Delta, <=10 iterations,
+   fail-closed, post-quantisation exact frozen.
    Frozen wave 33 from shipped code: G/g/p/rows/signal/
    history per the OLS/B14 gain-trend paths; quantisation
    llround, |scaled| <= 2^20, combined L1 <=
@@ -303,18 +313,55 @@ c. **IRLS numerics.** Initialisation, Huber weight
    is not the incumbent fit), MAD population/constant/
    zero handling, sigma fixed vs updated, Huber weight
    update, initialisation, convergence.
-d. **Calibration decision rule.** Which 3 tracks, what
-   measured, what "ceiling <= 0.10%" ceilings, pass/fail
-   to proceed: unstated.
-e. **e6->e8 transfer.** Unstated beyond one-touch /
-   no-re-selection [W19:87-88].
-f. **Arm vs alpha-menu definition.** Arms never
-   enumerated in W19/W22; former §3 arm list was
-   PROPOSED, not imported as frozen. Unstated: F1-only
-   ≙ alpha=0?, F7-only ≙ ridge OLS over menu?, role of
-   A under per-leaf exact-admitted alpha (the B
-   contamination mechanism), best-arm selection rule.
-   Any reading is an inference requiring ratification.
+d. **Calibration decision rule.** PART-FROZEN wave 34:
+   calibration is logistics-only — dump bytes/track,
+   eligible-leaf coverage, bit-for-bit recompute assert,
+   wall/RAM, extrapolated 87-track dump size; NO
+   saving_pct is read (it is consistently a *dump*
+   calibration, items 18/§3). OPEN: the 3 track IDs
+   (named in the probe header before dumping, chosen by
+   a stated rule, not by expected gain), the
+   extrapolated-size/RAM budget, and the proceed/stop
+   consequence. "Ceiling <= 0.10%" is an unsigned
+   expectation with no named referent (F1-only?
+   combined? — cf. banned 0.10+0.03 sum), not a
+   pass/fail threshold, until its referent is named.
+e. **e6->e8 transfer.** OPEN (wave-34 scoping): frozen
+   negatives — e6 B saving is not evidence of e8 saving
+   (eligible population/incumbent differ by effort); the
+   +0.02% screen and gate thresholds are independent; a
+   failed e8 frozen-33 trial ends the lane as-is, no
+   e6-based appeal, no re-selection [W19:87-88]. OPEN,
+   to freeze before the screen runs: whether an e8
+   validation pre-gate precedes the one frozen-33 touch
+   (protects the touch, but selects further on
+   already-contaminated B), and which efforts an e8
+   pass authorises (§2.7h). Integration claim scoped
+   to exactly the effort(s) trialled.
+f. **Arm vs alpha-menu definition.** OPEN — screen
+   cannot run. Arms never enumerated in W19/W22; former
+   §3 list PROPOSED, not frozen. Before any dump,
+   freeze a table: per arm {loss (OLS/Huber), alpha
+   set, menu-alpha vs shipped-lambda relation
+   (replace/add, §2.7c), IRLS cap, forced vs
+   exact-admitted, exact-evaluation count}, role of A,
+   and the best-arm rule incl. tie-breaking (§2.7h).
+   Recorded analysis (wave 34, inference, not
+   ratification): plausible arms Off / F7-only (ridge
+   OLS, 10-alpha menu) / F1-only (Huber IRLS) / F1+F7
+   (ridge IRLS); F1-only at alpha=0 also removes
+   shipped lambda (alpha=0 is not the incumbent, §2.7c)
+   and must be declared as such or lambda retained
+   explicitly; per-leaf exact-admitted alpha is priced
+   in exact bits and does not generalise, so the B
+   contamination mechanism is arm/global-parameter
+   selection on B, not alpha fitting — A is therefore
+   diagnostics-only (current §3), arm-selection
+   population (contradicts item 15), or global-alpha
+   diagnostic population; spec does not choose.
+   "Best passing arm" (§2.6) is used but undefined:
+   max-B-saving vs simplest-passing vs a-priori
+   combined must be chosen pre-dump.
 g. Also unstated: A/B hash rule + track lists (obvious
    performer-hash variants do not reproduce 43/33,
    wave-33 check; rule must be chosen and lists frozen
@@ -324,12 +371,40 @@ g. Also unstated: A/B hash rule + track lists (obvious
    Closed: frozen-33⊂heldout-118 (wave 32, §2.8);
    `len` unit = samples, crop = manifest excerpt native,
    kind-5 channel eligibility (wave 33, items 10/17).
-h. Missing opens (wave 33): integration effort gate
-   (cited as a §2.7 open in E2_DESIGN, absent here;
-   B14 precedent effort >= 6, F7/F1 gate is e8 — e6+ vs
-   e8+ undecided), done-flag set point/re-entry,
-   alpha/arm tie-breaking, exact-evaluation count vs
-   screened subset, formal-FTO gating (build vs release).
+h. Missing opens (wave 33; part-frozen wave 34):
+   - Integration effort gate OPEN: B14 precedent
+     effort >= 6 and screen at e6 suggest e6+, but the
+     only confirmatory trial is e8; decide e6+ vs e8+
+     and record before the frozen-33 touch; efforts
+     not trialled declared unconfirmed either way.
+   - Done-flag FROZEN by shipped precedent (gain-trend/
+     bundled/inherit set after eligibility, before the
+     trial, once per node, never cleared; done != ran):
+     f7f1_done set after eligibility (kind 3/5,
+     order >= 1, len >= 8192, not inheritance
+     source/form-1/form-3/hybrid) and before any trial,
+     never cleared/reused, set even if all variants
+     fail/drop; call sites terminal + e9 close-split
+     parent (as shipped finals), after run_inherit(),
+     before phase-4.
+   - Tie-breaking FROZEN: incumbent ties keep incumbent
+     (already frozen); alpha-vs-alpha equal-bits ties
+     smallest alpha; arm-vs-arm ties simplest mechanism
+     (arm order in the §2.7f table; format surface is
+     identical across arms).
+   - Exact-evaluation count FROZEN: all distinct
+     post-quantisation variants exact-evaluated
+     (<=10/arm/eligible leaf; identical variants
+     dropped) — items 3/8 already imply this; a
+     screened subset would be a new unsourced method
+     and a new arm requiring re-freeze before B is
+     read; cost control is §2.7b, not silent screening.
+   - Formal-FTO gating OPEN, owner decision: gate
+     probe/build vs integration vs release only;
+     recorded, with decision owner, before that stage
+     starts. Generic prior-art check (wave 32) is not
+     a legal FTO opinion; shorthand must not read
+     "FTO done/cleared".
 
 ### 2.8 Manifest verification + generic prior-art check (wave 32)
 
@@ -393,8 +468,11 @@ decision (§2.7h); nothing here authorises a build while
   passing arm only (§2.6 item 22).
 
 ### A/B and the status of B
-- A = 43 tracks / 33 performers, B = 44 / 31,
-  performer-disjoint, frozen pre-dump, no re-roll.
+- A/B target counts 43 tracks / 33 performers and
+  44 / 31, performer-disjoint, no re-roll — NOT yet
+  frozen lists: the hash rule is unchosen (§2.7g) and
+  counts are derived once it is chosen pre-dump;
+  searching rules to hit 43/33 would be a re-roll.
 - B is the screen/kill population and is
   **selection-contaminated** [W22:115]; not a
   confirmation headline; no confirmatory claim from B or

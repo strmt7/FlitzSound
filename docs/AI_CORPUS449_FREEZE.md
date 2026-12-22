@@ -1534,6 +1534,100 @@ parallel -> I5 -> I4 + guard. Each file authored against
 smokes in a RAM-safe slot do. I1/I3/I2 file-by-file scope
 is recorded in docs/WAVE33_AUDIT.md.
 
+### 9.12 Wave-34 amendment: I6-blocker pins (R7/I6 authoring surface)
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training; B1-B3 unchanged, no ratio claim, nothing here
+authorises dumps/training; compiling/smoking remains
+RAM-gated (§9.8). Wave-34 code-surface audit verified R7
+is authorable file-by-file (edit surface: new
+`core/include/flitzsound/mode3_hook.hpp` + `core/src/codec.cpp`
+only; Mode3BundleModel ctor, `mode3_mlp_delta_q9`,
+`mode3_bitplane_loop<kEncode,kSubmode>` and its three call
+sites, dump context/writer — all located, no build-system
+change) and found three I6 decisions §9.11 left open plus
+signature gaps, pinned below. No code authored yet;
+bit-identical shipped output after parameterisation is a
+construction argument only until the §9.9 conformance +
+round-trip smoke runs in a RAM-safe slot — never claimed
+from authoring.
+
+**Held-out leaves artifact (chooses §9.11's fork).**
+Per-split leaves artifacts: I1/I3 emit
+`leaves_v2.<split>.csv` per split (same §9.3 schema), and
+I6 `--split X` opens only that split's artifact; a
+combined `leaves_v2.csv` containing held-out rows is never
+an I6 input pre-sentinel. The §9.8 permitted-access list
+is NOT amended. Held-out artifact + sentinel rule
+(§9.11) both apply: `--split heldout` requires
+`--sentinel` to exist before opening the artifact.
+
+**Candidate TU linkage.** I6 always links exactly one
+candidate TU exposing
+`flitzsound::ai449_candidate::kMode3TablesView`: either
+the I5-generated TU (under gitignored `ai449/`, identity
+= bundle.txt bytes hash per §9.9) or the checked-in stub
+`tools/ai449_candidate_stub.cpp` (kind=candidate, empty
+spans, empty identity). With the stub, `--tables
+candidate` aborts on view validation before opening any
+input (empty identity/spans fail §9.11 checks) — a
+shipped-only build therefore still links and refuses
+candidate mode explicitly, never silently substituting
+shipped tables. I6 links `core/src/codec.cpp` directly
+(tools are outside CMake); the exact compile command is
+recorded in the I6 file header (`// Build:` convention)
+and is part of tool identity.
+
+**Validation value ranges (numbers for §9.11 "ranges
+throw", derived from shipped code, frozen here).**
+Warm p1 entries in [1, 32767] (no clamping downstream;
+shipped values include 6 and 16384); `cs_*_q1` in
+[0, 1024] (ctor computes 1024-q1); feat-delta step int8
+range (generator asserts milli in [-1984, 1984] step 16);
+iw/mult/bias int32 unbounded (clamped downstream).
+Candidate `feature_count=65` with MLP absent is
+metadata-only: bundle spans are fixed-shape, nothing may
+size from feature_count. Shipped identity literal is
+transcribed from the `mode3_tables.hpp` blob-SHA comment
+into the shipped adapter and cross-checked against that
+comment at authoring; mismatch aborts authoring, not
+silently either value.
+
+**Hook signature gaps.** Cross input is frame-length
+arrays (or equivalently padded window) + offset + an
+explicit `cross_enabled` bool distinct from known-mask
+presence: submode 1 reads cross at +/-1 and a +/-8
+window, and core passes the cross pointer for the
+second-decoded stereo leaf even if all-unknown, with
+bundle/localmax branching on enablement — a leaf-slice-
+only signature would be wrong. `cross_enabled =
+(decode_index == 1 && channels == 2)` (§9.11); dump
+context gains `decode_index`/`channels` at both
+construction sites (encode_mode decode-order loop:
+di + stream count; DP-segmented path: stream index +
+stream count, no swap there). Hook rejects a residual
+of INT64_MIN before max_plane computation (negation
+overflow) as part of "max_plane > 62 throws". Empty
+leaves throw in the hook; I6 skips them before calling
+(excluded from leaves_v2, §9.2) while still counting
+them. Leaf ordinal/join is dump order per track
+(leaves_v2 has no frame/ordinal column):
+`tools/ai449_dump.hpp` preserves file order and
+validates (track, split, stream, n, planes) per ordinal,
+aborting on mismatch. Header mirrors are public types in
+`mode3_hook.hpp` (EntropyMeta/CrossResiduals are
+anonymous-namespace in codec.cpp; codec.cpp converts);
+observer invoked per coded bit in submode 0 encode only,
+by value (p_bundle, bit), between range-coding the bit
+and the model update — observation-only structurally.
+
+**Authoring order (unchanged):** R7 header + core
+parameterisation (incl. dump decode_index/channels) ->
+shared dump/gate helpers -> I6 -> I1/I3 and I2 in
+parallel -> I5 -> I4 + guard. I6 completion is no
+longer blocked on decisions, only on the helpers and a
+RAM-safe compile/smoke slot.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
