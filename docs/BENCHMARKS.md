@@ -473,7 +473,7 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4` (pre-h48): 16/33 verified
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 17/33 verified
 partial — partial only, no total/ratio claim. Mode 3 h48:
 -0.3203% exact held-out leaf bits, 111/111, whole-file
 unmeasured (not in crop rows above). h64 guarded gate FAILED

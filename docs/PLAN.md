@@ -226,7 +226,8 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave27/28 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md);
+through wave 30 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+docs/WAVE30_AUDIT.md queue decisions binding);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -257,7 +258,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) at 16/33 verified partial (not a claim;
+  (pre-h48, pre-C-deeper) at 17/33 verified partial (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -268,7 +269,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 16/33). CI green is
+1. **Held-out e8 runner to 33/33** (running, 17/33). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe complete, never compiled.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf
@@ -277,23 +278,26 @@ head in question, never inferred from this section.
    figure is not the gate quantity; do not quote it as expected
    gain (form 1 is D7, not inheritance).
 3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
-   freeze + wave-25 §9 residual pins + wave-26 §9.7 + wave-27 §9.8 sealing/identity/guard pins landed, docs/AI_CORPUS449_FREEZE.md; I1-I6 code owed, dumps blocked B1-B3): before any D7/D4 integration.
-4. **D4 stage-0 -> D7+D4 S0-S6**, then **D5 pitch-neighbour**
-   (design + wave-25 §12 + wave-26 §12.9 + wave-27 §12.10 picker pre-registration, docs/D5_DESIGN.md), gates per WAVE22.
-5. **F7/F1 parameter import + screen**: parameter import
-   (reconciled, provenance per parameter, WAVE19 as amended
-   by WAVE22, NOT verbatim — superseded kinds 3-7
-   eligibility excluded) owed before E2 S7 and before any
-   build, plus dump calibration + FTO check before build;
-   screen after D5 verdict + dump calibration
-   (item-15 ratified WAVE22; ceiling <=0.10%).
+   freeze + wave-25 §9 + wave-26 §9.7 + wave-27 §9.8 +
+   wave-30 §9.9 guard contract landed,
+   docs/AI_CORPUS449_FREEZE.md; I1-I6 authoring owed
+   (R7/R8 first, wave-32 §9.10 pins), dumps blocked B1-B3): before any D7/D4 integration.
+4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
+   the AI corpus-449 gate — wave-30 decision), then **D5
+   pitch-neighbour** (design + wave-25 §12 + wave-26 §12.9 + wave-27 §12.10 picker pre-registration, docs/D5_DESIGN.md), gates per WAVE22.
+5. **F7/F1 screen** (parameter import landed wave 30,
+   reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
+   FTO + manifest verification (wave 32), §2.7 opens frozen,
+   then dump calibration after D5 verdict, screen, verdict;
+   E2 S7 waits for the screen verdict, not the import
+   (wave-30 queue decision).
 6. **E2 order-33 S7-S10** after D5 and F7/F1 verdicts
    (consolidation docs/E2_DESIGN.md; G5 partial freeze
    wave-25 + §8 items 10-11 matrix/parity wave-26 and
    pre-S8 freezes wave-27; S7 = plumbing + pin/state +
-   done-flag/DP recording, F7 import owed before S7, S10
-   deferrals remain; sequencing item 11 -> F7 import ->
-   S7 -> S8 -> S9 -> S10). E3/E10, E11-E13, search-slope:
+   done-flag/DP recording, S10 deferrals remain;
+   sequencing item 11 -> F7 import (landed) -> F7/F1 screen
+   verdict -> S7 -> S8 -> S9 -> S10). E3/E10, E11-E13, search-slope:
    deferred, unscheduled.
 7. **Corpus scale** continues (449 licence-verified tracks at
    round 10): every AI/table/template result is data-bound.

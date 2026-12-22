@@ -550,7 +550,8 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
     §§3.1/3.3/5/8.4/8.5/8.10 where they conflict).** Closure
     downgraded: the §8 item-10 deferral list is discharged
     **except** (i) S7 pin + instantiated state row, (ii)
-    done-flag recording (f), (iii) F7 import (i), (iv) S10
+    done-flag recording (f), (iii) F7/F1 screen verdict (i;
+    import landed wave 30), (iv) S10
     deferrals (leaf len cap, descent revisit). Sequencing,
     one wording everywhere: item-11 light freezes -> F7
     screen/verdict (after D7+D4/D5 verdicts) -> S7 plumbing
@@ -734,7 +735,7 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
     unexplained}; bug fix re-runs **all 33, both arms**
     (full-rerun scope), never only the regressed track;
     unexplained at verdict = fail (§8.7).
-    (i) *Flag propagation + F7 import:* hybrid flags
+    (i) *Flag propagation + F7 verdict gate:* hybrid flags
     propagate plain/sparse-inner/section A/B/e10
     epochs/StreamEncoder identically, incl. swapped
     (mode-7) and all decorrelation modes, forced 0 in
@@ -748,14 +749,14 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
     hybrid_lags (prev order/shift/coeffs alone would
     alias dense/hybrid predecessors); dump header records
     hybrid_mode; `same_spec`/dump/estimate header gain
-    hybrid_lags (§8.6). F7: importing ratified WAVE19/22
-    parameters into F7_F1_SPEC is owed light work before
-    S7, not blocked on the pin; but the F7 **done-flag
-    and effort gate are new freezes** (no ratified source
-    to import — done-flag per (f), effort-gate value
-    frozen as a new decision at import time, both
-    recorded as new in F7_F1_SPEC), never described as
-    imports.
+    hybrid_lags (§8.6). F7: ratified WAVE19/22 parameters
+    were imported into F7_F1_SPEC wave 30 (reconciled,
+    provenance per parameter); S7 waits for the F7/F1
+    screen verdict, not the import (wave-30 queue
+    decision). The F7 **done-flag and effort gate are new
+    freezes** (no ratified source — done-flag per (f),
+    effort-gate value a §2.7 open in F7_F1_SPEC), never
+    described as imports.
 12. **Wave-30: order-33 refusal scope + shift-read order
     (binding at S7; C++ half landed wave 30).** Order code
     33 is legal **only** as an explicit kind-3 leaf

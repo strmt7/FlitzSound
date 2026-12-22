@@ -1344,6 +1344,90 @@ extractor-from-I6-rows (G6) interfaces I3/I1 must absorb;
 epoch-count convention needs trainer confirmation.
 
 
+### 9.10 Wave-32 amendment: R7/R8 interface pins (authoring unblock)
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training; pins the interface decisions §9.9 left open so
+R7/R8-first I1-I6 authoring does not invent schemas
+file-by-file. No ratio claim; B1-B3 unchanged; authoring
+light, compiling/smoking RAM-gated (§9.8), dumps/training
+still blocked B1-B3 + I1-I6 checked with smokes recorded.
+If a pin below proves infeasible against the code at
+authoring time, amend here in writing before the affected
+code lands — never after seeing a gate number.
+
+**R7 hook interface.** New core header
+`core/include/flitzsound/mode3_hook.hpp`; the hook is a
+function taking, explicitly: a tables view, submode
+(0 bundle | 1 shipped mlp48), leaf inputs (residuals,
+cross residuals + cross offset, entropy metadata — same
+reconstruction as the extractor, §9.4), and an observer
+callback invoked per coded bit with `(p_bundle, bit)` in
+submode 0. It returns per-leaf exact payload bits.
+Tables view = bundle tables + identity (blob SHA-256,
+feature count 64|65, hidden 48); MLP tables are present
+only in the shipped view (submode 1); a candidate view is
+bundle-only and submode 1 with it is refused. Candidate
+headers (I5) must emit a namespaced tables-view instance,
+never same-named globals colliding with shipped
+`mode3_tables.hpp`; the shipped view is an adapter over
+the shipped globals, values unchanged. Missing/mismatched
+tables (identity/shape/submode) throw
+`std::runtime_error` — no global/default fallback, no
+silent substitution. Observation-only: the callback cannot
+mutate probability state, coded bits, or admission;
+shipped-view output bit-identical to pre-hook is the
+recorded conformance + round-trip smoke. Single-threaded
+per leaf; no reentrancy requirement beyond that.
+
+**R8 writer + epoch/EMA/gate pins.** The trainer (I2) is
+the sidecar writer: after each checkpoint is closed and
+hashed it writes `<checkpoint>.meta.json` write-once
+(§9.8 procedure). Context it cannot know alone (arm,
+fit_id, `rows:[ID]`, invocation) is supplied by explicit
+I2 argv `--meta-context <path>` (canonical JSON, closed
+schema to be pinned with I2 argv); a gate-mode run
+without it aborts before training, and a checkpoint
+without a sidecar is refused by exporter/weights-to-pt
+(legacy checkpoints are not migrated). Arm is recorded
+explicitly, never derived silently from features/loss.
+Epochs: trainer loop is 0-based; `.ep<ep>` checkpoints
+record `epoch_completed = ep+1`, `final:false` — including
+the last epoch's `.ep` file. `final:true` is only the
+final raw `out` checkpoint of a completed arm,
+`epoch_completed` = total epochs. EMA: only the primary
+EMA (`--ema` decay, 0.999 in gate argv) is a gate
+checkpoint, `kind:"ema"`, `final:false` always; legacy
+`.ema2`/`.ema3` variants must not be produced in gate
+runs (I2 suppresses them when `--meta-context` is given)
+and are refused everywhere by the kind/final rules.
+Exporter and weights-to-pt gain `--gate-export`: with it,
+`final:true` is required; without it, `kind:"raw"` is
+still required. `--init-ema` aborts unconditionally;
+`--init` requires sidecar `kind:"raw"` matching
+arm/seed/features/loss/rows. Validator core authored
+wave 32 in `tools/ai449_canonical.py`
+(`validate_checkpoint_meta`, synthetic self-test only;
+ID/INV/ENV deep validation and write-once remain I2/I4
+authoring).
+
+**G3/G6 + guard form.** G3: probe gains `--dump-only`
+(fit from final331 bundle, dump held-out leaves, no fit);
+argv recorded verbatim, other probe pins unchanged. G6:
+extractor gains `--bundle-rows <i6_rows>` as the oneshot
+alternative to `--bundle-dump`, consuming I6 per-row
+output with the same join/abort checks as §9.7; exactly
+one of the two per fit. Guard executor is a Python script
+`tools/ai449_guard.py`; its pinned identity is the script
+ID (bytes+SHA-256) with interpreter in TC (§9.9), not a
+compiled binary.
+
+**Authoring order (light):** R8 validator (done, above) ->
+R7 hook + I6 -> I1/I3 (join-coupled) and I2 in parallel ->
+I5 (candidate header per R7 view) -> I4 + guard. Each file
+authored against §§9.7-9.10; no file's existence checks
+its I-item — smokes in a RAM-safe slot do.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

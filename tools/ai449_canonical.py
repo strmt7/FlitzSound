@@ -2,7 +2,8 @@
 """Canonical JSON + hash-chain primitives for the AI corpus-449 gate.
 
 Implements docs/AI_CORPUS449_FREEZE.md section 9.8 canonical JSON
-and the section 9.9 hash test vectors / closed-schema check.
+the section 9.9 hash test vectors / closed-schema check, and
+the section 9.10 R8 checkpoint-meta validator core.
 Authoring only: this tool produces no gate artifacts, authorises
 no dumps or training, and touches no corpus data. Run with
 --self-test to verify the section 9.9 vectors (synthetic inputs).
@@ -84,6 +85,51 @@ def chain_hash(prev_entry_bytes):
     return sha256_hex(prev_entry_bytes)
 
 
+CHECKPOINT_META_KEYS = ["schema", "checkpoint", "kind",
+                        "epoch_completed", "final", "arm", "seed",
+                        "features", "loss", "rows", "invocation"]
+
+
+def validate_checkpoint_meta(meta, *, gate_export):
+    """Section 9.9 R8 + 9.10 validator core.
+
+    Closed keys, schema/kind/final/arm/features/loss values and
+    the exporter refusal rules. Deep ID/INV/ENV validation and
+    sidecar write-once are I2/I4 authoring, not done here.
+    Raises ValueError on any violation; returns meta unchanged.
+    """
+    check_closed(meta, CHECKPOINT_META_KEYS)  # no nullable keys
+    if meta["schema"] != "ai449.checkpoint_meta/1":
+        raise ValueError("bad checkpoint_meta schema")
+    if meta["kind"] not in ("raw", "ema"):
+        raise ValueError("kind must be raw|ema")
+    epoch = meta["epoch_completed"]
+    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+        raise ValueError("epoch_completed must be an int >= 0")
+    if not isinstance(meta["final"], bool):
+        raise ValueError("final must be a bool")
+    if meta["final"] and meta["kind"] != "raw":
+        raise ValueError("final true only for raw checkpoint")
+    if meta["arm"] not in ("control", "candidate"):
+        raise ValueError("arm must be control|candidate")
+    if meta["features"] not in (64, 65):
+        raise ValueError("features must be 64|65")
+    if meta["loss"] not in ("bce", "softmin"):
+        raise ValueError("loss must be bce|softmin")
+    # Only (64,bce) control and (65,softmin) candidate are legal.
+    if (meta["features"], meta["loss"]) not in ((64, "bce"),
+                                                (65, "softmin")):
+        raise ValueError("illegal features/loss combination")
+    if (meta["arm"] == "control") != (meta["features"] == 64):
+        raise ValueError("arm does not match features/loss")
+    # Exporter / weights-to-pt refusal (section 9.9 R8):
+    if meta["kind"] != "raw":
+        raise ValueError("refusing non-raw checkpoint")
+    if gate_export and meta["final"] is not True:
+        raise ValueError("gate export requires final raw checkpoint")
+    return meta
+
+
 _VECTORS = [
     ({"den": 4, "num": 1},
      "391c26a63a234cd7dbd412064f479e1924cabcc38c08f76d8d3714df0e3299cb"),
@@ -126,7 +172,33 @@ def self_test():
     # Round-trip through strict JSON for a nested value.
     sample = {"z": [1, "a/b", True, None], "a": {"den": 4, "num": -1}}
     assert json.loads(canonical_bytes(sample)) == sample
-    print("ai449_canonical self-test: OK (%d vectors)" % len(_VECTORS))
+    # R8 validator refusal matrix (synthetic sidecars only).
+    good = {"schema": "ai449.checkpoint_meta/1", "checkpoint": {},
+            "kind": "raw", "epoch_completed": 8, "final": True,
+            "arm": "candidate", "seed": 42, "features": 65,
+            "loss": "softmin", "rows": [], "invocation": {}}
+    validate_checkpoint_meta(good, gate_export=True)
+    validate_checkpoint_meta(dict(good, final=False),
+                             gate_export=False)
+    for bad_meta, gate in (
+            (dict(good, kind="ema"), False),
+            (dict(good, kind="ema", final=True), False),
+            (dict(good, final=False), True),
+            (dict(good, schema="x"), False),
+            (dict(good, epoch_completed=-1), False),
+            (dict(good, epoch_completed=True), False),
+            (dict(good, features=64), False),
+            (dict(good, arm="control"), False),
+            (dict(good, extra=1), False),
+            ({k: v for k, v in good.items() if k != "seed"}, False)):
+        try:
+            validate_checkpoint_meta(bad_meta, gate_export=gate)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError: %r" % (bad_meta,))
+    print("ai449_canonical self-test: OK (5 hash vectors, "
+          "R8 validator matrix)")
 
 
 if __name__ == "__main__":

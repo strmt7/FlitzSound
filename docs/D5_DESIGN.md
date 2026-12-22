@@ -433,7 +433,7 @@ follow-up measurement, not part of the gate.
   verdict time fails the gate.
 - **Stage 2 (confirmation, only if stage 1 passes):** the 20
   tracks of the frozen held-out 33 excluding the primary-12 and
-  76 (33 - 12 - 76 = 20; WAVE20/WAVE22 arithmetic, correcting the
+  76 (33 - 12 - 1 = 20, minus track 76; WAVE20/WAVE22 arithmetic, correcting the
   checklist/design "21"). Same paired protocol and baseline.
   **Pass iff aggregate saving >= 0 bytes** (not negative). A
   stage-1 pass with negative stage 2 is a selection artefact:
@@ -571,9 +571,9 @@ must never be quoted as an expected codec gain:
    Resolution: form 2 stays inheritance-reserved, D5 takes the
    unclaimed form 3, form space then exhausted (Section 3).
 4. Checklist/design stage-2 = 21 tracks vs WAVE20/WAVE22
-   stage-2 = 20 (33 - 12 - 76). Resolution: 20, per WAVE22 gate
-   freeze (Section 7); checklist wording is stale, to fix at S0
-   per WAVE22.
+   stage-2 = 20 (33 - 12 - 1, minus track 76). Resolution: 20,
+   per WAVE22 gate freeze (Section 7); checklist fixed,
+   design §7 item 12 fixed wave 32.
 5. Checklist gaps G3 (flag mechanism/default) and G4 (commit/
    revert policy) unresolved vs WAVE22 G3/G4 FROZEN; D7D4 design
    Section 5 mutable-global override vs EncodeOptions+CLI.

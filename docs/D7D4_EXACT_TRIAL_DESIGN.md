@@ -2,7 +2,8 @@
 
 Supersession banner (wave-26): where this note conflicts with
 `docs/D7D4_CHECKLIST.md` / `docs/D5_DESIGN.md` §12, those win:
-stage 2 = confirmation-20 (not 21; 33-12-76), G3 plumbing
+stage 2 = confirmation-20 (not 21; 33-12-1, the 1 = track
+76), G3 plumbing
 (EncodeOptions+CLI, no mutable global), form allocation
 1=D7, 2=inheritance codebook, 3=D5, D7 S10 waits for D5
 verdict incl. diagnostic arm. Wave-27, corrected wave-28:
@@ -10,9 +11,10 @@ canonical finals sequence at E2 S7 is E2_DESIGN §8
 items 10-11 (D7->D5 sequential, E2/control from
 snapshot); item 11 supersedes item 10's D7/D5
 construction. S7 is plumbing + pin/state +
-done-flag/DP recording, the F7 parameter import is owed
-before S7, and S10 deferrals remain (sequencing:
-item 11 -> F7 import -> S7 -> S8 -> S9 -> S10). This
+done-flag/DP recording, and S10 deferrals remain; S7
+waits for the F7/F1 screen verdict, not the import
+(landed wave 30; sequencing: item 11 -> F7 import ->
+F7/F1 verdict -> S7 -> S8 -> S9 -> S10). This
 note has no F7/D5/E2 slot and must not be followed for
 order beyond D7+D4.
 
@@ -608,8 +610,9 @@ primary-12 analogue), and moving it after seeing screening numbers
 would be gate-shopping. (2) Cost side: each lane is permanent format
 surface - syntax, C++ decoder, Python decoder, FORMAT.md normative
 text, conformance vector, crafted-frame tests, decode cost (D7
-4 MACs/sample, D4 four strided passes) - bought with ~185 B on a
-926,914 B primary set at the gate value; below that, crop-selection
+4 MACs/sample, D4 four strided passes) - bought with ceil(926914/5000) = 186 B on a
+926,914 B primary set at the gate value (185 B =
+0.019959% would fail; wave-30/32 correction); below that, crop-selection
 noise dominates any real effect. (3) Calibration: naive shrink
 arithmetic brackets the gate for both lanes, so the trial is
 genuinely decisive rather than ceremonial. D1 shrank from ~-0.083%
@@ -708,7 +711,7 @@ screening percentages:
     in the trial; screening percentages are optimistic by roughly
     the difference divided by leaf bits.
 12. **Selection bias.** Both lanes were chosen because they won on
-    these 12 tracks. Stage-2 confirmation on the other 21 held-out
+    these 12 tracks. Stage-2 confirmation on the other 20 held-out
     tracks (Section 6.1) is part of the gate, not optional.
 
 Implementation risks specific to the shipped code:

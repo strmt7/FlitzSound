@@ -5,14 +5,19 @@ Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (822 lines at `74b2b04`, vs `b56528d`
 `WAVE15_AUDIT.md`. No code written, no gate run, no ratio claim.
 Screening numbers in the design are upper bounds, never codec claims.
 
-Baseline restated 2026-12-22 at HEAD `0ca8c47` (wording only,
+Baseline restated 2026-12-22 at HEAD `816bfcc` (wording only,
 pre-S0; S0 hash capture still owed, do not run S0 while heavy
-queue ahead/RAM critical): `e58378d..0ca8c47` docs+README only,
-zero code drift; flag-off baseline **"code-identical to
-`e58378d`, HEAD `0ca8c47`"**. CI: `be2a5e2` run 51022001503
-success; `0ca8c47` run 51028533335 completed success
-(verified wave-26 before push). S0 must re-verify diff and capture
-hashes, esp. if inheritance/AI code lands first.
+queue ahead/RAM critical): `e58378d..0ca8c47` docs+README only;
+`0ca8c47..816bfcc` adds exactly one code change, wave-30
+`core/src/codec.cpp` decoder validate-order-before-shift
+(error precedence on crafted inputs; encoder and valid-file
+decode paths untouched in that diff) plus
+`tools/ai449_canonical.py`. Flag-off baseline is therefore
+**"encoder-identical to `e58378d`, HEAD `816bfcc`; NOT
+code-identical"** — the former `0ca8c47` wording is superseded.
+S0 must re-verify the `e58378d..HEAD` diff, restate this
+wording against the actual S0 HEAD, and capture hashes, esp.
+if inheritance/AI code lands first.
 
 ## Frozen rules (apply to every slice)
 
@@ -57,15 +62,18 @@ hashes, esp. if inheritance/AI code lands first.
   is a post-pass follow-up, not part of the gate.
 - **Sequencing:** one heavy job at a time, behind live runners /
   RAM. E2 slices S7–S10 only after D7+D4, D5 and F7/F1 verdicts
-  (F7 parameter import owed before S7; S7 = plumbing +
-  pin/state + done-flag/DP recording, S10 deferrals remain;
-  sequencing item 11 -> F7 import -> S7 -> S8 -> S9 -> S10); E2 gate is
+  (F7 import landed wave 30; S7 waits for the F7/F1 screen
+  verdict, wave-30 decision; S7 = plumbing + pin/state +
+  done-flag/DP recording, S10 deferrals remain; sequencing
+  item 11 -> F7 import -> F7/F1 verdict -> S7 -> S8 -> S9
+  -> S10); E2 gate is
   all-33 binding (kill if aggregate > −0.02%), per WAVE11
   amendments. Integration is S10, per surviving lane only;
   S10 hardwiring of surviving D7 waits for D5 verdict incl.
   diagnostic arm (`docs/D5_DESIGN.md` §12.1). Queue (WAVE24):
   held-out -> inheritance -> AI corpus-449 before D7/D4
-  integration; D4 stage-0 -> D7+D4 S0-S6 -> D5 -> F7/F1 -> E2.
+  integration; D7+D4 S0-S6 (D4 stage-0 at S3 exit, after
+  the AI gate) -> D5 -> F7/F1 -> E2.
 
 ## Denominators and kill criteria (predeclared, do not move)
 
@@ -73,7 +81,7 @@ hashes, esp. if inheritance/AI code lands first.
 |---|---|---|
 | Stage 1 (primary, **binding**) | Sum of lanes-off whole-file bytes, primary-12 screening tracks (100/98 Andy, 101/104 Czech, 44/75 Komiku, 53/57 Kimiko, 81/86 Cullah, 88/92 Jesse) | Integrate candidate iff saving **≥ 0.02%** |
 | Primary-13 (**reported only**) | Primary-12 + `76_komiku_we_need_a_plan`, lanes-off bytes | Reported for D1 comparability; a pass only because of 76 does **not** pass |
-| Stage 2 (confirmation-20) | Sum of lanes-off bytes, remaining 20 of frozen held-out 33 (33-12-76) (`competitors-heldout-2026-12-15.json` minus primary-12; 76 handling per design §6.1) | Only for a lane passing stage 1; aggregate must be **≥ 0** (not negative) |
+| Stage 2 (confirmation-20) | Sum of lanes-off bytes, remaining 20 of frozen held-out 33 (33-12-1, minus track 76) (`competitors-heldout-2026-12-15.json` minus primary-12; 76 handling per design §6.1) | Only for a lane passing stage 1; aggregate must be **≥ 0** (not negative) |
 | D4 stage 0 (see gap G2) | Incumbent leaf bits, primary crop set, effort 6 | Design: kill D4 if admitted phase-4 saving < 0.02% |
 | Per-track | Each track's lanes-off bytes | No per-track regression (else diagnose, above) |
 
@@ -108,7 +116,8 @@ Header fields (all required; `null` only where marked):
 `pinned_commit` (full SHA), `binary_sha256`, `build_type`,
 `compiler` (name+version), `compiler_flags` (incl.
 `-ffp-contract=off` or `/fp:strict`; no fast-math),
-`os_arch_cpu`, `baseline_wording` (S0 restatement),
+`os_arch_cpu`, `baseline_wording` (S0 re-anchored restatement: pin +
+`e58378d..pin` code diff),
 `effort: 6`, `frame_samples: 32768`, `tagless: true`,
 `crop_rule: "[floor(2.0*sample_rate), +32768)"`,
 `flags_requested` / `flags_effective` (each of
@@ -167,8 +176,8 @@ rounded percent; 0.02% = 1/5000):
   Never binding, never a post-hoc gate change.
 - Worked example (D1 analogue, NOT this trial's
   denominator): D=926,914 → ceil(926914/5000)=186 B
-  (185 B = 0.019959% would fail; design §6.4 "~185 B" is
-  below gate and must not be used).
+  (185 B = 0.019959% would fail; former design §6.4
+  "~185 B" corrected to 186 B wave 32).
 
 Per-track row fields: `track` (filename), `set`
 (primary12|extra76|stage2), `sample_rate`, `bits`,
@@ -264,7 +273,8 @@ their own denominators, never subtracted).
 - Entry: compute slot free, queue ahead cleared/re-sequenced;
   G1 advisory, G2/G3/G4 frozen, G5 partial (S7 plumbing +
   pin/state + done-flag/DP recording owed; below).
-- Do: record HEAD, verify `e58378d..HEAD` diff is docs-only (or
+- Do: record HEAD, verify `e58378d..HEAD` diff against the
+  baseline restatement above (encoder-identical claim only;
   re-anchor design line refs if code moved); capture flag-off
   reference outputs/hashes on conformance PCM + primary-12 crops
   at effort 6; pin corpus file list and crop offsets.
@@ -385,8 +395,8 @@ their own denominators, never subtracted).
   byte-identical, not regenerated), `echo_phase4` test group in
   every CI shard matrix, decode-cost statement, no speed claim
   without named-hardware measurement. E2 S7–S10 start only after
-  D7+D4, D5 and F7/F1 verdicts are recorded and the F7
-  parameter import is done (queue above).
+  D7+D4, D5 and F7/F1 verdicts are recorded (F7 import
+  landed wave 30; S7 waits for the verdict, not import).
 
 ## Gaps G1–G5 — status (G1–G4 frozen; G5 partial, S7 owed)
 
@@ -411,8 +421,9 @@ their own denominators, never subtracted).
   eligibility/warm-up/regressions/slice/parity/construction;
   S7 is plumbing + pin/state + done-flag/DP recording
   (not pin/state only; F7/F1 parity frozen wave-26, no S7
-  parity choice remains), the F7 parameter import is owed
-  before S7, and S10 deferrals remain.
+  parity choice remains), and S10 deferrals remain; S7
+  waits for the F7/F1 screen verdict (import landed
+  wave 30).
   Sequencing: E2 item-11 light freezes -> F7 import ->
-  S7 -> S8 -> S9 -> S10. No gap blocks S0 wording; S0 entry still
+  F7/F1 screen verdict -> S7 -> S8 -> S9 -> S10. No gap blocks S0 wording; S0 entry still
   requires compute slot + queue ahead cleared/re-sequenced.

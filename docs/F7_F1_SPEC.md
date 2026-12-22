@@ -4,10 +4,10 @@ Status: standalone spec requested by WAVE15_AUDIT ("least ready: designed
 in prose only, no standalone spec/probe"). Sources are the prior committed
 `docs/WAVE11_AUDIT.md`, `WAVE13_AUDIT.md`, `WAVE14_AUDIT.md`,
 `WAVE15_AUDIT.md`, gate thresholds in `docs/PLAN.md`, and corpus facts
-in `docs/BENCHMARKS.md`. (Wave29: F7/F1 are now also discussed in
-E2_DESIGN/D5_DESIGN/WAVE19/22/27; the ratified header above
-governs over UNDEFINED/PROPOSED body text below until the
-reconciled §2/§3 import lands.) **Nothing below invents a definition:**
+in `docs/BENCHMARKS.md`. (Wave29/30: F7/F1 are now also
+discussed in E2_DESIGN/D5_DESIGN/WAVE19/22/27/30; the
+reconciled §2/§3 import landed wave 30 and governs over
+UNDEFINED/PROPOSED body text below.) **Nothing below invents a definition:**
 items the audits do not define are marked **UNDEFINED** (blocking);
 anything this spec suggests to fill a gap is marked **PROPOSED** and
 needs coordinator approval before use. No build, probe, or measurement
@@ -36,9 +36,9 @@ Wave-30: the reconciled parameter import has landed in
 parameter, superseded kinds 3-7 eligibility excluded;
 B selection-contaminated, frozen-33 only confirmatory;
 saving_pct sign convention in §2.1). §2.7 lists the items
-still OPEN after the import; those, plus FTO, manifest
-verification, and dump calibration, remain owed before
-any build or probe.
+still OPEN after the import; those, plus dump
+calibration, remain owed before any build or probe
+(FTO + manifest verification done wave 32, §2.8).
 Provenance: the WAVE19 freeze draft was not-yet-ratified
 as written; WAVE22 ratifies item 15 and freezes the
 remaining gaps, amending WAVE19; the done-flag comes
@@ -46,14 +46,15 @@ from the E2 finals convention and is a new freeze, not a
 WAVE19/22 parameter. The owed import is reconciled, with
 provenance per parameter, WAVE19 as amended by WAVE22,
 NOT verbatim — the superseded kinds 3-7 eligibility is
-excluded (v1 kinds 3+5 only, per WAVE22). That import,
-plus the dump calibration and the FTO check, is owed
-before any build, and the import before E2 S7 can
-instantiate the `run_f7f1_final` slot (E2_DESIGN §8 item
-11(i); S7 is plumbing + pin/state + done-flag/DP
-recording, S10 deferrals remain; sequencing item 11 ->
-F7 import -> S7 -> S8 -> S9 -> S10); until then this spec
-alone does not authorise implementation.
+excluded (v1 kinds 3+5 only, per WAVE22). That import landed wave 30; FTO + manifest verification
+done wave 32 (§2.8); dump calibration and the §2.7 opens
+remain owed before any build. E2 S7 waits for the F7/F1 screen
+verdict, not the import alone (wave-30 queue decision;
+E2_DESIGN §8 item 11(i); S7 is plumbing + pin/state +
+done-flag/DP recording, S10 deferrals remain; sequencing
+item 11 -> F7 import -> F7/F1 screen verdict -> S7 ->
+S8 -> S9 -> S10); until then this spec alone does not
+authorise implementation.
 E2/control/D7/D5 candidates forgo an ADDITIONAL
 candidate-level F7/F1 refit in v1 — the incumbent they
 must beat may already include the F7/F1 refit (E2 §8
@@ -94,8 +95,8 @@ item 15 and freezes the gaps it lists, governs on conflict;
 [W25]/[W26] = freezes already recorded in §4 below.
 [OPEN] = no sourced value exists; do not invent one.
 This import authorises no build, dump, or probe by itself:
-the FTO check, manifest verification, dump calibration, and
-the OPEN items in §2.7 remain owed first.
+dump calibration and the OPEN items in §2.7 remain owed
+first (FTO + manifest verification: §2.8, wave 32).
 
 ### 2.1 Sign convention (binding)
 
@@ -289,6 +290,52 @@ g. Also unstated: A/B hash rule + track lists,
    channel/bit-depth/short-track handling, `len` unit,
    channel/stereo eligibility, full-87 rerun trigger.
 
+### 2.8 Manifest verification + prior-art/FTO check (wave 32)
+
+Manifest verification (light, text manifests only; no audio
+read, no dump): the 11 manifests in `docs/corpus/`
+(`real-v1` + `extra`..`extra10`) contain 12+7+10+51+27+15+
+72+64+67+62+62 = 449 tracks, no duplicate `file` values.
+Applying the frozen `tools/corpus_splits.py` performer-hash
+rule reproduces train 244 / validation 87 / heldout 118,
+261 performer strings (137/64/60 by split), splits-JSON
+SHA-256 `a7b500f796b4790f2824d9ae255fd626f1ba08ebab33ec4528d76046839335a1`
+and concatenated-manifests SHA-256
+`635c2a4e422067e6ebea5c04314a1b035fbe5f2c0f1aaff4915382acde943bb3`,
+both exactly as frozen in `docs/AI_CORPUS449_FREEZE.md` §2.
+Frozen-33 mapping: all 33 keys of
+`docs/corpus/competitors-heldout-2026-12-15.json`
+(SHA-256 `5f5b67ac6c93716910b08c76579b92e639a36627fc341a0f1aa4547d8231a407`)
+match a manifest track by file stem, and every one falls in
+the heldout split — frozen-33 subset-of-heldout-118 is
+verified at manifest level. A/B: 43+44 = 87 tracks and
+33+31 = 64 performers are arithmetically consistent with
+validation-87/64, but the A/B hash rule and track lists are
+still OPEN (§2.7g): no A/B list is frozen by this check, and
+the probe header must still record rule + lists + hash
+pre-dump. Licence state is as recorded per manifest; this
+check re-verified counts/splits/hashes, not licences.
+
+Prior-art/FTO check (generic methods only, as scoped in §1
+and §2.6 item 23): Huber M-estimation dates to Huber
+(1964), IRLS is its standard solver, ridge shrinkage to
+Hoerl & Kennard (1970) / Tikhonov regularisation (1943),
+and `delta = 1.345 * sigma_hat` is the textbook Huber
+tuning constant — all decades-old generic statistics, no
+originality claimed, clean-room implementation required
+(no code copied from any existing implementation; record
+provenance if a reference is consulted while coding).
+Encoder-only refit with zero format/decoder change means
+no decoder-side technique is introduced. This discharges
+the spec's prior-art check at the generic-method level; it
+is not a legal freedom-to-operate opinion and no
+patent-database search was performed — application-specific
+claims (e.g. robust LPC refit in a lossless codec) were
+not searched, so residual legal risk is recorded, not
+cleared. If Greg wants a formal FTO opinion before a
+release, that is a separate legal step; nothing here
+authorises a build while §2.7 items remain OPEN.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
@@ -341,8 +388,8 @@ g. Also unstated: A/B hash rule + track lists,
   re-selection after frozen-33 touch.
 
 ### Sequencing
-0. This import, then FTO check and manifest verification
-   (A/B counts/lists/hash, frozen-33 mapping) — light.
+0. Import (wave 30), FTO + manifest verification
+   (wave 32, §2.8; A/B rule/lists/hash still OPEN).
 1. Freeze §2.7 OPEN items blocking each stage.
 2. Heavy order: held-out runner, D7+D4, D5 verdict,
    3-track dump calibration (after D5 verdict, wave-30
@@ -360,8 +407,8 @@ WAVE19 draft as amended by WAVE22 ratification of item 15
 and its frozen gaps); the screen is queued after D7+D4 +
 D5 verdict + dump calibration (queue position 5, after
 D5, before E2 S7-S10). Next steps are freezing the §2.7
-OPEN items, the FTO check, manifest verification, and
-probe-header freeze — not code.
+OPEN items and probe-header freeze (FTO + manifest
+verification done wave 32, §2.8) — not code.
 
 Sequencing vs D5/E2 (frozen wave-25): screen/integration run
 with D5 verdict recorded; baseline includes surviving D5 in
@@ -378,4 +425,5 @@ frozen wave-26 (`docs/E2_DESIGN.md` §8 item 10): E2 and
 control both forgo lag-aware candidate-level F7/F1 refit
 in v1 if integrated, declared bias in S9 header; no S7
 parity choice remains (S7 plumbing + pin/state +
-done-flag/DP recording and the pre-S7 F7 import remain).
+done-flag/DP recording remain; S7 waits for the F7/F1
+screen verdict, wave-30 queue decision).

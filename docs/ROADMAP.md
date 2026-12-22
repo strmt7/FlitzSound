@@ -19,7 +19,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
   -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
   -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial 16/33; Mode 3 h48
+  e8 re-measure pin `2c671d4` (pre-h48) partial 17/33; Mode 3 h48
   -0.3203% exact leaf bits (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -34,8 +34,8 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7/D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE29_AUDIT.md`. Light
-docs work (F7 import, AI §9.9 contract, D5/D7D4 record template)
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE30_AUDIT.md`. Light
+docs work (F7 FTO/manifest, AI I1-I6 authoring, stale fixes)
 need not wait for the heavy slot. HEAD CI status: see the
 exact-head workflow run for that head; nothing here claims it.
 
@@ -92,7 +92,7 @@ exact-head workflow run for that head; nothing here claims it.
       0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
       on 16-bit; TAK/ALS still unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      16/33 verified partial) and full-excerpt e9 (crops 11/11
+      17/33 verified partial) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix
