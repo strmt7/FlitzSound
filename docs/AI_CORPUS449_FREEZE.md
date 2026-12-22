@@ -2400,6 +2400,65 @@ blockers stand.
    dump manifest exists: a pin after dump bytes
    exist is too late regardless of manifest state.
 
+### 9.22 Wave-43 amendment: parser bounds, sealed-identity chain, residual/recovery, commit/re-pin
+
+Precedence as §9. Docs-only; B1-B3 unchanged, no ratio
+claim, nothing authorises dumps/training. Completes
+holes inside §9.21 found wave 43; registrar/executor
+argv grammars, sentinel inputs/invocations enumeration,
+directory creation and synthetic-smoke paths remain
+§9.23+ (proposed enumerations were not landed
+unverified); §9.18.3(a)/(c)/(d) and §9.17 stand.
+
+1. **Parser bounds/accessors (completes §9.21.1).**
+   Depth <= 32, total size <= 16 MiB (coined);
+   exceeding either aborts. Accessors gain `as_bool`
+   and `is_null`; array/object iteration is file
+   order. Escapes accepted are exactly the §9.8 set
+   (`\"`, `\\`, `\b \f \n \r \t`, `\u00xx`
+   lowercase hex for controls < 0x20 with no named
+   escape); `\/`, `\u` for >= 0x20, uppercase hex
+   and unescaped controls abort. `-9223372036854775808`
+   is in range; overflow aborts, never wraps.
+2. **Sealed-identity chain (completes §9.21.2).**
+   The expected sealed-manifest identity is supplied
+   to sentinel mode (§9.23+ input grammar) and
+   hash-verified against the file before parsing;
+   the registrar extracts only the two §9.21.2
+   fields -- no other value is inspected, printed or
+   logged. `sealed_leaves_sha256` must be 64-char
+   lowercase hex; `heldout_dump_sha256` entries must
+   have unique paths of exact form
+   `ai449/dumps/<stem>.jsonl`, sorted ascending, hex
+   hashes; values never printed/logged.
+3. **Residual-dump refusal + recovery logging
+   (completes §9.21.3).** Pin mode refuses if any
+   entry under `<root>/dumps/` exists, or any
+   `*.jsonl` exists anywhere under `<root>/`
+   (recursive lstat; a symlink counts as existing).
+   In crash recovery, hash verification is not
+   appended as `hash_verify` entries (that would
+   break the exactly-one-entry-after-`access_head`
+   rule); it is recorded only via the recovered
+   `sentinel_create` entry's `inputs`. Normal
+   sentinel mode appends exactly one `hash_verify`
+   entry listing every verified identity (sorted by
+   path/role/fit_id) before the snapshot; on
+   mismatch it appends that entry with outcome fail,
+   then aborts without writing a sentinel.
+4. **Commit format + re-pin.** `commit`,
+   `r7_hook_commit`, `r8_commit` are exactly 40
+   lowercase hex chars (full git SHA); anything else
+   aborts. Re-pin is the only overwrite-adjacent
+   path: it requires the existing `pin.json`,
+   identical `inheritance_verdict`, and absence of
+   residual dumps (item 3), dump/sealed manifests
+   and guard markers; the superseded pin is renamed
+   write-once-preserved to
+   `pin.superseded-<UTC>.json` (never deleted), then
+   the new pin is written. Any other existing-pin
+   mismatch remains fail-closed abort (§9.20.2).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

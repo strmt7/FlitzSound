@@ -206,3 +206,36 @@ places. Amendments:
 - Extrapolation constants must carry provenance in
   calib meta; unsourced constants do not satisfy
   the 4 h stop check.
+
+## Wave-43 pre-compile amendment template (blanks = not authorised)
+
+Values must be filled and dated before compile;
+blanks authorise nothing and execution remains gated
+on recorded held-out 33/33. Splits label/SHA-256
+`___`; dumpdir label `___`, dump-set SHA-256 over the
+wave-42 line format `___`, dump count 105 (to
+re-verify at fill time); total dump bytes `___`;
+calib-3 filenames/exact byte sizes `___`; uniform
+dump-header `effort` `___` (read from each dump
+header; absent/non-uniform = invalid attempt, no
+substitution; probe currently parses only
+version/frame_samples, so this read is owed code).
+Artefacts are existing dumps, not regenerated; any
+mismatch aborts before compile and is disclosed;
+different artefacts require a new dated amendment.
+Extrapolated gate wall = calib wall x (total dump
+bytes / calib-3 dump bytes) from exact byte counts;
+rounded MB figures must not be used for the 4 h stop.
+Analyzer argv is exactly
+`python3 tools/inherit_extended_analyze.py <stage per-leaf.jsonl>`
+(one path argument; stdout is stage analyzer.json).
+Aggregate equality is checked on exactly these
+integer fields for frame and track: denom_bits,
+form0_bits, union_bits, incremental_bits, leaves,
+inherit_applicable, codebook_applicable,
+codebook_admitted, codebook_wins_base, age_hist,
+best_age_hist; percentage floats ignored. A fifth
+committed output `<stage>.stderr.txt` captures stderr
+verbatim, superseding the four-file list. No silent
+timeout: an operator kill is an invalid attempt,
+partial outputs committed under that attempt suffix.

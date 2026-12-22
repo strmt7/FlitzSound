@@ -347,7 +347,7 @@ Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
 33 excerpts) — not current standing, and not to be quoted as
-such. Current frozen held-out standing is the enhanced+cross e8
+such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial 20/33, h48 leaf-only whole-file unmeasured)
 re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
 smaller, per the sign convention at the top), -0.61% vs Monkey's
 -c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs

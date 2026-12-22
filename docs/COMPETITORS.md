@@ -17,6 +17,8 @@ candidate 9.0~repack-4build3) but not installed; on 2026-12-16
 the VM's apt lists were empty, so that candidate was not
 re-verified locally and Wine remains uninstalled.
 
+> Status update (docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
+
 ## Summary
 
 | Codec | Latest known | Linux encoder route | Licence for benchmark use | Blocker |

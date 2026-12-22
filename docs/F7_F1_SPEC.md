@@ -562,6 +562,41 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    source links reproduce the decoder `prev_lpc`
    walk before any arm is scored. Dump
    format/coverage otherwise remain OPEN.
+   Wave-43 reconciliation (decision-free): §2.3
+   item 9 and §3 "any exact-arm per-track regression
+   halts" are superseded by the wave-42 item-9
+   disposition above -- regression with all asserts
+   passing is a valid negative; only assert failure
+   halts. "Frame count/sizes" means frame count and
+   per-frame sample lengths, not byte sizes.
+   "Header/metadata byte-identical" excepts
+   seek-table byte-offset values and any total-size
+   field (record lengths unchanged, values recomputed
+   deterministically from arm frame byte sizes); any
+   other header/metadata difference or record-length
+   change is an assert failure. `delta_bits` excludes
+   segment-tree/DP-interval and frame/header syntax;
+   those appear only in `delta_bytes`/`D_bits`.
+   Eligibility completion (wave 43): no bit-depth,
+   channel-count, decorrelation-mode or swapped-order
+   exclusion beyond items 10/11/17; kind 3 eligible
+   in any stream incl. mono; kind 5 eligible only as
+   second decoded stream of a 2-channel frame
+   (reference = first decoded stream, swapped frames
+   included; shipped decoder semantics). Counts and
+   exact-admitted `delta_bytes` reported stratified
+   by bits-per-sample, channels, decorrelation mode
+   and swapped flag; no subgroup may select/kill/gate.
+   Exact evaluation: variant leaf bits measured with
+   every encoder parameter exactly as the pinned
+   encoder used for the incumbent leaf at screen/gate
+   effort, recorded per leaf, entropy method/mode
+   forced to the incumbent's; only `q_i` (and kind-5
+   `c_i`) change. If the shipped measure path cannot
+   force method/mode, the probe must add a forcing
+   path and assert bit-for-bit recompute of every
+   incumbent leaf's exact bits before any arm is
+   scored; assert failure halts the reading.
    The probe header must
    reproduce this arm table verbatim with the spec
    commit that froze it, before any dump. This freeze

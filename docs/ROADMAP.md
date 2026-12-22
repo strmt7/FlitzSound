@@ -34,18 +34,18 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE41_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated, probe never compiled); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed (WAVE40/41). Light
-docs work (AI §9.14-9.21 landed, §9.22+ pins + remaining
-§9.18.3 sub-blockers owed; class-(A) R7/helpers/I6 inert
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE43_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43). Light
+docs work (AI §9.14-9.22 landed, §9.23+ pins +
+§9.18.3(a)/(c)/(d) + §9.17 blockers owed; class-(A) R7/helpers/I6 inert
 uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled), ai449_gate.hpp
 writer surface inert wave 39 syntax-check deferred/
-UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface pins docs-only; no link/smoke
+UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface + §9.22 parser/sealed/residual/re-pin pins docs-only; RAM-safe slot owes gate+rows syntax checks, access-log routine, registrar, §9.18.1 hardening, leaf_id tightening, §9.21 parser; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp (uncompiled, not in CMake); codec.cpp + I1/I3/I2 bodies held for
-RAM-safe slot, §9.17 blockers stand except §9.18/9.19/9.20
-resolutions); F7 §2.7f closed waves 38-41 (arm/best-arm rules are the
+RAM-safe slot, §9.17 blockers stand except §9.18-9.22
+resolutions); F7 §2.7f closed waves 38-42 incl. accounting scope, §2.7g dump identity partially frozen wave 42, wave-43 reconciliation (arm/best-arm rules are the
 decision surface; forced/global-alpha/nested/D_bits diagnostics
-report-only, cannot select/kill/gate/trigger), remaining §2.7a/c/g + unlettered bit-depth/kind-3 stereo eligibility and owner
+report-only, cannot select/kill/gate/trigger), remaining §2.7a/c + remainder of §2.7g and owner
 b/d/e/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
 not a legal FTO opinion)
 need not wait for the heavy slot. HEAD CI status: see the
@@ -117,7 +117,7 @@ exact-head workflow run for that head; nothing here claims it.
       237,799,409 bits, mlp48 kept)
 - [ ] Decode speed on named phone/Windows hardware
 
-## M1.5 — Library-level compression (CLOSED negative at scale: pooled archive charged negative, N=50-141; see docs/LIBRARY_MODEL.md. Revisit only as carrier for a passing asset or same-album/full-track evidence.)
+## M1.5 — Library-level compression (CLOSED negative at scale: pooled archive charged negative, N=50-141; see docs/LIBRARY_MODEL.md. Revisit only as carrier for a passing asset or on full-track evidence.)
 
 ## M2 — GPU acceleration (kernels + encoder ranking done, physical-GPU open)
 
