@@ -1884,3 +1884,39 @@ at cap180k/ep12; revisit only via isolated width/length
 levers, larger cap, new-offset crops, or corpus-449 round with
 a fresh pre-registered gate. Leaf-admission-bits figure on e5
 hybrid crops, not a whole-file claim.
+
+Selection detail for the wave-7 round above (pre-registered
+2026-12-21 before any wave-7 measurement; corpus 387, frozen
+performer-disjoint splits, real licence-verified data only):
+candidates train on the train split only (212 tracks) and are
+selected on validation (64 tracks, 117 eval leaves,
+44,232,648 rows, flag-28 integer ideal bits, same population
+as wave 6), so validation is untouched by every candidate
+even though the wave-6 final fit consumed it. Bar was
+>=0.008 pp better than wave-6 mlp48 validation -0.2543%.
+Under VM RAM/CPU stagger (nice 10, OMP 3, sequential queue)
+the originally queued isolated levers (h64 ep8, h48 ep12,
+h48 seed 7) were consolidated before measurement into one
+combined candidate, mlp64x2 cap180k ep12 seed 42
+(8,256 MACs/row vs mlp48 5,424; width and length not
+isolated). Validation: raw -0.2698% (63/64 tracks), EMA
+0.999 -0.2679%, i.e. +0.0155 pp over mlp48, clearing the
+selection bar; raw weights selected. The MLP alone did
+improve on held-out (-0.2790% vs mlp48 -0.2644%), but the
+union gain over mlp48 was only 0.0016 pp because the bundle
+marginal over the stronger MLP shrank: union overlap, not
+MLP quality, is the binding constraint at this width.
+Training rows were zstd-packed per 262,144-row chunk
+(train 3.03 GB -> 653 MB) with bit-identical smoke weights
+vs the unpacked trainer; VM restarts killed runs repeatedly,
+resumed from per-epoch checkpoints with Adam fresh and EMA
+restored (declared). Corpus round 10 (449 tracks) was not
+folded into the final fit: no residual dumps/rows existed
+for the new tracks and the bundle refit would have changed;
+that is the next round's data lever, with cap360k,
+new-offset crops, isolated width/length/seed levers, and
+feature additions (bundle-logit retrain) as the declared
+revisit set. Seed variance at h64 was not measured
+(compute stagger); the 0.0155 pp validation margin is
+~3x the h32 seed range (~0.004-0.005 pp), but the held-out
+gate result stands as measured.
