@@ -186,8 +186,10 @@ Leaf syntax after `u3` kind = 3, `u6` order = 0, `u2` form = 3:
 - `u6` dense order (1..32; 0 and 33..63 refused — encoder emits
   16 only in v1, decoder accepts the kind-3 range), `u5` shift
   (8..20, else refused; encoder emits 14), then `order + 4`
-  signed Exp-Golomb coefficients (dense first, then taps in lag
-  order `p-1, p, p+1, p2`), each `|q| <= 2^22` refused before
+  signed Exp-Golomb coefficients (dense first, then taps in fixed
+  syntax order `g_-1,g_0,g_+1,g_2` for lags `p-1, p, p+1, p2` —
+  NOT numeric lag order, §12.4; `p2<p-1` possible), each
+  `|q| <= 2^22` refused before
   narrowing, combined L1 bound as Section 2.
 - Then exactly as kinds 2-7 today: `u1` NLMS flag and cascade
   fields if set, warm-up samples (need per Section 1), entropy

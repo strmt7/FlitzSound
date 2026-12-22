@@ -31,6 +31,14 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
   real-device measurements yet, format is 0.1 pre-release and may
   still change.
 
+## Live queue
+
+Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7/D4 ->
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE29_AUDIT.md`. Light
+docs work (F7 import, AI §9.9 contract, D5/D7D4 record template)
+need not wait for the heavy slot. HEAD CI status: see the
+exact-head workflow run for that head; nothing here claims it.
+
 ## M0 — Foundation (done, speed ongoing)
 
 - [x] Repository, license (AGPL-3.0), architecture/format/codec/GPU docs

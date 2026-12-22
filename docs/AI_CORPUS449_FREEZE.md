@@ -209,8 +209,10 @@ uniform protocol for every track and split, frozen:
   Crop tool, per-track `total/start/len/sample_rate/channels/bits`
   recorded in the dump manifest.
 - **Splits:** performer-disjoint hash buckets
-  (`tools/corpus_splits.py`: sha256(performer.lower()) bucket
-  <60 train, <80 validation, else heldout) over the 11 manifests in
+  (`tools/corpus_splits.py`: performer = performer or artist or
+  file; bucket = int(sha256(performer.strip().lower())
+  .hexdigest()[:8],16) % 100; <60 train, <80 validation, else
+  heldout) over the 11 manifests in
   `docs/corpus/`. Verified for this addendum by running the rule
   over the manifests: **train 244 / validation 87 / heldout 118 =
   449**, round-10 (extra10) contribution 32/23/7 — i.e. 23 new
@@ -1048,7 +1050,8 @@ authorises starting dumps or training early.
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
    limit unsourced (§1). Corrected to 5,472; limit dropped.
 2. Requant count "65/row" in `tools/ai_mlp_int_export.py` header
-   and `docs/NEURAL.md` integer-inference section: layers are
+   (hidden-48 context) only — `docs/NEURAL.md` "65/row" is in
+   the mlp32 section where 32+32+1=65 is correct (wave29): layers are
    48+48+1 = 97 output neurons, so 97 requant multiplies/row.
    MACs 5,424 shipped is correct; only the requant count is wrong.
 3. `tools/gen_mode3_tables.py` docstring says bundle tables are

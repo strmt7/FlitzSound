@@ -4,8 +4,10 @@ Status: standalone spec requested by WAVE15_AUDIT ("least ready: designed
 in prose only, no standalone spec/probe"). Sources are the prior committed
 `docs/WAVE11_AUDIT.md`, `WAVE13_AUDIT.md`, `WAVE14_AUDIT.md`,
 `WAVE15_AUDIT.md`, gate thresholds in `docs/PLAN.md`, and corpus facts
-in `docs/BENCHMARKS.md`. F7/F1 appear nowhere else in prior committed
-repo docs (wave16/17 audits summarise this spec). **Nothing below invents a definition:**
+in `docs/BENCHMARKS.md`. (Wave29: F7/F1 are now also discussed in
+E2_DESIGN/D5_DESIGN/WAVE19/22/27; the ratified header above
+governs over UNDEFINED/PROPOSED body text below until the
+reconciled §2/§3 import lands.) **Nothing below invents a definition:**
 items the audits do not define are marked **UNDEFINED** (blocking);
 anything this spec suggests to fill a gap is marked **PROPOSED** and
 needs coordinator approval before use. No build, probe, or measurement

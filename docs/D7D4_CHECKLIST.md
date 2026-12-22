@@ -1,6 +1,6 @@
 # D7+D4 exact trial — S0–S6 checklist (wave16, light doc only)
 
-Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (806 lines, vs `b56528d`),
+Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (822 lines at `74b2b04`, vs `b56528d`),
 `docs/WAVE11_AUDIT.md`, `WAVE13_AUDIT.md`, `WAVE14_AUDIT.md`,
 `WAVE15_AUDIT.md`. No code written, no gate run, no ratio claim.
 Screening numbers in the design are upper bounds, never codec claims.

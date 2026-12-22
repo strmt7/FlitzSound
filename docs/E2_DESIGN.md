@@ -83,6 +83,10 @@ From `E_TRACK_REVIEW.md` §4 as amended by WAVE11 (see §7):
 
 ### 3.1 Inheritance-after-hybrid and exact finals sequence
 
+> Finals construction below is superseded by §8 item 11(a)
+> (D7->D5 sequential; only E2/control from pre-competitor
+> snapshot). Governing queue: `docs/PLAN.md` ranked queue.
+
 Conflict resolved: `E_TRACK_REVIEW.md` §4 offered full geometry
 inheritance **or** a fallback (no inheritance immediately after a
 hybrid leaf, declared as biasing the trial). WAVE11 froze **full

@@ -33,7 +33,12 @@ conditions have actually been run.
   performer-disjoint measurement, model/template bytes charged,
   no release/tag/publication without Greg's explicit permission.
 
-## Where we stand (measured, 2026-12-16)
+## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
+
+> Superseded by "Planning synthesis update" and "Ranked queue
+> from here" below (wave27/28 pointers). Historical top-10 items
+> (e.g. pooled archive, classifier/federation) are closed where
+> the update says so; do not read them as the live queue.
 
 Frozen held-out, 33 excerpts, complete bytes, SHA-verified:
 e6 -4.12%, e8 -4.50% vs FLAC-8; Monkey's `-c5000` -4.40%;
@@ -85,7 +90,7 @@ saturating. The unspent slope is (a) search budget/objective,
 statistical state, (e) trained models on much more real data.
 Speed no longer vetoes any of these.
 
-## Ranked next wave (top 10)
+## Ranked next wave (top 10) — HISTORICAL, superseded by ranked queue below
 
 Gains are planning estimates vs current e8, overlapping, not claims.
 Every item: exact-size admission, held-out gate, charged bytes,
@@ -221,7 +226,9 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-wave25 (docs/WAVE25_AUDIT.md).
+through wave27/28 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md);
+CI status is always the exact-head workflow conclusion for the
+head in question, never inferred from this section.
 
 ### Where we stand now (measured, scoped)
 
@@ -235,7 +242,9 @@ wave25 (docs/WAVE25_AUDIT.md).
   tracks; whole-file gain unmeasured); h64 guarded gate FAILED
   2026-12-22 (union 237,819,397 > gate 237,799,409 bits, 111/111;
   mlp48 kept, EMA quarantined, no re-run; docs/WAVE21_AUDIT.md); bundled C4/C5 + C8 DP segmentation; swap-order frames;
-  coefficient inheritance; DP lattice 4096; B12 section-copy and
+  coefficient inheritance (form-1/swap-inherit shipped; form-2
+  codebook probe complete, never compiled — queue item 2);
+  DP lattice 4096; B12 section-copy and
   B14 gain-trend lanes; sparse-PCM and MDL synth lanes.
 - Closed/negative since the last plan, with revisit conditions
   recorded in EXTREME.md/NEURAL.md: pooled archive at scale

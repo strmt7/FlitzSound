@@ -44,8 +44,8 @@ Decision summary (details and justifications below):
 - **Kill gate, stated in advance for both lanes independently:**
   integrate only if the paired whole-file aggregate on the primary
   heldout-12 crop set (Section 6) improves by **>= 0.02%** with no
-  per-track regression, and the confirmation set (remaining 21 of the
-  frozen held-out 33) is not negative in aggregate. Below that, revert
+  per-track regression, and the confirmation set (remaining 20 of the
+  frozen held-out 33 = 33 - primary-12 - 76_komiku, wave29) is not negative in aggregate. Below that, revert
   the lane unshipped and record the negative, exactly as D1 was
   handled at -0.0132%.
 
@@ -535,11 +535,11 @@ single-lane variant, and the combined number as information only,
 never pooled into a lane's gate).
 
 Stage 2 (confirmation, only for a lane passing stage 1): same paired
-protocol on the remaining 21 tracks of the frozen held-out 33
-(`docs/corpus/competitors-heldout-2026-12-15.json` file list minus
-the primary 12 plus 76_komiku - see below). Rationale: D7/D4 were
+protocol on the remaining 20 tracks of the frozen held-out 33
+(file list minus primary-12 minus 76_komiku; wave29 correction,
+was "21 ... plus 76"). Rationale: D7/D4 were
 *selected* on the primary 12 performers' tracks, so stage 1 alone is
-selection-biased; the other 21 are same-performer held-out tracks the
+selection-biased; the other 20 are same-performer held-out tracks the
 screening never touched. Integration requires stage-1 >= 0.02% and
 stage-2 aggregate >= 0 (not negative); a lane passing stage 1 but
 negative on stage 2 is recorded as a selection artefact and reverted.
