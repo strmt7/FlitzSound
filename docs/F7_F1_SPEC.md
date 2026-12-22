@@ -189,14 +189,18 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
    <= 0.10%; must not displace D7/D4). Item-15 and the gaps
    listed in the 2026-12-22 update above are ratified/frozen
    by WAVE22 on the WAVE19 draft.
-1. Coordinator resolves items 1–15 (or explicitly waives/scopes
-   them) and the item-15 gate question. **No probe before this.**
+1. Items 1-15 and item-15 are ratified/frozen by WAVE22 on the
+   WAVE19 draft (see update above); remaining pre-probe work is
+   the FTO check and the frozen probe header (A/B counts verified
+   vs manifest). Queue position 5: after D5, before E2 S7-S9.
 2. Prior-art/FTO check (generic Huber/IRLS, ridge/shrinkage;
    clean-room, no originality claim) — before any build (WAVE11/13).
 3. Freeze: population, crops, A/B split, denominators, arms,
    F1/F7 parameterisations, baseline pin.
-4. Light-slot probe (minutes, <200 MB) between heavy jobs; select
-   on A, headline on B, forced + exact-admitted.
+4. Screen probe only after D7+D4 completes and the 3-track dump
+   calibration has run (~637 MB raw bound; expected ceiling
+   <= 0.10%; must not displace D7/D4); select on A, headline
+   on B, forced + exact-admitted.
 5. Only if the frozen gate (step 1) is passed: whole-file exact
    trial; held-out-33 touched **once**, no re-selection afterwards.
    A failed held-out trial is reported as-is, not re-tuned against.
@@ -206,12 +210,8 @@ Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
 
 ## 4. Bottom line
 
-F1 is a named hypothesis with a plausible range and zero decoder
-cost but no parameterisation; F7 is a name, a range, and a build-cost
-claim with no defined object. The core protocol (validation A/B,
-confirmation headline, held-out once, −0.02% whole-file kill,
-FTO-first, light slot) is named by WAVE11/13–15, but its application
-details (kill stage/per-lane, split ratio, denominator, integrate
-threshold) and the mechanisms inside it are not specified. The cheapest next step is the
-coordinator decision on items 1–15 — especially F7's shrunk object
-(item 1) and the PLAN-gate question (item 15) — not code.
+F7/F1 items 1-15 and item-15 are ratified (WAVE22 on the WAVE19
+draft); the screen is queued after D7+D4 + dump calibration (queue
+position 5, after D5, before E2 S7-S9 - WAVE22 heavy-compute
+queue). Next steps are the FTO check and probe-header freeze,
+not a coordinator decision and not code.

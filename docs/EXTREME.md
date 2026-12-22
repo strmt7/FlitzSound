@@ -37,17 +37,20 @@ separate denominators.
 
 ## Where we stand, measured
 
-Frozen held-out split, 33 excerpts, complete bytes, SHA-verified
-(BENCHMARKS.md): FlitzSound e6 -4.12% and e8 -4.50% vs FLAC-8;
-Monkey's Audio `-c5000` -4.40%; OptimFROG max -6.43%. Sixteen-bit
-slice: e8 -6.39%, Monkey's -6.72%, OptimFROG -9.08%, Sac `--high`
--13.33%. Twenty-four-bit slice: e8 -2.66%, Monkey's -2.15%,
-OptimFROG -3.84%. Sac is 1-16-bit mono/stereo only and decoded at
-about 0.5x realtime in our VM run; OptimFROG about 3.5x. Our encoder
-remains archival-slow at high effort.
+Frozen held-out 33, e8 re-run 2026-12-19 (BENCHMARKS.md):
+90,763,381 B, -4.99% vs FLAC-8 (33/33), -0.61% vs Monkey's
+-c5000, +1.54% vs OptimFROG max, Sac --high -13.33% vs FLAC-8
+on the 16-bit slice - not SOTA. Cumulative-stack e8 re-measure
+(pin 2c671d4, pre-h48) partial at 16/33 verified; Mode 3 h48
+-0.3203% exact held-out leaf bits (whole-file unmeasured); h64
+guarded gate FAILED 2026-12-22, mlp48 kept. The 2026-12-16
+figures originally here (e8 -4.50%, behind OptimFROG ~0.94%)
+are superseded. Sac is 1-16-bit mono/stereo only and decoded at
+about 0.5x realtime in our VM run; OptimFROG about 3.5x. Our
+encoder remains archival-slow at high effort.
 
-Interpretation: we are past Monkey's Insane overall at e8, behind
-OptimFROG by about 0.94% relative overall, and far behind Sac on
+Interpretation: past Monkey's overall at e8, behind OptimFROG,
+and far behind Sac on
 16-bit. The Sac gap is the architecture question. It is not explained
 by one missing block: FlitzSound already has OLS, cascaded NLMS,
 sign-sign, generalized decorrelation, cross-FIR, pitch, segment

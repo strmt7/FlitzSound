@@ -59,7 +59,7 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
 |---|---|---|
 | Stage 1 (primary, **binding**) | Sum of lanes-off whole-file bytes, primary-12 screening tracks (100/98 Andy, 101/104 Czech, 44/75 Komiku, 53/57 Kimiko, 81/86 Cullah, 88/92 Jesse) | Integrate candidate iff saving **≥ 0.02%** |
 | Primary-13 (**reported only**) | Primary-12 + `76_komiku_we_need_a_plan`, lanes-off bytes | Reported for D1 comparability; a pass only because of 76 does **not** pass |
-| Stage 2 (confirmation-21) | Sum of lanes-off bytes, remaining 21 of frozen held-out 33 (`competitors-heldout-2026-12-15.json` minus primary-12; 76 handling per design §6.1) | Only for a lane passing stage 1; aggregate must be **≥ 0** (not negative) |
+| Stage 2 (confirmation-20) | Sum of lanes-off bytes, remaining 20 of frozen held-out 33 (33-12-76) (`competitors-heldout-2026-12-15.json` minus primary-12; 76 handling per design §6.1) | Only for a lane passing stage 1; aggregate must be **≥ 0** (not negative) |
 | D4 stage 0 (see gap G2) | Incumbent leaf bits, primary crop set, effort 6 | Design: kill D4 if admitted phase-4 saving < 0.02% |
 | Per-track | Each track's lanes-off bytes | No per-track regression (else diagnose, above) |
 
@@ -160,7 +160,7 @@ code-valid; re-verify, do not assume, if HEAD moves before S0.
 - Entry: S3 + S5 exits; binary pinned to one commit; RAM allows
   build + one worker; results file pre-created with denominators.
 - Do: stage 0 if frozen in (G2); stage 1 four variants on
-  primary-12 (+76 reported); stage 2 confirmation-21 only for
+  primary-12 (+76 reported); stage 2 confirmation-20 only for
   lane(s) passing stage 1. Verify decode SHA-256 per file.
 - Exit / verdict per lane: integrate iff stage 1 ≥ 0.02%, no
   per-track regression, stage 2 aggregate ≥ 0 — else revert lane

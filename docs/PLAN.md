@@ -248,7 +248,7 @@ wave22 (docs/WAVE22_AUDIT.md).
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) at 15/33 verified partial (not a claim;
+  (pre-h48, pre-C-deeper) at 16/33 verified partial (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -259,7 +259,7 @@ wave22 (docs/WAVE22_AUDIT.md).
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 15/33). CI green is
+1. **Held-out e8 runner to 33/33** (running, 16/33). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe complete, never compiled.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf
@@ -268,13 +268,12 @@ wave22 (docs/WAVE22_AUDIT.md).
    figure is not the gate quantity; do not quote it as expected
    gain (form 1 is D7, not inheritance).
 3. **AI union-aware h48 corpus-449** (pre-registered WAVE21;
-   freeze addendum required, WAVE22): before any D7/D4 integration.
+   freeze addendum landed 2026-12-22, docs/AI_CORPUS449_FREEZE.md; WAVE24 residual pins owed before I1/I4): before any D7/D4 integration.
 4. **D4 stage-0 -> D7+D4 S0-S6**, then **D5 pitch-neighbour**
-   (design doc first; WAVE22 decision), gates per WAVE22.
+   (design landed docs/D5_DESIGN.md; WAVE24 sequencing fix owed), gates per WAVE22.
 5. **F7/F1 screen** after D7+D4 verdicts + dump calibration
    (item-15 ratified WAVE22; ceiling <=0.10%).
-6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation doc
-   owed). E3/E10, E11-E13, search-slope: deferred, unscheduled.
+6. **E2 order-33 S7-S9** after D7+D4 verdicts (consolidation landed docs/E2_DESIGN.md; G5 not fully discharged, WAVE24). E3/E10, E11-E13, search-slope: deferred, unscheduled.
 8. **Corpus scale** continues (449 licence-verified tracks at
    round 10): every AI/table/template result is data-bound.
    Pool/component directions revisit only as carriers for a
