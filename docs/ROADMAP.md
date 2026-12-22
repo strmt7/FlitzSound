@@ -240,9 +240,11 @@ Remaining freeze blockers:
       tools/pydecoder.py, written from docs/FORMAT.md alone without
       consulting the reference codec source, decodes all valid
       conformance vectors bit-exactly, rejects all invalid ones
-      (12 valid / 6 invalid as of 2026-12-18, including sparse-PCM,
-      synth and the seek-coverage/payload-cap invalids; checked in
-      CI on every push),
+      (17 valid / 6 invalid as of 2026-12-20, including sparse-PCM,
+      synth, method-3 mode-3 bundle/mlp, bundled C4/C5,
+      swap-inherit and the seek-coverage/payload-cap invalids;
+      manifest in tests/conformance/, checked in CI on every
+      push via `tools/pydecoder.py --check-conformance`),
       and matches reference-CLI PCM byte-for-byte on effort-6
       real-music encodes (pop 873,839 B, Komiku 1,812,116 B, Haydn
       2,633,940 B .fls). Spec ambiguities it exposed are now stated

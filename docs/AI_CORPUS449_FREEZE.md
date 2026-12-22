@@ -1,0 +1,559 @@
+# AI corpus-449 pre-registration freeze addendum (wave 23, light track)
+
+Status: **freeze addendum to the WAVE21 pre-registration**
+(`docs/WAVE21_AUDIT.md`, AI section), closing the six ranked gaps in
+`docs/WAVE22_AUDIT.md`. Written at HEAD `ac9e812` before any
+corpus-449 dump, bundle refit, or training. No ratio claim is made or
+implied by this document. **This document alone authorizes no
+training**: the BLOCKED / must-implement checklist in §8 must be
+cleared, in order, first. Queue position unchanged: after the
+held-out e8 runner and the inheritance verdict, before any D7/D4
+integration (`docs/WAVE22_AUDIT.md`, heavy-compute queue item 3).
+
+Design restated (WAVE21, unchanged): union-aware mlp48x2 on corpus
+449. Control = plain mlp48x2, 64 features, cap180k, ep8, seed 42,
+train split only (244). Candidate = mlp48x2, 65 features
+(+ quantized bundle logit, §1), same cap/epochs/seed, union-aware
+soft-min loss, τ = 0.05 nats fixed, not tuned. Bundle refitted
+train-only (244) for both selection arms. Selection on
+validation-87 only; if it passes, refit winner + bundle on
+train+validation (331) and run ONE guarded one-shot on
+held-out-118 against the incumbent shipped h48 union computed in
+the same run. Kill fail-closed (§7). The control is a comparator
+only: it is never integrated under this registration, whatever it
+scores; a kill leaves shipped mlp48 standing.
+
+Shipped incumbent, verified against source: method-3 mode 3, `u1`
+submode {0 bundle, 1 mlp48}, 28 header bits charged per leaf,
+encoder exact-trials submode 0 at effort ≥ 5 and submode 1 at
+effort ≥ 8 (`docs/FORMAT.md` "Method 3 mode 3",
+`core/src/codec.cpp` `encode_residuals_mode3` and the mode-3 trial
+in the entropy coder). Submode 1 today runs the mode-1/2 enhanced
+state plus the integer mlp48x2 over 64 int8 features
+(`docs/FORMAT.md` feature list 0–63, integer inference); it does
+**not** run bundle state. Canonical table blob 72,942 bytes,
+SHA-256 `a405af7a…57b9c0` (`docs/FORMAT.md`,
+`core/include/flitzsound/mode3_tables.hpp`,
+`tools/gen_mode3_tables.py` layout; size re-derived from the layout
+in §1). Tables fitted/trained on corpus-387 train+validation
+(276 tracks; `docs/NEURAL.md` wave-6 round, `docs/ADAPTATION.md`
+bundle refit section).
+
+## 1. Candidate math (gap 1 — closed, with implementation owed)
+
+Per coded-bit row: bit `y ∈ {0,1}`, shipped enhanced probability
+`p_enh` (Q15 integer, 1..32767, the row's `p`), bundle probability
+`p_bundle` (Q15 integer, 1..32767, §2 row format), candidate float
+logit-delta `δ` (training) / integer `delta_q9` (evaluation/decode).
+Final MLP probability is `odds512(p_enh, delta)` exactly as shipped
+(`docs/FORMAT.md` helpers).
+
+Cross-entropies, in **nats per row**, frozen:
+
+- `CE_mlp = softplus(L) − y·L`, where
+  `L = ln(p_enh/32768) − ln(1 − p_enh/32768) + δ` during training
+  (float δ, pre-quantization; the shipped trainer's
+  `logit0_lut[p] + head` form, `tools/ai_mlp_train_fast.cpp`), and
+  the integer-evaluation form is §5's ideal-bits definition, not
+  this training CE.
+- `CE_bundle = −[y·ln(p_bundle/32768) + (1−y)·ln(1 − p_bundle/32768)]`.
+  The bundle is frozen during MLP training, so `CE_bundle` is a
+  per-row constant; it enters the loss only through the soft-min
+  weight below. No gradient flows into the bundle.
+
+Soft-min, τ = 0.05 nats, frozen formula (stable form mandatory):
+
+```
+softmin_τ(a,b) = −τ · ln(exp(−a/τ) + exp(−b/τ))
+               = m − τ · ln(exp(−(a−m)/τ) + exp(−(b−m)/τ)),  m = min(a,b)
+loss_row       = softmin_τ(CE_mlp, CE_bundle) + 0.1 · CE_mlp
+loss           = mean of loss_row over the batch
+```
+
+Gradient weight on `CE_mlp` is therefore
+`sigmoid((CE_bundle − CE_mlp)/τ) + 0.1`; the implementation must
+pass a finite-difference gradient check on a fixed small row set
+before any training run (§8). Note `softmin_τ ≤ min(a,b)` with a
+`−τ·ln 2` offset at `a = b`; this offset is training-only and never
+enters any gate metric. Control loss is plain `CE_mlp` (the shipped
+trainer BCE), nothing else changed.
+
+Feature 64 (quantized bundle logit), frozen definition — identical
+form to shipped feature 0 (`logit_feat(p_enh)`), applied to the
+bundle probability:
+
+```
+feat[64] = clamp_feat(round_div(LOGIT[clamp(p_bundle,1,32767)], 256))
+clamp_feat(q) = clamp(q, −127, 127)          # int8, value q/32 at input
+round_div: halves away from zero             # docs/FORMAT.md helpers
+LOGIT = kLogitQ12 (core/include/flitzsound/enhanced_tables.hpp)
+```
+
+So the scale is `round(16·logit(p_bundle/32768))` clamped to
+[−127,127], fed to the network as `q/32`, exactly like features
+0–63. No float logit is ever stored or computed at decode.
+
+Train/decoder integer parity, frozen checks (all must be 0
+mismatches, else kill, §7):
+
+1. Extractor-computed `feat[64]` equals `logit_feat(p_bundle)`
+   recomputed from the stored `p_bundle` (trainer asserts this on
+   load over the full row set — it is a table lookup, cheap).
+2. Core decoder bundle state with the candidate blob reproduces the
+   probe's `p_bundle` per row on the validation population
+   (selection fit) and on train+validation rows (final fit), before
+   held-out is touched. The probe (`tools/prob_primitives_wave3_probe.cpp`)
+   is the bundle definition during fitting; the core loop
+   (`core/src/codec.cpp` mode-3 loop, `docs/FORMAT.md` submode 0
+   pseudocode, `tools/pydecoder.py` `_decode_method3_mode3`) must
+   match it exactly, as the wave-6 bundle cross-check did for the
+   shipped tables.
+3. Integer export parity: independent NumPy reference vs C++
+   evaluator `delta_q9` on the first 200,000 validation rows in
+   stored order (precedent: `tools/ai_mlp_int_export.py` `--verify`,
+   `docs/NEURAL.md` wave-6/wave-7), plus `feat[64]` recomputation on
+   the same rows.
+
+Bundle-state implication, stated plainly: candidate submode 1 must
+run **both** the enhanced state (for `p_enh` and features 0–63) and
+the full bundle state (for `p_bundle` → feature 64) on every MLP
+leaf, in lockstep per coded bit, with fresh state per leaf and
+cross information exactly when the leaf is in the second stream of
+a stereo frame (as shipped). This is not a table swap. Required
+changes if integrated: `core/` mode-3 loop (submode 1 gains bundle
+state), `tools/pydecoder.py` likewise, `docs/FORMAT.md` submode-1
+pseudocode + feature list + blob layout/SHA, conformance vectors
+regenerated, `tools/gen_mode3_tables.py` (its `read_mlp` asserts
+layer shapes `[(64,48,9),(48,48,12),(48,1,18)]` — becomes
+`(65,48,9)`), `tools/ai_mlp_int_export.py` row dtype and layer-0
+shape, extractor/trainer/evaluator row format (§2). Blob layout is
+otherwise unchanged in order; only `mlp_w0` grows
+`i8[48][64] → i8[48][65]` (+48 bytes), so the candidate blob is
+72,942 + 48 = **72,990 bytes** if every other section keeps its
+shipped size (bundle refit changes values, not sizes). Layer-0
+accumulator bound becomes `65·127·128 = 1,056,640`, still exact in
+int32; requant multipliers are 48+48+1 = 97 per row.
+
+Table-versioning decision, **frozen now, before evaluation**:
+recorded format-0.1 table/procedure swap, following the shipped
+precedents (correction-table swap and mlp32→mlp48 + bundle refit
+were both incompatible 0.1 changes with conformance regenerated;
+`docs/NEURAL.md`). Consequences accepted and recorded: syntax and
+the 28-bit header charge are unchanged, so the union metric in §4/§5
+needs no extra signalling term; decoders predating the swap will
+misdecode mode-3 leaves (file-level CRC-32C/SHA-256 still fail
+closed on the file, but there is no in-band version to refuse on).
+The alternatives — a new submode/version bit (would charge +1
+bit/MLP leaf and change the union metric) or a must-understand
+version bump — are **rejected for this registration**; choosing
+either later is a re-freeze and re-registration before any
+evaluation, never after seeing validation or held-out numbers.
+
+MACs, corrected arithmetic (WAVE21's 5,616 was wrong; WAVE22
+flagged it): candidate `65·48 + 48·48 + 48 = 3,120 + 2,304 + 48 =
+`**5,472 MACs/row**, vs shipped `64·48 + 48·48 + 48 = 5,424` and
+failed h64 8,256. The WAVE21 "limit 5,700" is **dropped**: it has
+no source in the repo (grep: only WAVE21/WAVE22 mention it), and
+inventing a cap around the candidate would be circular. Replaced
+by exact accounting, frozen: 5,472 MACs/row + 97 int64 requant
+multiplies/row + feature extraction (unmeasured, as shipped) +
+bundle state per coded bit on every MLP leaf (soft contexts,
+confidence mixing, key-7 cross contexts, count states, ISSE logit
+stage, three odds512 corrections — enumerated in `docs/FORMAT.md`
+submode 0; shipped submode 0 alone is "a small constant factor over
+modes 1/2", but on a candidate MLP leaf it is additive on top of
+enhanced + MLP, and no MAC or speed number is claimed for it
+without physical hardware). Encoder emission stays archival-only:
+submode 1 trialled at effort ≥ 8 only, as shipped. No decode-budget
+compliance is claimed: MACs/row at ~13 rows/residual is already far
+above the `docs/NEURAL.md` per-sample budgets for the shipped
+model; the effort gate, not a budget, is the control.
+
+## 2. Dump population (gap 2 — closed as protocol; pin + audio BLOCKED)
+
+Decision: **regenerate all 449 tracks; do not reuse corpus-387
+dumps.** The hybrid-crop provenance of the 387 dumps (which tracks
+got 1.024 s vs 3.072 s crops, at what offsets, from which encoder
+binary) is not recorded in the repo beyond the summaries in
+`docs/NEURAL.md` (Mode 3 / wave-6 sections), so reuse cannot be
+verified, and the 62 round-10 tracks have no dumps at all. One
+uniform protocol for every track and split, frozen:
+
+- **Encoder pin (BLOCKED until inheritance verdict, §8):** the pin
+  is the exact `main` HEAD after the inheritance lane is integrated
+  or killed, recorded (commit + encoder binary SHA-256 + build
+  flags) in the dump manifest **before the first dump is encoded**.
+  No dump may start before that record exists. Any later change to
+  `core/` that can affect leaf choice, residuals, `p_enh`, bundle
+  state, or features — inheritance integration, D7/D4 integration,
+  any entropy-table change — invalidates all dumps and requires
+  re-freeze + regeneration; this registration never carries across
+  incumbent pins (WAVE21 trigger, extended from D7/D4 to
+  inheritance and any core change).
+- **Encode:** effort 5 exactly, defaults otherwise (auto frame
+  size), `flitzsound encode --effort 5 --dump-residuals <dump.jsonl>`
+  (`cli/main.cpp`), verify-by-readback as always. Effort 5 matches
+  the prior AI populations; it is disclosed that the leaf population
+  is the effort-5-chosen leaves, not effort-8 leaves, and the
+  metric is leaf-admission bits on crops, not a whole-file claim.
+- **Crop, per track, sample-accurate, no exclusions:**
+  `len_target = round(3.072 · sample_rate)`;
+  `start = min(round(8.0 · sample_rate), max(0, total − len_target))`;
+  `len = min(len_target, total − start)`. Tracks shorter than the
+  target are taken whole (from `start = 0` by the formula) and
+  flagged short in the manifest; no track is dropped for length,
+  channels, bit depth, or content. The 8 s offset and 3.072 s length
+  follow the wave-6 validation crop precedent (`docs/NEURAL.md`);
+  applying them uniformly to all splits is the new frozen choice,
+  made because the hybrid per-track assignment is unrecorded.
+  Crop tool, per-track `total/start/len/sample_rate/channels/bits`
+  recorded in the dump manifest.
+- **Splits:** performer-disjoint hash buckets
+  (`tools/corpus_splits.py`: sha256(performer.lower()) bucket
+  <60 train, <80 validation, else heldout) over the 11 manifests in
+  `docs/corpus/`. Verified for this addendum by running the rule
+  over the manifests: **train 244 / validation 87 / heldout 118 =
+  449**, round-10 (extra10) contribution 32/23/7 — i.e. 23 new
+  validation and 7 new held-out tracks vs corpus 387
+  (212/64/111), matching `docs/NEURAL.md` round-10. Frozen hashes
+  (recompute and compare before dumps; any mismatch = stop):
+  splits JSON (corpus_splits.py output format, sorted keys)
+  SHA-256 `a7b500f796b4790f2824d9ae255fd626f1ba08ebab33ec4528d76046839335a1`;
+  concatenated manifests (sorted path + NUL + bytes + NUL, in
+  sorted-path order) SHA-256
+  `635c2a4e422067e6ebea5c04314a1b035fbe5f2c0f1aaff4915382acde943bb3`.
+- **Leaf inclusion:** every leaf in the residual dump is in the
+  population. Mode-3-eligible leaves are those with ≥ 256 residuals
+  (shipped bitplane trial floor, `core/src/codec.cpp`); leaves
+  < 256 contribute only their current-admission bits `A_leaf` (§4)
+  and are never mode-3 scored. Bundle fitting uses ≥ 256 leaves
+  only (probe `train_fit`). Training rows are drawn from all leaves
+  under the cap (§4), as the shipped extractor does.
+- **Row format v2 (new, implementation owed):** one row file per
+  split-role as today (`train_train`, `validation_train`,
+  `validation_eval`, `heldout_eval` naming from
+  `tools/ai_diverse_extract.cpp`), 80-byte rows, little-endian,
+  `static_assert(sizeof(Row) == 80)` in extractor, trainer, and
+  evaluator:
+  `int8 feat[65]` (0–63 shipped definitions, 64 per §1),
+  `uint8 pad[3] = 0`, `uint16 p_enh`, `uint16 p_bundle`,
+  `uint8 bit`, `uint8 pad[3] = 0`, `int32 leaf_id`.
+  Control and candidate train on the **same rows** (control ignores
+  `feat[64]`/`p_bundle` except for union evaluation) — paired
+  comparison, no row-set difference between arms. `p_bundle` is
+  aligned per row: generated by the bundle implementation for the
+  fit in force (§3) in coding order per leaf, joined on
+  `(leaf_id, row ordinal within leaf)` with per-leaf row-count and
+  bit-sequence verification, abort on any mismatch (the
+  `WAVE3_DUMP` leaf-identity discipline in
+  `tools/prob_primitives_wave3_probe.cpp`, extended to all rows, not
+  only eval leaves). Which bundle fit a row file's `p_bundle`
+  belongs to is recorded in the row manifest; selection rows carry
+  the train-only (244) bundle, final rows the train+validation
+  (331) bundle (§3), held-out rows carry both the candidate-final
+  bundle and the shipped incumbent bundle probabilities needed for
+  §5, in separate files, generated only inside the guarded run.
+- **Population invariants + hashes, recorded before training:**
+  per split: track count, leaf count, ≥256-leaf count, residual
+  count, row count per file, `A_total` (§4), SHA-256 of every dump
+  JSONL, row file, and `leaves.csv`; leaf_id assignment rule
+  (sorted-track order, as extractor) frozen in the manifest. Any
+  invariant differing between arms or between selection/final/
+  one-shot accounting of the same population = stop, kill (§7).
+- **Audio source (BLOCKED, §8):** corpus audio is not in the repo
+  (manifests only; `AGENTS.md` forbids committing it). The dump run
+  needs the audio root + per-track file mapping, each file verified
+  against its manifest entry before encoding. Missing input is
+  exactly that root/mapping; no path is invented here.
+
+## 3. Bundle refit (gap 3 — closed; fit-split code change owed)
+
+Cfg, exact, from `docs/ADAPTATION.md` (revival verdict, the shipped
+bundle): `soft_pb=1,soft_cross=1,soft_pmb=1,soft_lm=1,conf_k=512,
+w_cross=512,odds512=1,cross_key=7,early_visits=128,early_mult=512,
+cross_w_maghi=24576,w_primary=384,w_isse=128,conf_k_cross=128,
+cross_asym0=192,conf_k_isse=0,cross_num=6,isse_num=4,
+cross_w_mag0=512,lr_den=40,cs_alpha_milli=100,warm=255,feat_delta=9,
+delta512=1`. Every key not listed takes its `Cfg` struct default in
+`tools/prob_primitives_wave3_probe.cpp` **at the dump pin**; the
+effective full cfg (listed + defaults) is dumped into the run
+manifest before fitting, so a default change at the pin is visible,
+not silent. No cfg key is tuned, added, or dropped in this round.
+
+Generator: `WAVE3_EXPORT_TABLES=<bundle.txt>` on the probe writes
+the fitted warm-start/feat-delta tables of the first warm+feat cfg
+(probe header comment; sections `warm_ctx, warm_ctx2, warm_sse,
+warm_isse, warm_cross7, cs_ctx_q1, cs_ctx2_q1, iw0, iw1,
+feat_delta_milli`); `tools/gen_mode3_tables.py <bundle.txt>
+<mlp.bin> --hpp … --py …` packs the blob (it reads `warm_ctx2`/
+`warm_sse` and drops them — they are not in the blob layout).
+WAVE20's "bundle.txt generator input location unknown" is thus
+closed: input is the probe export, produced in-run from the dumps,
+never a located stale file.
+
+Fit inputs: residual dumps (§2) of the fit split only, leaves
+≥ 256, aggregates under the shipped pipeline (probe `train_fit`:
+default cfg pass collecting warm-start frequencies, count-state
+pseudo-counts, ISSE-logit warm weights, feat9 delta aggregates).
+Selection fit = train 244. Final fit = train+validation 331.
+**Code change owed:** the probe hardcodes loading `"train"` for
+fitting (`main`: `load(..., "train")`); a fit-split-set parameter
+is required for the 331 fit, with a smoke that fit={train}
+reproduces the pre-change export bit-for-bit on a fixed dump set
+before any 331 fit is trusted.
+
+Final-refit bundle shift, frozen handling: the candidate is
+**retrained from scratch** (seed 42, §4) on train+validation rows
+whose `p_bundle`/`feat[64]`/`CE_bundle` are regenerated with the
+331-refit bundle. Reusing train-only `p_bundle` rows for the final
+fit is forbidden (the feature and the soft-min target would
+describe a bundle that will not ship). The union partner at
+one-shot is that same 331 bundle. The incumbent arm keeps the
+shipped corpus-387 bundle + mlp48 exactly as in the blob above.
+It is disclosed that candidate-vs-incumbent therefore differs in
+both MLP and bundle fit population; that is the WAVE21 design
+("refit winner+bundle"), not a confound to be corrected post hoc.
+
+Cross-check, defined: per-leaf exact bundle payload bits from the
+evaluator vs the probe's per-leaf exact variant bits for the same
+cfg/fit/population — **0 mismatches** required (wave-6 precedent),
+plus the §1 per-row `p_bundle` parity (core vs probe) and the §2
+row-alignment verification. Any mismatch = kill (§7), not a
+tolerance.
+
+## 4. Training recipe, seed 7, selection metric (gap 4 — closed)
+
+Recipe frozen from the shipped trainer (`tools/ai_mlp_train_fast.cpp`
+defaults + `docs/NEURAL.md` wave-6; the candidate trainer is this
+trainer extended to 65 features + soft-min loss, §8 smoke):
+
+- mlp48x2, GELU hidden (training LUT `x·sigmoid(1.702x)`; inference
+  exact-erf LUT — shipped mismatch, training-only), zero-init head.
+- Init: `mt19937(seed)`, weights and biases uniform
+  `±1/sqrt(fan_in)` per layer, drawn in layer order, head then
+  zeroed. Seed controls init **and** data order in this trainer
+  (unlike the old torch path's uncontrolled init noted in
+  `docs/NEURAL.md`).
+- AdamW: lr max 2.8e-3, OneCycle (pct_start 0.3, div_factor 25,
+  final_div_factor 1e4, cosine anneal), wd 1e-4 (decoupled, applied
+  as `par −= lr·wd·par`), betas 0.9/0.999, eps 1e-8, bs 16384.
+- Epochs 8, final-epoch **raw** weights only. EMA (0.999, plus
+  0.998/0.9995 tracked) is recorded but **quarantined unevaluated**
+  (wave-7 precedent): no EMA substitution, no checkpoint/epoch
+  selection, no early stopping.
+- Row order: 262,144-row chunks shuffled per epoch
+  (`mt19937(seed·100+ep)`), within-chunk permutation
+  (`mt19937(seed·1000003 + ep·1315423911 + chunk_index)`), batches
+  in that order. Thread count and reduction order recorded;
+  bit-reproducibility across thread counts is not claimed.
+- Cap semantics (cap180k): extractor `--cap-rows 180000` **per
+  track**, approximate by construction — keep-permille =
+  `min(1000, 180000/(total_residuals·12)·1000)` (floor, min 1),
+  applied to contiguous 4,096-row chunks (`tools/ai_diverse_extract.cpp`).
+  Actual rows/track therefore exceeds 180k when rows/residual > 12
+  (wave-6: 42.05M rows/epoch over 212 tracks ≈ 198k/track). Actual
+  row counts per arm are recorded; "cap180k" names this procedure,
+  not a hard bound. Same capped rows for control and candidate.
+- Crash/resume: resume only from a per-epoch checkpoint of the same
+  arm/seed/data/schedule position, Adam state fresh, EMA restored,
+  declared in the report (wave-6/7 precedent). Corrupt checkpoint
+  before that arm's validation is seen: restart the arm from
+  scratch, same seed, declared. After validation is seen for an
+  arm: no rerun of that arm for any reason.
+
+Arms, frozen and exhaustive: control seed 42; candidate seed 42;
+candidate seed 7 **only** under the band rule below. No other arms,
+seeds, widths, epochs, τ values, or feature variants after seeing
+validation. Final refit seed is **42 always** (seed 7, if run, is a
+robustness check and is discarded; never best-of-seeds).
+
+Selection metric (validation-87, full leaf population of §2 — not
+the extractor's hash-selected eval-cap subset, which
+`docs/NEURAL.md` shows overstates bundle gains; eval-cap rows are
+not used for any gate in this registration). Per leaf, integer
+ideal bits: for a probability sequence `p_i` (Q15) and bits `y_i`,
+`CE_bits = Σ −log2((y_i ? p_i : 32768−p_i)/32768)`, with `p_i` the
+integer final probability (`odds512(p_enh, delta_q9)` for MLP arms,
+`p_bundle` for the bundle). Current admission per leaf
+`A_leaf` = extractor `current` (min of exact other-method bits,
+27 + plain ideal, 27 + enhanced(+cross) ideal; leaves < 256:
+other-method bits only). Union per arm:
+
+```
+U_arm = Σ_leaf min(A_leaf, 28 + CE_bundle_leaf, 28 + CE_mlp_arm_leaf)
+A_val = Σ_leaf A_leaf        (validation-87, same population both arms)
+margin_bits = U_control − U_candidate
+```
+
+Selection passes iff `margin_bits ≥ ceil(0.00008 · A_val)`
+(0.008 pp of `A_val`; denominator is current-admission bits, the
+wave-7 gate convention, not union bits). If
+`ceil(0.00008·A_val) ≤ margin_bits < ceil(0.00012·A_val)`
+(the [0.008, 0.012) pp band), candidate seed 7 must also satisfy
+`U_control − U_candidate_seed7 ≥ ceil(0.00008·A_val)` against the
+same seed-42 control, else kill. MLP-alone
+`Σ min(A_leaf, 28 + CE_mlp_leaf)` is reported for both arms;
+**MLP-alone gain without union gain is a kill** (WAVE21), however
+large. Per-track union wins/losses on validation are reported;
+no per-track gate at selection.
+
+## 5. One-shot mechanics (gap 5 — closed)
+
+Preconditions: selection passed (§4), final candidate + 331 bundle
+fitted (§3), §1 parity checks green on validation/train+validation
+rows, export check (§1.3) green. Then exactly one guarded run on
+held-out-118, computing in the same run, on the identical §2
+population: incumbent union (shipped bundle + shipped mlp48),
+candidate union (331 bundle + final candidate), both as **exact**
+bits: per leaf `min(A_leaf, 28 + exact_payload_bits_bundle,
+28 + exact_payload_bits_mlp)` with real range-encoder payloads
+(evaluator `--exact` discipline, `tools/ai_int_mlp_eval.cpp`), and
+`A_held = Σ A_leaf` over held-out-118. The old denominator
+237,823,269 is never reused (different population).
+
+Integration gate, all required:
+
+```
+U_incumbent_exact − U_candidate_exact ≥ ceil(0.00010 · A_held)   (0.010 pp)
+per-track wins ≥ 117/118
+invariants below all hold
+```
+
+Tie rule: a track win is candidate exact union **strictly less**
+than incumbent exact union on that track; a tie is not a win; a
+regression is not a win. ≥117/118 therefore allows at most one
+non-win (tie or regression combined). Any regression track is
+named in the report; it is not averaged away, and a second
+non-win kills regardless of aggregate margin.
+
+Invariants (any failure = kill, §7): held-out track count 118,
+leaf/≥256-leaf/residual counts and `A_held` identical across
+incumbent/candidate/bundle accounting and equal to the §2 manifest;
+leaf_id sets equal; bundle cross-check 0 mismatches (§3); export
+parity 0 mismatches (§1.3, done pre-shot on validation rows);
+MACs 5,472 (§1); sentinel/guard protocol below followed.
+
+Sentinel/guard + crash policy, frozen: before any held-out row
+generation or evaluation, a sentinel file is created containing
+candidate model SHA-256, candidate bundle-tables SHA-256, dump/row
+manifest hash, gate formula, and timestamp (wave-7 sentinel
+precedent, `docs/NEURAL.md`). The guard refuses to start if a
+sentinel or result file already exists. Per-track and aggregate
+held-out numbers are written only to a sealed result file and
+revealed together at completion; no partial aggregate is printed
+mid-run. Crash before any held-out number has been observed:
+one declared resume with identical artifacts is allowed. Crash
+after any held-out number has been observed, or a completed run
+whatever it shows: that was the one shot — no rerun, no
+re-registration of the same candidate, no post-result iteration.
+
+Disclosures, frozen into every report of this round:
+validation-87 contains the 64 corpus-387 validation tracks the
+shipped h48 final trained on (wave-6 train+validation fit), plus
+23 new tracks; selection is nevertheless valid as candidate-vs-
+control (both trained on train-244 only, neither has seen
+validation-87), but **no comparison against shipped h48 on
+validation-87 is meaningful** and none will be quoted.
+Held-out-118 contains the 111 tracks measured in wave-6/wave-7,
+whose aggregate diagnosis (union overlap) informed this design,
+plus 7 genuinely fresh tracks; the one-shot is confirmatory only
+under this pre-registration + single touch + no iteration
+(WAVE21). Final fit population 331 excludes held-out-118 entirely.
+
+## 6. Compute estimate scope (gap 6 — closed)
+
+WAVE21's ~1.3–1.7B row-passes is **training only**, arithmetic:
+per selection arm ≈ 48M rows/epoch (244 tracks at wave-6
+rows/track) × 8 ≈ 0.39B; control + candidate ≈ 0.78B; final refit
+≈ 65M rows/epoch (331 tracks) × 8 ≈ 0.52B; total ≈ 1.3B, plus
+≈ 0.39B if the seed-7 band triggers ≈ 1.7B. Actual rows follow §4
+cap semantics and are recorded; no wall-time estimate is frozen
+(throttled shared VM).
+
+Explicitly **excluded** from that estimate, each its own heavy-slot
+cost to be scheduled: 449 effort-5 crop encodes + residual dumps;
+extractor passes (features + `p_enh` + admission) over all splits;
+two bundle fits (244 and 331: aggregate passes over all ≥256
+leaves + table resolution + export); bundle `p_bundle` row
+generation for selection rows, final rows, and (inside the guard)
+held-out rows, for both candidate and incumbent bundles;
+validation full-population ideal-bits evaluation (both arms, plus
+seed 7 if triggered); one-shot exact range encoding (incumbent +
+candidate, bundle + MLP payloads); parity/export checks (§1);
+and, only if the gate passes, core/pydecoder/FORMAT integration +
+conformance regeneration + exact-head CI. Nothing heavy starts
+while the held-out e8 runner owns the slot / RAM is critical.
+
+## 7. Kill conditions (fail-closed, restated)
+
+Any one kills the candidate; shipped mlp48 stands; no EMA
+substitution, no rerun, no variant rescue: selection margin
+< 0.008 pp; seed-7 band check failed; MLP-alone gain without union
+gain; one-shot margin < 0.010 pp or wins < 117/118; bundle
+cross-check, row-alignment, feature-64, core-vs-probe, or export
+parity mismatch; population/manifest/hash invariant failure; MACs
+or decode-accounting deviation from §1; sentinel/guard violation
+or a second held-out touch; dump-pin invalidation (§2) without
+re-freeze. A kill is reported with the measured numbers and the
+declared revisit set only (WAVE21: isolated levers, cap360k,
+new-offset crops, corpus-449 already consumed by this round,
+bundle-logit feature consumed by this round) under a fresh
+pre-registration.
+
+## 8. BLOCKED / must-implement checklist (no training until clear)
+
+BLOCKED (missing input / decision outside this document):
+
+- [ ] B1. Encoder pin: inheritance verdict (integrate or kill)
+  landed, then pin recorded per §2. Until then no dumps.
+- [ ] B2. Corpus audio root + per-track file mapping, verified
+  against the 11 manifests (§2). Not in repo; exact missing input.
+- [ ] B3. Heavy slot: held-out e8 runner finished; RAM no longer
+  critical. Queue order §6/head of this doc.
+
+Must implement + smoke (light work, before dumps/training; none of
+this code exists today — verified by grep at `ac9e812`: no
+soft-min/65-feature trainer, no row-v2 extractor, no fit-split-set
+probe parameter, no full-population union evaluator):
+
+- [ ] I1. Row-v2 extractor (§2) incl. aligned `p_bundle` join with
+  abort-on-mismatch; control-equivalence: features 0–63 and
+  `p_enh` bit-identical to the shipped extractor on a fixed dump
+  set.
+- [ ] I2. Trainer extension: 65-feature candidate + soft-min loss
+  (§1) and 64-feature control in one binary; control mode
+  reproduces shipped trainer epoch-0 loss/weights on a fixed
+  single-thread row set; soft-min finite-difference gradient check;
+  `feat[64]` load assertion.
+- [ ] I3. Probe fit-split-set parameter (§3) with fit={train}
+  bit-identical export smoke.
+- [ ] I4. Full-population union evaluator (§4 ideal, §5 exact)
+  incl. incumbent arm, per-track accounting, sealed-output guard
+  and sentinel handling (§5).
+- [ ] I5. Exporter/gen updates for 65-feature layer 0 (§1) with
+  NumPy-reference parity on synthetic + validation rows.
+
+Only when B1–B3 and I1–I5 are all checked, with smokes recorded,
+may dumps start; training follows the §2→§3→§4 order. Any change
+to §§1–7 after that point is a re-freeze before the affected
+measurement, never after seeing its result.
+
+## Source contradictions found while freezing (recorded, not hidden)
+
+1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
+   limit unsourced (§1). Corrected to 5,472; limit dropped.
+2. Requant count "65/row" in `tools/ai_mlp_int_export.py` header
+   and `docs/NEURAL.md` integer-inference section: layers are
+   48+48+1 = 97 output neurons, so 97 requant multiplies/row.
+   MACs 5,424 shipped is correct; only the requant count is wrong.
+3. `tools/gen_mode3_tables.py` docstring says bundle tables are
+   "train split only": stale — shipped blob is the corpus-387
+   train+validation refit (`docs/NEURAL.md` wave-6,
+   `docs/ADAPTATION.md`, `docs/FORMAT.md`). Fix at integration
+   touch; do not trust the docstring for provenance.
+4. "cap180k" is not a hard cap (§4): wave-6 actual ≈198k
+   rows/track/epoch. Frozen as procedure, actuals recorded.
+5. Extractor eval-cap subset (hash-selected, 35k residuals/track)
+   vs full-population gate accounting: subset overstates bundle
+   gains (`docs/NEURAL.md`); this registration gates on full
+   populations only (§4/§5).

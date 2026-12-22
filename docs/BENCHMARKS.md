@@ -343,7 +343,18 @@ only 100_andy_g_cohen_bumbler verified so far
 scope by the 16384-sample section below (e9 crops 11/11
 complete); full-excerpt e9 ratio remains unmeasured.
 
-16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
+Scope note (added 2026-12-22): the slice breakdown, per-track
+lines and verdict immediately below are the original 2026-12-15
+run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
+33 excerpts) — not current standing, and not to be quoted as
+such. Current frozen held-out standing is the enhanced+cross e8
+re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
+smaller, per the sign convention at the top), -0.61% vs Monkey's
+-c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs
+FLAC-8 on the 16-bit slice — still not state of the art. No
+measured number below is changed by this note.
+
+16-bit slice only (2026-12-15 run; 22 excerpts, FLAC-8 = 47,162,990):
 Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
 41,075,846 (-12.91%), OptimFROG max 42,881,483 (-9.08%),
 Monkey's -c5000 43,995,110 (-6.72%), FlitzSound e6 44,478,353
@@ -358,7 +369,8 @@ Vs Monkey's -c5000: 12/33 wins, median +0.17%. Vs OptimFROG
 max: 0/33, median +2.10%. Vs Sac (16-bit): 0/22 against both
 `--normal` (median +5.89%) and `--high` (median +7.06%).
 
-Honest verdict: **still lagging state of the art on ratio.**
+Honest verdict (2026-12-15 run, e5/e6 only; see scope note
+above): **still lagging state of the art on ratio.**
 Ahead of FLAC-8 and WavPack-5, roughly Monkey's-High class at
 e5 and near Monkey's-Insane at e6, but OptimFROG max is ~2.5%
 smaller overall and Sac is ~8% smaller than e6 on 16-bit

@@ -11,6 +11,24 @@ anything this spec suggests to fill a gap is marked **PROPOSED** and
 needs coordinator approval before use. No build, probe, or measurement
 is authorised by this document alone.
 
+Update (2026-12-22): the freeze draft in `docs/WAVE19_AUDIT.md`
+("F7/F1 freeze draft", items 1-15) was ratified in
+`docs/WAVE22_AUDIT.md` ("F7+F1 item-15 RATIFIED"), which also
+froze the remaining gaps: B14-class encoder-only refits,
+integrate iff frozen-33 exact saving >= +0.02% with zero
+format/decoder change; post-quantisation rejection on L1/width
+bounds, exact evaluated post-quantisation; refit the final
+incumbent leaf, exact-admit after mode-3/bundled/inherit finals,
+inheritance sources excluded; screen v1 kinds 3+5 only (4/6/7
+excluded, declared); pitch/synth/NLMS excluded; B is
+selection-contaminated, frozen-33 only confirmatory; A/B counts
+verified vs manifest and frozen in the probe header pre-dump.
+Sequencing is likewise corrected by WAVE22: the screen runs
+only after D7+D4 plus a 3-track dump calibration (~637 MB raw
+bound; expected ceiling <= 0.10%; must not displace D7/D4) —
+not in an early light slot as earlier sequencing below states.
+Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
+
 ## 1. What is actually known (audits)
 
 - **F1**: entropy-loss (Huber/L1 IRLS) OLS refit. Hypothesised
@@ -23,12 +41,13 @@ is authorised by this document alone.
 - Both are clean-room implementations of known generic methods
   (Huber/IRLS, ridge named in WAVE11); no originality claim;
   **prior-art/FTO check required before any build** (WAVE11/13).
-- Screened **together in one probe** in a light slot between heavy
-  jobs; expected minutes, <200 MB (WAVE13). Sequencing per
-  WAVE15: inheritance probe, then light-slot F7+F1 spec/screen between
-  heavy jobs, then D7+D4 S0–S6, then E2 S7–S9 (F screen is NOT gated
-  downstream of E2); one heavy job at a time; never change a runner
-  binary mid-run.
+- Screened **together in one probe** (WAVE13; its light-slot /
+  minutes / <200 MB expectation is superseded — see the
+  2026-12-22 update above). Sequencing per WAVE22 (superseding
+  WAVE15): screen only after D7+D4 plus a 3-track dump
+  calibration (~637 MB raw bound; expected ceiling <= 0.10%;
+  must not displace D7/D4); one heavy job at a time; never
+  change a runner binary mid-run.
 - Common F-track protocol (WAVE13): select/freeze on validation
   performer-disjoint A/B halves, headline = confirmation half;
   held-out-33 touched **once**, at exact trial only (no selection on
@@ -165,6 +184,11 @@ is authorised by this document alone.
   worst track explicitly.
 
 ### Sequencing
+0. WAVE22 sequencing governs: no screen before D7+D4 completes
+   and a 3-track dump calibration has run (expected ceiling
+   <= 0.10%; must not displace D7/D4). Item-15 and the gaps
+   listed in the 2026-12-22 update above are ratified/frozen
+   by WAVE22 on the WAVE19 draft.
 1. Coordinator resolves items 1–15 (or explicitly waives/scopes
    them) and the item-15 gate question. **No probe before this.**
 2. Prior-art/FTO check (generic Huber/IRLS, ridge/shrinkage;

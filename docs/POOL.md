@@ -29,7 +29,8 @@ buys at N = 1, 5, 10, 25, same-artist vs cross-artist, with all
 bytes charged. That is what the probe below measures, on a proxy
 residual representation, before any format commitment.
 
-## Pool format (design, not yet implemented)
+## Pool format (design, not yet implemented;
+pool profile mode TBD, not method-3 mode 3)
 
 A pool is a single archive file (working extension `.flpool`),
 containing:
@@ -166,8 +167,9 @@ families, a container, and the full workflow contract:
   after the shipped method-3 enhanced (+cross-channel on stream 1)
   probabilities, trained on the pool itself with shrinkage toward
   zero delta (hierarchical shrinkage toward the shipped generic
-  tables, which stay underneath). Pool signalling design: method-3
-  u2 mode 3 (refused standalone) means "enhanced(+cross) + pool
+  tables, which stay underneath). Pool signalling design: the
+  pool profile (mode TBD, not method-3 mode 3; refused
+  standalone) means "enhanced(+cross) + pool
   delta" inside a pool archive, so exact per-leaf admission against
   every standalone method costs zero extra header bits.
 - `tools/pool_warmstart.cpp` — second family: pool-trained initial
@@ -180,10 +182,15 @@ families, a container, and the full workflow contract:
   track, payload SHA-256/CRC-32C, shared-state pin, profile flag),
   64 B footer with whole-archive SHA-256. Write = build, verify by
   readback, atomic replace. Standalone payloads export
-  byte-identically; pool-profile (mode 3) payloads are stored
-  opaquely and standalone export is refused until the core decodes
-  mode 3 — no pretend export. Removal refuses the old shared state
-  and requires a table retrained on exactly the remaining tracks
+  byte-identically; pool-profile (mode TBD, not method-3
+  mode 3) payloads are stored opaquely and standalone export
+  is refused until the core decodes the pool profile — no pretend export. (Terminology,
+  2026-12-22: this profile was formerly labelled with the mode
+  number since shipped as method-3 mode 3, the probability
+  bundle / mlp48 union in docs/FORMAT.md; no mode number is
+  allocated to the pool profile, and a new allocation is
+  required before any core work.) Removal refuses the old
+  shared state and requires a table retrained on exactly the remaining tracks
   (manifest hash checked) or no shared state: delete = rebuild,
   no tombstones. Self-test on real `.fls` payloads passes
   (5 tracks + 12,288 B table: archive 1,919,673 B, overhead
@@ -249,7 +256,7 @@ same14 K2 alpha 10/100/1000/10000 = +0.0308/+0.0260/+0.0204/
 not beat plain K2 alpha=100. cross25: K2 alpha sweep +0.0247/
 +0.0212/+0.0168/+0.0118%, K3 +0.0283%, K5 +0.0249%,
 hierarchical +0.0187%. Leaf wins at cross25 K2: 232/260 leaves
-admit the pool mode; the gain is broad and tiny, not concentrated.
+admit the pool profile; the gain is broad and tiny, not concentrated.
 
 ### Leave-one-track-out vs other-artist control
 
@@ -313,7 +320,8 @@ tables and warm-start state each save ~0.01–0.03% gross in-pool
 and ≤0.009% leave-one-out, control-matched same-artist, charged
 negative at excerpt scale and ~+0.007% projected at full-track
 scale for the best cell. That is below the 0.1% continue gate;
-mode 3 is not integrated into the core, no pool ratio is claimed,
+the pool profile (mode TBD, not method-3 mode 3) is not
+integrated into the core, no pool ratio is claimed,
 and exact admission correctly keeps tracks standalone. This
 closes delta-table and warm-start shared state *at this corpus
 scale*, not pooling: revisit when (a) pools reach N=50–100 full
@@ -478,7 +486,8 @@ win, because gross memorization dilutes as fast as the table
 amortizes; the curve's charged optimum is a broad, shallow
 minimum around N = 25–50 under coded charging, still negative
 at 3 s and only ≈+0.03–0.04% projected at full-track
-duration. Mode 3 stays unintegrated, no pool ratio is claimed,
+duration. The pool profile (mode TBD, not method-3 mode 3)
+stays unintegrated, no pool ratio is claimed,
 and exact admission correctly keeps tracks standalone. This
 closes delta-table shared state at corpus scale generally, not
 just at N ≤ 25. What remains open is unchanged in kind: a
@@ -502,6 +511,8 @@ retrain lane, not a pool result.
 2. Full-track (not 3 s crop) pool measurement before claiming
    any amortization curve; the duration projection above
    (≈+0.03% at N = 100, 210 s) is not a measurement.
-3. Core mode-3 decode + standalone export (decode + re-encode)
+3. Core pool-profile decode (mode TBD, not method-3 mode 3;
+   new mode allocation required first) + standalone export
+   (decode + re-encode)
    only after (1); decode-cost measurement on phone-class
    hardware, or the pool is labelled archival-only.
