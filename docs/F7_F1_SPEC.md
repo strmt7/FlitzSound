@@ -31,13 +31,14 @@ before E2), plus a 3-track dump calibration (~637 MB raw
 bound; expected ceiling <= 0.10%; must not displace D7/D4) —
 not in an early light slot as earlier sequencing below states.
 Where this spec and WAVE19/WAVE22 disagree, WAVE22 governs.
-Wave-27 honesty note, corrected wave-28: ratified is not
-parameterised into the body — §2 below still marks shrunk
-object/menu/loss/IRLS/eligibility UNDEFINED and §3
-contains PROPOSED mechanics (not wholly proposed: known
-protocol and gates are also stated there), and the
-parameters have not been reconciled into §2/§3 (header
-summaries above exist but do not discharge §2/§3).
+Wave-30: the reconciled parameter import has landed in
+§2/§3 below (WAVE19 as amended by WAVE22, provenance per
+parameter, superseded kinds 3-7 eligibility excluded;
+B selection-contaminated, frozen-33 only confirmatory;
+saving_pct sign convention in §2.1). §2.7 lists the items
+still OPEN after the import; those, plus FTO, manifest
+verification, and dump calibration, remain owed before
+any build or probe.
 Provenance: the WAVE19 freeze draft was not-yet-ratified
 as written; WAVE22 ratifies item 15 and freezes the
 remaining gaps, amending WAVE19; the done-flag comes
@@ -79,178 +80,288 @@ arm difference, not from ineligibility).
   must not displace D7/D4); one heavy job at a time; never
   change a runner binary mid-run.
 - Common F-track protocol (WAVE13): select/freeze on validation
-  performer-disjoint A/B halves, headline = confirmation half;
+  performer-disjoint A/B halves, headline = confirmation half [superseded wave 30: B selection-contaminated, §2.5];
   held-out-33 touched **once**, at exact trial only (no selection on
   the gate population, WAVE11); forced + exact-admitted both
-  reported; whole-file kill if weaker than −0.02% (i.e. aggregate
-  > −0.02%); screens use validation/D-series populations.
+  reported; whole-file kill if saving_pct < +0.02% (§2.1 sign convention, wave 30); screens use validation/D-series populations.
 
-## 2. UNDEFINED items (blocking; must be frozen before any probe)
+## 2. Reconciled parameters (WAVE19 draft as amended by WAVE22)
 
-### F7 — almost entirely undefined
-1. **Shrunk object**: which quantities are shrunk (OLS coefficients?
-   NLMS/cascade taps? probability/correction tables? other) —
-   UNDEFINED. (Shrinkage elsewhere in the repo, e.g. POOL/NEURAL
-   table alphas, is *not* stated to be F7; do not assume it.)
-2. **Shrinkage target**: toward zero, a prior, a parent/context mean,
-   or the incumbent value — UNDEFINED.
-3. **Menu**: the candidate shrinkage strengths/forms, their count,
-   and granularity (per frame / segment / leaf / track / channel) —
-   UNDEFINED.
-4. **Selection & charging**: how the encoder picks a menu entry, what
-   is signalled in-band, and the charged bits per selection —
-   UNDEFINED. Whether F7 is encoder-only or changes decoder state /
-   format — UNDEFINED (only F1 is stated encoder-only).
-5. **Interaction with F1**: order of operations if both apply to the
-   same coefficients, and whether the combined arm is even
-   meaningful — UNDEFINED until (1) is fixed.
+Imported wave 30 per WAVE29_AUDIT item 2. Provenance tags:
+[W19] = WAVE19_AUDIT freeze draft items 1-15 (L48-88), not
+ratified as written; [W22] = WAVE22_AUDIT L108-118, ratifies
+item 15 and freezes the gaps it lists, governs on conflict;
+[W25]/[W26] = freezes already recorded in §4 below.
+[OPEN] = no sourced value exists; do not invent one.
+This import authorises no build, dump, or probe by itself:
+the FTO check, manifest verification, dump calibration, and
+the OPEN items in §2.7 remain owed first.
 
-### F1 — named but not parameterised
-6. **Eligibility**: which frames/leaves/orders/channels/efforts get
-   the refit (all OLS stages? final incumbent only? stereo modes?)
-   — UNDEFINED.
-7. **Loss**: Huber vs L1 (both named), Huber delta / L1 smoothing,
-   and how "entropy-loss" maps onto the robust loss (residual
-   weighting only, or actual coded-bit objective) — UNDEFINED.
-8. **IRLS procedure**: initialisation (presumably the OLS solution —
-   not stated), weight update, iteration count/convergence rule,
-   regularisation/ridge term, numerical safeguards (singular Gram,
-   stability of resulting predictor) — UNDEFINED.
-9. **Quantisation**: how refit coefficients are rounded onto the
-   transmitted coefficient grid, and whether exact coded size is
-   evaluated pre- or post-quantisation — UNDEFINED. (Post-quantisation
-   exact evaluation is the only honest reading of "exact-admitted",
-   but that is PROPOSED, not stated.)
-10. **Admission**: exact-size admission against the final incumbent
-    per leaf/frame, or forced replacement — WAVE13 says report both
-    forced and exact-admitted, but the admission unit is UNDEFINED.
+### 2.1 Sign convention (binding)
 
-### Population, inputs, denominators
-11. **Validation population**: BENCHMARKS defines corpus 449 =
-    train 244 / validation 87 / heldout 118 (261 performers,
-    `tools/corpus_splits.py`); validation is deliberately
-    slice-selected, not random — material caveat for A/B split.
-    Which population the screen freezes (64-era vs 87), which tracks,
-    and performer mapping — UNDEFINED. "D-series populations" (WAVE11) is
-    also not pinned to a track list for F7/F1.
-12. **Validation crops**: crop length, offset, count per track,
-    channels/bit-depth handling, and encoder effort for the screen
-    — UNDEFINED. (20 s excerpts are the corpus convention elsewhere;
-    not stated for this screen.)
-13. **Stream samples**: exact fields the probe needs beyond existing
-    dumps (per-sample signal/residual? per-frame design matrix?),
-    their source (which binary/commit/effort produces them), and
-    storage format — UNDEFINED beyond "dumps insufficient".
-14. **Denominator**: percentages of what — whole-file bytes, crop
-    bytes, leaf bits, or residual bits — and against which baseline
-    (which incumbent binary/commit/effort) — UNDEFINED. The
-    hypothesised ranges say "whole-file" for F1 only; F7's 0.00–0.03%
-    denominator is unstated. Menu/signalling charges (item 4) must be
-    in the numerator; whether header/container bytes are in the
-    denominator is UNDEFINED.
-15. **Integrate threshold vs PLAN gates**: PLAN.md discipline is
-    0.1% continue / 0.25% integrate / 0.02% whole-file kill for
-    additive lanes. F1's hypothesised ceiling (0.10%) only touches
-    the continue gate and F7's (0.03%) is far below both; even
-    combined (≤0.13% if additive, itself UNDEFINED) on hypothesised ranges they would not
-    reach 0.25% (ranges are judgement, not bounds; whether an
-    encoder-only refit counts as an additive lane is also open). Whether F7/F1 are exempt as near-zero-cost
-    encoder-only lanes, judged only against the −0.02% kill, or held
-    to PLAN gates (in which case the screen is near-certainly
-    non-integrating) — UNDEFINED, coordinator decision required
-    before spending the slot.
+- `saving_pct = 100 * (off - on) / off`; positive =
+  improvement. `delta_bytes = on - off`; negative =
+  improvement. Bare signed % is banned [W19:48-49].
+- All thresholds in this section use saving_pct. The older
+  delta-negative "-0.02% kill" wording elsewhere in this
+  spec (§1, former §3) is superseded: the kill is
+  `saving_pct < +0.02%` (see §2.6). Hypothesised ranges in
+  §1 (F1 0.02-0.10%, F7 0.00-0.03%) are unsigned judgement
+  magnitudes, not measurements and not parameters.
 
-## 3. Screen design (known protocol; gaps flagged)
+### 2.2 F7 shrinkage
+
+1. Shrunk object: transmitted LPC `q_i`, plus cross-FIR
+   `c_i` jointly on kind 5. Pitch, NLMS, and tables
+   excluded [W19:50-51]; pitch/synth/NLMS exclusion
+   re-frozen [W22:114].
+2. Shrinkage target/form: ridge to zero,
+   `(G + alpha * tr(G)/p * I) a = g` [W19:52]. Definitions
+   of `G`, `g`, and `p` are not stated in WAVE19/WAVE22
+   [OPEN, §2.7].
+3. Alpha menu, per leaf, exact-admitted:
+   `{0, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2,
+   1e-1}` (10 values). Global-alpha is diagnostic only
+   [W19:52-54]. How this per-leaf menu relates to the
+   screen arms is not defined [OPEN, §2.7].
+4. Selection/charging: encoder-only; no new syntax or
+   index; decoder and format unchanged; ties keep the
+   incumbent [W19:54-56]. Zero format/decoder change is
+   also an integration condition [W22:108-110]. There is
+   therefore no in-band menu charge; exact coded size of
+   the transmitted coefficients is the charge.
+5. Interaction with F1: F1+F7 is ridge-regularised IRLS,
+   not sequential application [W19:56].
+
+### 2.3 F1 robust refit
+
+6. Loss: Huber only, `delta = 1.345 * sigma_hat` with
+   `sigma_hat` from MAD, fixed; L1 dropped in v1
+   [W19:59]. The MAD estimator details (residual
+   population, consistency constant, zero-MAD handling)
+   and the Huber IRLS weight update are not stated
+   [OPEN, §2.7]. "Entropy-loss" is not defined beyond
+   this robust loss in WAVE19/WAVE22.
+7. IRLS: at most 10 iterations, fail-closed to the
+   incumbent [W19:60]. Initialisation, convergence rule,
+   singular-Gram / stability safeguards, and arithmetic
+   precision are not stated [OPEN, §2.7].
+8. Quantisation: incumbent order and shift retained;
+   exact size evaluated post-quantisation only
+   [W19:60-61; W22:110-111]. Post-quantisation rejection
+   on L1/width bounds applies [W22:110-111], but the
+   numeric bound values and the coefficient rounding rule
+   are not stated in WAVE19/WAVE22 [OPEN, §2.7].
+9. Admission: per-leaf exact admission, strictly-less
+   than the incumbent leaf; forced arm is diagnostic
+   only; any exact-arm per-track regression is an
+   accounting bug and halts the reading [W19:61-63].
+
+### 2.4 Eligibility and placement
+
+10. Eligible leaves, v1: final-incumbent leaves of kinds
+    **3 and 5 only**, order >= 1, len >= 8192 (unit of
+    `len` not stated in WAVE19), inheritance sources
+    excluded [W19:57-58 as amended by W22:111-114].
+    **Superseded and explicitly excluded:** the WAVE19
+    draft eligibility "kinds 3/4/5/6/7" [W19:57] does not
+    apply; kinds 4, 6, and 7 are excluded in v1, declared
+    [W22:113-114]. Do not import the 3-7 set.
+11. Kind 3 in v1 means plain dense kind 3 with explicit
+    order >= 1 — not form-0 inheritance, D7 form-1, D5
+    form-3, or E2 order-33; form-1/form-3/hybrid
+    incumbents are skipped and counted, never refitted
+    in v1 [W25, §4]. No further definition of kind 5 is
+    given in WAVE19/WAVE22.
+12. Placement: refit the final incumbent leaf;
+    exact-admit after mode-3/bundled/inherit finals
+    [W22:111-113]. If integrated, `run_f7f1_final` runs
+    after `run_inherit()`, before phase-4/snapshot
+    competitors D7/D5/E2, which must beat the
+    F7/F1-refitted snapshot; E2/control/D7/D5 candidates
+    forgo an additional candidate-level F7/F1 refit in v1
+    [W25/W26, §4; header]. Channel/stereo-mode and
+    bit-depth eligibility beyond kinds 3+5 are not
+    stated [OPEN, §2.7].
+13. Efforts: screen at e6, gate at e8 [W19:58]. The
+    e6-to-e8 transfer rule is not frozen [OPEN, §2.7].
+
+### 2.5 Population, crops, dump
+
+14. Screen population: validation 87, performer-disjoint
+    A/B halves by a frozen hash rule; A = 43 tracks / 33
+    performers, B = 44 tracks / 31 performers
+    (manifest-derived); track list and hash frozen in the
+    probe header, no re-roll [W19:64-66]. A/B counts are
+    verified against the manifest and frozen in the probe
+    header pre-dump [W22:115-116]. The hash rule itself
+    (algorithm, input string, seed) and the track lists
+    are not in WAVE19/WAVE22 [OPEN until manifest
+    verification freezes them].
+15. **B is selection-contaminated; frozen-33 is the only
+    confirmatory population** [W22:115]. This supersedes
+    the WAVE19 draft "headline = B" [W19:66] and the
+    former §3 "headline = confirmation half" mechanics:
+    B is the screen/kill population, not a confirmation
+    headline. No held-out-33 data at screen stage.
+16. Frozen-33 is assumed a subset of heldout-118 by
+    construction; the identity mapping needs manifest
+    verification before the gate. F7/F1 touches frozen-33
+    once; heldout-118 is otherwise untouched (no
+    double-count) [W19:67-69].
+17. Crops: 20 s excerpts from 0:30; "whole-file" means
+    complete excerpt-file bytes including header
+    [W19:70-71]. Channel/bit-depth handling and tracks
+    shorter than the excerpt window are not stated
+    [OPEN, §2.7].
+18. Dump: per-leaf signal/history/config/exact bits, with
+    a bit-for-bit recompute assert, and the encoder pin
+    recorded in the header [W19:71-73]. The former
+    "minutes, <200 MB" expectation is withdrawn: raw
+    upper bound is approx. 159M channel-samples, approx.
+    637 MB as int32; eligible coverage and the 3-track
+    calibration are unmeasured [W19:74-76; W22:117-118].
+    Dump storage format/field layout is not stated
+    [OPEN, §2.7].
+
+### 2.6 Denominator, kill, integrate gate
+
+19. Denominator: aggregate excerpt-file bytes, same
+    tracks/effort/pin in both arms [W19:77-78]. F1+F7
+    saving is not additive; "0.10+0.03=0.13%" is banned
+    as a claim; the interaction is measured in bytes on
+    the combined arm [W19:78-80].
+20. Classification: B14-class encoder-only refits; the
+    PLAN +0.10%/+0.25% format-lane gates do not apply
+    [W19:84-86, ratified W22:108].
+21. Kill, per arm: `saving_pct < +0.02%` whole-file exact
+    (equivalently saved bytes `< ceil(0.0002 * off)`)
+    [W19:80-81]. Screen on B; one full-87 scaled rerun is
+    permitted, selection-contaminated, anti-false-kill
+    only [W19:81-83]. The exact trigger/decision rule
+    for that rerun is not stated [OPEN, §2.7].
+22. Gate: the best passing arm touches frozen-33 once at
+    e8; integrate iff frozen-33 exact
+    `saving_pct >= +0.02%` with zero format/decoder
+    change [W19:83-84; W22:108-110]. A failed frozen-33
+    trial is reported as-is; no re-selection afterwards.
+23. Sequencing: screen only after D7+D4 and the D5
+    verdict (queue position 5, after D5, before E2),
+    plus a 3-track dump calibration (approx. 637 MB raw
+    bound; expected ceiling <= 0.10%; must not displace
+    D7/D4); one heavy job at a time [W22:117-118;
+    header]. Baseline includes surviving D5 in its
+    then-current state, identically in all arms [W25, §4].
+    Prior-art/FTO check (generic Huber/IRLS,
+    ridge/shrinkage; clean-room, no originality claim)
+    before any build.
+
+### 2.7 OPEN items (blocking; no sourced value — do not invent)
+
+a. **Baseline re-pin post-D5.** Rule frozen, pin does not
+   exist yet; WAVE19 "post-h64-verdict pin" superseded;
+   no re-pin/invalidation rule if D7/D4/D5/AI changes
+   after dumps.
+b. **Encoder-cost cap.** No value/metric/hardware stated
+   [W19:87-88]. Cost driver: up to 10 alpha × up to 10
+   IRLS iterations per eligible leaf, exact-evaluated
+   post-quantisation.
+c. **IRLS numerics.** Initialisation, Huber weight
+   update, MAD/sigma_hat definition, convergence,
+   singular-Gram/stability safeguards, precision,
+   G/g/p definitions, rounding rule, numeric L1/width
+   bounds all unstated. Only delta, ≤10 iterations,
+   fail-closed, post-quantisation exact are frozen.
+d. **Calibration decision rule.** Which 3 tracks, what
+   measured, what "ceiling <= 0.10%" ceilings, pass/fail
+   to proceed: unstated.
+e. **e6->e8 transfer.** Unstated beyond one-touch /
+   no-re-selection [W19:87-88].
+f. **Arm vs alpha-menu definition.** Arms never
+   enumerated in W19/W22; former §3 arm list was
+   PROPOSED, not imported as frozen. Unstated: F1-only
+   ≙ alpha=0?, F7-only ≙ ridge OLS over menu?, role of
+   A under per-leaf exact-admitted alpha (the B
+   contamination mechanism), best-arm selection rule.
+   Any reading is an inference requiring ratification.
+g. Also unstated: A/B hash rule + track lists,
+   frozen-33⊂118 mapping, dump format/coverage, crop
+   channel/bit-depth/short-track handling, `len` unit,
+   channel/stereo eligibility, full-87 rerun trigger.
+
+## 3. Screen protocol (reconciled)
 
 ### Inputs
-- Validation crops + stream samples (item 13) from a pinned
-  incumbent binary/commit/effort — pin to be recorded at freeze
-  (PROPOSED: record commit, effort, crop manifest hash, performer
-  mapping in the probe output header).
+- Validation-87 crops (§2.5 item 17) and per-leaf stream
+  dumps (item 18) from the pinned baseline (§2.7a);
+  probe header records pin, effort, A/B track lists and
+  hash, and manifest verification result, frozen pre-dump
+  [W19:64-66; W22:115-116].
 - No held-out-33 data at screen stage, in any form.
+  Frozen-33 is touched once, at the e8 gate, by the best
+  passing arm only (§2.6 item 22).
 
-### A/B split
-- Split the validation population into performer-disjoint halves A
-  (selection) and B (confirmation); no performer in both.
-  **PROPOSED** mechanics (not in audits): freeze the split (track
-  list + performer mapping + seed/rule) before running anything;
-  all menu/hyperparameter choices (F7 menu entry rule, F1 loss/IRLS
-  settings) are selected on A only, then frozen; headline number is
-  B with frozen settings; A numbers reported as selection-biased
-  diagnostics only. Split ratio and stratification (genre/bit-depth)
-  — UNDEFINED.
-- Arms (PROPOSED, implied by "screened together" + forced/exact):
-  baseline, F1-only, F7-only, F1+F7; each reported forced and
-  exact-admitted. If item 5 makes F1+F7 ill-defined, drop that arm
-  and say so.
+### A/B and the status of B
+- A = 43 tracks / 33 performers, B = 44 / 31,
+  performer-disjoint, frozen pre-dump, no re-roll.
+- B is the screen/kill population and is
+  **selection-contaminated** [W22:115]; not a
+  confirmation headline; no confirmatory claim from B or
+  the full-87 rerun. Only confirmatory number: one-shot
+  frozen-33 e8 exact trial. Role of A OPEN (§2.7f); A
+  numbers diagnostics only. [PROPOSED, not ratified:
+  report A and B separately, never pooled, per-track
+  delta and win/loss counts.]
+
+### Arms
+- Not frozen — §2.7f. Screen cannot run until arm
+  enumeration + alpha-menu relation ratified. Each arm
+  reported forced (diagnostic) and exact-admitted
+  [W19:61-63]; combined interaction measured in bytes,
+  never by adding percentages [W19:78-80].
 
 ### Denominators and reporting
-- **PROPOSED** primary metric, pending item 14: aggregate
-  Δbytes / aggregate baseline bytes over the confirmation half,
-  charged bytes included, with per-track Δ and win/loss counts
-  alongside; crop-level percentages must never be quoted as
-  whole-file (D1 lesson in PLAN.md: screening % are upper bounds).
-- Report A and B separately; never pool them into a headline.
-- Report runtime/memory of the probe against the minutes/<200 MB
-  expectation; encoder cost of F1/F7 per frame if integrated
-  (decoder cost: F1 zero per WAVE11; F7 UNDEFINED, item 4).
+- Primary: aggregate `saving_pct` (§2.1) over aggregate
+  excerpt-file bytes (§2.6 item 19), same
+  tracks/effort/pin; per-track `delta_bytes` alongside.
+  Crop percentages never quoted as full-track.
+- Report runtime/memory/dump size vs approx. 637 MB raw
+  bound; encoder cost per eligible leaf vs cap still
+  OPEN (§2.7b). Decoder cost zero: encoder-only.
+- Any exact-arm per-track regression halts reading as
+  accounting bug [W19:62-63].
 
 ### Gates / kill
-- Whole-file kill: aggregate weaker than −0.02% kills (WAVE13).
-  **UNDEFINED**: whether this kill applies at crop-screen stage
-  (where no whole-file number exists), at a validation whole-file
-  stage, or only at the held-out-33 exact trial; and whether it
-  applies per-lane (F1, F7 separately) or to the combined arm.
-  PROPOSED: apply per-lane at the first whole-file measurement;
-  a crop-screen result weaker than −0.02% on B does not auto-kill
-  but requires a scaled/whole-file rerun before closure, per PLAN
-  kill/continue discipline (screening negatives get a scaled rerun;
-  closure only at full scale, exact admission, charged bytes).
-- Continue/integrate: subject to item 15 decision. Until decided,
-  the screen can only produce a measured number, not an integrate
-  recommendation.
-- Per-track regressions: UNDEFINED for F-track (D7+D4 uses
-  diagnose-first); PROPOSED: diagnose, don't auto-kill, but report
-  worst track explicitly.
+- Per-arm kill `saving_pct < +0.02%` whole-file exact on
+  B; at most one full-87 selection-contaminated
+  anti-false-kill rerun (trigger OPEN).
+- Integrate iff best passing arm `saving_pct >= +0.02%`
+  exact on frozen-33 at e8, zero format/decoder change;
+  PLAN format-lane gates inapplicable (B14-class). No
+  re-selection after frozen-33 touch.
 
 ### Sequencing
-0. WAVE22 sequencing governs: no screen before D7+D4 completes
-   and a 3-track dump calibration has run (expected ceiling
-   <= 0.10%; must not displace D7/D4). Item-15 and the gaps
-   listed in the 2026-12-22 update above are ratified/frozen
-   by WAVE22 on the WAVE19 draft.
-1. Items 1-15 and item-15 are ratified/frozen by WAVE22 on the
-   WAVE19 draft (see update above); remaining pre-probe work is
-   the reconciled parameter import into §2/§3 (provenance per
-   parameter, WAVE19 as amended by WAVE22, not verbatim;
-   superseded kinds 3-7 eligibility excluded), the dump
-   calibration, the FTO check before any build, and the frozen
-   probe header (A/B counts verified vs manifest). Queue
-   position 5: after D5, before E2 S7-S10 (import before S7).
-2. Prior-art/FTO check (generic Huber/IRLS, ridge/shrinkage;
-   clean-room, no originality claim) — before any build (WAVE11/13).
-3. Freeze: population, crops, A/B split, denominators, arms,
-   F1/F7 parameterisations, baseline pin.
-4. Screen probe only after D7+D4 and the D5 verdict complete
-   and the 3-track dump
-   calibration has run (~637 MB raw bound; expected ceiling
-   <= 0.10%; must not displace D7/D4); select on A, headline
-   on B, forced + exact-admitted.
-5. Only if the frozen gate (step 1) is passed: whole-file exact
-   trial; held-out-33 touched **once**, no re-selection afterwards.
-   A failed held-out trial is reported as-is, not re-tuned against.
-6. Integration (if ever) is a separate decision under PLAN gates /
-   item-15 ruling; encoder-only status of F1 means no format change
-   is expected, F7 format impact UNDEFINED (item 4).
+0. This import, then FTO check and manifest verification
+   (A/B counts/lists/hash, frozen-33 mapping) — light.
+1. Freeze §2.7 OPEN items blocking each stage.
+2. Heavy order: held-out runner, D7+D4, D5 verdict,
+   3-track dump calibration (after D5 verdict, wave-30
+   queue decision; must not displace D7/D4), F7/F1 screen
+   e6 validation-87 (queue 5, before E2 S7; E2 S7 waits
+   for screen verdict, wave-30 decision). One heavy job
+   at a time; never change a runner binary mid-run.
+3. Best passing arm only: one-shot frozen-33 e8 trial.
+   Integration separate iff §2.6 item 22 met.
 
 ## 4. Bottom line
 
-F7/F1 items 1-15 and item-15 are ratified (WAVE22 on the WAVE19
-draft); the screen is queued after D7+D4 + dump calibration (queue
-position 5, after D5, before E2 S7-S10 - WAVE22 heavy-compute
-queue). Next steps are the reconciled parameter import,
-dump calibration, FTO check and probe-header freeze,
-not a coordinator decision and not code.
+F7/F1 items 1-15 are imported into §2/§3 (wave 30;
+WAVE19 draft as amended by WAVE22 ratification of item 15
+and its frozen gaps); the screen is queued after D7+D4 +
+D5 verdict + dump calibration (queue position 5, after
+D5, before E2 S7-S10). Next steps are freezing the §2.7
+OPEN items, the FTO check, manifest verification, and
+probe-header freeze — not code.
 
 Sequencing vs D5/E2 (frozen wave-25): screen/integration run
 with D5 verdict recorded; baseline includes surviving D5 in

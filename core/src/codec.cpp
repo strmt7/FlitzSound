@@ -8798,9 +8798,16 @@ void decode_segment(BitReader& reader, std::vector<int64_t>& stream, size_t offs
             spec.coeffs = prev_lpc->coeffs;
             spec.inherit_coeffs = true;
         } else {
-            spec.shift = static_cast<int>(reader.read_bits(5));
+            // Validate kind+order before reading the u5 shift
+            // (wave-30 E2 pin, docs/E2_DESIGN.md section 8 item
+            // 12): an illegal order (incl. 33 on kinds 3/4/5/7
+            // today) refuses as invalid-order even if the shift
+            // bits are truncated, matching kind 6 and pydecoder.
+            // Error precedence on crafted inputs only; no valid
+            // file is affected.
             if (spec.order < 1 || spec.order > kMaxLpcOrder)
                 throw std::runtime_error("flsound: invalid LPC order");
+            spec.shift = static_cast<int>(reader.read_bits(5));
             spec.coeffs.reserve(static_cast<size_t>(spec.order));
             for (int i = 0; i < spec.order; ++i) {
                 const int64_t q = reader.read_se();

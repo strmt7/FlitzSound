@@ -1045,6 +1045,305 @@ measurement on physical hardware. Nothing in this list
 authorises starting dumps or training early.
 
 
+### 9.9 Wave-30 amendment: gate-artifact & guard contract
+
+Precedence as §9. Written before any corpus-449 dump/refit/
+training. Where §9.9 conflicts with §5 (sentinel-existence
+wording), §8 (I-list), §9.2 (stream-role naming), §9.7
+(temp+rename, sealed-log opening, crash wording), or §9.8
+(`heldout_access` location), §9.9 wins; §§1-8 otherwise
+stand, incl. §7 kills and B1-B3. No ratio claim. Nothing
+here authorises dumps or training: B1-B3 plus I1-I6 checked
+with smokes recorded remain required. Exact-admission and
+format rules unchanged: 28 header bits/leaf, encoder
+exact-trial admission, §1 format-0.1 table/procedure swap
+(candidate blob 72,990 bytes if integrated), no new
+submode/version bit. Guard only measures; never alters
+coded bits, leaf choice, residuals, or admission.
+Canonical-JSON/hash primitives: `tools/ai449_canonical.py`
+(wave 30, self-test vectors below; authoring only).
+
+**R7/R8 pins, before B1.** R7 = I6 tables hook. R8 =
+checkpoint-kind metadata. Both landed + smoked (synthetic
+only, §9.8) before B1 encoder pin recorded; if either
+lands after a pin, pin re-recorded pre-dump with
+inheritance verdict unchanged, else stop. R7: core exposes
+probability hook used by I6 (no copied loop); tables are
+explicit argument (shipped `mode3_tables.hpp` incumbent,
+or I5 candidate header parity submode 0 only; candidate
+submode 1 refused); no global/default fallback — missing/
+mismatched tables abort. Observation-only: per coded bit
+reports `p_bundle` (submode 0) and per-leaf exact payload
+bits (submodes 0/1, §9.4); cannot change probability
+state/coded bits/admission; shipped-tables output
+bit-identical to pre-hook (conformance + round-trip smoke
+recorded). Any core change after B1 affecting leaf
+choice/residuals/`p_enh`/bundle/features invalidates dumps
+per §2, hook changes included. R8: every float checkpoint
+has sidecar `<checkpoint>.meta.json`, canonical JSON,
+schema below, write-once after checkpoint closed+hashed;
+checkpoint never contains own/sidecar identity. `kind`
+exactly `raw`|`ema`; `epoch_completed` = completed-epoch
+count; `final` true only for final-epoch raw checkpoint of
+completed arm. Exporter/weights-to-pt refuse missing/
+mismatched sidecar, `kind != raw`, or (gate export)
+`final != true`. `--init` resume requires `kind=raw`
+matching arm/seed/features/loss/rows; no `--init-ema`.
+EMA quarantined unevaluated. Checkpoint hash is
+provenance/resume only, never gate identity.
+
+**Artifact root.** `ai449/` repo-relative (gitignored
+wave 30 before creation; never committed; corpus audio
+never copied in). New fit/arm/attempt = new directory/
+file, abort if target exists; synthetic smokes never
+under `ai449/`:
+
+    ai449/pin.json                  encoder pin (B1 record)
+    ai449/access/000000.json ...    access entries (below)
+    ai449/inputs/splits.json        + corpus-manifest ids
+    ai449/dumps/<track-stem>.jsonl  residual dumps, all 449
+    ai449/leaves_v2.csv             all splits (§9.3)
+    ai449/dump_manifest.json        write-once, no access list
+    ai449/sealed/sealed_manifest.json
+    ai449/sealed/captures/<seq>.{stdout,stderr}
+    ai449/rows_v2/sel244/{train_train,validation_eval_full}.bin
+    ai449/rows_v2/final331/{train_train,validation_train}.bin
+    ai449/rows_v2/oneshot/heldout_eval_full.{cand331,inc387}.bin
+    ai449/probe/{sel244,final331,oneshot}/  dumps + bundle.txt
+    ai449/bundle/{sel244,final331}/bundle.txt
+    ai449/models/{sel244,final331}/<arm>-s<seed>/  checkpoints,
+                                    sidecars, .pt, model.bin,
+                                    candidate header (final331)
+    ai449/manifests/<kind>-<fit_id>.json
+    ai449/guard/{sentinel.json,oneshot.running-<attempt>.json,
+      oneshot.killed.json,sealed_log.attempt-<attempt>.jsonl,
+      result.json,oneshot.completed.json}
+
+Bare `validation_eval.bin`/`heldout_eval.bin` banned
+(§9.2). Streamed `eval_full` only where §9.2 permits;
+oneshot streams materialised files.
+
+**Closed JSON schemas.** Canonical JSON §9.8 everywhere.
+Closed = exactly listed keys, unknown enum/role/fit_id/
+kind aborts, missing aborts, `null` only where listed.
+Types: `S` string, `I` int64, `B` bool, `H` 64-char
+lowercase hex SHA-256, `TS` UTC `YYYYMMDDTHHMMSSZ`,
+`ID` identity, `INV` invocation, `ENV` env object.
+`ID={bytes:I>=0,fit_id,path:S,role,sha256:H}` (streamed
+form §9.8, refused in oneshot). `ENV` = exactly §9.8's 13
+keys, `S|null`. `INV={argv:[S],cwd:S,env:ENV,
+stdin:"closed",tool:ID(tool_binary)}`; argv repo-relative,
+unknown flag aborts. `TC={compiler:S|null,flags:[S]|null,
+interpreter:S|null,openmp_runtime:S|null,script:ID|null}`
+(§9.8 null rules). Ratio `{"den":I>0,"num":I}`. Roles =
+§9.8 list plus `access_entry,checkpoint_meta,crop_wav,
+encoded_fls,encoder_pin,i6_leaves,i6_rows,sealed_capture,
+selection_result`; fit_ids: new roles `n/a` except
+`checkpoint_meta`=checkpoint's, `i6_rows/i6_leaves`=
+`oneshot` in guard / `sel244|final331` parity, `inc387`
+only shipped bundle/model identities (held-out inc387 row
+stream is `row_stream/oneshot`). Identity `role` distinct
+from stream-manifest `stream_role`; §9.2 evaluator
+refusal is on `stream_role` values
+`validation_eval_full|heldout_eval_full`.
+
+- `pin.json`: `{schema:"ai449.pin/1",commit:S,
+  encoder:ID(tool_binary),build_flags:[S],
+  inheritance_verdict:"integrated"|"killed",
+  r7_hook_commit:S,r8_commit:S,timestamp_utc:TS}`.
+- Manifest base: `{schema:"ai449.manifest/1",kind,fit_id,
+  inputs:[ID],outputs:[ID],invocations:[INV],
+  toolchain:TC,timestamp_utc:TS}` plus exactly kind
+  fields: `dump`:`{pin:ID,splits:ID,corpus_manifests:[ID],
+  tracks:[{track:S,split,total:I,start:I,len:I,
+  sample_rate:I,channels:I,bits:I,source_sha256:H,
+  crop_pcm_sha256:H,dump:ID,empty_leaves:I}],
+  sealed_manifest:ID}` (held-out counts/hashes only in
+  sealed manifest; no `heldout_access` field).
+  `sealed`:`{heldout_tracks:I,heldout_leaves:I,
+  heldout_ge256_leaves:I,heldout_residuals:I,
+  heldout_a_ubits:I,sealed_leaves_sha256:H,
+  heldout_dump_sha256:[{path:S,sha256:H}],
+  crop_aggregates:[ID]}`. `stream`:`{stream_role:
+  "train_train"|"validation_train"|"validation_eval_full"|
+  "heldout_eval_full",split,bundle:ID,dump_manifest:ID,
+  rows:I,leaves:I,ge256_leaves:I,lt256_share:ratio,
+  logical_sha256:H,logical_bytes:I}`.
+  `probe_fit`:`{fit_splits:[S],cfg_effective:S,bundle:ID,
+  probe_dumps:[ID]}`. `training`:`{arm:"control"|
+  "candidate",seed:I,features:I,loss:"bce"|"softmin",
+  rows:[ID],checkpoints:[ID],checkpoint_metas:[ID],
+  thread_count:I,resume:INV|null}`. `export`:
+  `{checkpoint:ID,checkpoint_meta:ID,model:ID,
+  candidate_header:ID|null,parity_rows:I,
+  parity_mismatches:I}`. `selection`:`{control_model:ID,
+  candidate_model:ID,bundle:ID,a_val_ubits:I,
+  u_control_ubits:I,u_candidate_ubits:I,margin_ubits:I,
+  threshold_ubits:I,seed7_required:B,verdict:"pass"|
+  "kill",per_track:[{track:S,u_control_ubits:I,
+  u_candidate_ubits:I}]}` (seed-7 = second selection
+  manifest recomputing control same run, §9.7).
+  `parity`:`{population:S,rows_compared:I,
+  p_bundle_mismatches:I,payload_mismatches:I,probe:ID|null,
+  i6_rows:ID,i6_leaves:ID}`.
+- `checkpoint_meta`: `{schema:"ai449.checkpoint_meta/1",
+  checkpoint:ID(float_checkpoint),kind:"raw"|"ema",
+  epoch_completed:I,final:B,arm,seed:I,features:I,loss,
+  rows:[ID],invocation:INV}`.
+- Access entry: `{schema:"ai449.access/1",seq:I,
+  access_kind:"genesis"|"splits_identity"|"crop"|
+  "encode_verify_dump"|"leaves_only"|"hash_verify"|
+  "sentinel_create"|"recovery_partial"|
+  "post_completed_open",prev_entry_sha256:H|null,
+  tool:ID|null,argv:[S],inputs:[ID],outputs:[ID],
+  captures:[ID(sealed_capture)],exit_code:I|null,
+  outcome:"pass"|"fail"|null,timestamp_utc:TS}`.
+- Sentinel: `{schema:"ai449.sentinel/1",
+  candidate_model:ID,candidate_bundle:ID,
+  incumbent_model:ID,incumbent_bundle:ID,pin:ID,
+  dump_manifest:ID,sealed_manifest:ID,
+  sealed_leaves_sha256:H,heldout_dump_sha256:
+  [{path:S,sha256:H}],access_head:{seq:I,sha256:H},
+  gate_formula:"margin_ubits>=ceil_div(A_held_ubits,"
+  "10000000000)*1000000 and wins>=117/118",inputs:[ID],
+  invocations:[INV],timestamp_utc:TS}` (in-guard
+  intermediates/outputs/log/result cannot be pinned here).
+- Running: `{schema:"ai449.running/1",attempt:I,
+  sentinel:ID,executor:ID(tool_binary),
+  non_observation_attestation:S|null,timestamp_utc:TS}`
+  (attestation non-null attempt 1, null attempt 0).
+- Killed: `{schema:"ai449.killed/1",stage:S,reason:S,
+  sentinel:ID,running:ID,sealed_log_partial:ID|null,
+  timestamp_utc:TS}`.
+- Sealed-log entry/line: `{schema:"ai449.sealed_log/1",
+  seq:I,prev_entry_sha256:H,step:S,kind:"executor_step"|
+  "invocation"|"intermediate"|"resume_genesis",
+  invocation:INV|null,exit_code:I|null,stdout_b64:S,
+  stderr_b64:S,stdout_sha256:H,stdout_bytes:I,
+  stderr_sha256:H,stderr_bytes:I,inputs:[ID],
+  outputs:[ID],timestamp_utc:TS}`. `*_b64` standard
+  base64 of raw captured bytes; hashes/bytes over raw.
+  Entry hash = SHA-256 of line bytes incl. LF; genesis
+  prev = sentinel file SHA-256; resume first entry
+  `resume_genesis`, prev = partial log SHA-256 computed
+  unopened (§9.8).
+- Result: `{schema:"ai449.result/1",sentinel:ID,
+  sealed_log:ID,chain_head_sha256:H,intermediates:[ID],
+  a_held_ubits:I,u_incumbent_ubits:I,
+  u_candidate_ubits:I,margin_ubits:I,threshold_ubits:I,
+  wins:I,tracks:I,verdict:"integrate"|
+  "do_not_integrate",reasons:[S],per_track:[{track:S,
+  u_incumbent_ubits:I,u_candidate_ubits:I,win:B}],
+  invariants:{heldout_tracks:I,leaves:I,ge256_leaves:I,
+  residuals:I,bundle_crosscheck_mismatches:I,
+  i6_payload_mismatches:I,macs_per_row:I},
+  timestamp_utc:TS}` (margin/wins failure = completed
+  result; invariant/guard failure = killed, never result).
+- Completed: `{schema:"ai449.completed/1",result:ID,
+  sealed_log:ID,sentinel:ID,access_head:{seq:I,sha256:H},
+  timestamp_utc:TS}` (own identity in final report only).
+
+**Hash test vectors** (synthetic; canonical bytes incl.
+final LF): `{"den":4,"num":1}\n` ->
+`391c26a63a234cd7dbd412064f479e1924cabcc38c08f76d8d3714df0e3299cb`;
+`{"OMP_NUM_THREADS":null,"TZ":""}\n` ->
+`a363a93eaf00b08dd7f0f0c8549443c63f00774b1de43f66d44419940d6c9c76`;
+identity `{"bytes":9,"fit_id":"n/a","path":"ai449/leaves_v2.csv","role":"leaves","sha256":"b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2"}\n`
+(inner = SHA-256 of `synthetic`) ->
+`e47e86d4aea752ab68d11615a3b02ec1610758e8866eb0c0e715ff74e803007f`;
+sealed-leaves rule over synthetic rows
+`1000000,synthetic-track,heldout,0,256,1,1000000,1000000,1000000,1000000\n2000000,synthetic-track2,heldout,1,255,1,2000000,2000000,2000000,2000000\n`
+-> `4de391b2423cce3ded36e3e48fcc4833a7c5d3d29816f34e1b999878052afa5c`;
+empty -> `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+Failing any vector must not produce gate artifacts.
+Verified wave 30: `tools/ai449_canonical.py --self-test`.
+
+**Append-only access log (resolves §9.8 contradiction).**
+§9.8 `heldout_access` inside dump manifest superseded:
+manifest write-once at leaves-only pass cannot record
+accesses before it exists or after sealing. Instead
+`ai449/access/<seq:06d>.json`, one write-once canonical
+entry per permitted held-out access, seq from 0 (genesis,
+prev null, before first access), each prev = SHA-256 of
+previous entry file exact bytes. Append = create next seq
+by §9.8 linkat write-once + fsync directory; existing
+never modified/renamed/deleted (partial recovery §9.8,
+logged `recovery_partial`, existence only). Permitted
+pre-sentinel accesses exactly §9.8 (a)-(e); each
+invocation own entry (per-track crop/encode separate),
+written after access completes, before output used,
+recording tool/argv/input/output/capture identities, exit
+code, pass/fail, timestamp, no aggregates. Crash between
+access and entry: output not used; recovery renames
+partials, logs, redo or stop; unlogged used access = §7
+guard violation. Held-out tools append via one shared log
+routine; opening held-out artifact outside it = violation
+(sealing procedural, §9.8). Sentinel pins access head;
+guard verifies whole chain before any gate number.
+In-guard accesses in sealed log, not access log;
+post-completed opening logged `post_completed_open`.
+
+**Observation.** Any held-out-derived value other than
+permitted identities, sealed hashes, pass/fail,
+exit-code-as-pass/fail becoming available outside guard/
+sealed artifacts before completed marker: counts,
+`A_held`, CE/U/margin/wins, per-track, payload bits,
+`p_bundle`/rows, held-out stdout/stderr content, in-guard
+intermediate identities/sizes, deliberate size/timing
+inspection. Hash-reading (§9.8(d)), existence-only
+partials, sentinel creation (§9.8(e)) are not observation.
+Observation before completion, or result without completed
+marker at recovery, = killed + §7 kill; result/sealed log
+not opened to decide. Reveal after completed marker is
+the intended one-shot outcome.
+
+**Guard executor.** One executor (part of I4; binary
+pinned in sentinel + running marker) only process running
+held-out tools in-guard, only writer of guard markers/
+sealed log/result. Refuses unless sentinel-written
+(attempt 0) or running-no-observation-resume-unused
+(attempt 1, attestation); completed/killed forbids any
+attempt. Every subprocess: argv/env/cwd exactly pinned,
+stdin closed, stdout/stderr separate pipes captured (never
+inherited/tty/printed), exit recorded; every invocation
+and executor step a sealed-log entry with captured
+stdout/stderr (base64+hash+bytes) before next step. No
+reorder/merge/retry/outside-executor. Steps in order:
+G0 verify marker state; write running marker.
+G1 verify access chain to sentinel head; verify input
+identities/tool binaries/env/cwd; mismatch = killed.
+G2 recompute sealed leaves + per-dump hashes vs sentinel
+before any gate number; mismatch = killed.
+G3 probe dump-only held-out dump, final331 bundle.
+G4 I6 shipped tables submodes 0+1, held-out leaves.
+G5 I6 candidate header submode 0; assert `p_bundle` = G3
+per row, 0 mismatches.
+G6 extractor `oneshot` streams: cand331 from G3, inc387
+from G4; assert features 0-63/`p_enh`/bits/leaf ids
+identical, eval `<256` share 0.
+G7 evaluator oneshot exact both arms same binary/run;
+assert bundle cross-check (evaluator = probe - 27, §9.4)
+and per-leaf payload = I6 submode-0/1, 0 mismatches.
+G8 verify §5 invariants (118 tracks, counts/`A_held` vs
+sealed manifest, leaf_id sets, MACs 5,472); verdict from
+sentinel gate formula.
+G9 close+fsync sealed log; write result; completed
+marker last. Reveal only after G9.
+Failure/invariant/crash-after-observation = killed marker,
+partials `.partial-<ts>` never reused, sealed log never
+deleted, opened only after completed marker (killed:
+stays sealed). Crash no-observation no-result: one resume
+reruns G0-G9 attempt 1 identical pins; intermediates
+regenerated never reused. Pre-sentinel held-out
+invocations capture stdout/stderr unprinted to
+`sealed/captures/` write-once, identities in access entry,
+opened only after completed marker. No executor timeout
+frozen (none sourced; operator interrupt = crash path).
+Open new pins flagged: probe dump-only mode (G3) and
+extractor-from-I6-rows (G6) interfaces I3/I1 must absorb;
+epoch-count convention needs trainer confirmation.
+
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

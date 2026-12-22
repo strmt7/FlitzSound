@@ -89,6 +89,175 @@ hashes, esp. if inheritance/AI code lands first.
   and on/off encode-time ratio. Resumable, one worker, results
   appended per track (design §6.3: ~15–50 CPU-min stage 1).
 
+## Pre-registration record template (wave 30; fill before reading any lanes-on result)
+
+Results path: `docs/corpus/d7d4-gate-<stage>-<pinned7>.jsonl`
+(stage = `stage0`|`stage1`|`stage2`; D5 analogue
+`docs/corpus/d5-gate-<stage>-<pinned7>.jsonl`). Line 1 = header
+object; one JSON object per completed track×variant appended
+(resumable: skip track+variant already present; never rewrite a
+completed row — a re-run is a new file). No audio, no personal
+paths in the record. The header and the lanes-off denominators/
+thresholds are written and committed before any lanes-on encode
+for that stage is read; thresholds are never recomputed after.
+(Wave-30 tightening, ratified: lanes-off for the whole stage
+first, or encode-but-don't-read discipline.)
+
+Header fields (all required; `null` only where marked):
+`schema: 1`, `lane(s)`, `stage`, `created_utc`,
+`pinned_commit` (full SHA), `binary_sha256`, `build_type`,
+`compiler` (name+version), `compiler_flags` (incl.
+`-ffp-contract=off` or `/fp:strict`; no fast-math),
+`os_arch_cpu`, `baseline_wording` (S0 restatement),
+`effort: 6`, `frame_samples: 32768`, `tagless: true`,
+`crop_rule: "[floor(2.0*sample_rate), +32768)"`,
+`flags_requested` / `flags_effective` (each of
+`try_echo`/`try_phase4`[/`try_pitch_neighbour`] separately;
+effort<6 requested = silent-0, effective false),
+`corpus_manifest: "docs/corpus/competitors-heldout-2026-12-15.json"`,
+`corpus_manifest_sha256:
+"5f5b67ac6c93716910b08c76579b92e639a36627fc341a0f1aa4547d8231a407"`
+(verified at `9fc4aaf`; re-verify at S0; mismatch = stop,
+re-pin in writing), `estimate_screen` (per lane, below),
+`picker_pin` (D5 only, else null), `ols_pin` (below),
+`counter_scope` (below), `denominators` + `thresholds`
+(below, filled from lanes-off arm), `verdict: null` until
+stage completes.
+
+Track sets (filenames + `source_pcm_sha256` copied verbatim
+from the corpus manifest; `crop_pcm_sha256` captured at S0 =
+SHA-256 of canonical PCM — interleaved, little-endian, signed,
+`bits_per_sample/8` bytes/sample, FORMAT.md — of the crop
+frames only; decode SHA-256 must equal it per encode):
+- Primary-12 (binding): 100, 98 (Andy), 101, 104 (Czech),
+  44, 75 (Komiku), 53, 57 (Kimiko), 81, 86 (Cullah),
+  88, 92 (Jesse).
+- Reported-only extra: `76_komiku_we_need_a_plan`.
+- Stage 2 (confirmation-20) = frozen 33 − primary-12 − 76:
+  102, 103, 45, 46, 54, 55, 56, 58, 59, 77, 82, 83, 84, 85,
+  87, 89, 90, 91, 93, 99. (33−12−1=20; any "21" in older
+  text is superseded.)
+
+Denominators and thresholds (judge on integers, never
+rounded percent; 0.02% = 1/5000):
+- Stage 1, per lane independently:
+  `D12 = Σ lanes-off whole-file bytes (primary-12)`;
+  pass iff `saving12 = D12 − Σ single-lane bytes ≥
+  ceil(D12/5000)`. Combined both-lanes number is
+  information only, never pooled into a lane's gate.
+- Primary-13 reported only: `D13 = D12 + lanes-off bytes
+  (76)`, threshold `ceil(D13/5000)` shown for D1
+  comparability; passing only via 76 does not pass.
+- Stage 2 (only lanes passing stage 1):
+  `D20 = Σ lanes-off bytes (confirmation-20)`; pass iff
+  aggregate saving `≥ 0` bytes (no percent threshold).
+  Stage-1 pass + stage-2 negative = selection artefact,
+  revert.
+- D4 stage 0 (mandatory at S3 exit): denominator =
+  incumbent charged leaf bits, lanes-off, primary-12+76
+  crops, effort 6; kill D4 iff admitted phase-4 saving
+  (bits) `< ceil(leaf_bits/5000)`. Pass authorises
+  stage 1 only.
+- Per-track: any lanes-on bytes > lanes-off bytes halts
+  gate reading (diagnose bug vs split-flip; zero
+  unexplained regressions required at verdict; a fix
+  re-runs the full stage on a new pinned binary/file).
+- Advisory only (G1): ≥4/12 primary tracks win; no single
+  track >50% of total saving (report `n/a` if saving ≤0).
+  Never binding, never a post-hoc gate change.
+- Worked example (D1 analogue, NOT this trial's
+  denominator): D=926,914 → ceil(926914/5000)=186 B
+  (185 B = 0.019959% would fail; design §6.4 "~185 B" is
+  below gate and must not be used).
+
+Per-track row fields: `track` (filename), `set`
+(primary12|extra76|stage2), `sample_rate`, `bits`,
+`crop_offset`, `source_pcm_sha256`, `crop_pcm_sha256`,
+`variant` (off|d7|d4|both[|d5|d5-diagnostic arms]),
+`bytes`, `delta_vs_off`, `decode_sha256_ok`,
+`lane_leaves_emitted` (dump-proven, final file),
+`encode_wall_s`, `on_off_time_ratio`, `counters` (below).
+Verdict block appended at stage end: per lane
+`saving`, `threshold`, `pass`, win/loss/identical counts,
+advisory figures, regressions + disposition, and the
+integrate/revert decision with revisit conditions
+(negative recorded in EXTREME.md as D1 was).
+
+Estimate screen (recorded in header before the stage;
+a screen may only skip a trial, never replace the
+incumbent): D7 = `estimate_bits ≤ best_bits +
+best_bits/12` (design §3.3; integer division, truncating —
+confirm against implementation at S5, amend here before
+S6 if different); D4 = none (byte-limit abandonment inside
+the exact trial only); D5 = none beyond eligibility
+(D5_DESIGN §2 default) unless a threshold is written here
+before any D5 gate encode. "None" must be written
+explicitly, not omitted.
+
+Counter / picker-invocation scope (D5; D7/D4 rows carry
+lane-leaf counters analogously): one picker invocation =
+one call of the pitch-neighbour final on an eligible
+segment (terminal leaf or e9 close-split parent,
+len≥8192, incumbent kind≥2) that reaches peak picking,
+counted per encode actually performed — including
+frame-mode trial encodes and both section-measure A/B
+arms — and reported per track×variant, never pooled
+across variants/arms into a gate figure; stage aggregate
+= plain sum of per-track rows for the same variant.
+Counters: `picker_invocations`, `picker_skip_ac0`
+(ac[0]==0, D5_DESIGN §12.10), `picker_no_pair`
+(<2 qualifying peaks), `candidates_constructed`,
+`candidates_admitted_trial` (exact-trial wins in any
+trial encode), `lane_leaves_emitted` (dump-proven in the
+final file; the only emission proof). Picker pin =
+D5_DESIGN §12.3+§12.10 verbatim (8192 window
+`start=max(0,offset-4096)`, direct double summation
+ascending i, no FFT, lags 21..1023 candidates, score
+ac[l]/ac[0] > 0.25, plateau local maxima, descending
+score / tie smaller lag, suppression
+`|l−m·q|≤max(2,0.02·l)` m=1..4 or `|l−q|≤4`, p strongest,
+p2 second, never re-sorted); no retune after stage 1
+without design amendment + fresh gate. Picker
+multiplication count re-verified wave 30:
+8192 + Σ_{l=20}^{1024}(8192−l) = 7,716,542.
+
+OLS / platform pin (D7 joint refit, D5 joint OLS):
+encoder-only float; exact admission protects emitted
+bytes, this pin protects gate reproducibility. Feature
+order: dense lags ascending, then taps (D7 ascending lag;
+D5 syntax order g_-1,g_0,g_+1,g_2). Rows ascending n over
+coded positions; Gram/rhs accumulated row-outer,
+i ascending, j≥i (joint_ols_coefficients pattern);
+trace ascending i; lambda = trace/p·1e-7 + 1;
+solve_linear partial pivot (first strict maximum),
+elimination/back-substitution in code order. IEEE double,
+contraction off, no fast-math; compiler/flags/arch in
+header; one pinned binary+platform per stage — a
+different platform/compiler is a new measurement, never
+pooled. The sparse-lag OLS helper does not exist yet:
+implementation must match this pin or the pin is amended
+in writing before the gate, never after seeing numbers.
+D7 tap selection likewise recorded: correlation method
+(FFT size/algorithm or direct), mean subtraction, greedy
+top-4 by |corr| descending, tie smaller lag, min
+separation 16 applied greedily in that order.
+
+D5 slice baseline capture (owed; cannot be captured
+before D7+D4 S6 verdicts): at D5 start, before plumbing,
+record in the D5 results header — baseline commit (post-
+D7+D4 stack as it stands; D7 hardwiring waits for the D5
+verdict incl. diagnostic arm, D5_DESIGN §12.1, so
+`try_echo` ON in both arms if D7 passed; D4 hardwired or
+`try_phase4` ON in both; no stack-default change between
+baseline capture and verdict), flag-off reference
+hashes/bytes on primary-12+76 crops + conformance PCM at
+effort 6, corpus manifest hash re-verified, and D5 judged
+only on marginal saving over that baseline (diagnostic
+2×2 arm on primary-12, same pinned binary, informational
+only: report byte marginals and
+`overlap = marginal_off − marginal_on`; percentages name
+their own denominators, never subtracted).
+
 ## Slices S0–S6 — entry / exit gates
 
 ### S0 — Baseline capture

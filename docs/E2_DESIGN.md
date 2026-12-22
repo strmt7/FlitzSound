@@ -756,3 +756,46 @@ closed by WAVE11 + §3 of this doc except performer mapping (§6.5).
     frozen as a new decision at import time, both
     recorded as new in F7_F1_SPEC), never described as
     imports.
+12. **Wave-30: order-33 refusal scope + shift-read order
+    (binding at S7; C++ half landed wave 30).** Order code
+    33 is legal **only** as an explicit kind-3 leaf
+    (hybrid-16, §2). On kinds 4, 5, 7 and 6, order 33 —
+    and every order 34–63 — is refused; order 0 remains
+    legal only where it is today (kind-3 inheritance
+    escape, kind-6 no-LPC) and refused on kinds 4/5/7. A
+    form-0 leaf inheriting a hybrid predecessor carries
+    wire order 0, never 33. **Shift-read order:** the
+    decoder validates kind+order **before** reading the
+    `u5` shift, any coefficient, or (kind 5) cross
+    coefficients, on all of kinds 3/4/5/7/6 — for kinds
+    4/7 after the lag/gain fields that precede order in
+    the wire, for kind 6 after the synth blocks. An
+    illegal order therefore refuses as invalid-order even
+    if the shift bits are absent/truncated (never
+    underflow, never an allocation sized by the illegal
+    order, `prev_lpc` never updated by a refused leaf).
+    Wave 30 landed this in the C++ shared 3/4/5/7 branch
+    (previously shift read before the order check),
+    harmonising with kind 6 and pydecoder (check first);
+    error precedence on crafted inputs only — no valid
+    file, encoder byte, or flag-off identity affected.
+    Internal `validate_spec` refuses `hybrid_lags` unless
+    kind 3, order 16, 16 coefficients (§3.1). **S7
+    crafted-refusal list (CRC-valid, each must throw):**
+    kind 4 order 33; kind 5 order 33; kind 7 order 33;
+    kind 6 order 33; kind 3 orders 34 and 63; kinds 4/5/7
+    order 0; each of kinds 4/5/7/6 order 33 with shift
+    bits truncated (invalid-order, not underflow); kind 3
+    order 33 with a valid shift but ≠16 coefficients
+    refused by the L1/coefficient rules, never decoded as
+    dense order 33. Kill revert (§5) restores refusal of
+    order 33 on kind 3 too, re-proved by the same list
+    plus kind 3 order 33. **S9 header declaration:**
+    `pydecoder: <commit/hash at S7 pin> — fail-closed on
+    order 33 on every kind including kind-3 hybrid
+    (pre-S10; parity owed only on S10 pass, §5).
+    Hybrid/control-arm files containing order-33 leaves
+    are expected NOT to decode under pydecoder during
+    S7–S9; that refusal is not a gate failure and must
+    not be "fixed" by updating pydecoder before the S10
+    verdict.`
