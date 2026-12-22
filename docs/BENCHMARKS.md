@@ -363,7 +363,7 @@ weakness: e6 took ~330x Monkey's -c5000 wall time here.
 TAK/ALS remain unmeasured (licence/Wine blockers in
 docs/COMPETITORS.md).
 
-## Effort 9/10 measurement, stratified held-out crops (2026-12-20/21, partial)
+## Effort 9/10 measurement, stratified held-out crops (2026-12-20/22, e9 complete 11/11)
 
 Recovered first, not redone: the heldout-rerun3 e9 subset (11
 stratified excerpts, every performer, 7x16-bit + 4x24-bit, binary
@@ -385,60 +385,64 @@ main **2c671d4** (Release, tagless) -- that is no longer current
 main: it predates the C-series deeper lanes (571f854) and the
 final Mode 3 tables (546ab4a), so these rows measure the 2c671d4
 stack, not HEAD, and must not be quoted as current-stack ratios.
-Crop length was resized twice after runtime restarts killed
-in-flight e9 encodes (131072/262144, then 69632/139264, finally
-**16384 frames at 44.1/48 kHz and 32768 at 96 kHz, ~0.34-0.37 s,
-a single frame**). Rows at superseded lengths (28 verified) are
+Crop length was resized repeatedly after runtime restarts
+(~2 h cycle) killed in-flight e9 encodes (131072/262144, then
+69632/139264, then 36864/73728, finally **16384 frames at every
+sample rate, ~0.17-0.37 s, a single frame**; the 96 kHz pair was
+resized last, from 32768, after a prelude e9 encode was killed
+at >2,088 CPU-s, and their FLAC-8/e8 rows were redone at 16384).
+Rows at superseded lengths (32 verified) are
 exact but are never pooled with the table below. Source excerpt
 PCM SHA-256 was checked against the frozen receipt before
 cropping; every row below is decode-verified by exact crop-PCM
 SHA-256, tagless, no section history. One worker, staggered,
 resumable (results.jsonl in the wave-6 e9/e10 run directory;
-63 rows total at 2026-12-21 21:31 UTC, of which 31 verified
-rows are at the current crop length (FLAC-8 11, e8 11, e9 9)).
+70 rows total at 2026-12-22 03:54 UTC, of which 34 verified
+rows are at the current crop length (FLAC-8 11, e8 12 including
+one duplicate contrapunctus_1 row, e9 11)).
 
-Exact crop pairs at the current length (bytes; `-` = not yet
-encoded; e9 prelude_no_1 and contrapunctus_1 remain):
+Exact crop pairs at the current length (bytes), complete 11/11
+at every effort:
 
 | crop | bits/kHz | FLAC-8 | e8 | e9 | e9 vs e8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 99_andy_g_cohen_monkeybars | 16/44.1 | 44,811 | 34,063 | 33,583 | -1.409% |
 | 101_musopen_brahms_symphony1_iii | 24/48 | 51,659 | 41,842 | 41,495 | -0.829% |
 | 76_komiku_we_need_a_plan | 16/44.1 | 38,443 | 27,616 | 27,310 | -1.108% |
-| 53_kimiko_ishizaka_prelude_no_1 | 24/96 | 91,641 | 81,573 | - | - |
+| 53_kimiko_ishizaka_prelude_no_1 | 24/96 | 50,240 | 41,120 | 40,844 | -0.671% |
 | 81_cullah_soul_hip_hop | 16/44.1 | 47,798 | 37,279 | 36,920 | -0.963% |
 | 104_musopen_smetana_vltava | 24/48 | 60,693 | 51,133 | 51,025 | -0.211% |
 | 89_jesse_spillane_torchlight_tango | 16/48 | 41,893 | 30,840 | 29,681 | -3.758% |
-| 57_kimiko_ishizaka_contrapunctus_1 | 24/96 | 99,140 | 89,327 | - | - |
+| 57_kimiko_ishizaka_contrapunctus_1 | 24/96 | 53,666 | 44,725 | 44,552 | -0.387% |
 | 44_komiku_opening | 16/44.1 | 52,931 | 43,438 | 43,079 | -0.826% |
 | 84_cullah_my_heart_it_aint_easy | 16/44.1 | 56,021 | 46,854 | 46,706 | -0.316% |
 | 92_jesse_spillane_green_monster | 16/44.1 | 39,857 | 28,449 | 28,179 | -0.949% |
 
 Paired totals only (never pooled across stacks, lengths or
 efforts): FLAC-8 (FFmpeg, identical crop PCM, decode exact
-11/11) **624,887 B** (16-bit 321,754; 24-bit 303,133).
-**e8 vs FLAC-8, n=11: 512,414 vs 624,887 B (-18.00%, 11/11 wins,
-median -19.00%, range -28.62..-9.90%; 16-bit n=7 -22.76%,
-24-bit n=4 -12.95%).** **e9 vs e8, n=9: 337,978 vs 341,514 B
-(-1.035%, -3,536 B, 9/9 wins, median -0.949%, range
--3.758..-0.211%; 16-bit n=7 -1.240%, 24-bit n=2 -0.489%)**;
-e9 vs FLAC-8 on the same 9: 337,978 vs 434,106 B (-22.14%).
-Encode CPU (rusage, contended VM, ratios only): e9 10,051 CPU-s
-for the 9 paired crops (per crop 922-1,393 CPU-s at e9 vs
+11/11) **538,012 B** (16-bit 321,754; 24-bit 216,258).
+**e8 vs FLAC-8, n=11: 427,359 vs 538,012 B (-20.57%, 11/11 wins,
+median -19.00%, range -28.62..-15.75%; 16-bit n=7 -22.76%,
+24-bit n=4 -17.31%).** **e9 vs e8, n=11: 423,374 vs 427,359 B
+(-0.933%, -3,985 B, 11/11 wins, median -0.829%, range
+-3.758..-0.211%; 16-bit n=7 -1.240%, 24-bit n=4 -0.506%)**;
+e9 vs FLAC-8, n=11: 423,374 vs 538,012 B (-21.31%).
+Encode CPU (rusage, contended VM, ratios only): e9 11,761 CPU-s
+for the 11 paired crops (per crop 843-1,393 CPU-s at e9 vs
 28-63 at e8).
 
 **Crop scope -- do not extrapolate.** These are ~0.35 s
 single-frame crops at one fixed offset, and they are visibly
-not representative of full excerpts: e8 is -18.00% vs FLAC-8
+not representative of full excerpts: e8 is -20.57% vs FLAC-8
 here but -4.99% on the full 20 s held-out 33 (above), and e9
-is -1.035% over e8 here but was -0.020% on the one full-excerpt
+is -0.933% over e8 here but was -0.020% on the one full-excerpt
 bumbler point at the older stack. The honest claim is exactly
 the paired crop table above, at the 2c671d4 stack; a
 full-excerpt e9 ratio at any current stack remains unmeasured.
 
 **Effort 10: no rows, and none are owed at this crop length.**
 Every e10 epoch candidate (65536..1048576 frames at 44.1/48 kHz,
-131072.. at 96 kHz) exceeds the whole 16384/32768-frame crop, so
+131072.. at 96 kHz) exceeds the whole 16384-frame crop, so
 all candidate partitions collapse to the same single frame; an
 e10 encode here would cost ~5x e9 CPU and measure only
 section-graph presence, not the partition trial. The e10 claim
@@ -448,9 +452,9 @@ speech crop in docs/CODEC.md; a diverse full-excerpt (or at
 least multi-epoch) e10 measurement is still owed and needs
 crops well above 65536 frames to mean anything.
 
-Remaining at this writing, on one worker (resumable): e9
-prelude_no_1 and contrapunctus_1 (24/96, 32768-frame crops;
-completes e9 11/11). e8 and FLAC-8 are complete at 11/11.
+Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
+16384-frame crop length. Nothing remains in this crop design;
+the owed measurement is full-excerpt e9/e10 (above).
 Superseded-length exact e8 points, not pooled: monkeybars
 131072-frame 278,890 vs FLAC-8 307,628 (-9.34%); 69632-frame
 monkeybars 152,685 vs 172,523 (-11.50%), brahms 183,199 vs
