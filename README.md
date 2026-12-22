@@ -7,14 +7,19 @@ player for **Windows 11** and **Android**, from the Flitz family
 [FlitzRAM](https://github.com/strmt7/FlitzRAM)).
 
 **Status: working codec and basic players, pre-release (format 0.1,
-extension `.fls`).** Measured 2026-12-15, bit-exact, complete file
-bytes on 20 s excerpts: 9-excerpt real-music set at effort 6 is
-**3.80% smaller than FLAC-8** and 2.58% smaller than WavPack-5;
-78 corpus tracks at effort 5 beat FLAC-8 on 78/78 (-2.46% total);
-the frozen performer-disjoint held-out split (33 tracks) is -2.28%
-vs FLAC-8. That is TAK/Monkey's territory on these corpora;
-OptimFROG/SAC remain ahead, the encoder is archival-slow at high
-effort, and no release exists yet. Both players play `.fls`
+extension `.fls`).** Bit-exact, complete file bytes on 20 s
+excerpts: frozen held-out 33 at effort 8 (2026-12-19) is
+**-4.99% vs FLAC-8** (33/33 wins), beats Monkey's `-c5000` by
+0.61% overall, still behind OptimFROG max by 1.54% and Sac
+`--high` far ahead on 16-bit — not SOTA. Cumulative-stack e8
+re-measure (pin `2c671d4`) is partial at 14/33 verified
+(26,620,214 B, not a total); e9 16384-sample crops are 11/11
+exact at -0.933% vs e8 (crop scope, pre-h48 pin); Mode 3 h48
+is integrated at -0.3203% exact held-out **leaf bits**
+(111/111, whole-file gain unmeasured); h64 guarded gate is
+running (2026-12-22). Corpus: 449 licence-verified tracks.
+The encoder is archival-slow at high effort, and no release
+exists yet. Receipts: docs/BENCHMARKS.md. Both players play `.fls`
 end-to-end at a basic level (Android library/queue/now-playing,
 Windows queue/SMTC/library, unsigned AAB/MSIX in CI) and common
 formats via OS decoders. The players are compile/unit-test-verified

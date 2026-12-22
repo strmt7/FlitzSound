@@ -213,13 +213,13 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-21, brainstorm round 4)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
 discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-6, CODEC.md,
-BENCHMARKS.md, and commits through 20017d7.
+BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run 50967301657 SUCCESS).
 
 ### Where we stand now (measured, scoped)
 
@@ -229,8 +229,10 @@ BENCHMARKS.md, and commits through 20017d7.
   16-bit. NOT SOTA; reported plainly. The 2026-12-16 figures
   above (-4.50% e8) are stale.
 - Shipped since the last plan: Mode 3 union, then wave-6 mlp48 +
-  bundle at -0.3203% exact held-out leaf admission (111/111
-  tracks); bundled C4/C5 + C8 DP segmentation; swap-order frames;
+  bundle at -0.3203% exact held-out **leaf bits** (111/111
+  tracks; whole-file gain unmeasured); h64 training done
+  2026-12-22, guarded gate running (<=237,799,409 bits AND
+  >=110/111, EMA quarantined); bundled C4/C5 + C8 DP segmentation; swap-order frames;
   coefficient inheritance; DP lattice 4096; B12 section-copy and
   B14 gain-trend lanes; sparse-PCM and MDL synth lanes.
 - Closed/negative since the last plan, with revisit conditions
@@ -243,9 +245,12 @@ BENCHMARKS.md, and commits through 20017d7.
   adapter, tiny GRU. E5 detrend dead in round-4 screening
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
-- In flight, not results: cumulative held-out e8 re-measure of
-  the wave-5/6 stack, e9/e10 crop measurement (paired exact
-  points landed 2026-12-21, crop scope only), players/CI hygiene.
+- In flight, not results: cumulative held-out e8 pin `2c671d4`
+  at 14/33 verified partial (26,620,214 B, not a claim); e9
+  crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
+  427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
+  e10 vacuous at this crop length; full-excerpt e9 still owed;
+  players/CI hygiene.
   Do not quote cumulative stack gains until the held-out re-run
   concludes with exact-head CI success.
 
@@ -273,12 +278,13 @@ BENCHMARKS.md, and commits through 20017d7.
 6. **Forensic slice hunts (E11 dither seed, E12 lossy grid,
    E13 SRC kernel)**: binary value, offline-cheap, honest zero
    reporting; any hit is a slice lane, not a general claim.
-7. **Search-tier slope**: e9/e10 exact crop points decide whether
+7. **Search-tier slope**: e9 crop slope decided (-0.933% vs e8,
+   crop scope); full-excerpt e9/e10 decide whether
    more joint search or model structure gets the next budget;
    D13 learned budget allocation and D14 mode-sequence DP remain
    the encoder-only multipliers if search is the slope.
-8. **Corpus scale** continues (387 licence-verified tracks at
-   round 9): every AI/table/template result is data-bound.
+8. **Corpus scale** continues (449 licence-verified tracks at
+   round 10): every AI/table/template result is data-bound.
    Pool/component directions revisit only as carriers for a
    passing asset, per their recorded conditions.
 

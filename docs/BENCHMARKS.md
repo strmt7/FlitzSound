@@ -332,10 +332,12 @@ bytes (-0.61%), wins 25/33 tracks vs it (median -0.67%);
 e8 46,955,421 (-2.91%) vs Monkey's 47,324,974 (-2.15%),
 OptimFROG 46,505,842 (-3.84%). Encoder job-seconds 111,496
 under extreme parallel-agent contention and repeated
-runtime restarts (not a speed measurement). E9 subset
-(11 stratified excerpts) still encoding at this writing;
+runtime restarts (not a speed measurement). E9 full-excerpt subset
+(11 stratified excerpts) still encoding at that writing;
 only 100_andy_g_cohen_bumbler verified so far
-(1,525,556 vs e8 1,525,868, -312 bytes).
+(1,525,556 vs e8 1,525,868, -312 bytes). Superseded for crop
+scope by the 16384-sample section below (e9 crops 11/11
+complete); full-excerpt e9 ratio remains unmeasured.
 
 16-bit slice only (22 excerpts, FLAC-8 = 47,162,990):
 Sac `--high` **40,877,591 (-13.33%)**, Sac `--normal`
@@ -455,6 +457,13 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
+Cumulative held-out e8, pin `2c671d4`: 14/33 verified partial,
+26,620,214 B — partial only, no total/ratio claim. Mode 3 h48:
+-0.3203% exact held-out leaf bits, 111/111, whole-file
+unmeasured (not in crop rows above). h64 training done
+2026-12-22 04:30 UTC, guarded gate running (<=237,799,409
+bits AND >=110/111). HEAD `9f708bd` exact-head CI run
+50967301657 SUCCESS.
 Superseded-length exact e8 points, not pooled: monkeybars
 131072-frame 278,890 vs FLAC-8 307,628 (-9.34%); 69632-frame
 monkeybars 152,685 vs 172,523 (-11.50%), brahms 183,199 vs

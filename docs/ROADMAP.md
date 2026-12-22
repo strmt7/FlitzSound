@@ -4,7 +4,7 @@ Development is main-only. No release, tag or publication without the
 owner's explicit permission. Each milestone is done when its evidence
 exists, not when its code exists.
 
-State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
+State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 20 s excerpts; methodology and receipts in BENCHMARKS.md):
 
 - 9-excerpt real-music set, effort 6: 23,000,178 bytes, **-4.19% vs
@@ -70,19 +70,26 @@ State as of 2026-12-15 (all numbers bit-exact, complete file bytes,
 - [x] Streaming encode/decode API (unknown length) in C++ and C ABI,
       sample-accurate seek API, stable C ABI v1
 - [x] Parallel frame decode
-- [x] Beat FLAC-8 on held-out music (33 tracks, -2.28%); receipts in
-      BENCHMARKS.md
-- [ ] Matched comparison vs TAK/Monkey's/OptimFROG/SAC on the frozen
-      corpus (currently territory-estimated, not measured head-to-head)
+- [x] Beat FLAC-8 on held-out music (33 tracks, e8 -4.99%, 33/33);
+      receipts in BENCHMARKS.md
+- [x] Matched comparison head-to-head: beats Monkey's `-c5000` by
+      0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
+      on 16-bit; TAK/ALS still unmeasured (licence terms)
+- [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
+      14/33 verified partial) and full-excerpt e9 (crops 11/11
+      exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix
       (recorded negatives); trained lookup correction on real codec
       residuals integrated (held-out -0.36%, per-leaf exact on/off
       flag); richer table keys measured +0.09pp, below gate, not
-      integrated
+      integrated; Mode 3 h48 union integrated -0.3203% exact
+      held-out leaf bits 111/111 (whole-file unmeasured); h64
+      training done 2026-12-22, guarded gate running
+      (<=237,799,409 bits AND >=110/111)
 - [ ] Decode speed on named phone/Windows hardware
 
-## M1.5 — Library-level compression (DEPRIORITIZED 2026-12-14: held-out mechanisms showed ~zero gain vs the real codec; see docs/LIBRARY_MODEL.md verdict. Revisit only with loop/sample-based corpus evidence.)
+## M1.5 — Library-level compression (CLOSED negative at scale: pooled archive charged negative, N=50-141; see docs/LIBRARY_MODEL.md. Revisit only as carrier for a passing asset or same-album/full-track evidence.)
 
 ## M2 — GPU acceleration (kernels done, integration open)
 
@@ -235,7 +242,8 @@ Remaining freeze blockers:
       conformance tool, not a player.
 - [ ] Format 1.0 spec freeze; conformance vectors exist for 0.1
       (12 valid/6 invalid) and must be regenerated at freeze
-- [ ] Held-out corpus final evaluation vs FLAC-8 and available
-      TAK/Monkey's/OptimFROG/ALS; publish complete receipts
+- [x] Held-out evaluation vs FLAC-8/Monkey's/OptimFROG/Sac
+      (above); [ ] TAK/ALS + cumulative-stack re-measure +
+      full-excerpt e9; publish complete receipts
 - [ ] Licence/patent review for bundled decoders and format publication
 - [ ] Report ready to owner; release only on explicit permission
