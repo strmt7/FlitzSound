@@ -2231,7 +2231,7 @@ Combined reading: round 4's prototypes repeat round 3's split --
 geometry the shipped stack cannot express (sparse long taps at
 equal coefficient cost) shows a real, broad screening gain, while
 additive side channels (trend) and direction choice (reversed)
-do not survive charging at this scale. Priority: E2 exact trial
+do not survive charging at this scale. Priority (superseded -- see queue at end of D-series section): E2 exact trial
 first, then E3/E7 (cheap, orthogonal), with E11-E13 as forensic
 slice hunts whose value is binary and cheap to test offline.
 

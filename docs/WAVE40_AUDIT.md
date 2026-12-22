@@ -44,7 +44,8 @@ the coordinator against the files before landing.
    re-pin §9.20+ before I1/I4 authoring), §9.18.1
    enforcement weaker than wording in four places,
    BundleRow/RowV2 leaf_id join range unpinned. Stale
-   §9.18 pointers in §9.17 fixed to §9.19+/§9.20+. B1-B3
+   §9.18 pointers in §9.17 partly fixed (§9.20+ for
+   still-open pins; three pointers corrected wave 41). B1-B3
    unchanged; §9.18.3(a)/(c)/(d) and all other §9.17
    blockers stand; no dumps/training, no ratio claim, no
    I-item checked.
@@ -56,7 +57,7 @@ the coordinator against the files before landing.
    to identical arm-2/3 IRLS settings except alpha
    (until then UNVERIFIED, gross only, no >= claim);
    gross/credit/unique/executed counts, shared-solve/eval
-   credits, per-leaf B3<=B2<=B_inc decomposition, A/B
+   credits, per-leaf B3<=B2<=B_inc decomposition (conditional on identity), A/B
    separate, whole-file difference with no >= claim until
    inheritance accounting closes. Item 7 stale text fixed
    (singular-Gram/precision frozen §2.7c); orphan open

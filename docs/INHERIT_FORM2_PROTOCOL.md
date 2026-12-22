@@ -96,3 +96,76 @@ incumbent, 0.02% whole-file kill per PLAN discipline) --
 not integration, not a syntax change. A kill closes
 form-2 at this incumbent; revisit only on a new
 incumbent/frame-size with re-registration.
+
+## Wave-41 execution amendments (supersede above where in conflict)
+
+Audited wave 41 before any execution; gate/verdict
+arithmetic unchanged. `split_entries=105` (not 111)
+because the probe splits parser matches `.flac` keys
+only; the 6 `.wav`-keyed heldout entries are invisible
+to it (verified in probe source). Any parser/splits
+change voids this protocol and requires
+re-registration. Admission formula reads
+`min(base, inherit if applicable else base)` in both
+places. Amendments:
+
+- Stage names take an attempt suffix (`calib3-a1`,
+  `gate-topk3-a1`, `gate-topk8-a1`, then `-a2`, ...);
+  never-overwrite stands. All attempts, valid or
+  invalid (incl. killed/timed-out partials), are
+  committed and disclosed; the first valid gate run at
+  the pinned commit is the binding verdict. No repeat
+  valid run without re-registration.
+- Calib, gate, and any topk8 rerun use the identical
+  pinned commit, binary SHA-256, and input hashes; only
+  `--topk`/`--max-tracks` differ. A topk8 result below
+  0.03% (including a repeated near-miss) is a kill.
+- Compile from repo root, clean tree
+  (`git status --porcelain` empty, recorded in meta):
+  `g++ -O3 -fopenmp -std=c++20 -I core/include tools/inherit_extended_probe.cpp -o /tmp/inherit-form2-<pinned7>`;
+  abort if that binary path exists; compile once, reuse
+  for calib/gate/topk8, hash in every stage meta;
+  record `g++ --version` first line.
+- Meta (schema 1) holds one sub-object per invocation
+  (`compile` [calib meta only], `probe`, `analyzer`),
+  each with exact argv/exit_code/wall_s/peak_rss_kib,
+  plus stage/created_utc/pinned_commit/binary_sha256/
+  compiler+flags/input hashes. Each invocation under
+  its own fresh Python wrapper (exactly one child;
+  `RUSAGE_CHILDREN` peaks otherwise carry over).
+  Compile peak RSS is measured over the whole process
+  tree (e.g. /proc polling or cgroup peak), not the
+  g++ driver alone; driver-only RSS is labelled a
+  lower bound and does not satisfy the floor check.
+  Analyzer stdout is the stage analyzer.json.
+- Meta records repo-relative or redacted paths only
+  (absolute paths stay in the local run log; repo rules
+  forbid committing personal paths). Input identity =
+  SHA-256 of splits file plus SHA-256 over the sorted
+  `filename:size:sha256(contents)` lines for the 105
+  held-out dumps. Dumps are the existing artefacts;
+  regenerating dumps voids the protocol.
+- Exact argv: `OMP_NUM_THREADS=2 <binary> <abs splits>
+  <abs dumpdir> heldout 1 <stage per-leaf.jsonl>
+  --inherit-only --topk 3` plus `--max-tracks 3` for
+  calib only; gate omits `--max-tracks`; near-miss
+  rerun identical except `--topk 8` and gate-topk8
+  stage files.
+- Invalid-run additions (gate stages; calib3 expects
+  tracks_done=3 with split_entries=dumps_present=105):
+  `split != heldout`; `threads != 2`;
+  `denom_bits == 0`; analyzer `leaves !=
+  scored_usable`. The probe `pass` field,
+  `incremental_pct`, and analyzer
+  `gate_pass_ge_0.03pct` are ignored; the integer
+  comparison on frame incremental/denom bits is the
+  only verdict. `excluded_guard`/`candidate_skips`
+  counts and `scored_usable`/`denom_bits` are reported
+  in the verdict record.
+- Analyzer runs on calib3 too; calib must satisfy the
+  invalid-run criteria (counts scaled to 3 tracks)
+  before gate. MemAvailable floor is rechecked
+  immediately before every invocation (gate floor
+  applies to topk8 and analyzer as well). If
+  extrapolated gate wall exceeds 4 h, stop and re-plan
+  rather than starting.

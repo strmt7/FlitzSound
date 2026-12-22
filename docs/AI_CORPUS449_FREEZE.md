@@ -1930,9 +1930,9 @@ product call):
    (extractor/trainer §9.5 invocation names; probe file
    behind §9.5 `wave3_probe`; no new tool file, no duplicated
    feature/bundle/trainer body to diverge). Legacy
-   non-gate behaviour is retained unless a §9.19+ pin
+   non-gate behaviour is retained unless a §9.20+ pin
    explicitly retires it; gate behaviour is additive
-   behind gate-mode triggers to be pinned in §9.18+ (I2's already pinned §9.11). Shared code
+   behind gate-mode triggers to be pinned in §9.20+ (I2's already pinned §9.11). Shared code
    only via `ai449_dump.hpp` / `ai449_gate.hpp` /
    `ai449_rows.hpp` -- no third copy of dump loading,
    gate primitives, or row math as the end state
@@ -2015,7 +2015,7 @@ product call):
   `--softmin-grad-check` stdout/exit contract;
   control-equivalence scope given 72->80-byte rows.
 None of these is a Greg product decision; all are
-coordinator pins to land in writing (§9.19+) before the
+coordinator pins to land in writing (§9.20+) before the
 RAM-safe authoring slot, exactly as §9.14-9.16 did for
 R7/I6. Until then I1/I3/I2 remain owed, dumps/training
 blocked B1-B3 + I1-I6 checked with smokes.
@@ -2112,10 +2112,12 @@ are §9.20+.
    partials (`<seq>.json.partial-<ts>(-<n>)?`, §9.8) are
    non-chain, ignored for seq/head; any other name --
    including an unrecovered temp -- aborts (recovery
-   first). Seq set exactly `{0..max}` contiguous; empty
-   dir admits genesis only (seq 0, prev null), non-empty
-   refuses genesis; `max == 999999` aborts (no widening
-   past the §9.9 pattern). Prev = SHA-256 of previous
+   first). Seq set exactly `{0..max}` contiguous; a dir
+   with no chain entries (empty, or recovered partials
+   only) admits genesis only (seq 0, prev null), a dir
+   with >=1 chain entry refuses genesis;
+   `read_access_head` aborts if there is no chain entry;
+   `max == 999999` aborts (no widening past §9.9). Prev = SHA-256 of previous
    entry file exact bytes. Write via
    `write_canonical_json_once` (role `access_entry`,
    fit_id `n/a`), re-hash written file, abort on identity
@@ -2172,6 +2174,166 @@ are §9.20+.
    correction owed in the RAM-safe slot with syntax check.
    (iii) `BundleRow.leaf_id` u32 vs `RowV2.leaf_id` i32
    join range unpinned. None of these is a Greg decision.
+
+### 9.20 Wave-41 amendment: pin/sentinel registrar + hardening pins
+
+Precedence as §9. Docs-only freeze; B1-B3 unchanged, no
+ratio claim, nothing authorises dumps/training. Resolves
+the §9.19.5(i) pin/sentinel assignment and pins
+§9.19.5(ii)/(iii) as validation rules. Nothing here is
+authored or applied: the registrar tool, the §9.18.1
+hardening, and the leaf_id tightening are RAM-safe-slot
+work with the deferred syntax checks; until then the
+code remains weaker than §9.18.1 wording and no I-item
+is checked. Every other §9.17 blocker and
+§9.18.3(a)/(c)/(d) stand; further pins are §9.21+.
+
+1. **I4 split: executor vs registrar (supersedes
+   §9.18.2).** The §9.18.2 assignment of pin/sentinel to
+   the guard executor is void: the executor refuses
+   unless sentinel-written (§9.9), the sentinel pins
+   `pin:ID`, and the pin is needed pre-dump (dump
+   manifest `pin:ID`, B1) -- the executor can write
+   neither. I4 is two processes. (a) Guard executor
+   (`tools/ai449_guard.py`, §9.10): only writer of
+   running/killed/sealed_log/result/completed, refuses
+   as §9.9, runs held-out tools in-guard only; never
+   writes pin/sentinel. (b) Registrar (name/path coined
+   here: `tools/ai449_registrar.cpp`), a C++ gate tool
+   on `ai449_gate.hpp` with exactly two modes, `pin`
+   and `sentinel` (mode names coined; argv grammar is
+   §9.21): only writer of `ai449/pin.json` and
+   `ai449/guard/sentinel.json`, never runs held-out
+   tools, never writes markers/sealed log/result. C++
+   is forced, not chosen: `sentinel_create` is an
+   in-process access kind (§9.19.3) appended via the
+   shared C++ routine (§9.11/§9.19); a Python sentinel
+   writer would duplicate that routine and diverge.
+   Always a gate tool: absent
+   `FLITZSOUND_AI449_BUILD_FLAGS` aborts before opening
+   inputs (cf. §9.14.2). Selection/parity assignment
+   (§9.18.2) is unchanged.
+2. **Pin mode.** Runs only after the B1 verdict and
+   R7/R8/dump-v2 land, before any dump (§8/§9.9/§9.11).
+   Writes the §9.9 `ai449.pin/1` schema write-once;
+   identity role `encoder_pin`, fit `n/a`; `encoder`
+   identity computed from the encoder file (role
+   `tool_binary`, fit `n/a`). Refuses if `pin.json`
+   already exists (never overwrites), if a dump
+   manifest or any guard marker exists (pin would be
+   too late), or if the encoder file is absent. Pin
+   creation is not a §9.8(a)-(e) held-out access and
+   appends no access entry; it must not read held-out
+   artifacts. Non-capability, stated: `commit`,
+   `inheritance_verdict`, `r7_hook_commit`,
+   `r8_commit`, and `build_flags` are caller
+   attestation -- the registrar cannot verify the
+   verdict or that the encoder was built from that
+   commit with those flags; guard G1 verifies
+   identities, not attestation truth. The §9.9
+   re-record rule (R7/R8 landing after a pin) has no
+   write-once-compatible path pinned (no second pin
+   path exists): re-pin procedure is §9.21, and until
+   pinned a mismatched existing pin is fail-closed
+   abort, never overwrite or silent reuse.
+3. **Sentinel mode.** Runs only in state no-sentinel
+   (§9.8), after the final331 chain; refuses if
+   sentinel/running/killed/result/completed exists.
+   Hash-verifies every identity it pins before use
+   (§9.8(d)); identity role `sentinel`, fit `n/a`;
+   `gate_formula` is the exact §9.9 string, never
+   caller-supplied. `access_head` is the snapshot from
+   `read_access_head` (§9.19.1) taken before creation:
+   the `sentinel_create` entry cannot precede the
+   sentinel (its `outputs` must name the sentinel
+   identity, whose bytes contain `access_head` --
+   circular), so the registrar writes the sentinel
+   first, then appends exactly one `sentinel_create`
+   entry (tool = registrar binary `tool_binary`/`n/a`,
+   argv recorded, inputs = identities read, outputs =
+   [sentinel identity], captures empty, exit null,
+   outcome pass) before the sentinel is used, i.e.
+   before the executor is invoked. Crash between
+   sentinel write and append: re-invoking sentinel
+   mode with the sentinel present but no matching
+   `sentinel_create` entry appends that entry only,
+   after verifying the sentinel identity and the
+   pinned head prefix; it never rewrites the sentinel,
+   and a second matching entry refuses. Executor G1
+   (§9.9) additionally verifies exactly one
+   `sentinel_create` entry immediately after the
+   sentinel `access_head`, naming the sentinel
+   identity, and no other post-head entries at start;
+   mismatch is killed per §9.9, with no recovery once
+   the executor has started. Still unpinned (§9.21,
+   assignment only is resolved here): sealed-hash
+   value source (§9.8(e) permits reading them, the
+   artifact they are read from is not pinned),
+   `inputs`/`invocations` enumeration vs the named
+   identity fields, commit-string format, registrar
+   and executor argv grammars, `ai449/` directory
+   creation (writers abort if parents are absent,
+   never create, cf. §9.19.1), synthetic-smoke paths.
+4. **Writers absent from §9.18.2, restated.** Dump and
+   sealed manifests and leaves artifacts (combined and
+   per-split, §9.12): I1 leaves-only pass
+   (§9.18.3(a)); crop-field data source remains
+   blocked there. Access entries: the process
+   performing the access, or the invoking parent for
+   subprocess kinds (§9.19.2); genesis is routine-level
+   (first caller on an empty dir, §9.19.1; the schema
+   records no tool, so no named process is needed).
+   `meta_context` producer and capture writers/naming
+   remain §9.18.3(c)/(d), with two constraints recorded:
+   the meta-context producer cannot be I2 itself
+   (§9.11 has I2 verify it; self-production makes that
+   verification vacuous), and pre-sentinel captures are
+   taken by the invoking parent (§9.9/§9.19.2).
+5. **§9.18.1 hardening pins (code owed, not applied).**
+   (a) `toolchain_json`: exactly one of two shapes --
+   C++: compiler and flags non-null, interpreter and
+   script null, `openmp_runtime` nullable (wording
+   correction to §9.18.1: §9.8 records OpenMP only
+   where applicable, and e.g. I6 builds without it);
+   Python: compiler, flags, and `openmp_runtime`
+   null, interpreter and script non-null, script
+   identity role `tool_binary`, fit `n/a` (derived:
+   §9.10 script identity, §9.8 tool-binary fit rule).
+   Any other null combination aborts. (b) `env_json`:
+   key set exactly the 13 §9.8 keys, duplicates abort
+   in `env_json` itself; this follows §9.9/§9.18.1
+   "exactly 13" over §9.8's "plus tool-specific"
+   (none are declared in any §9.9 schema; adding one
+   needs a schema amendment). (c) `invocation_json`:
+   argv non-empty, no empty/absolute/`..`-component
+   element (same rule as §9.19.3 access argv); cwd is
+   `.` for repo root (coined here; previously
+   unpinned) or a repo-relative path under rule (d);
+   tool fit_id must be `n/a`. (d) Identity path:
+   components split on `/` are each non-empty and
+   neither `.` nor `..` (kills `./`, `//`, trailing
+   slash, leading slash); existing backslash/`~`
+   refusals stand. Role/fit_id combination rules
+   beyond the vocabularies remain caller/guard
+   obligation, not claimed here.
+6. **leaf_id join range.** The join domain is the
+   intersection `1..2147483647`: `RowV2.leaf_id` is
+   i32 > 0 and `BundleRow.leaf_id` is u32 != 0
+   (§2/§9.17), so a bundle leaf_id above INT32_MAX
+   can never join. Join comparison is in int64, never
+   truncating/sign-wrapping; every producer and
+   consumer (probe/I6 bundle rows, extractor row-v2
+   emit, leaves-artifact parse) aborts on leaf_id
+   > INT32_MAX before writing or trusting it, and
+   `validate_bundle_row` tightens to the same bound
+   (code owed, RAM-safe slot). Uniqueness of emitted
+   leaf_ids (§9.16.5) remains the injectivity check
+   for the §9.2 formula; no per-track ordinal cap is
+   invented (ordinal base is unpinned, and the
+   synthetic-subset ti-universe blocker in §9.17
+   stands). Conditional arithmetic only: if ti <= 448
+   and leaf_ordinal < 1,000,000, leaf_id <=
+   449,999,999, inside the join domain.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

@@ -451,18 +451,22 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    UNVERIFIED (gross counts only, no dedupe credit, no
    >= claim). Counts per eligible leaf, per population
    (A, B separately; full-87 only in its frozen branch):
-   s2/s3 attempted solves (fail-closed attempt counts,
-   pre-solve convergence stop does not), e2 in {0,1},
-   e3 <= 10 distinct surviving post-quantisation
-   variants exact-evaluated; gross G_s, G_e <= 11/leaf.
+   s2 in {0,1} / s3 <= 10 attempted variant-level IRLS
+   runs (fail-closed attempts count, pre-solve
+   convergence stop does not; iteration linear solves,
+   <=10 arm-2 / <=100 arm-3, reported separately if at
+   all), e2 in {0,1}, e3 <= 10 distinct surviving
+   post-quantisation variants exact-evaluated; gross
+   G_s (variant runs), G_e <= 11/leaf.
    Shared-solve credit = s2 iff identity holds and arm
    3 alpha=0 solve sequence equals arm 2's (asserted;
    mismatch halts reading as accounting bug); shared-eval
    credit = 1 iff e2=1 and arm 3 alpha=0 surviving
    variant has identical quantised coefficients, status
    and exact bits, else 0 (failed/rejected/identical in
-   both earns none). Unique U = G - credits (U_e <= 10/
-   leaf). Report gross, credits, unique AND executed
+   both earns none). Unique U = G - credits, defined
+   only under verified identity (then U_e <= 10/leaf);
+   until then gross counts only, U undefined. Report gross, credits, unique AND executed
    counts with cache on/off declared in probe header;
    wall/RSS (§2.7b) measured on executed work only, never
    derived from unique counts. No credit across arm 1
@@ -474,23 +478,66 @@ f. **Arm vs alpha-menu definition. FROZEN wave 38**
    leaf counts B3<B2 / B3=B2<B_inc / B3=B_inc, A/B
    separate, never pooled outside frozen full-87.
    Whole-file saved3-saved2 is an arithmetic difference
-   only, NO >= claim, until inheritance accounting
-   closes. Violation of B3<=B2 under claimed identity or
-   any count bound halts reading as accounting bug;
-   leaves never dropped to repair it. Remaining named
-   open inherited by this freeze: inheritance-source
-   accounting (item 10 excludes
-   inheritance sources, but shipped code makes every
-   kind-3/4/5/7 leaf a prev_lpc predecessor, so source
-   status depends on later leaves and per-leaf exact
-   admission alone does not guarantee whole-file delta;
-   needs a two-pass definition, incl. forced-arm
-   accounting). The probe header must
+   only, NO >= claim (retained after the wave-41
+   inheritance freeze: whole-file difference also
+   carries the discrepancy term below). Violation of
+   B3<=B2 under claimed identity or any count bound
+   halts reading as accounting bug; leaves never
+   dropped to repair it.
+   Inheritance-source two-pass accounting FROZEN wave 41
+   (coordinator methodological freeze, decision-free,
+   pre-dump, no saving read): item 10 already excludes
+   inheritance sources and item 11 already excludes
+   form-0 leaves; this freeze only defines "source"
+   operationally from shipped decoder semantics. Pass 1
+   (Off/incumbent tree only, arm-independent): walk each
+   frame/stream in decode order, prev_lpc reset per
+   frame and stream, updated after every kind-3/4/5/7
+   leaf exactly as the decoder does (form-0 leaves
+   included, with their expanded spec); a leaf is an
+   inheritance source iff a later form-0 leaf in the
+   same frame/stream reads its order/shift/coefficients
+   as prev_lpc. A mere potential predecessor that no
+   form-0 leaf inherits from is not a source. Eligible
+   set for every arm (exact-admitted, forced, and
+   global-alpha alike) = items 10/11 eligibility minus
+   marked sources; the same set in all arms. Pass 2:
+   apply arm variants only to eligible leaves; the
+   segment tree, leaf kinds/orders/shifts/cascades,
+   decorrelation mode, and the form-0 set are frozen
+   from Off -- no re-run of inherit/mode-3/bundled/DDS/
+   split trials, no form-0 leaf created or deleted.
+   Assert leaf-by-leaf tree identity vs Off except
+   eligible-leaf coefficients (kind 5: q_i and c_i),
+   and assert every form-0 leaf's inherited
+   order/shift/coefficients are bit-identical to Off;
+   assertion failure halts the reading as an accounting
+   bug, leaves never dropped to repair it. Whole-file
+   bytes from a complete recompute of the excerpt file
+   are authoritative for items 19/21/22; the sum of
+   eligible-leaf exact delta_bits is reported separately
+   alongside the discrepancy D_bits = 8*delta_bytes -
+   sum(eligible delta_bits), per arm and per population
+   (A, B separately; full-87 only in its frozen branch),
+   for exact-admitted and forced accounting alike.
+   D_bits is not asserted zero (byte padding and
+   unchanged-leaf entropy context, e.g. cross-residual
+   context, can contribute); it is reported, never
+   absorbed into leaf deltas. Item 9 stands unchanged:
+   any exact-arm per-track whole-file regression halts
+   the reading as an accounting bug. Report counts per
+   population: form-0 leaves, marked source leaves by
+   kind, otherwise-eligible leaves excluded as sources,
+   and final eligible leaves. This freeze changes no
+   arm, menu, admission, kill, best-arm, gate, or rerun
+   rule, and grants no whole-file >= claim for
+   saved3-saved2. §2.7f is then fully closed.
+   The probe header must
    reproduce this arm table verbatim with the spec
    commit that froze it, before any dump. This freeze
-   closes §2.7f core (forced/global-alpha wave 39,
-   nested-arm accounting wave 40; inheritance open
-   above remains):
+   closes §2.7f (forced/global-alpha wave 39,
+   nested-arm accounting wave 40, inheritance-source
+   two-pass accounting wave 41):
    §2.7a baseline re-pin, §2.7c IRLS
    numerics remainder (incl. diagonal basis above),
    §2.7g, and owner items b/d/e/h (parts of b/d are
@@ -667,8 +714,7 @@ decision (§2.7h); nothing here authorises a build while
 - Frozen wave 38 — §2.7f arm table (Off denominator /
   F7-only / F1-only / F1+F7, add-lambda relation,
   best = max saved bytes among B-passing arms).
-  Screen still cannot run (§2.7a/b/c/d/e/g/h open, plus
-  §2.7f nested-arm/inheritance accounting).
+  Screen still cannot run (§2.7a/b/c/d/e/g/h open).
   Each arm
   reported forced (diagnostic) and exact-admitted
   [W19:61-63]; combined interaction measured in bytes,
