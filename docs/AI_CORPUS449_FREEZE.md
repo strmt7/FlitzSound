@@ -1639,7 +1639,8 @@ Verified: none of the R7/I6 files exist yet
 `ai449_candidate_stub.cpp`, I6 tool); only
 `tools/ai449_canonical.py` and `.gitignore` `ai449/`
 are in place. Classification: (D) docs-only, landable
-now; (A) code authorable now, inert only if not
+now; (A) code authorable once its §9.13/§9.14 pins are
+pinned, inert only if not
 build-referenced, unverified until RAM-safe smoke —
 no file's existence checks its I-item (§9.11); (L)
 in the CI build, must not land before compile +
@@ -1664,7 +1665,8 @@ loader aborts on missing per-leaf `decode_index`/
 bug); sentinel check in I6 is existence-only as
 written (guard G1 verifies content); cross sourcing
 from decode_index-0 keeps the core's
-`entropy_method >= 0` first-decoded-only skip;
+`entropy_method < 0` skip (only `entropy_method >= 0`
+first-decoded records sourced);
 §9.7 `--tables candidate-header`, §9.9 G5 "candidate
 header", and §9.1 "cross exactly when stream 1" are
 superseded wordings (§9.11 governs).
@@ -1683,6 +1685,84 @@ for the additive fields; `mode3_mlp_delta_q9` depth
 empty-leaf count reporting channel; full view span
 inventory (feat-delta step table implied by §9.12
 validation range, never listed).
+
+### 9.14 Wave-36 amendment: §9.13 remaining pins resolved/sharpened
+
+Coordinator methodological pins from code/docs evidence
+(wave36 audit); none is a Greg product call, B1-B3 and
+the §9.8 RAM gate unchanged, no code authored, no ratio
+claim. Two names are coined here and flagged as such,
+not sourced: I6 source path and the build-flags macro.
+
+1. **I6 path/argv:** source `tools/ai_incumbent_parity.cpp`
+   (coined path; binary name frozen §9.7). Grammar
+   (unknown/duplicate singleton flag = abort):
+   `ai_incumbent_parity --tables shipped|candidate
+   --submode 0|1 --expect-tables-sha256 <hex>
+   --dumps <dir> --split <train|validation|heldout>
+   [--split ...] --leaves <split>=<path> [--leaves ...]
+   [--sentinel <path>] --out-rows <path>
+   --out-leaves <path>`. `--expect-tables-sha256`
+   mandatory both kinds, checked before opening inputs;
+   exactly one `--leaves` per `--split`, values match;
+   `--dumps` is a directory, only `<track-stem>.jsonl`
+   for tracks in selected leaves artifacts is opened;
+   `--sentinel` required iff heldout selected, forbidden
+   otherwise, existence-only (§9.13); candidate+submode 1
+   refused before opening inputs (§9.11). Output fit_id
+   is assigned by the recording manifest (§9.9), not argv.
+2. **Manifest/macro:** I6 writes no manifest/access entry,
+   only its two write-once outputs. Parity comparator
+   (I4) writes the parity manifest, records I6 invocation
+   and input/output identities, and hash-verifies
+   dumps/leaves before use (§9.8(d)); in-guard, the guard
+   executor does the same into the sealed log. Build-flags
+   macro `FLITZSOUND_AI449_BUILD_FLAGS` (coined here), a
+   string literal of exact compile flags set on the
+   `// Build:` line; `ai449_gate.hpp` records it
+   whitespace-split as `TC.flags`. I6 is always a gate
+   tool: absent macro = abort before opening any input,
+   synthetic smokes included.
+3. **Dump version:** leaf `decode_index`/`channels` bumps
+   residual-dump header to `"version":2` (cross semantics
+   change §9.11, not purely additive).
+   `ai449_dump.hpp` accepts exactly version 2, aborts on
+   missing fields or leaf/header `channels` mismatch;
+   NEURAL schema updated same commit as the code;
+   legacy consumers not migrated (inheritance probe will
+   count v2 headers bad — recorded, not hidden).
+4. **MLP depth:** `mode3_mlp_delta_q9` takes the tables
+   view; nine MLP arrays (item 6) are view spans, present
+   iff kind=shipped, empty iff candidate. Odds/gelu LUTs
+   remain shipped formula constants both views (§9.11);
+   no shipped-global read in hook path; bit-identity
+   only from §9.9 smoke.
+5. **Empty leaves:** I6 prints exactly one stdout line per
+   selected split, `empty_leaves split=<split> count=<n>`,
+   nothing else. Comparator (pre-sentinel) / guard
+   (in-guard sealed capture) checks each against dump-
+   manifest `empty_leaves` sum for that split; mismatch =
+   abort/kill respectively. No schema change; never a
+   gate input.
+6. **View spans (17; stub = all empty).** Bundle, both
+   kinds: `warm_ctx u16[24][8]`, `warm_isse u16[24][16][8]`,
+   `warm_cross7 u16[24][65]`, `cs_ctx_q1 u16[24][8]`,
+   `cs_ctx2_q1 u16[24][8]`, `iw0 i32[512]`, `iw1 i32[512]`,
+   `feat_delta_step i8[2][32][24][2][9]`. MLP, shipped
+   only: `mlp_w0 i8[48][64]`, `mlp_mult0 i32[48]`,
+   `mlp_bias0 i32[48]`, `mlp_w1 i8[48][48]`,
+   `mlp_mult1 i32[48]`, `mlp_bias1 i32[48]`,
+   `mlp_w2 i8[48]`, `mlp_mult2 i32[1]`,
+   `mlp_bias2 i32[1]`. Excluded both views: odds/gelu and
+   correction/localmax/logit/sigmoid tables (§9.11).
+   Candidate TU drops bundle.txt `warm_ctx2`/`warm_sse`
+   exactly as `gen_mode3_tables.py` does; identity still
+   over full bundle.txt bytes. §9.12 ranges apply span-wise.
+
+With §9.14, class-(A) authoring is unblocked on pins;
+it remains uncompiled/inert until the RAM-safe slot,
+and class-(L) `codec.cpp` still must not land before
+compile + bit-identity smoke.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

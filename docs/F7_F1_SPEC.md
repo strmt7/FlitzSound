@@ -359,7 +359,8 @@ f. **Arm vs alpha-menu definition.** OPEN — screen
    in exact bits and does not generalise, so the B
    contamination mechanism is arm/global-parameter
    selection on B, not alpha fitting — A is therefore
-   diagnostics-only (current §3), arm-selection
+   diagnostics-only (§3 option 1 of 3, undecided),
+   arm-selection
    population (contradicts item 15), or global-alpha
    diagnostic population; spec does not choose.
    "Best passing arm" (§2.6) is used but undefined:

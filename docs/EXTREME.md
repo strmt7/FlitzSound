@@ -2386,7 +2386,7 @@ niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
 D5 neighbour taps, E2 hybrid geometry (order superseded
-2026-12-22 queue (WAVE30/32, reaffirmed through wave35): held-out e8 -> inheritance -> AI-449 -> D7+D4
+2026-12-22 queue (WAVE30/32, reaffirmed through wave36): held-out e8 -> inheritance -> AI-449 -> D7+D4
 (D4 stage-0 at S3 exit) -> D5 -> F7/F1 screen verdict -> E2 S7); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13

@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave34 pointers). Historical top-10 items
+> from here" below (wave36 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -245,8 +245,9 @@ head in question, never inferred from this section.
   tracks; whole-file gain unmeasured); h64 guarded gate FAILED
   2026-12-22 (union 237,819,397 > gate 237,799,409 bits, 111/111;
   mlp48 kept, EMA quarantined, no re-run; docs/WAVE21_AUDIT.md); bundled C4/C5 + C8 DP segmentation; swap-order frames;
-  coefficient inheritance (form-1/swap-inherit shipped; form-2
-  codebook probe complete, never compiled — queue item 2);
+  coefficient inheritance (form-0 shipped; form-1 = D7,
+  form-2 codebook probe complete, never compiled —
+  queue item 2);
   DP lattice 4096; B12 section-copy and
   B14 gain-trend lanes; sparse-PCM and MDL synth lanes.
 - Closed/negative since the last plan, with revisit conditions
@@ -286,7 +287,7 @@ head in question, never inferred from this section.
    pins + wave-35 §9.13 authoring-readiness pins landed,
    docs/AI_CORPUS449_FREEZE.md; I1-I6 authoring owed
    (R7 hook + I6 first, R8 validator core done wave 32,
-   §9.10-9.12 pins incl. dump decode_index/channels),
+   §9.10-9.14 pins incl. dump decode_index/channels),
    dumps blocked B1-B3): before any D7+D4 integration.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5
@@ -295,7 +296,7 @@ head in question, never inferred from this section.
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
    (wave 32, not a legal FTO opinion); freeze remaining §2.7b/d/e/f/h
-   (part-frozen wave 34; no values invented),
+   (part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import
    (wave-30 queue decision).
