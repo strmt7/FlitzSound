@@ -1611,6 +1611,82 @@ compiler/flags/architecture; encoder/probe binaries hashed
 separately (§2.10.6). Screen still cannot run (§2.7a +
 owner b/d/e/h + probe does not exist + sequencing).
 
+### 2.13 Wave-48 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+Screen still cannot run (§2.7a + owner b/d/e/h +
+probe does not exist + sequencing + item 2 not run).
+
+1. Correction to §2.12.2: feature 35 (meta.depth) is
+   read only by method-3 mode-3 submode 1 (mlp48);
+   submode 0 (bundle) never builds features (code
+   inspection, core/src/codec.cpp submode branch).
+   "Mode-3 leaf" in the §2.12.2 pass criterion means
+   submode 1 for the qualifying leaf. A submode-0-only
+   DP frame cannot exhibit probability divergence,
+   though meta inequality still proves the defect.
+2. DP meta.depth verification, executable spec
+   (discharges spec gaps in §2.12.2; not yet run,
+   expected to FAIL at current head by construction
+   -- inspection, not measurement): candidate list
+   predeclared before any encode (licence-verified
+   real files only; no held-out/frozen-33 or
+   validation-87 track; file SHA-256/rate/channels/
+   bits/samples recorded; >=1 frame >=131072 samples
+   at e8 auto frame size); encode in list order,
+   stop after first qualifying frame (admitted
+   mode-6 DP frame, >=1 method-3 mode-3 submode-1
+   leaf) or list exhaustion; no selection/dropping
+   after outcomes seen. Options exactly §2.11.1 at
+   effort 8; commit/binary SHA-256/compiler/thread
+   count recorded. Capture: encoder EntropyMeta as
+   passed to write_residuals for winning payload
+   leaves only (losing trials, DP proxy pricing,
+   boundary losers, record-collection re-encodes
+   excluded); decoder meta as passed to
+   read_residuals; leaves aligned/asserted identical
+   on (frame, stream, decode order, interval,
+   segment offset/length, kind, method, mode,
+   submode) before comparison; method -1 leaves
+   identity-asserted and counted separately (no meta
+   either side); all frames compared, not only the
+   qualifying frame; verify-by-readback throw retains
+   capture + exception text. Verdict: fail = any
+   field mismatch in any frame, throw, or alignment
+   failure; pass = no fail + readback passes + >=1
+   qualifying frame fully field-equal; otherwise
+   inconclusive (incl. submode-0-only DP, no DP
+   frame), which is not a pass and leaves §2.7a pin
+   and calibration dumping blocked. Record: one
+   canonical JSON object (commit, binary/input/output
+   hashes, options, per-frame compared/method-(-1)/
+   submode counts, mismatch list with both metas,
+   depth-delta histogram, verdict/reason); no saving
+   computed/read. Any fix is encoder-affecting; fix
+   record states separately whether raw-depth gates
+   (pitch, NLMS-order, split depth) and
+   depth+depth_offset gates (GPU dispatch, DDS)
+   inside DP intervals are preserved or changed;
+   re-verify on fixed head; only a pass on the exact
+   head to be pinned discharges §2.12.2.
+3. Layout freeze (§2.12.3) still OWED, not discharged
+   here: verified missing items are frame/leaf record
+   sequencing + most widths/nulls, chunk-array count/
+   placement/asserts, sparse grid/decim nulls, DP
+   per-stream interval count/order/tiling asserts,
+   winning-call widths/non-canonicalisation, bundled
+   inactive values, method -1 entropy offset/meta,
+   section-history flag identity (encode option vs
+   per-frame used vs file-header declared are three
+   distinct booleans), meta-consistency formulas,
+   probe-header/results interior key sets (owner
+   values stay nullable; full-87 is a results stage
+   reusing screen dumps/header; calibration results
+   emit no saving_pct). No dump under unfrozen layout.
+   Coining these widths is the next F7 lane; this
+   wave records the verified inventory only rather
+   than landing unverified widths.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

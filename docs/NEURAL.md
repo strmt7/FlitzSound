@@ -1923,7 +1923,7 @@ revisit set. Seed variance at h64 was not measured
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
 Corpus-449 follow-up frozen as protocol in
-`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.21 wave-30/32/33/34/35/36/37/38/39/40/41/42 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.21 read-surface/sealed-hash/ordering pins);
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.27 wave-30/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47/48 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.27 flag/mode grammar pins, deferred slots remain);
 I1-I6 completion owed (R7/helpers/I6 authored inert
 uncompiled wave 37; ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled); ai449_gate.hpp
@@ -1932,7 +1932,7 @@ UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp
 uncompiled), dumps/training blocked
 (B1-B3 incl. inheritance verdict+pin/audio mapping,
-§9.26 flag-grammar pins + §9.18.3(a) + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46),
+§9.27 deferred grammar slots + §9.18.3(a) + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46; §9.26 wave 47; §9.27 wave 48),
 heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3
 claims above unchanged.

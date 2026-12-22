@@ -3002,6 +3002,93 @@ re-freeze for owner ratification), threads value, any
 §1-§7 parameter, B1/B2/B3. Flag/mode grammar authoring
 remains the next AI lane; no grammar is coined wave 47.
 
+### 9.27 Wave-48 amendment: flag/mode grammar pins
+
+Docs-only; B1-B3 unchanged, no ratio claim, nothing
+authorises dumps/training, no `ai449/`. Pins grammar
+derivable from §§2-9.26; non-derivable slots are named
+deferred (item 6), not invented. [COINED] = coordinator
+pin (cf. §9.25); no numeric bound/threshold is coined,
+all numerics quoted from §3/§4/§9.5.
+
+1. Common form: every gate tool follows §9.23.1 (no
+   `--flag=value`, no positionals/`--`, values not
+   starting `-` except `--build-flags`, unknown/
+   duplicate singleton aborts, exit 0/1, one stderr
+   line, refusal order macro->grammar->root/state->
+   existence->hash->write). Gate triggers: I1/I3/
+   evaluator/comparator/parent `--gate` [COINED]
+   (gate-only tools abort without it); I2
+   `--meta-context` (§9.11); I5 `--gate-export`
+   (§9.10). Trigger + legacy positional, or legacy
+   env disagreeing with derived paths, aborts before
+   opening inputs. Artifact paths derive from
+   `--root` + fit/arm/seed flags; no path flag
+   overrides a derived path except bundle inputs
+   named in §§9.7/9.10/9.11. Gate binaries are
+   `<root>/tools/<name>` [COINED] (INV argv[0] =
+   tool.path, §9.24.2; never /tmp legacy locations).
+   This supersedes §9.25.3's dangling "enumeration is
+   §9.26" forward reference (§9.26 coined none).
+2. I1/I3/I2 closed sets are exactly: legacy flags
+   retained behind the trigger (§9.17) reconciled
+   with additions already named in §9.7/§9.10/§9.11
+   (I1 `--leaves-only|--bundle-dump/--fit-id/--emit/
+   --leaves`, `--bundle-rows`; I3 `--fit-splits/
+   --dump-all-leaves`, `--dump-only`+`--bundle`; I2
+   `--meta-context`, `--softmin-grad-check`,
+   `--init/--start-epoch`, `--init-ema` aborts).
+   `--full-eval` is legacy-only, forbidden in gate
+   mode (superseded by mode/emit selection);
+   `--cap-rows 180000` required verbatim (§9.5) when
+   a training stream is emitted, forbidden otherwise.
+   I2 candidate without `--meta-context` aborts;
+   only (64,bce)/(65,softmin) arms (§9.7).
+3. Evaluator: §9.7 positional `<selection|oneshot>`
+   form is superseded (violates no-positionals);
+   gate form is `--gate --root R --mode
+   selection|oneshot --fit-id sel244|final331`
+   [COINED mode flag], sentinel required iff
+   oneshot, model/bundle/leaves/result paths derived
+   (candidate/incumbent §9.25.5) -- a single `--model`
+   cannot express selection/oneshot model sets.
+   Comparator and I5 steps likewise take `--gate`/
+   `--gate-export` + `--root` + fit/arm/seed flags
+   with derived paths only.
+4. Parent (`tools/ai449_parent.cpp`, §9.25.3):
+   `--gate --root R --mode <step>`, steps closed and
+   ordered, each refusing unless predecessor
+   artifacts exist and its outputs do not: prepare
+   -> pin -> crop-encode (blocked, item 6) ->
+   leaves-only -> per fit sel244 then final331:
+   probe-fit -> emit -> train -> export -> parity
+   -> selection (sel244 only) -> incumbent ->
+   invocations -> sentinel -> execute. final331
+   steps refuse unless selection verdict pass.
+   Parent launch/capture/access entries per
+   §9.24.4/§9.25.3 for every subprocess step.
+5. Invocations/env: the 7 INVs are items 2-3
+   grammars at R=ai449 in §9.24.2 order (G3, G4x2,
+   G5, G6x2, G7); env record/launch per §9.26
+   (13 keys string-or-null, launch = non-null only;
+   WAVE3_* non-null only in probe gate mode).
+   Synthetic executor uses the same templates with
+   synthetic root; synthetic sentinel/invocations
+   are never gate inputs.
+6. Deferred, NOT decided here: §9.18.3(a) crop-field
+   source + crop-encode contents (B2); I2 build
+   flags (owner ratification if recipe-affecting,
+   §9.26) and threads/OMP values; PYTHONHASHSEED/
+   TZ/LANG literal values; per-tool build lines
+   (except as item 1 locations); I5 export-manifest
+   writing step; access_kind for parent steps beyond
+   crop/encode_verify_dump/leaves_only; streamed
+   eval_full identity form; I3 cfg_effective
+   serialisation; any §1-§7 parameter. B1-B3 stand;
+   dumps/training remain blocked. Registrar code
+   remains authorable; sentinel/executor/parent
+   code remains blocked until deferred slots close.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

@@ -447,3 +447,32 @@ this section governs.
   invalid attempt. Missing/extra lines remain invalid.
 Execution still gated on recorded held-out 33/33; blanks
 still not authorised.
+
+## Wave-48 clarifications (blanks/gate unchanged)
+
+- `git_status_porcelain` is snapshotted once
+  immediately before compile (empty string required
+  then); later stages record that same snapshot, since
+  stage outputs land in-repo and a later status cannot
+  be empty.
+- Once any stage file is written the attempt is
+  consumed (partials committed; retry takes next
+  suffix); "no suffix consumed" applies only to an
+  invocation that never started and wrote nothing.
+- Template/meta agreement is required for
+  `splits_sha256`, `dump_set_sha256`, `dump_count`
+  and labels, as already for `dump_effort`; mismatch
+  is a pre-compile abort. Meta `stage` includes the
+  attempt suffix; `created_utc` is meta-write time
+  after the last invocation.
+- The 4 h exact-rational check uses the serialised
+  six-decimal `wall_s` value exactly (integer
+  microseconds), not an unrounded float.
+- Dump-set hash listing: bytewise filename sort,
+  basename only, regular files only (no
+  subdirectories/symlinks), decimal size unpadded.
+- Per-leaf rows = non-empty lines, each
+  JSON-parseable; `analyzer.json` is byte-verbatim
+  analyzer stdout including final newline.
+Execution still gated on recorded held-out 33/33; blanks
+still not authorised.
