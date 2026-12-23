@@ -5492,6 +5492,80 @@ coined ratification owed.
    open. Screen cannot run; no discharge
    claimed.
 
+### 2.54 Wave-90 amendment: §2.53 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.53 where they conflict,
+prior governs-lists stand, incl. pre-amendment
+§3/§4; §2.35-§2.54 inside §3, relocation/
+scope-restatement OWED. Dump/header/results
+fields pinned §2.9.4/§2.11.2/§2.11.6/§2.13-
+§2.22 as amended §2.23-§2.53, layout NOT
+discharged, coined ratification owed;
+queue-vs-blocker unresolved (§2.41.1 both
+vs §2.42.2 unproven). Calibration rule as
+§2.53 header; derivation/execution/identity
+owed/unpinned.
+1. Bucket: fallback tools/corpus_splits.py:27,
+   labels :19, docstring formula :6-7, and
+   file-keyed duplicate overwrite :28 must
+   not define A/B; hash/normalisation :18
+   stand only with performer present/
+   normalised-non-empty (§2.11.5/§2.20.1).
+   Layout expansion also §2.29.7/§2.30.10/
+   §2.31.9/§2.32.10/§2.33.9/§2.34.10;
+   PLAN/ROADMAP ranges self-include §2.54,
+   comparator omissions stand; union
+   restatement OWED, NOT discharged.
+2. Comparator: FORMAT owed only (§2.32.10);
+   §1/§2.1-§2.8/§2.19/§2.11.2/§2.11.6 are
+   section/schema comparators, in the union;
+   WAVE/PLAN/ROADMAP/§2.18/circularity also
+   in union. Restatement OWED.
+3. Gate partition narrowed §2.34.3:
+   amendment_reason stage-varying, cost
+   rss_scope/repetitions may differ,
+   manifest_files exact-pinned, encode_options
+   fixed except effort. Pre-gate owed also
+   §2.34.8 recording/fail-consequence/owner
+   values/e-null timing/effort conflict +
+   §2.21.2/§2.22.2/§2.23.5/§2.24.5 as narrowed
+   §2.31.2/§2.32.8. Encoder-pin §2.30.3/
+   §2.31.3/§2.49.3.
+4. wav.cpp bits<8/bits>=40 are write_wav
+   core/src/wav.cpp:95-122 only; read_wav
+   rejects stored bits outside {8,16,24,32}
+   :68-70. Fmt mutation unobservable on
+   throw (local audio :35); earlier fmt may
+   mutate before later chunk throws;
+   have_fmt set :59 only. Trailing <8:
+   :66-73 throws stand; overrun :43-44
+   incl. fmt.
+5. benchmark.py §2.51.5/§2.52.5 stand in
+   full; remainder adds trailing partial,
+   validation domain partly pinned §2.25.4/
+   §2.18.6 ratification owed; write/read
+   canonicalisation pin-or-forbid owed
+   (wav.cpp, not benchmark.py).
+6. Timing §2.52.6+§2.53.6 stand; add
+   §2.28.4/§2.28.5 identity/recording gaps,
+   §2.41.1 gate-freeze identity block and
+   gate-header timing OWED.
+7. §4 probe-implementation omission stands
+   (§2.51.7 identified, not corrected; §4
+   still "probe-header freeze" only); Arms
+   omissions §2.51.7/§2.52.7 stand. ~637MB
+   neither verified nor dump bound (§2.53.7
+   "raw bound" retracted), recompute OWED;
+   stale 3-track attachment intro/§1/
+   §2.6.23, not §2.5.18/§3 Sequencing/
+   Denominators. Subset footer (non-
+   exhaustive): §2.7a/derivation/layout/check/
+   table/probe/calibration/coined/excerpt-
+   asserts/expected-hash/queue + owner
+   §2.7b/d/e/h open. Screen cannot run; no
+   discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

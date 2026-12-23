@@ -7325,6 +7325,99 @@ sets extend, never narrow by omission.
    §9.59.10/§9.60-§9.66 remainder, no
    parser/trace harness/smoke; remain open.
 
+### 9.68 Wave-90 amendment: §9.67 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.68 items 1-5 govern as
+§9.67.1-§9.67.5 corrections where in conflict
+(§9.66 items 1/2/4/5 corrected §9.65.1/.2/.4/.5
+unnamed; §9.66.3 named §9.65.3); no new [COINED]
+pin coined here; owed sets extend, never narrow
+by omission.
+1. Enumerations: wave89 advanced NEURAL to
+   §9.67/wave89 (§9.9-§9.67, §9.42-§9.67
+   still-blocked, §9.37-§9.67 waves 59-89);
+   wave36 = §9.14+§9.15, wave list non-1:1
+   (58 labels, 59 sections; §9.67.1 57/58 was
+   wave88). h48 qualifier fixes landed
+   EXTREME:1963/ADAPTATION:456/FORMAT:1180/
+   ROADMAP:114; sweep scope is current status
+   lines only, historical reviews append-only
+   (E_TRACK_REVIEW:129,272 unqualified,
+   exempt-or-fix OWED; WAVE89 unqualified
+   "misses fixed" overclaimed). Recovery owed
+   non-exhaustive: crash-before-sentinel is
+   pre-sentinel, not within-recovery (§9.43.2/
+   §9.45.2, sentinel-partial disposition
+   §9.46.4), FAIL-PASS intervening kinds
+   (§9.43.2), duplicate-seq rename/
+   recovery_partial recording (§9.42.1),
+   missing-file FAIL form (§9.42.1/§9.43.1/
+   §9.45.1). Sha-at-equal-bytes §9.53.6;
+   §9.55.6 sha-sentence only (mode-split
+   superseded §9.56.6, stands via §9.57.6;
+   §9.56.6 sha citation to §9.47.6 wrong,
+   §9.65.1); chain non-exhaustive.
+2. Citations: encoding-time RAM chain add
+   §9.56.3/§9.63.3/§9.64.2; writer sites add
+   WriteOnceWriter tools/ai449_gate.hpp:280,
+   inert/uncompiled (ai449_gate.hpp:7-13),
+   Python tools/ai449_canonical.py:21,34;
+   list non-exhaustive. Registrar: path/role/
+   fit vs launched argv[0] split §9.60.6
+   correcting §9.59.6 (§9.46.6 origin, all
+   four together); §9.58.6 as-corrected
+   (launched argv §9.49.6, not §9.48.6);
+   §9.60.6 chain corrected §9.61.6; restated
+   also §9.61.6/§9.63.6. Prepare order
+   §9.44.5/§9.45.5 antecedents, §9.46.5
+   reconcile-or-retract, extended
+   §9.47.5-§9.53.5 + §9.60.5/§9.61.5/§9.62.5
+   + §9.63.3-buffering (not §9.63.5)/
+   §9.64.3; §9.64.3 "full order §9.44.5/
+   §9.45.5" unreconciled; no settled order.
+3. Retained items 4/5/8/9 stand only as
+   corrected/scoped (§9.52.4/5/8/9,
+   §9.53.4/5/8/9, §9.54.4/5/8/9-combined
+   inside §9.54.3 + §9.55.1/§9.56.3-§9.63.3/
+   §9.64.3); restate-or-incorporate OWED,
+   not discharged; §9.66.3 .3/.6/.7 examples
+   general §9.50/§9.51 scope, non-exhaustive.
+4. Item-10s in §9.43-§9.63 complete as
+   §9.64.5+§9.65.4+§9.49.10/§9.51.10/
+   §9.52.10 (§9.44/§9.45 item 9 terminal,
+   no .10; several .10s chain/code-label,
+   not blocker-only; §9.30.10 probe);
+   §9.64/§9.65/§9.66/§9.67 items 1-5 only,
+   no .10.
+5. §5 preconditions/gate incl. invariants/
+   tie+regression-naming/sentinel/crash/
+   denominator and disclosures frozen into
+   every report of this round bind; §5
+   second-non-win/invariant failures kill,
+   §7 kill conditions broader than
+   restatement (selection/seed-7/MLP-alone/
+   parity/MACs/dump-pin). AI: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797, 111/111,
+   e5 hybrid crops, whole-file unmeasured;
+   mlp48 alone -0.2644% (784/797); h64 union
+   -0.3219% gate FAILED (required >=0.010pp
+   over mlp48 union; actual +0.0016pp,
+   missed by 19,988 bits), mlp48 kept; h64
+   alone -0.2790% 786/797 (§9.67.5 790/797
+   retracted; 790/797 is the unions);
+   corpus-449 (244/87/118) untrained.
+   Blockers non-exhaustive: B1 inheritance
+   verdict/pin, B2+§9.18.3(a), B3 RAM-safe
+   slot, I1/I3-I6 bodies + I2 body,
+   env-null smoke, threads value, RAM-safe
+   code/smokes, I2 [COINED] ratification
+   incl. whether recipe-affecting, §9.17 as
+   corrected, §9.59.10/§9.60-§9.67 remainder,
+   no parser/trace harness/smoke (hash
+   vectors excepted); remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

@@ -5,9 +5,11 @@ adaptation rates, warm-start priors, and probability/weight
 quantization. Probes: `tools/adapt_probe.cpp` (entropy models) and
 `tools/adapt_nlms_probe.cpp` (NLMS/sign-sign cascade). No format
 change unless a bundle clears the 0.25% held-out integration gate
-(docs/EXTREME.md) robustly; the unused bitplane mode 3 is the
-integration vehicle if one does (per-leaf exact trial against
-modes 0/1/2, old files unaffected).
+(docs/EXTREME.md) robustly; the then-unused bitplane mode 3 was the
+integration vehicle if one did (per-leaf exact trial against
+modes 0/1/2, old files unaffected; superseded: mode 3
+integrated wave-6, see "Bundle refit train+validation,
+wave-6 union" below).
 
 ## Method
 
