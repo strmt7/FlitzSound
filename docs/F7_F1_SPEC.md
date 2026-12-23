@@ -3251,6 +3251,94 @@ undecided. No probe run, no ratio claim.
    effort) open. Saving/dump/DP/excerpt lengths
    unmeasured; no f7f1/F7D1 code at HEAD.
 
+### 2.27 Wave-63 amendment: §2.26 corrections,
+null/halt/derivation scope, recording gaps
+
+Docs-only; no code, no screen, no ratio claim.
+[COINED] = coordinator pin, not sourced. This
+section governs over §2.26 where they conflict;
+ratification owed §2.23-§2.27.
+
+1. Retractions/corrections: §2.26.2 null rule
+   is overbroad and retracted as written: in
+   every non-null calibration object each
+   validation_tracks[] excerpt_path/excerpt_kind
+   is non-null, and in the non-null gate
+   frozen33 object each excerpts[]
+   excerpt_path/excerpt_kind is non-null; a null
+   in those fields invalidates that header.
+   Stage-matrix nulls (calibration null at gate,
+   frozen33 null at calibration/screen,
+   §2.17.7) and parent/amendment_reason/
+   owner_decisions nulls are unaffected; gate
+   headers have no validation excerpt fields.
+   §2.26.1 "only §3/§4 blocker lines remain
+   stale" is retracted: §3 Inputs "manifest
+   verification result" also remains stale,
+   superseded by §2.23.8; §3/§4 are not
+   normative where §2.9-§2.27 amend them.
+   §2.26.4 totals/diagnostics apply in a
+   non-halt full87 results object only;
+   before_saving/after_saving halt shapes
+   (§2.20.5: arm_results [], diagnostics all
+   []) are unchanged. §2.26.2 kind/length
+   asserts for ALL 33 frozen-33 tracks are OWED
+   with their derivation (Komiku 15.2 s is the
+   demonstrated non-fitting case); no frozen-33
+   kind is assumed meanwhile, and the other 32
+   are not assumed ss30_20s. §2.26.1 bf6effe
+   parenthetical corrected: staleness true in
+   substance at bf6effe (PLAN/ROADMAP pointers
+   ended wave-58 §2.22, not wave-59); false at
+   b887fa5.
+2. Recording gaps OWED (not coined here):
+   corpus-root key/type or external-unrecorded
+   resolver status, excerpt_path grammar, stem
+   derivation docs/corpus/<stem>-manifest.json
+   -> <stem>, and an in-band draft-vs-frozen
+   marker a validator can check (§2.26.2
+   "recorded once"/"unfrozen draft" undefined;
+   no corpus-root key in §2.18.5/§2.25.2).
+   manifest_mismatch status field or derivation
+   record schema/location (exact-key validation
+   forbids adding one silently), repair path
+   (fix + re-parse + amended header or not), and
+   the explicit consequence that non-empty
+   replaced[] blocks screen freeze until such a
+   path exists (§2.26.3). Expected excerpt hash
+   slot (e.g. expected_excerpt_sha256 per track
+   in the derivation record) and comparison
+   point, or an explicit statement that content
+   identity is permanently unverified in v1
+   (§2.26.1/§2.26.3: recorded hash of bytes read
+   detects no change by itself).
+3. Gate preflight pins [COINED]: order is
+   preflight parse -> header freeze -> dump ->
+   score; preflight halt emits no results object
+   (cf. §2.22.4/§2.23.3); preflight parse is not
+   the frozen-33 touch (touch = scoring computes
+   a saving, §2.11.6); format-vs-manifest field
+   set is bits/channels/sample_rate (§2.23.1);
+   whole-file one-at-a-time read discipline
+   (§2.26.1, stated for the 87) applies to the
+   33 as well. Dump-assert predicate: excerpt_
+   path equality plus bits/channels/sample_rate/
+   samples_per_channel equality (validation);
+   path equality at gate (format/length already
+   preflighted). "Screen calibration = final
+   calibration" (§2.26.3) means the screen
+   header's calibration object equals the final
+   calibration header's calibration object
+   exactly, not whole-header equality.
+4. Layout discharge: independent check scope is
+   §2.18 as amended by §2.20-§2.27 against
+   §2.9-§2.26, §3, and code (§2.26.5 dropped
+   the comparator surface; restored).
+   Derivation records for 3 validation + 33
+   frozen-33 tracks still OWED; screen cannot
+   run; owner §2.7b/d/e/h open; lengths
+   unmeasured; no f7f1/F7D1 code at HEAD.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

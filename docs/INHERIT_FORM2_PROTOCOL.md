@@ -580,7 +580,7 @@ still not authorised.
 - Usable/guard/candidate-skip semantics and
   allow_arith=true exactly as
   tools/inherit_extended_probe.cpp at pinned commit
-  (kind 3, primary>=1024, guards/hole-exclusion as
+  (kind 3, len(primary)>=1024 [wave-62; was primary>=1024], guards/hole-exclusion as
   coded); any change is a new pin.
 - Wrapper committed in filled amendment before
   porcelain snapshot, SHA in meta; operator kill
@@ -1249,7 +1249,7 @@ still open; blanks/gate unchanged)
 
 Docs-only; no compile/run authorised, execution gated
 recorded held-out 33/33, no ratio claim. Corrects
-wave-60 where it conflicts; closes G3 (usable-count
+wave-60 where it conflicts; closes G3 [superseded wave-62/63] (usable-count
 scope). G1/G2/G6 still owed; owner fix-vs-freeze +
 scope (warmup, kind-1 filter, provenance-pinned swap
 inference, mlp48) still OPEN before blank-filling.
@@ -1294,7 +1294,7 @@ inference, mlp48) still OPEN before blank-filling.
   history samples are all known, skipping
   individual unknown-history positions
   (probe:572-585); non-kind-3 leaves contribute
-  warmup only. (4) primary replay exact:
+  warmup only [superseded wave-62/63]. (4) primary replay exact:
   primary_const(coeffs)==primary, else counted
   primary_mismatch (probe:662-666). Coded replay
   mismatch is counted, never excludes
@@ -1351,3 +1351,58 @@ provenance-pinned swap inference, mlp48) OPEN.
   coefficient/value bounds (unchecked lpc_predict
   magnitudes probe:572-585); G3 is not validator-
   implementable standalone until G2 is pinned.
+
+## Wave-63 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run authorised, execution gated
+recorded held-out 33/33, no ratio claim. This section
+governs over wave-61/62 where they conflict (G3
+closure, preliminary, age-null scope, non-kind-3
+contribution). G1/G2/G6 and G3 residuals owed; owner
+fix-vs-freeze + scope OPEN.
+- G2 scope corrected: G2 `validate_spec` legality
+  (codec.cpp:8542-8613: order 1-32, shift 8-20,
+  coefficient sum-abs) bounds no warmup_values/
+  primary/reconstructed-x magnitude, so wave-62
+  "G2 shift/coefficient/value bounds" was
+  misassigned. Bounds/abort apply pre-compile to
+  EVERY kind-3 reconstruction contributor
+  (kind==3, order>=1, len(coeffs)==order)
+  regardless of preliminary/guard/usability/stream
+  bucket [COINED scope]: a contributor with shift
+  <0 or >=64 is UB in the probe itself
+  (lpc_predict 1ll<<(shift-1), acc>>shift;
+  spec.shift=lf.shift pre-guard), and unbounded
+  dump values can signed-overflow the int64
+  coefficient*history accumulation (probe:583).
+  Explicit int64-safe bounds on warmup_values,
+  primary, reconstructed x, and accumulation, or
+  abort outside them, are OWED.
+- Contributor position pos=seg_off+warmup+i
+  (probe:576-578, size_t) requires an overflow
+  precondition: abort pre-compile unless
+  seg_off+warmup+len(primary) is overflow-free in
+  size_t for every kind-3 contributor [COINED];
+  a wrapped pos bypasses the pos>=x.size() break
+  and a big-int validator would diverge. Extent
+  formula relies on the segment_offset+len
+  overflow pin; cite it.
+- "Later writes overwrite earlier" means sorted
+  (frame,stream,seg_off,dump_index) order
+  (probe:528-542,561), not dump order (contrast
+  cross-store last-wins); contributors affect only
+  their own (frame,stream) bucket (probe:554,
+  563-565) -- a stream not in {0,1} contributor is
+  isolated from usable leaves but still executes
+  lpc_predict, so the bounds above still apply.
+  Extent is over all leaves in that (frame,stream)
+  bucket.
+- hist+warmup<order abort is [COINED], subsumed by
+  the wave-57 warmup-relation abort branch
+  (unreachable for stage-(1)-(3) survivors there),
+  operative only under its disclose branch.
+- G3 residual enumeration now also includes the
+  bounds/overflow/order pins above; G3 remains
+  enumerated, not closed, and not validator-
+  implementable standalone until bounds are pinned.

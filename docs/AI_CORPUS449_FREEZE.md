@@ -4931,6 +4931,157 @@ header. This section alone authorises nothing.
    FAILED, mlp48 kept; corpus-449 untrained.
    Parser/trace specified, not measured.
 
+### 9.41 Wave-63 amendment: §9.40 corrections,
+access/trace/failure/snapshot completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Still blocked as §9.35
+header. This section alone authorises nothing.
+[COINED] = coordinator pin, not sourced. This
+section governs over §9.40 where they conflict.
+
+1. Retractions/corrections: §9.40.1 recovery
+   "has no hash_verify entry" is retracted:
+   recovery appends no NEW hash_verify, but the
+   pre-crash entry remains at access_head.seq
+   (normal mode appends it before the access-head
+   snapshot, §9.22.3); §9.40.2 exactly-one/
+   position rule applies in both modes, its nine
+   inputs deep-equal sentinel_create's, recovery
+   re-verification per §9.25.5. §9.40.2
+   duplicate-seq partial kill is withdrawn: a
+   crash during append of seq N, operator rename
+   to 00000N.json.partial-..., then retry appends
+   00000N.json (§9.19.2 recovered partials are
+   non-chain); that state must not be killed and
+   deletion stays forbidden. The dev/ino alias
+   kill stands. §9.40.4 pairwise-disjoint
+   R/V/output/snapshot is corrected: G7 snapshot
+   entries identity-equal to that INV's R inputs
+   (i6 rows/leaves, §9.34/§9.37.6) are the sole
+   exception; any other overlap refuses
+   preexisting_output. Pre-launch table output
+   must not exist, so its dev/ino set is
+   empty-or-refuse. §9.40.5 killed running
+   ID|null: null only for a planted result with
+   no running marker; G9 recovery after a real
+   attempt records the running-0/1 identity
+   (normal G9 recovery has a running marker).
+2. Access completion [COINED]: sentinel_create
+   "full entry" additionally pins
+   access_kind="sentinel_create", valid-calendar
+   timestamp_utc (12-key schema §9.9/§9.19.3),
+   argv exactly the forwarded registrar sentinel
+   argv (§9.23.2/§9.33.3), tool exactly
+   <root>/tools/ai449_registrar. Corpus-manifest
+   check: exactly one splits_identity entry
+   (duplicate kills G1/prelaunch_input); dump
+   corpus_manifests:[ID], the 11 manifest inputs,
+   and splits_identity's 11 inputs are equal as
+   full identities, sorted, duplicates abort --
+   path-only equality is insufficient (same-path
+   swap). Synthetic <synth>/inputs/
+   corpus-manifests/<name>: <name> set, count
+   rule, producer step, and §9.23.5/§9.29.1 tree
+   amendment are OWED, not coined here. A fail
+   hash_verify before the pass entry does not
+   permanently poison the chain [COINED retry]:
+   fail entries may precede the pass entry only,
+   each fail's inputs recorded, pass entry last
+   at access_head immediately before
+   sentinel_create; a fail after pass, or a
+   second pass, kills G1/prelaunch_input.
+   Capture-partial "same grammar" (§9.40.2) is
+   suffix-only: (-[1-9][0-9]*)?, -0 withdrawn in
+   both; access/capture/snapshot partial lstat
+   records' destination is OWED (unnamed in
+   §9.40.2/§9.40.6).
+3. Parser/writer completion [COINED]: writer
+   round-trip is scoped to values within parser
+   depth<=32 and size<=16 MiB bounds; beyond
+   them the writer must reject explicitly rather
+   than emit unparseable output. Shipped
+   ai449_canonical.py accepts tuple (:53) and
+   rejects non-string keys (:56) / lone
+   surrogates (:60) only incidentally
+   (AttributeError/UnicodeEncodeError); owed:
+   explicit ValueError for all three.
+   Whitespace-only performer: the reachable
+   non-control Python str.strip() codepoint set
+   must be enumerated as the pin with a vector
+   per codepoint (CPython isspace set is
+   version-dependent; §9.40.3 five examples do
+   not define it for C++). Duplicate-key
+   mechanism pin (§9.40.3) also covers the
+   canonical Python parser and decoded-duplicate
+   splits keys ("a" vs "\u0061" as JSON text).
+4. Trace completion [COINED]: fork/clone verdict
+   fails only process-creating fork/clone (no
+   CLONE_THREAD) in the subprocess; OpenMP
+   thread-clone is allowed. mmap verdict is
+   keyed by fd provenance: loader/tool-binary/
+   library mmaps exempt; R-input mmap must be
+   allowed or banned by name at harness pin
+   time (undecided here). Open-flag verdict is
+   masked, not literal: access mode exact,
+   O_CLOEXEC allowed/required (shipped temp/
+   fsync-dir opens ai449_gate.hpp:257,294 lack
+   it; Python/libstdc++ add it); O_LARGEFILE/
+   O_NOFOLLOW/O_NOATIME each allowed-or-banned
+   at harness pin time. rename/renameat have no
+   flags argument (only renameat2 does);
+   §9.40.4 "flags=0" applies to renameat2 and
+   unlinkat only. linkat flags=0 (shipped
+   :355-357); rmdir/fchmodat/utimensat/openat2
+   handling OWED. is_regular_file "parent"
+   allowance (§9.40.4) is vacuous (parent is a
+   directory; writer parent stat :288);
+   path_exists stat (:234-236) verdict OWED.
+5. Failure completion [COINED]: killed-marker
+   write failure "no resume" is operator
+   obligation only unless an in-guard refusal
+   marker is pinned -- running-present/no-killed
+   is otherwise indistinguishable from crash
+   resume; pinning that marker is OWED.
+   Running/killed write failure after link
+   (fsync-dir/unlink-temp steps) is unclassified
+   in §9.40.5 and OWED. G9 recovery with
+   running-1 present: whether a second
+   attestation is supplied, compared to
+   running-1's, and where recorded is OWED
+   (killed schema has no attestation field).
+   Planted-result killed sealed_log_partial
+   source OWED (result never opened).
+   "Result/writer partial never operator-renamed"
+   (§9.40.5) exempts the pre-sentinel
+   invocations correction rename (§9.25.3).
+6. Snapshot completion [COINED]: symlink-partial
+   allowance (§9.40.6) supersedes §9.37.6
+   regular-non-symlink rule for partials only;
+   resolution is realpath, dangling refuses,
+   chains resolve fully, target must stay in the
+   same directory and not be a gate identity.
+   Alias set widens to all sentinel/access-
+   pinned identities plus tool binaries (pin,
+   invocations, running marker included).
+   Partial timestamp: hour 00-23, minute 00-59,
+   second 00-59 (leap second 60 refused), year
+   0001-9999. Writer NOREPLACE-or-fail
+   destructor failure semantics (temp left /
+   partial_note / gate_fail in destructor) and
+   link+unlink fallback are OWED.
+7. Edges/track: role/fit citation (§9.40.1)
+   additionally includes §9.32.1/§9.33.1 role
+   additions and §9.37.2/§9.38.2/§9.39.2
+   identity interiors. Open blockers unchanged
+   and not exhaustive by omission: B1, B2 +
+   §9.18.3(a), B3, env-null smoke, I2 flags,
+   threads; plus OWED pins above. AI unchanged:
+   h48 -0.3203% exact held-out leaf bits 111/111,
+   whole-file unmeasured; h64 gate FAILED,
+   mlp48 kept; corpus-449 untrained.
+   Parser/trace specified, not measured.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
