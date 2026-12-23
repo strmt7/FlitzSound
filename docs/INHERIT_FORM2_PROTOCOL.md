@@ -2746,3 +2746,77 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   -r (1970) another INT64_MIN site, ordering
   hypothetical per mode-3 item above.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-83 corrections (govern over wave-82 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at 0aacb1e partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed;
+codec.cpp lines unless probe:):
+- Split/depth: within entry split_bits<
+  best_bits (8414), gated parent search
+  (8450-8452, incl. bundled/inherit 8466-
+  8467) returns best_leaf iff best_bits<
+  split_bits (8468); otherwise incl. equality
+  and still-greater, return split (8470) --
+  wave-82 "return requires" inverted. depth_
+  offset: GPU 5010/7216, DDS 8088, meta.depth
+  try_exact 7342 primary + gain-trend dup
+  7435; DP gain-trend disabled 9558 so DP
+  meta.depth via 7342. Plain 9372-9373 matches
+  decoder; DP 9542+9685 vs decoder 9892-9895
+  diff gate(interval)-gate(nominal); dump
+  record.depth (7372; offsets 9323/9765-9766)
+  equals encoder meta.depth, not decoder
+  splits. Mode-3 win needs effort>=5 (7396),
+  strict admission 7349/9793; no failure
+  claimed unexecuted.
+- Filler/shift: primary seeding iff kind==3,
+  order>=1, coeffs.size()==order, pos<x.size(),
+  hist_ok (probe:572-583); warmup seeding
+  probe:566-571 separate; seg_off+seg_len
+  (555) and seg_off+warmup+i (577) wrap before
+  bounds checks; seg_len==0 history not only
+  non-kind-3 (probe:591-603). prepare_frame
+  probe:643 precedes guard 653-655; shift<0/
+  >=64 UB 2889-2890, 32..62 later-excluded
+  only; coeff/history bounds unvalidated.
+- Payload/C4: alpha+128 at 1828 (has_c5, after
+  1778-1779/1808/1820); header gate 1808 does
+  not prevent payload_limit underflow 1809
+  (header 21, byte_limit 3); called alpha
+  [-128,127] only, no shipped alpha UB. C4
+  masked INT64_MIN zeroed 1612, hazard only
+  unmasked 1613-1614; excess r=INT64_MIN/
+  threshold=0 overflows 1773-1775 before
+  masked bitplane; threshold>=1 avoids it.
+- Pre-emption/inherit: arith -r 373/2129,
+  bitplane 687-688/2158, mode3 1536-1538/
+  2188, max_z post-admission 2191-2201,
+  bundled 2228 (n>=1024, 1870); allow_arith=
+  false leaves write_rice 297. Retained
+  constant_value dump-observable 2778; cache
+  repopulated 3654-3657, last_lpc retains
+  7362 (best_spec reset 7352 only); lpc_source
+  incumbent provenance, only ==2 distinct
+  5841/5980/6194, live via warm/DDS 7561-7569
+  -- not all inert as wave-82 stated.
+- Warmup/wrap/probe/C5: validate_spec 8887
+  caps order/shift/lag 8563-8566/8603-8609
+  before 8902; coeffs.size()==order construc-
+  tion-guaranteed 8796-8798/8811-8817, not
+  validate-checked; direct warmup_count
+  signed pitch_lag+order 2826. Rice k mean-
+  coupled/clamped 254-255: small-k large-
+  residual wrap not reachable feasible count;
+  pin owed double-rounding + k=30/count bound
+  264-267/273. Probe order<0 ring-unreachable
+  696-701/905-910; order>kMax/shift unbounded
+  reach warmup_count 755-756 before guard
+  757-759. C5 also needs have_partner 1893,
+  den>0 1927, screen gate 1957-1959, alpha!=0
+  1936, trial 2030-2033; pred==0 incl.
+  rounding-to-zero; C5-alone before C4 screen
+  2036-2049. WAVE82 summary 63-79 superseded
+  where named; do not quote standalone.
+- G1/G2/G6+G3 owed stands; owner decision open.

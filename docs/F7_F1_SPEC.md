@@ -4917,6 +4917,81 @@ independent check OWED (expanded re-check,
    87+33 stand; stage table OWED. Screen
    cannot run; owner §2.7b/d/e/h open.
 
+### 2.47 Wave-83 amendment: §2.46 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.46 plus prior governs-lists;
+"governs over §3" means pre-amendment §3 text
+excluding §2.35-§2.47 inside it, relocation/
+scope-restatement OWED. Screen cannot run;
+§2.7a pin, derivation, layout/independent
+check, stage table, owner §2.7b/d/e/h open.
+1. §2.44 header/footer + §2.45 header/items
+   1/7 wrongly reintroduced §2.7c remainder/
+   §2.7g open/omitted. §2.9 closed mechanics;
+   §2.36.2 ordered and §2.37/§2.38 verified
+   deletion of §2.7c remainder ONLY -- no
+   §2.7g deletion order/verification recorded
+   (§2.46/WAVE82 overstated both). A/B lists/
+   counts/hash derivation still owed (§2.9.3,
+   §3 lists/hash underived); PLAN/ROADMAP
+   "§2.7g partially frozen wave42" = superseded
+   mechanics + owed derivation, remaining
+   lists correct.
+2. §3/§4 blocker lines non-exhaustive subsets,
+   not "layout/derivation/probe/stage-table
+   only": also omit independent check, excerpt
+   asserts, expected-hash/attempt records,
+   coined ratification; §4 mentions probe-
+   header freeze, omission is implementation.
+   At 0aacb1e PLAN/ROADMAP ranges §2.20-§2.46/
+   §2.9-§2.46 self-include §2.46 (wave83:
+   §2.47). Comparator union accumulated
+   §2.28.6/§2.29.7/§2.30.10/§2.31.9/§2.32.10/
+   §2.33.9/§2.38.8/§2.39.1+later; §2.46 three-
+   item list illustrative, restatement OWED.
+3. Pre-gate undefinedness originates §2.29.1,
+   narrowed §2.31.2/§2.32.8/§2.33.7/§2.34.8
+   (not §2.33.8); encoder-pin field set pinned,
+   subset/source/timing + §2.32.3/§2.33.2 gate-
+   header partition OWED. Calibration refs
+   non-exhaustive discussion mentions §2.39.2/
+   §2.40.2/§2.41.1/§2.42.2/§2.43.2, not stage
+   listings; stage table OWED (not "only fix").
+4. Layout: §2.15 claimed discharge, §2.16
+   partly retracted + conditional, §2.17
+   narrowed, §2.18 independent-check condition,
+   §2.19 NOT discharged; no valid discharge.
+   validate_audio sites codec.cpp:10647/10662/
+   10932/11426; StreamEncoder ctor 11417-11451
+   (§2.46 range wrong).
+5. cbSize/valid-bits/GUID tail/fmt-extra/non-
+   fmt/data not stored by read_wav; channel_
+   mask stored wav.cpp:53 but dropped by
+   write_wav plain fmt-16 (WAVE82 "not write"
+   overbroad). write_wav recomputes lengths/
+   byte_rate/block_align u32/u16 truncation
+   wav.cpp:97,100,107,108,111.
+6. Benchmark fmt unpack iff sliced body >=16,
+   i.e. declared >=16 AND >=16 bytes remain
+   (benchmark.py:37-39); last unpacked fmt
+   wins only if no later fmt raises. Zero-frame
+   read_wav vs samples_per_channel>0 OWED.
+7. 637MB superseded, recompute OWED; two-pass
+   wave-41, wave-42 accounting; eligibility
+   exclusions len/source/form/order/kind-5
+   second-stream-2ch; D7/D5 ineligible not
+   parity; run_f7f1_final absent. E2 item 11
+   excepted S7 pin/state, done-flag, F7/F1
+   verdict, S10; phase-4/F7-in-DP, done-flag
+   detail, S8 tooling owed; §4 generic only
+   (WAVE82 "except S7" absorbed verdict/S10).
+8. Footer: derivation 3+33; parse/length 87
+   calibration/screen; parse/kind/length 33
+   gate + §2.41.1 timing; stage table OWED;
+   footers subsets not blocker lists. WAVE82
+   F7 summary abbreviated/superseded here.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

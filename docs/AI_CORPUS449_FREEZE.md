@@ -6772,6 +6772,102 @@ section alone authorises nothing.
     corpus-449 (244/87/118) untrained; §5
     validation-87/held-out-118 caveats stand.
 
+### 9.61 Wave-83 amendment: §9.60 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. §9.60 governs over
+§9.59 where named; every other section cited
+there is a standing source unless the item
+expressly corrects it (its header named only
+§9.53.1/§9.54.2). Registrar status is §9.52.6
+as corrected/scoped by §9.53.6/§9.54.6/
+§9.56.6/§9.57.6/§9.58.6/§9.59.6/§9.60.6, not
+§9.60's shorter "extended" chain. Owed sets
+extend, never narrow by omission.
+1. Trace: §9.60.1 "all OWED" wrongly includes
+   openat2 recording -- verdict OWED, recording
+   pinned only for the §9.37.4 synthetic smoke
+   (§9.52.1/§9.58.1). Re-listed dropped scope:
+   per-call fields, unlisted-flag default,
+   CLONE_THREAD-following, subprocess process-
+   creating-only fork/clone, OpenMP thread-
+   clone (not unqualified "allowed").
+2. Timestamps: WAVE81 "completed" concerned
+   item 5, not timestamps (§9.60.2 pairing
+   wrong; §9.60.5 attribution stands).
+   Sentinel_create year/leap OWED and pin-or-
+   format-only-acceptance per field/class
+   (§9.59.2) stand, not discharged by "not
+   the only timestamp scope".
+3. Writers: only §9.60.3's three code citations
+   verified; §9.59.3 bound-or-forbid/recursion/
+   string-array OWED unverified. Sole-use line
+   parity:261 (§9.49.3/§9.50.3 correcting
+   §9.48.3's :260); surrogate/tuple authority
+   §9.52.3, not §9.48.3 alone.
+4/5/8/9. Item-1 O_NOFOLLOW open-flag verdict
+   and item-8 statx/newfstatat NOFOLLOW
+   recording are distinct surfaces (§9.60
+   conflated them). Items 4,5,8,9 unrestated
+   in full since §9.52/§9.53 as retained by
+   combined §9.54.4/5/8/9; restate-or-
+   incorporate OWED for all four [COINED].
+5. §9.59 named item-5 buffering as conditioned
+   but omitted the condition: buffering OWED
+   only if validation precedes writing
+   (§9.46.5/§9.53.5). Normative-order/existing-
+   dir/write-vs-verify/splits-access temp-
+   partial recovery reconciliation OWED.
+6. Launched argv[0] fixed §9.48.6/§9.49.6,
+   superseding §9.47.6 unfixed state (§9.60.6
+   chain obscured this); recorded argv form
+   and synthetic-root path form separate OWED.
+   §9.39.2 covers both invocations-identity
+   and invocations-list/sentinel deep-equals.
+   G1 reorder, rebuilt sha/bytes, tool-identity
+   fields/sha-exemption, fail/pass non-equality,
+   parent strip/abort stand §9.59.6. Equality
+   OWED is hash_verify<->sentinel_create within
+   normal and within recovery/rebuilt, not
+   between modes; recovery appends no new
+   hash_verify (§9.57.6).
+7. No literal bundle/oneshot/... path in §9.9
+   tree/§9.23.5 creations (probe/{sel244,
+   final331,oneshot}, bundle/{sel244,final331}
+   named). Pre-launch probe/final331 snapshot:
+   final331 train/validation dumps, companions
+   dump-train.bin.leaves.csv/dump-validation
+   .bin.leaves.csv, §9.37.6 .partial-/earlier-
+   output qualifications; heldout dump is G3
+   output, not snapshot entry. Bundle.txt
+   refusal in probe/{sel244,oneshot}, alias,
+   lstat timing, original-name class OWED.
+10. §9.59.10 self-inclusion retracted; pred-
+    ecessor item-10 removed by §9.54.10 rule
+    (not "exact circularity"). Chain: §9.57.10
+    base through §9.54.1-9, §9.55.1-3,6,7,
+    §9.56.1-3,6,7 + combined §9.56.4/5/8/9,
+    §9.57.1-9 as corrected §9.58.1-9, §9.59.1-9
+    as corrected §9.60.1-9, §9.60.1-9; no item
+    10 included; "items 1-9" = topics 1-9.
+    Blockers/code status stand in full §9.59.10;
+    §9.60.10 abbreviation narrows nothing (B1
+    verdict/pin, B3 RAM-safe, I-body, env-null,
+    threads, RAM-safe, I2 ratification, gate/
+    rows/dump/canonical.py/parser/trace/smoke).
+    ROADMAP skipped §9.52 before wave82; PLAN/
+    NEURAL complete through wave81 only --
+    NEURAL enumeration ended 81 at 0aacb1e,
+    fixed wave83 (82/83 added). WAVE82 AI
+    summary corrected: recorded argv (not
+    argv[0]) form OWED, governs/chain claims
+    overstated, §9.60.3+4/8/9 omitted, blockers
+    beyond B1-B3+I2 omitted. AI unchanged: h48
+    -0.3203% exact held-out leaf-admission bits
+    111/111 (e5 hybrid crops) whole-file
+    unmeasured; h64 FAILED mlp48 kept; corpus-
+    449 (244/87/118) untrained.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
