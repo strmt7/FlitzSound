@@ -3642,6 +3642,78 @@ Governs over §2.29 and named §2.7a/§2.11.6/§2.18.5/
 Layout NOT discharged; derivation 3+33 OWED; owner
 §2.7b/d/e/h open; excerpt verification unmeasured.
 
+### 2.31 Wave-67 amendment: §2.30 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+[COINED] = coordinator pin, not sourced; coined
+ratification owed §2.17-§2.31 plus earlier pins
+(range not exhaustive). Governs over §2.30,
+WAVE66 F7/F1 summary, and §2.10.6/§2.11.2/
+§2.11.6/§2.15.6/§2.18.5/§2.21.4/§2.23.3-4/
+§2.23.8/§2.24.4/§2.24.8/§2.25.2/§2.25.5/
+§2.26.1-2/§2.27.2-4/§2.28/§2.29, §3, §4 where
+they conflict. Verified no correction: 449
+manifest file stems globally unique (grep/sort);
+435 .flac + 14 .wav file values; no f7f1/F7D1
+code in core/cli/tests at 4a8df42.
+1. FORMAT owed set: add 779 (phrase starts
+   779-780; 997 already in 995-998); only 1282
+   was new in §2.30.1, other lines narrow
+   §2.23.8 ranges (748-751/811/1150/1153-1154/
+   1406 dropped, retained/unknown semantics
+   there still governed by corrected partner
+   wording). WAVE66 "added" list corrected.
+   Per-line form OWED (stream-0 vs second-stream
+   vs pseudocode comment); literal identity at
+   FORMAT 255-256/320-329/431 correctly excluded.
+2. Preflight: pre_gate=false vs true-but-owed
+   meaning and recorded pass consequence remain
+   OWED with expected-hash/attempt records
+   (§2.27.2/§2.28.3); adding slots amends
+   exact-key schemas (layout).
+3. Encoder pin fields already pinned
+   (§2.10.6/§2.15.6/§2.18.5/§2.11.2); OWED only
+   gate comparison subset/source (results carry
+   commit only, §2.11.6) and timing. Docs-only
+   spec_commit change is not encoder change.
+4. Identity slots: frozen five (tracks[] file
+   duplicated in excerpts[].file, equality
+   OWED); §2.18.5 "S fields non-empty" scope
+   vs §2.28.2 OWED; manifest conflict is
+   §2.25.2 entry vs §2.26.2 stem, neither
+   retracted; frozen excerpt_kind domain OWED.
+5. Competitors: equivalence holds 16/24/32-bit
+   single/last-data frame-aligned, fails 8-bit;
+   benchmark.py duplicate fmt/data last-wins,
+   truncated body short; JSON method line
+   "canonical PCM" conflicts data-chunk hash
+   provenance. Mask pin/refuse + frames/rate
+   mapping OWED (§2.30.5 stands otherwise).
+6. read_wav: add stale channel_mask (extensible
+   then plain fmt overwrites channels/rate/bits,
+   not mask), overrun-throws/trailing-<8-bytes
+   qualification; validate_audio does not check
+   channel_mask; pre-canonical header fields
+   rate-unvalidated.
+7. Halt: population tracks/off_bytes IS A+B
+   completed sum (§2.21.4); track entries A-or-B.
+   After_saving assertion of §2.26.4 equalities
+   still OWED (§2.28.1). Before_saving amendments
+   add §2.21.4/§2.23.3.
+8. Duplicate proof scopes to pattern-conforming
+   manifested excerpts, string equality; 3+33
+   derivations/aliases unproven. Peak formula
+   incl. hash/Off/dump allocations and bound+1
+   actually read OWED.
+9. Layout scope restores §2.11.2/§2.11.6
+   incorporated schemas, §1/§2.1-§2.8, §2.19,
+   WAVE audits, PLAN/ROADMAP pointers; 637MB
+   is 87-track raw bound (§2.5 item 18), 3-track
+   attachment (§1/§3) stale.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

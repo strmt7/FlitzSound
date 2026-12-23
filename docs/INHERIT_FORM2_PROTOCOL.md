@@ -1598,3 +1598,58 @@ wave-58/61/62/63/64/65 where they conflict.
   outside a stated safe magnitude.
 - G1/G2/G6+G3 residuals owed; G3 enumerated not
   closed; probe never compiled/run.
+
+## Wave-67 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run, execution gated recorded
+held-out 33/33, no ratio claim. Governs over
+wave-57/58/59/60/61/62/63/64/65/66 where they
+conflict (wave-66 governs list omitted 57/59/60).
+- Entropy -r UB sites reachable from probe scoring:
+  codec.cpp:297,373,688,1538,1614,2201 (2201 only
+  if mode-3 trial wins; 1614 bundled-conditional;
+  1538 mode-3 submode 0 at entropy_effort=5; 373
+  arith Exp-Golomb), plus CrossResiduals::store
+  INT64_MIN; r_at/bucket depend on same bound.
+  Wave-66 list omitted 373/1538. Probe se_bits_i64
+  -v safe only via int32 coeff callers.
+- Enumerate-owed extended, not completed: add
+  channels, bits_per_sample, generalized_k,
+  frame_offset, entropy_method/mode, pitch_lag/
+  gain, constant_value, cross_coeffs length/values
+  for non-kind-5, synth_block, header sample_rate/
+  frame_samples/total_samples. stream_bits explicit
+  range, not only derivation (bps +0/+1/+2 by mode/
+  stream); wasted encoder cap min(stream_bits-1,31)
+  stronger than wasted<stream_bits; depth 0..32
+  needs root/seg_len relation.
+- Disabled-field exact names: dump stage2_order/
+  stage2_mu_q14, signsign_order/step/mode vs spec
+  nlms2_*/signsig_*. !use_nlms && use_signsign is
+  validate-pinned (excluded from pin-owed) but
+  unrepresentable in shipped syntax and ignored by
+  probe/cascade: accounting disclosure owed, not pin.
+- Position exactness conditional on extent pin/
+  bound: need=seg_off+seg_len resize can overflow/
+  OOM first; warmup writes and cross-store need
+  their own stated preconditions.
+- Bits/cast extended: header_bits/coeff_bits
+  accumulation, write_residuals size_t arithmetic
+  (rice/partitioned/arith/bitplane bits, bytes*8),
+  BitWriter::bit_count cast, counter/merge
+  increments, cross_offset+i overflow before long
+  cast codec.cpp:1373.
+- Value bound cumulative, not replacing wave-63/64:
+  reconstruction primary+prediction, lpc_predict
+  accumulation+rounding, warmup/reconstructed/coded
+  magnitudes, arith/mode-3 feature paths, plus
+  primary_const/cand, cascade subtractions,
+  zigzag/Rice quotient.
+- "Pass literal checks" scoped: stream=-1/negative
+  frame/wasted pass validate_spec (fields absent);
+  stream=-1 fails probe guard/ring yet forms a
+  bucket; frame=-1 collides with cur_frame sentinel.
+- G1/G2/G6+G3 residuals owed; G3 enumerated not
+  closed; probe never compiled/run; owner
+  fix-vs-freeze + scope still OPEN.

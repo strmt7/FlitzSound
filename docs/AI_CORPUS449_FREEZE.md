@@ -5414,6 +5414,87 @@ where named, §9.38.3/§9.39.1/§9.40.4/§9.41.3/
    corpus-449 untrained, B1-B3 blocked; no
    parser/trace smoke has run (hash vectors excepted).
 
+### 9.45 Wave-67 amendment: §9.44 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing. [COINED] = coordinator pin, not
+sourced. Governs over §9.44 and, where named,
+§9.19.2/§9.20.3/§9.25.5/§9.29.2/§9.30.6/§9.37.4/
+§9.37.6/§9.38.4/§9.39.3/§9.40.4. Undecided verdicts
+below still block harness authoring; §9.42.7 blocker
+list stands except as corrected/extended here and in
+§9.43.10/§9.44.9 (which extend, not replace, it).
+1. Fail/pass fields completed: §9.44.1 stands for
+   seq/outcome/prev/timestamp/tool/argv; add
+   access_kind/schema equal, outputs/captures empty,
+   exit null both, inputs may differ (missing-file
+   fail form OWED, §9.43.1). Tool identity may change
+   only via a rebuilt/relocated registrar (path, sha,
+   bytes, and argv[0] together); corrected-retry argv
+   necessarily differs where expected hashes change.
+2. PASS->sentinel_create adjacency is already pinned
+   (§9.41.2/§9.42.1/§9.39.2: PASS last at access_head,
+   sentinel_create seq head+1); any intervening entry
+   kills, not OWED. OWED remains only §9.43.2
+   crash-before-sentinel reuse-vs-refuse, incl.
+   sentinel-partial-only state (sentinel absent;
+   sentinel-exists recovery §9.20.3 does not apply).
+3. Snapshot: G7 rows+leaves are the same entries
+   satisfying (a) and (b), not distinct populations.
+   G3 companions are their own §9.37.6 category, not
+   (b) earlier table outputs. Alias: original present
+   with different dev/ino, and lstat timing, OWED.
+4. Timestamp: checkpoint_meta has no timestamp_utc
+   (schema §9.9) -- §9.44.4 retracted for that field;
+   access-entry timestamp_utc added to the list.
+   UTC names include guard/launch/<step>-<fit...>
+   current form and access/capture/snapshot partials,
+   not only <tool>-<UTC>. Pin per field/class or
+   accept format-only explicitly. Sentinel year/
+   leap-second bounds OWED as §9.44.4.
+5. Prepare also verifies 244/87/118 + frozen hashes
+   (§9.29.2/§2); write-vs-verify order OWED. Full
+   splits validation before writing/appending OWED;
+   G1-kill risk is conditional on order or on the
+   parser rejecting frozen splits. Recovery choices
+   OWED: splits-written/no-entries, genesis-only
+   (append splits_identity-only vs refuse), fail form.
+6. Writers: two exist (C++, ai449_canonical.py),
+   guard Python absent -- rejects there are authoring
+   spec. Per-language explicit rejects (Python tuple/
+   key/surrogate ValueError; C++ depth/size incl.
+   encoding-time RAM bound §9.43.6).
+   canonical_json_string_array sole use is stdout
+   build_flags (parity); bound stdout/capture or
+   forbid file use; canonical_json_string likewise.
+7. Trace: faccessat2/mmap/io_uring/sendfile/
+   copy_file_range/fork/clone verdicts exist
+   (§9.40.4/§9.41.4); recording is OWED, plus
+   clone3/vfork/posix_spawn recording and openat2
+   verdict. Per-call recorded fields OWED (path/
+   dirfd/flags/mode/fd-provenance as applicable),
+   not flags/mode/dirfd on every call. Stat allowed
+   set restated in full incl. loader/tool/parent/
+   R/V/output/partial-candidate/output-temp;
+   is_regular_file sentinel stat class OWED.
+8. O_CLOEXEC required branch scope is every INV
+   tool open site (gate, dump, extractor, probe
+   ifstream/fopen), not gate+dump only; WAVE66
+   "all open sites" corrected to that enumeration.
+   Flag-default verdict scoped to INV subprocess;
+   executor O_EXCL creations excluded by name.
+9. Blockers: §9.42.7 stands, extended by §9.43.10,
+   §9.44.1-8 and items 1-8 above. I2 build flags:
+   [COINED] owner ratification conditional on
+   recipe-affecting, conditional not removed.
+   NEURAL.md body pointer (§9.36/wave-58) stale,
+   updated wave 67. AI unchanged: h48 -0.3203% leaf
+   bits 111/111, whole-file unmeasured; h64 gate
+   FAILED, mlp48 kept; corpus-449 untrained, B1-B3
+   blocked; no parser/trace smoke has run (hash
+   vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

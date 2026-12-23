@@ -12,12 +12,16 @@ excerpts: frozen held-out 33 at effort 8 (2026-12-19) is
 **-4.99% vs FLAC-8** (33/33 wins), beats Monkey's `-c5000` by
 0.61% overall, still behind OptimFROG max by 1.54% and Sac
 `--high` far ahead on 16-bit — not SOTA. Cumulative-stack e8
-re-measure (pin `2c671d4`, pre-h48) is partial, 22/33 verified at wave-66 audit (not a total); e9 16384-sample crops are 11/11
+re-measure (pin `2c671d4`, pre-h48) is partial, 22/33 verified at wave-67 audit (not a total); e9 16384-sample crops are 11/11
 exact at -0.933% vs e8 (crop scope, pre-h48 pin); Mode 3 h48
 is integrated at -0.3203% exact held-out **leaf bits**
 (111/111, whole-file gain unmeasured); h64 guarded gate
 FAILED 2026-12-22 (union 237,819,397 > gate 237,799,409
 bits, mlp48 kept). Corpus: 449 licence-verified tracks.
+Pool/library closed negative through N=141
+(carrier/same-album-full-track revisit only);
+component/pattern negative except bar-template/B12
+lanes (B12 full-track unmeasured).
 The encoder is archival-slow at high effort, and no release
 exists yet. Receipts: docs/BENCHMARKS.md. Both players play `.fls`
 end-to-end at a basic level (Android library/queue/now-playing,
