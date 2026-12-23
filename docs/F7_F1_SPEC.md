@@ -3057,6 +3057,116 @@ run, no ratio claim.
    324-328,429-431,482 and code codec.cpp:
    9375,9382-9389,9896-9897 govern meanwhile.
 
+### 2.25 Wave-61 excerpt-identity/totals pins (docs-only)
+
+Supersedes §2.24 items 1, 4, 7, 8 where they
+conflict; §3/§4 blocker lines and PLAN/ROADMAP
+F7 pointers are superseded by item 6. Coined
+pins [COINED], ratification owed with §2.23-
+§2.24. Screen still cannot run; owner
+§2.7b/d/e/h unchanged. No probe run, no ratio
+claim; excerpt existence/lengths unmeasured
+(text manifests only, wave 61).
+1. Excerpt grammar/identity (verified wave 61):
+   validation-87 manifested excerpts are exactly
+   "<manifest>-excerpts/<file-stem>.wav" plus one
+   suffix " 20s at ss30 native rate/bits/channels"
+   (79), " full track native rate/bits/channels"
+   (4), " full utterance native rate/bits/
+   channels" (1); 3 tracks (real-v1/extra/extra2)
+   have no excerpt key, and real-v1/extra/
+   extra2/extra3/extra4 manifests carry no
+   excerpt field on any track. Kind enum
+   [COINED]: ss30_20s|full_track|full_utterance
+   by suffix. A manifested excerpt whose path
+   does not match the pattern for its own
+   manifest/file stem is manifest_mismatch
+   [COINED]; the pattern must not be extrapolated
+   to unspecified tracks (early excerpts also
+   live under "excerpts/", e.g.
+   tools/reverb_sign_probe.py:89; one unspecified
+   track is 32.15 s and cannot yield ss30+20s).
+   Derivation for the 3 unspecified validation
+   tracks remains OWED (coordinator/owner
+   record, not coined here).
+2. Header slots [COINED keys, amending §2.18
+   item 5 exact keys]: calibration.
+   validation_tracks[] gains manifest:S (the
+   manifest_files entry containing the track),
+   excerpt_path:S|null, excerpt_kind:S|null
+   (null iff unspecified; both null or both
+   non-null). frozen33 gains excerpts:
+   [{excerpt_kind,excerpt_path,file,manifest}]
+   parallel to tracks, same order/null rule;
+   list_sha256 unchanged (over tracks strings,
+   §2.11.6). All 33 frozen-33 tracks are
+   extra3/extra4 with no manifested excerpt;
+   their derivation is likewise OWED and the
+   competitors-JSON "20s excerpts (one 15.2s)"
+   string is not a derivation. No dump-header
+   change: at dump time the probe asserts the
+   file read is the governing header's
+   excerpt_path for that track and records its
+   sha256 as excerpt_sha256 (§2.11.2).
+3. Sequencing (resolves §2.24.1 totals-vs-
+   replaced): (i) derive excerpt_path/kind for
+   all 87; any null blocks calibration AND
+   screen header freeze (screen needs all 87,
+   not only calibration 3) -- halt/escalate, no
+   header. (ii) Parse all 87 excerpt headers
+   (read_wav), compute validation_tracks/
+   totals; unparseable/missing anywhere halts/
+   escalates before any header freezes, so
+   pre-freeze replaced reason unreadable is
+   unreachable and must not be emitted;
+   replaced pre-freeze is manifest_mismatch
+   only (format fields or item-1 pattern),
+   totals still computed from the parsed
+   headers and disclosed as including replaced
+   tracks. (iii) Selection preflight (§2.22.1)
+   then freezes the calibration header.
+   Post-freeze unreadability: §2.21.1 halt
+   stands. Gate header likewise cannot freeze
+   with any frozen33 excerpt_path null.
+4. Length identity [COINED asserts, unmeasured
+   until preflight runs]: ss30_20s =>
+   samples_per_channel == 20*sample_rate;
+   full_track/full_utterance => samples>0 only
+   (manifest duration_s is rounded, no exact
+   assert coined). Assert failure halts/
+   escalates; the assert is never relaxed
+   silently to make a header freeze.
+5. Corrections: FORMAT correction owed
+   additionally at FORMAT.md:740 (mode-2
+   "second stream"; §2.24.8 list otherwise
+   stands). §2.24.4 "other diagnostics entries
+   must exist" scopes to forced/failure_counts/
+   inheritance/stratification only;
+   global_alpha/nested/decomposition remain
+   A/B-only with no full87 entry. Full87
+   populations arm_results delta_bytes/d_bits/
+   exact/forced leaf sums equal A+B, pass
+   recomputed by §2.11.6 integer rule, never
+   summed [COINED]. Repetition-identity
+   violation (§2.24.7) or assert failure in
+   repetition >=2 is an after_saving halt:
+   values present but invalid, §2.11.6 stands,
+   never repaired by dropping the repetition
+   [COINED]. Sidecar lines for tracks outside
+   the stage population are invalid, as are
+   duplicates (§2.24.6) [COINED].
+6. Blockers: §2.22.7 stands, plus excerpt
+   derivation for 3 validation + 33 frozen-33
+   tracks (items 1-3), §2.24.5 pre-gate
+   recording mechanics (only if owner e records
+   pre_gate=true), and coined ratification
+   covering §2.23-§2.25. PLAN.md/ROADMAP.md F7
+   pointers (still §2.22/wave-59 at bf6effe)
+   and §3/§4 blocker lines are stale and
+   superseded by this item until corrected.
+   Saving, dump size, DP manifestation, excerpt
+   lengths remain unmeasured.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

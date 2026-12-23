@@ -4565,6 +4565,226 @@ header. This section alone authorises nothing.
    parser vectors are RAM-safe-slot owed, not a
    decision.
 
+### 9.39 Wave-61 amendment: §9.38 corrections,
+identity/access-chain/parser/trace/failure/
+snapshot completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Still blocked as §9.35
+header. This section alone authorises nothing.
+[COINED] = coordinator pin, not sourced.
+
+1. Corrections: shipped `fsync_dir` opens the
+   output directory `O_RDONLY` only, no
+   `O_DIRECTORY` (`tools/ai449_gate.hpp:256-257`,
+   calls :359,363); §9.38.4's exception is that
+   open, flags exactly `O_RDONLY` or
+   `O_RDONLY|O_DIRECTORY`, no other flag, no
+   getdents/read on the fd. The writer's parent
+   `stat` (:288) and partial-candidate `stat`
+   (:234-236,311) are allowed stat paths.
+   Canonical acceptance is no *insignificant*
+   whitespace (§9.21.1); space inside a string is
+   legal. Escapes are exactly §9.22.1 (named
+   escapes mandatory, `\u00xx` lowercase only for
+   controls without a named escape; `\/`, `\u`
+   for >= 0x20, uppercase hex, unescaped controls
+   reject). Keys sort by UTF-8 bytes (§9.8).
+   Identity validation (§9.38.2) additionally
+   requires `path` a string satisfying §9.20.5(d)
+   component rules; role/fit_id vocabulary is
+   the spec 35 (code 29 is owed, §9.38.1), and
+   role/fit_id combinations follow the §9.34
+   table, not vocabulary alone. G3 companions are
+   exactly `dump-train.bin.leaves.csv` and
+   `dump-validation.bin.leaves.csv` (derived:
+   `dump-<split>.bin`, §9.29.2, companion =
+   dump + `.leaves.csv`, §9.31.5; not coined).
+   Operator rename: base name if absent by
+   lstat, else smallest n >= 1 absent (§9.37.6).
+2. Identity/access completion [COINED]: dump
+   manifest inputs/outputs are exact sets
+   (§9.31.4): inputs = pin, splits, 11 corpus
+   manifests, train+validation residual dumps
+   (331 gate), 3 leaves, sealed manifest;
+   outputs = 3 leaves, sealed manifest; sorted
+   (path, role, fit_id), duplicates abort.
+   Executor set-checks dump/corpus-manifest
+   paths against splits/manifest enumeration at
+   G1 without opening train/validation dumps or
+   corpus manifests in-guard; hash comparison
+   only where the sentinel pins the identity.
+   Synthetic root: same structure, counts from
+   that root's enumeration. Access chain:
+   entries 0..access_head.seq hash-verified
+   against next entry's prev, head against
+   sentinel `access_head` {seq, sha256};
+   `sentinel_create` is exactly seq head+1,
+   prev = head sha256, no entry after it at
+   executor start (§9.20.3), its contents
+   (nine inputs §9.25.5, outputs [sentinel])
+   are the verification, its own hash pinned
+   nowhere. `hash_verify` and `sentinel_create`
+   invocations identities must deep-equal each
+   other; the invocations file parses as
+   {schema:"ai449.invocations/1",invocations:
+   [INV]} and its list deep-equals sentinel
+   `invocations`. Every access entry is
+   canonical-parsed and closed-schema checked
+   (12 keys §9.9, filename seq = `seq` field,
+   kind vocabulary, §9.19.3 field rules) after
+   hash verification, before contents are used.
+   Access directory names are exactly
+   `^[0-9]{6}\.json$` plus recovered partials
+   (§9.19.2); any other name is killed stage
+   G1, reason `prelaunch_input`.
+3. Parsers [COINED]: three canonical
+   implementations -- C++ `parse_canonical_json`
+   (`ai449_gate.hpp`, §9.21), Python in
+   `tools/ai449_guard.py`, mirror
+   `ai449_canonical.py` -- shown equivalent by
+   shared accept/reject vectors in the RAM-safe
+   slot, including space-in-string accept,
+   `\u000a`/`\/` reject, duplicate key, `-0`,
+   int64 min accept / overflow reject, BOM,
+   two final LFs, unsorted keys, invalid UTF-8.
+   Depth: top container = 1, each nested
+   container +1, scalars add 0; accept <= 32.
+   Size <= 16 MiB including the final LF.
+   Splits: `tools/corpus_splits.py` emits
+   non-ASCII performers as `\uXXXX` escapes
+   (json.dump default ensure_ascii, :29; 12
+   non-ASCII performers in the 11 manifests),
+   so §9.38.3 surrogate/control rejection is
+   over decoded values: lone surrogate and
+   decoded control characters reject, valid
+   surrogate pairs and `\uXXXX` escapes decode
+   and are then checked; raw valid UTF-8 also
+   accepts, decoded value governs every stem/
+   performer rule (decoded backslash in stem
+   rejects). Whitespace-only performer is
+   Python `str.strip()` semantics (cf.
+   corpus_splits.py:17 bucketing); C++ must
+   match on vectors incl. NBSP-only. C++
+   splits parser lives in `ai449_gate.hpp`
+   shared by G3/G6/G7, Python equivalent in
+   the guard, shared vectors; size <= 16 MiB
+   [COINED reuse], schema depth exactly the
+   §9.37.3 two levels, JSON whitespace
+   (space/tab/CR/LF) only between tokens.
+4. Trace completion [COINED]: verdicts for
+   §9.38.4 syscalls on gate artifacts:
+   renameat2 only writer temp -> partial in
+   the table-output directory; link/linkat
+   only temp -> table target; unlink only
+   temp; creat is an open; truncate/
+   ftruncate, symlink(at), mknod(at),
+   readlink(at) on any gate-artifact path
+   fail; access/faccessat follow the stat
+   allowed set; execve(at) after the initial
+   launch fails. fstat/statx(AT_EMPTY_PATH)
+   inherit the fd's open class; stdio pipes
+   allowed. Filtered comparison is over paths
+   under the repo root (gate or synthetic
+   root, tools/, docs/corpus/): any such open
+   is gate-artifact class regardless of loader
+   phase; opens outside the repo root are
+   ignored by the synthetic smoke and no
+   sandbox is claimed. Symlinks: executor
+   lstat-checks every component under the
+   root of each table input/output path
+   pre-launch (non-symlink directories, final
+   component per §9.35.3); trace paths are
+   compared resolved relative to the resolved
+   repo root, so a symlink path into the root
+   from outside still classifies by target.
+5. Failure/sealed log [COINED]: order is
+   running marker, then O_EXCL attempt log,
+   then guard-directory fsync, then G0 entry,
+   then G1. Pre-existing attempt log is
+   therefore killed with that attempt's
+   running identity, attempt consumed,
+   `sealed_log_partial` null, file preserved
+   unopened (§9.38.5). Attempt-1 sentinel or
+   running-0 mismatch is detected before
+   running-1 is written: killed stage G0,
+   reason `executor_step`, running =
+   running-0 identity, no running-1, no
+   attempt-1 log. Killed schema amendment:
+   `sentinel` is ID|null, null iff the
+   sentinel file is absent at that detection
+   (running-0 present); an identity is never
+   fabricated for an absent file. Sentinel
+   present + running-0 absent + attestation
+   supplied is refusal (state is initial
+   start, §9.23.4), attempt 0 not consumed.
+   Log-create fsync failure after O_EXCL:
+   killed G0, `sealed_log_partial` = empty
+   log identity. Entry append/fsync failure:
+   killed at that stage, partial = log
+   identity over exact on-disk bytes, hashed
+   by the executor only, contents never
+   printed. G8 margin/wins failure is a
+   completed do_not_integrate result (§9.9),
+   never killed; only invariant failure is
+   killed G8 (§9.38.5). G9 substages: log
+   close/fsync failure before result, result
+   write failure, and completed-marker
+   failure after result are each killed
+   stage G9, reason `executor_step`; a
+   written result or writer partial is
+   preserved unopened, never renamed,
+   deleted, reused, or identity-recorded,
+   no completed marker, no resume. Executor
+   recovery finding result without completed
+   marker writes that killed G9 itself
+   (parent never writes killed, §9.25.2),
+   attestation neither required nor
+   recorded; completed/killed presence
+   otherwise forbids any attempt (§9.9).
+6. Snapshot/rename completion [COINED]:
+   partial-renamed snapshot names match
+   exactly `^.+\.partial-[0-9]{8}T[0-9]{6}Z
+   (-[1-9][0-9]*)?$` and are not table-output
+   names; snapshot entry for a partial is
+   lstat-only (name, type, dev, ino, nlink)
+   even if regular -- no bytes/sha256, never
+   opened -- and type/dev/ino/nlink must be
+   unchanged across the INV. A partial whose
+   dev/ino equals any R/V input or table
+   output refuses launch as
+   `preexisting_output` (hardlink alias).
+   Pre-planted partial-named extras are
+   indistinguishable from operator-renamed
+   extras; contents are never opened and
+   cannot be read by the INV (directory
+   listing banned §9.36.3) -- accepted,
+   disclosed. Operator rename of a
+   non-regular extra is NOREPLACE rename
+   only; link+unlink is regular files only;
+   if NOREPLACE is unavailable for a
+   non-regular extra it stays in place,
+   audited path+type, never copied or
+   deleted. Rename timestamp is taken once;
+   the n search reuses it.
+7. Edges/track: synthetic root as §9.38.7
+   with items 1-6 root-substituted; synthetic
+   result never a gate result. AI unchanged:
+   h48 -0.3203% exact held-out leaf bits
+   111/111, whole-file unmeasured; h64 gate
+   FAILED, mlp48 kept; corpus-449 untrained;
+   dumps/training blocked as header. Open
+   decisions unchanged: B1 verdict, B2
+   root/mapping + §9.18.3(a) schema home, I2
+   build flags (owner, if recipe-affecting),
+   threads numeric value (coordinator).
+   Parser (x3 + splits x2), trace harness,
+   access-chain verification, snapshot
+   lstat form, and gate roles 29->35 are
+   RAM-safe-slot code owed, not decisions.
+   Parser/trace behaviour above is specified,
+   not measured; no smoke has run.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

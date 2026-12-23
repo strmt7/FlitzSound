@@ -1243,3 +1243,71 @@ G1/G2/G3/G6 owed. No execution, no ratio claim.
 - Histogram ties as coded (strict <): codebook tie
   counts in best_age_hist only, never
   admitted/wins.
+
+## Wave-61 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run authorised, execution gated
+recorded held-out 33/33, no ratio claim. Corrects
+wave-60 where it conflicts; closes G3 (usable-count
+scope). G1/G2/G6 still owed; owner fix-vs-freeze +
+scope (warmup, kind-1 filter, provenance-pinned swap
+inference, mlp48) still OPEN before blank-filling.
+- Strict JSON scoped: duplicate keys and
+  NaN/Infinity rejected everywhere; integral floats
+  rejected only in int-typed fields. Float-typed pct/
+  share fields accept integral values (stdout %.6f
+  0.000000; analyzer 0.0). [supersedes wave-60]
+- Histogram ties precise (probe:450-461): codebook
+  == form0 counts best_age_hist, never
+  admitted/age_hist; codebook_wins_base counts iff
+  codebook < base (so a form0-tie below base wins).
+  Codebook age null iff codebook bits null, each
+  scope; non-null age in [2,32].
+- Row order: validator requires per-leaf rows
+  non-decreasing in (track,frame,stream,seg_off)
+  and rejects duplicate keys [COINED]; only then is
+  analyzer top_tracks tie order alphabetical
+  (first-occurrence insertion + stable sort).
+- G3 usable scope enumerated as coded
+  (probe prepare/prepare_frame): a leaf is usable
+  iff it passes, in this exact sequential order:
+  (1) preliminary, silently skipped/uncounted:
+  kind==3, coeffs non-empty, primary>=1024,
+  len(warmup_values)==warmup,
+  len(coded)==len(primary) (probe:645-649);
+  (2) guard, counted excluded_guard: 1<=order<=32,
+  len(coeffs)==order, 0<=shift<=31, stream in
+  {0,1}, warmup+len(primary)==seg_len
+  (probe:653-659; kMaxLpcOrder=32 codec.cpp:51);
+  (3) reconstruction hole check, silently skipped:
+  hist=min(64,seg_off) and every position in
+  [seg_off-hist, seg_off+seg_len) known
+  (probe:591-603,661). Known-ness is built in
+  sorted (frame,stream,seg_off,dump_index) order
+  (probe:528-542): warmup values verbatim for
+  i<min(warmup,seg_len) if present, later writes
+  overwrite earlier (probe:566-571); kind-3 leaves
+  with order>=1 and len(coeffs)==order (no
+  order-max/shift/stream check at this stage)
+  reconstruct primary positions whose `order`
+  history samples are all known, skipping
+  individual unknown-history positions
+  (probe:572-585); non-kind-3 leaves contribute
+  warmup only. (4) primary replay exact:
+  primary_const(coeffs)==primary, else counted
+  primary_mismatch (probe:662-666). Coded replay
+  mismatch is counted, never excludes
+  (probe:671-673). usable_leaves counts survivors;
+  at stride 1 scored_usable==usable_leaves
+  (probe:638-642,673-677).
+- Validator coverage accounting [COINED]: report
+  total kind-3 leaves partitioned disjointly by
+  first failing stage above (preliminary / guard /
+  hole / primary_mismatch / usable); the five
+  counts must sum to total kind-3. This is the
+  kind-3 coverage denominator; no coverage floor
+  is claimed. excluded_guard/primary_mismatch
+  validator counts must equal probe counts;
+  preliminary/hole counts have no probe
+  counterpart and are audit-only.
