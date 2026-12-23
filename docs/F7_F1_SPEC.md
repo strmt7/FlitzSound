@@ -1687,6 +1687,84 @@ probe does not exist + sequencing + item 2 not run).
    wave records the verified inventory only rather
    than landing unverified widths.
 
+### 2.14 Wave-49 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+Screen still cannot run (§2.7a + owner b/d/e/h +
+probe does not exist + sequencing + §2.13.2 not run
++ layout interior ordering still owed, item 6).
+
+1. DP meta.depth delta is exact, not just >=1
+   (code inspection): plain frames set depth_offset =
+   -segment_gate_depth(nominal) so encoder meta =
+   decoder tree depth; DP copies that offset but
+   starts intervals at segment_gate_depth(interval_len)
+   while decoder interval root is 0. Hence encoder-
+   decoder delta = segment_gate_depth(interval_len)
+   - segment_gate_depth(nominal_frame_samples),
+   constant per interval (split +1 both sides); with
+   DP len>=131072 and intervals <=65536+4096 shift,
+   delta>=1. §2.13.2 histogram has a predicted value
+   per interval. Feature 35 is submode-1 only (§2.13.1
+   confirmed in code).
+2. Capture points deeper than try_exact: submode,
+   bundled descriptor and full EntropyMeta are not
+   returned by write_residuals/try_exact (descriptor
+   exists only as build_bundled_trial args inside
+   trial_bundled; pred_kind/order/nlms fields filled
+   on a copy in write_leaf). Instrument write_residuals
+   entry (meta+triple) and winning consider() in
+   trial_bundled (descriptor); §2.13.2 level stands.
+3. Meta-consistency formulas pinned: encoder and
+   decoder construct identically pred_kind=spec.kind,
+   order=spec.order, nlms=use_nlms,
+   nlms_order=use_nlms?nlms_order:0,
+   stage2=use_nlms&&use_nlms2,
+   signsign=use_nlms&&use_signsign. decorr = inner
+   mode 0-4 (never wrapper 5/6/7); wasted<stream_bits;
+   effective width stream_bits-wasted; depth = decoder
+   tree depth (DP interval root 0) -- asserting this
+   pre-fix will fail on DP frames by item 1 (intended).
+4. Method -1 leaves: exactly kinds 0/1, early return
+   before any entropy call; mode/submode -1; warmup 0;
+   leaf bits 3+stream_bits (kind 0) or
+   3+len*stream_bits (kind 1); no EntropyMeta is ever
+   constructed -- storing/asserting meta for them is
+   wrong; meta absent. Entropy-offset encoding
+   (bit-length vs null) remains owed (item 6).
+5. Sparse/DP/bundled/winning/section asserts pinned
+   from code: sparse lane 0-6, grid_w iff lane 0/6
+   (count ceil(len/block), 0-15, block derived),
+   decim_mode 0-3 iff lane 3, lanes 1/2 16-bit only,
+   4/5 >16-bit only, inner plain modes 0-4 only,
+   sparse/DP never section history; DP per-stream in
+   stream order, count>=1, lengths tile frame exactly,
+   prev_lpc persists across intervals; bundled
+   canonical inactive values C5-only threshold=-1,
+   C4-only has_c5=false/alpha=0, has_c4 iff
+   threshold>=0, alpha in [-128,127] excl. 0 when has_c5,
+   descriptor present iff mode 4, stored threshold 0
+   when has_c4=0 (u64 cannot hold -1); winning-call
+   allow_arith assert-true, entropy_effort may
+   legitimately be 0 for non-mode-3 winners, submode 0
+   => effort>=5, submode 1 => effort>=8, mode 4 =>
+   try_bundled; section-history frame flag = per-frame
+   used (ii), header declared (iii) = OR over frames,
+   encode option (i) in probe header. Chunk asserts:
+   chunks+leaf bitstrings = payload minus <8-bit zero
+   padding, leaf refs 0..n-1 each once, tag-0 chunks
+   non-empty, sparse alignment chunk as §2.11.2.
+6. Still owed (coordinator coinage, not verification):
+   frame/leaf record interior field sequence and
+   chunk-array placement; method -1 entropy-offset
+   encoding; inactive PredictorSpec rule (stored-as-
+   captured vs canonicalised); probe-header/results
+   interior key sets (owner values nullable;
+   calibration emits no saving_pct; full-87 stage
+   value). No dump under unfrozen layout (§2.12.3).
+   Stale §3/§4 blocker lines below are superseded by
+   §2.13/§2.14 where they omit DP verification/layout.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

@@ -19,7 +19,7 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 - Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
   -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
   -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial, at least 22/33 at wave-47 landing; Mode 3 h48
+  e8 re-measure pin `2c671d4` (pre-h48) partial, at least 22/33 at wave-48 landing; Mode 3 h48
   -0.3203% exact leaf bits (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -34,16 +34,16 @@ State as of 2026-12-22 (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE48_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44/45/46/47/48 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43, reaffirmed WAVE44/45/46/47/48). Light
-docs work (AI §9.14-9.27 landed, §9.27 deferred slots +
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE49_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44/45/46/47/48/49 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5/E2 status per PLAN items 4/6; component negative, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43, reaffirmed WAVE44/45/46/47/48/49). Light
+docs work (AI §9.14-9.28 landed, §9.28 remaining deferred slots +
 §9.18.3(a) + §9.17 blockers owed (§9.18.3(c)/(d) resolved §9.24 wave 45); class-(A) R7/helpers/I6 inert
 uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled), ai449_gate.hpp
 writer surface inert wave 39 syntax-check deferred/
-UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface + §9.22 parser/sealed/residual/re-pin + §9.23 argv/inputs/directory/synthetic + §9.24 executor/invocations-form/meta_context/capture-seq + §9.25 manifest-naming/executor-env/parent/capture-verification + §9.26 blocking-surface/env + §9.27 flag/mode grammar pins docs-only; RAM-safe slot owes gate+rows syntax checks, access-log routine, registrar, §9.18.1 hardening, leaf_id tightening, §9.21 parser; no link/smoke
+UNCOMPILED, §9.19 access-log spec + §9.20 registrar pins + §9.21 read-surface + §9.22 parser/sealed/residual/re-pin + §9.23 argv/inputs/directory/synthetic + §9.24 executor/invocations-form/meta_context/capture-seq + §9.25 manifest-naming/executor-env/parent/capture-verification + §9.26 blocking-surface/env + §9.27 flag/mode grammar + §9.28 deferred-slot closures/corrections pins docs-only; RAM-safe slot owes gate+rows syntax checks, access-log routine, registrar, §9.18.1 hardening, leaf_id tightening, §9.21 parser; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp (uncompiled, not in CMake); codec.cpp + I1/I3/I2 bodies held for
-RAM-safe slot, §9.17 blockers stand except §9.18-9.27
-resolutions); F7 §2.7f closed waves 38-42 incl. accounting scope, §2.7g dump identity partially frozen wave 42, wave-43 reconciliation + wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 mechanics pins (DP meta.depth verification spec executable, not yet run; layout freeze still owed) (arm/best-arm rules are the
+RAM-safe slot, §9.17 blockers stand except §9.18-9.28
+resolutions); F7 §2.7f closed waves 38-42 incl. accounting scope, §2.7g dump identity partially frozen wave 42, wave-43 reconciliation + wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 + wave-49 §2.14 mechanics pins (DP meta.depth delta exact, verification spec executable not yet run; layout interior ordering still owed) (arm/best-arm rules are the
 decision surface; forced/global-alpha/nested/D_bits diagnostics
 report-only, cannot select/kill/gate/trigger), remaining §2.7a and owner
 b/d/e/h decisions (part-frozen waves 33-34); generic prior-art check done wave 32,
@@ -104,7 +104,7 @@ exact-head workflow run for that head; nothing here claims it.
       0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
       on 16-bit; TAK/ALS still unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      at least 22/33 verified partial at wave-47 landing) and full-excerpt e9 (crops 11/11
+      at least 22/33 verified partial at wave-48 landing) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix

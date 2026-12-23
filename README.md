@@ -12,7 +12,7 @@ excerpts: frozen held-out 33 at effort 8 (2026-12-19) is
 **-4.99% vs FLAC-8** (33/33 wins), beats Monkey's `-c5000` by
 0.61% overall, still behind OptimFROG max by 1.54% and Sac
 `--high` far ahead on 16-bit — not SOTA. Cumulative-stack e8
-re-measure (pin `2c671d4`, pre-h48) is partial, at least 22/33 at wave-47 landing
+re-measure (pin `2c671d4`, pre-h48) is partial, at least 22/33 at wave-48 landing
 verified (not a total); e9 16384-sample crops are 11/11
 exact at -0.933% vs e8 (crop scope, pre-h48 pin); Mode 3 h48
 is integrated at -0.3203% exact held-out **leaf bits**

@@ -476,3 +476,32 @@ still not authorised.
   analyzer stdout including final newline.
 Execution still gated on recorded held-out 33/33; blanks
 still not authorised.
+
+## Wave-49 clarifications (blanks/gate unchanged)
+
+- Analyzer naming: validity requires rows =
+  frame.leaves = track.leaves = scored_usable =
+  per-leaf rows (analyzer emits top-level `rows`
+  plus frame/track `leaves`; protocol `leaves`
+  means all of these, not a top-level field).
+- Dumpdir population is exact: any extra regular
+  file, subdirectory or symlink is a pre-compile
+  abort (not ignored); splits SHA-256 is over raw
+  file bytes; dump-set hash hex is lowercase.
+- Near-miss topk8: exactly one *valid* `--topk 8`
+  rerun; an invalid topk8 attempt may retry with
+  next suffix. Attempt numbering is per-stage.
+- Sequencing: no blank-filling or dump-effort
+  header read before recorded held-out 33/33
+  (named in a committed audit); filled amendment
+  must be committed before the clean-tree porcelain
+  snapshot, so execution HEAD includes it.
+- Serialisation: wall_s formatter/rounding, created_utc
+  truncation, meta key order/indent/final newline,
+  and peak_rss_kib conversion rounding must be
+  pinned in the filled amendment before compile
+  (they feed exact checks); stdout five lines each
+  JSON-parseable, final newline, no trailing blank
+  line; per-leaf blank lines are invalid.
+Execution still gated on recorded held-out 33/33; blanks
+still not authorised.

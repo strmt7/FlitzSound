@@ -3089,6 +3089,74 @@ all numerics quoted from §3/§4/§9.5.
    remains authorable; sentinel/executor/parent
    code remains blocked until deferred slots close.
 
+### 9.28 Wave-49 amendment: deferred-slot closures/corrections
+
+Docs-only; B1-B3 unchanged, no ratio claim, nothing
+authorises dumps/training, no `ai449/`. [COINED] =
+coordinator pin; no numeric bound/threshold coined.
+
+1. Parent access_kind closed by derivation: vocabulary
+   is the closed nine (§9.9); subprocess kinds are
+   exactly crop/encode_verify_dump/leaves_only, appended
+   by the invoking parent; the log records permitted
+   held-out accesses only. Parent steps touching no
+   held-out artifact (probe-fit/emit/train/export/
+   parity/selection/incumbent/invocations) append NO
+   access entry (precedent: pin creation appends none).
+   No new enum value is coined.
+2. I3 cfg_effective [COINED form, quoted values]:
+   `dump449:` + every Cfg field `key=value`,
+   comma-joined, no spaces, struct-declaration order,
+   effective values incl. derived fields; equality is
+   byte equality; duplicate key aborts in gate mode
+   (legacy parser silently overwrites). Field inventory
+   is the struct at the B1 pin (§3 effective-cfg dump).
+3. Streamed eval_full identity [COINED mapping]: no
+   new object; identified by stream-manifest logical
+   fields (rows/logical_sha256/logical_bytes) + base
+   inputs/invocations; any ID reference uses derived
+   tree path with bytes/sha256 = logical values, role
+   row_stream; refused by identity_of_file/hash-verify
+   (materialised only); only evaluator as-received
+   hash validates it. Discharges §9.18.1 mapping gap.
+4. I5 export-manifest step [COINED assignment]: last
+   producing step writes it write-once after parity
+   passes and outputs are hashed (int-export if no
+   candidate TU; gen step for final331 candidate);
+   earlier steps are subprocess INVs in run order.
+5. Env literals [COINED]: PYTHONHASHSEED/TZ/LANG/
+   LC_ALL = null (absent from child env) for every
+   gate tool, conditional on synthetic smoke (incl.
+   non-ASCII stem) hash-identical across repeats; if
+   it fails the slot reopens pre-sentinel and a literal
+   must be coined explicitly. OMP values stay deferred;
+   env object identical across 7 INVs except WAVE3_*
+   probe-only; trainer thread_count recorded.
+6. Build lines [COINED form]: every gate C++ tool
+   carries `// Build:` header whose build-flag tokens
+   match its macro tokens, output `<root>/tools/<name>`;
+   Python tools: script ID + interpreter only. Quoted
+   legacy I3/I6 flags carry over. Correction: I1
+   extractor header has no -fopenmp yet code uses
+   OpenMP pragmas and §9.2 requires 1-vs-N hash-equal
+   smoke -- gate build must choose explicitly at
+   authoring (add -fopenmp, bytes must not change, or
+   declare serial and smoke vacuous); not decided here.
+   I2 line not pinned (owner ratification, item 8).
+7. Correction to §9.27.2: `--full-eval` is NOT legacy
+   (extractor accepts only --cap-rows/--eval-cap-res/
+   --only-split, else bad-arg); it is frozen-but-
+   unimplemented, still forbidden in gate mode.
+   Crop-encode form only: must supply exactly closed
+   tracks[] fields + sealed crop_aggregates IDs, no
+   extra field; does not close §9.18.3(a).
+8. Still deferred/blocking: B1-B3; §9.18.3(a)+crop-
+   encode contents (B2); I2 build flags (owner
+   ratification if recipe-affecting) and threads/OMP
+   values; I1 OpenMP choice (item 6); any §1-§7
+   parameter. Registrar authorable; sentinel/executor/
+   parent code blocked until deferred slots close.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
