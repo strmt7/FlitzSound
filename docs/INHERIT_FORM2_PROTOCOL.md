@@ -18,7 +18,7 @@ codebook (ring age 2..32, cap 32/stream, header
 `11+ue(age-2)` pre-NLMS). Frame scope (ring reset/frame,
 seek-safe) is the gate; track scope reported only.
 Candidates deduped, ranked by coefficient distance, top-K
-(default 3) exact-scored, so the measured gain is a lower
+(default 3) attempted (guard-skipped not exact-scored/backfilled), so the measured gain is a lower
 bound within this frozen-incumbent leaf accounting only
 (stream-0 cross-context knock-on to stream 1 ignored;
 stream 1 conditioned on dump coded residuals, stale when
@@ -26,7 +26,7 @@ replay_mismatch>0; ring = incumbent coefficients). It is
 not a bound on whole-file integration gain; the whole-file
 exact trial remains the arbiter. Entropy scoring is
 probe-hardcoded entropy_effort=5, try_bundled=true,
-identical in all arms; dump effort is recorded in meta. Gate: frame incremental
+identical in all arms; dump effort is recorded in meta `dump_effort`. Gate: frame incremental
 `sum[min(base,inherit) - min(base,inherit,codebook)] /
 sum[base over ALL scored usable kind-3 leaves] >= 0.03%`
 (leaf-bit denominator, not whole-file). Prior screening
@@ -625,8 +625,9 @@ blanks still not authorised.
   numeric fields; coeffs/cross_coeffs int32, frame/
   stream/order/shift/stream_bits/wasted/depth
   int32, segment_offset/len/warmup>=0, residuals
-  int64. Required leaf fields exactly
-  residual_dump_line + residual_dump_header fields;
+  int64. Required fields exactly residual_dump_header
+  fields (header) and residual_dump_line fields
+  incl. nlms sub-object (leaves);
   extra fields abort. Splits keys .flac/.wav;
   performer/split strings no quote/backslash/control.
   [COINED equivalence/ranges/extra-field rule]
@@ -666,5 +667,171 @@ blanks still not authorised.
   analyzer acceptance alone never satisfies (it
   skips blanks, last-wins duplicates, accepts
   floats/bools).
+Execution gated recorded held-out 33/33; blanks
+not authorised.
+
+## Wave-53 clarifications (blanks/gate unchanged)
+
+- Accounting decision owed before blank-filling: probe
+  warmup is charged at pre-wasted `stream_bits`, shipped
+  warmup at effective width; cross context assumes
+  non-swapped frames, stores kind-1 coded values, and
+  entropy_effort=5 never tries mlp48. Either fix the
+  probe and re-register before filling (code change =
+  new pin; gate arithmetic unchanged, bits change), or
+  freeze as-coded and disclose all four in the verdict
+  record. No silent clarification either way. [COINED
+  decision gate]
+- Candidate semantics as coded, disclosed: top-K
+  attempted, guard-skips not exact-scored/backfilled;
+  applicable = payload non-null; candidate_skips counts
+  unique candidate keys per leaf; excluded_guard counts
+  only preliminary-pass leaves; ring entries may be
+  format-illegal (shift/L1) and still occupy age/admit;
+  candidate cross/pitch/synth discarded, entropy meta
+  from scored leaf except order=candidate order.
+- Wrapper: one committed file, stage-parent mode plus
+  fresh measurement-child mode (exactly one target
+  child; RUSAGE_CHILDREN there only). Filled amendment
+  records wrapper path; expected labels/hashes/effort/
+  byte totals/pinned commit are constants in the
+  wrapper file; absolute splits/dumpdir paths are
+  parent argv, local log only. Version/git/uname/hash/
+  validator/effort checks run in the parent under the
+  env whitelist, never in a measurement child; failure
+  before stage-file creation is a pre-invocation abort.
+  Wrapper exit: 0 valid stage, 3 invalid attempt,
+  4 pre-invocation abort, 2 usage. Operator kill
+  signals the target PID only (printed to operator
+  log); signal recorded in reporting audit. [COINED
+  architecture/interface/exit codes]
+- Meta consolidated: top-level order is wave-45 list
+  with `wrapper_sha256` after `dump_effort`, before
+  `git_status_porcelain`, then `compile` (when
+  present), `probe`, `analyzer`; no other keys.
+  Invocation sub-object order exactly `argv`, `env`,
+  `exit_code`, `wall_s`, `peak_rss_kib`,
+  `peak_rss_method`. Env: compile PATH+LC_ALL; probe
+  PATH+LC_ALL+OMP_NUM_THREADS=2; analyzer PATH+LC_ALL+
+  PYTHONUTF8=1+PYTHONHASHSEED=0. Argv exactly:
+  compile `["g++","-O3","-fopenmp","-std=c++20","-I",
+  "core/include","tools/inherit_extended_probe.cpp",
+  "-o","inherit-form2-<pinned7>"]`, compile_flags
+  `-O3 -fopenmp -std=c++20 -I core/include`; probe
+  `["env:OMP_NUM_THREADS=2","inherit-form2-<pinned7>",
+  splits_label,dumpdir_label,"heldout","1",<per-leaf
+  repo-relative>,"--inherit-only","--topk","3"|"8"]`
+  plus `"--max-tracks","3"` appended, calib only;
+  analyzer `["python3",
+  "tools/inherit_extended_analyze.py",<per-leaf
+  repo-relative>]`. Labels match
+  `[A-Za-z0-9._/-]+`, no leading slash, `..`, colon,
+  space or control. `binary_sha256` is 64 lowercase
+  hex or null (compile failure/kill only); stage,
+  pinned_commit (40 lowercase hex), hashes, counts,
+  effort, versions, flags, env values are typed as
+  named; wall_s >= 0, peak_rss_kib > 0. [COINED
+  argv/env/label/type pins]
+- Stability: before every stage and after the final
+  invocation, HEAD == pinned_commit and tracked tree
+  clean except untracked stage files created in this
+  sequence (no modified/deleted tracked file, no other
+  untracked file); mismatch before = pre-invocation
+  abort, after = invalid. Cross-stage meta equality
+  required for every top-level field except stage,
+  created_utc and invocation sub-objects. Calib
+  per-leaf rows are an exact multiset subset of gate
+  rows; gate/topk8 denom/form0/leaves/
+  inherit_applicable and per-row base/inherit are
+  identical, codebook/incremental monotone; mismatch
+  invalidates the later stage, no verdict. [COINED
+  stability/consistency checks]
+- Retry/failure: retry reruns the whole stage at the
+  next suffix. Calib retry reusing the binary omits
+  `compile` and uses the gate compile-stderr pointer
+  line; recompile (compile failure/kill, binary loss)
+  includes `compile`. Wrapper may delete only the
+  pinned binary path, only if lstat shows a regular
+  non-symlink file whose SHA-256 matches the recorded
+  binary (or no binary was recorded, compile failure);
+  symlink/other-type/SHA mismatch aborts the sequence,
+  no deletion. Kill compile = compile-failure file
+  set; kill probe = analyzer not run, analyzer.json
+  absent, analyzer null; kill/fail analyzer =
+  analyzer.json byte-verbatim partial stdout (empty
+  only if no bytes; supersedes wave-50 empty-on-
+  failure), analyzer present. Wrapper crash/reboot/
+  disk-full after any stage file: attempt consumed,
+  partials committed as-is, missing meta = invalid
+  attempt, no reconstructed meta. Pre-existing stage
+  file/symlink aborts before any invocation, no suffix
+  consumed. Operator may terminate the sequence after
+  any abort/invalid/4 h stop by committing attempt
+  files + audit; that ends the pin, resume needs a
+  new filled amendment. Topk8 only on a valid
+  near-miss, decided by wrapper integer checklist.
+  [COINED retry/failure/termination matrix]
+- Validator: streaming, line by line, in the parent,
+  after HEAD/status/version checks and a >=1 GiB
+  MemAvailable check, before stage-file creation;
+  floor rechecked before compile/probe/analyzer as
+  pinned. Splits entries exactly performer+split;
+  heldout .flac entries = 105, heldout .wav = 6, dump
+  basenames exactly `<base>.jsonl` for the 105 .flac
+  bases, calib-3 = bytewise first 3; base has no
+  slash/quote/backslash/control/colon or leading dot.
+  Dumpdir is a staged directory of exactly those 105
+  regular files; byte-identical copies of existing
+  dumps are allowed and staging provenance is recorded
+  in the filled amendment, regeneration is not.
+  Header/leaf/nlms field sets and types exactly
+  residual_dump_header/residual_dump_line at the
+  pinned commit (type/format exact strings,
+  total_samples int-or-null, nlms bools only for
+  enabled flags, constant_value int64, extra fields
+  abort incl. nlms); conditional legality exactly
+  codec validate_spec for kinds 3/4/5/7 and
+  NLMS/signsign implications/tables, frame/stream/
+  depth/decorr in format ranges, stream < channels,
+  wasted < stream_bits, segment/array-length relations
+  by kind, segment_offset+len overflow-free. Older
+  dumps missing current fields abort pre-compile.
+  Validator counts (total kind-3, usable, wasted>0)
+  go in the reporting audit. [COINED validator/
+  staging/count pins]
+- Strict schemas: wrapper checks exact field sets and
+  types (type(x) is int/bool/str/float as coded, null
+  only where probe emits null) for all five stdout
+  lines, per-leaf rows, and analyzer top-level/frame/
+  track objects; analyzer extra fields invalidate
+  (supersedes wave-50 ignore rule). Stderr redaction
+  replaces exactly the absolute splits path with
+  splits_label, dumpdir path with dumpdir_label, repo
+  root with `.`, binary path with its basename; no
+  other alteration. [COINED schema/redaction pins]
+- Filled amendment is a dated section appended to
+  this document recording filled_date (YYYY-MM-DD),
+  wrapper path, staging provenance, and the committed
+  audit path/commit recording held-out 33/33;
+  execution HEAD is the commit containing filled
+  amendment + wrapper, any later commit needs a new
+  amendment. Reporting audit verdict record lists:
+  attempt history, per-stage checklist + observed
+  MemAvailable/floors, uname -m, validator counts,
+  usable/scored/excluded_guard/candidate_skips/
+  primary_mismatch/replay_mismatch/header_version_bad/
+  dump_order_violations, frame/track aggregates,
+  integer verdict arithmetic, kind-3 coverage, and
+  the accounting disclosures above. [COINED
+  amendment/audit pins]
+- Compile RSS method is chosen in the filled
+  amendment, no fallback after failure: cgroup_peak =
+  wrapper-created child-only cgroup, peak reset
+  pre-compile, parent outside; proc_poll:<ms> = sum
+  of descendant RSS sampled at that interval from
+  before exec to after wait, missed-peak disclosed.
+  Meta validity: compile method is one of those two,
+  probe/analyzer exactly rusage_children. [COINED
+  RSS semantics]
 Execution gated recorded held-out 33/33; blanks
 not authorised.

@@ -1858,10 +1858,11 @@ layout. No substance change in those pointers.
    manifest_set_sha256, owner_decisions,
    parent_probe_header_sha256, probe_binary_sha256,
    probe_source_commit, spec_commit, stage,
-   target_arch}; stage calibration|screen|gate
+   target_arch, amendment_reason}; stage calibration|screen|gate
    (full-87 reuses screen header); ab/frozen33/
-   calibration/cost/encode_options interiors per
-   §2.9.3/§2.9.6/§2.11.1/§2.11.5 (seconds exact
+   ab per §2.9.3/§2.11.5, calibration per
+   §2.9.6/§2.11.5, cost per §2.9.5/§2.11.7,
+   encode_options per §2.11.1 (seconds exact
    rational); owner_decisions {b,d,e,h} null or
    owner object with decided_by+date and b
    {metric,denominator,hardware_pin,threshold,
@@ -1950,7 +1951,8 @@ not run); DP manifestation/saving unmeasured.
    {0,1} recomputed pass-1; warmup_count = shipped
    warmup_count(spec,offset,len) = values count;
    entropy_offset = header+warmup bits; method -1
-   stores winning-call parameters as captured.
+   stores canonical winning-call parameters
+   (§2.17.2, superseding "as captured" here).
 8. Seek positions are exactly byte_offset fields
    (entry sample_offset u64+byte_offset u64+
    frame_len u32, spacing 20); neighbouring
@@ -2028,7 +2030,8 @@ owner values remain owner's alone.
    unless method=3, then 0..4; submode=-1 unless
    mode=3, then 0..1. form=0 iff kind=3 and
    inherit_coeffs=1, expanded order/shift/coeffs,
-   source_ordinal=pass-1 prev_lpc source same
+   source_ordinal=ordinal_in_stream of the
+   pass-1 prev_lpc source, same
    frame/stream; else form=255, source=-1. Eligible
    iff kind 3/5, order>=1, segment_len>=8192,
    form=255, not inheritance source, kind 5 only
@@ -2036,8 +2039,8 @@ owner values remain owner's alone.
    coeffs=order kinds 3/4/5/7, kind 6 order>0;
    cross_coeffs=8 iff kind 5 active. Signal/
    reference base<=begin<=segment_offset, count=
-   segment_offset+segment_len-base, begin/base
-   §2.9.4. Depth/tiling agree chunk dyadic tree per
+   segment_offset+segment_len-base, begin §2.9.1,
+   base §2.9.4. Depth/tiling agree chunk dyadic tree per
    stream/DP interval. Warmup captured spec;
    decoder-normalized warmup must also match, else
    refuse dump and escalate (kind-7 section_history
@@ -2049,7 +2052,7 @@ owner values remain owner's alone.
    template; sample_offset/frame_len=frame record;
    byte_offset=cumulative 12+payload_bytes, first
    0. template_len LE u32 bytes 20..23,
-   24<=len<=64MiB. frame_index from 0; first
+   len=98+20*frame_count. frame_index from 0; first
    sample_offset 0; 1<=sample_len<=2^20;
    payload_bytes>=1, <=max_frame_payload;
    off_bytes=template_len+sum(12+payload_bytes).
@@ -2092,6 +2095,311 @@ owner values remain owner's alone.
    probe implementation, owner b/d/e/h incl. coined-
    domain ratification. §2.15/§2.16 discharge and
    blocker sentences superseded accordingly.
+
+
+### 2.18 Wave-53 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+CORRECTION: §2.17.7 interiors are authored in items
+5-7 below; §2.12.3 layout freeze is discharged only
+after an independent check of items 1-7 against
+§2.9-§2.17 and code is recorded. Screen still
+cannot run. Invented pins [COINED]; owner values
+remain owner's alone. Type notation: S string,
+I JSON integer, B bool, H64 [0-9a-f]{64},
+C40 [0-9a-f]{40}, D decimal string
+-?(0|[1-9][0-9]*)(\.[0-9]+)?, D6 D with exactly
+6 fractional digits, R {denominator:I>0,
+numerator:I>=0} in lowest terms.
+1. Corrections/scope: bundled descriptor asserts
+   has_c5||has_c4, use_cross=leaf cross_present,
+   has_c5=1=>cross_present=1, threshold<=2^62 when
+   has_c4=1 (§2.14.5 otherwise stands).
+   source_ordinal is ordinal_in_stream of the
+   pass-1 prev_lpc source in same frame/stream;
+   form-0 expanded order/shift/coeffs equal that
+   source leaf's; inheritance_source=1 iff some
+   form-0 leaf names it. Chunk sequence strictly
+   alternates tag-0/leaf-reference, starts tag-0,
+   ends leaf-reference, tags only 0/1. Leaf
+   cross_present is cross availability, not use;
+   forcing use is §2.11.3. Winning call:
+   allow_arith=1, entropy_effort in {0, stage
+   effort}, try_bundled=1=>entropy_effort=stage
+   effort; method -1 canonical §2.17.2. Effort
+   scope: wrapper=1 only gate, sample_len>=131072,
+   no kind-7/form-0 leaf; wrapper=2 sample_len
+   >=8192; sparse lane 6 never at e6/e8; kind 7
+   only e8, segment_len>=32768, wrapper!=1;
+   form-0 segment_len>=1024, wrapper!=1. Signal/
+   reference: begin=max(segment_offset,order),
+   base=max(0,begin-(kind5?max(order,7):order)),
+   arrays length segment_offset+segment_len-base,
+   values wasted-shifted decorrelated stream /
+   first-decoded reference; zero-fill in fit only
+   outside [0,segment_offset+segment_len).
+2. Active grammar (inactive fields stored-as-
+   captured within stored width, bool fields {0,1},
+   no inactive range/count assert; variant and
+   reconstruction ignore inactive fields):
+   kind 0 constant in signed effective width;
+   kind 2 order 1..4; kinds 3/4/5/7 order 1..32,
+   shift 8..20, coeffs count=order, kind 5
+   cross_coeffs count=8, sum |coeffs|+|active
+   cross| <= min(64<<shift,2^22), each |q|<=2^22;
+   kind 4 pitch_lag 16..4096, kind 7 pitch_lag
+   4097..2^20 (captured section_history=0) or
+   ..2^23 (=1), pitch_gain_q10 -2048..2048;
+   kind 6 synth_block 1024/2048/4096, blocks
+   ceil(segment_len/block), admitted partials
+   1..16, coef_shift -6..24, freq_code
+   1..block*64-1, coef -2048..2047, non-admitted
+   coef_shift 0/partials empty, order 0..32 and
+   order>0 shift/coeffs as kinds 3/4/5/7.
+   Cascade active kinds 2..7 only: use_nlms=1=>
+   nlms_order in {8,16,32,64,128,256}, mu in
+   {256,384,512,768,1024,1536,2048,3072,4096,
+   5120,6144,7168,8192,10240,12288,14336,16384},
+   same for stage 2 when use_nlms2=1; signsig
+   order {8,16,32,64,128,256,512,1024}, mode 1
+   only order 512/1024, step classic
+   {2,4,8,16,32,64,128,256}, long mode 0
+   {1,2,4,8}, long mode 1 {2,4,8}.
+   uses_section_history=1=>kind 7 and captured
+   section_history=1; segment_abs asserted only
+   when section_history=1, then =frame
+   sample_offset+segment_offset. EntropyMeta
+   (method>=0): stream=stream_index, stream_bits/
+   wasted/decorr from frame arrays/mode, depth=
+   leaf depth 0..32, pred_kind=kind, order=
+   spec.order, nlms/stage2/signsign §2.14.3.
+3. Template exact: bytes 0..7 magic
+   46 4C 53 4E 44 00 00 01, u16 major 0, u16
+   minor 1, u32 must-understand bit0=OR frame
+   section_history_used, other bits 0, u32
+   may-ignore 0, u32 header_len at 20..23;
+   StreamInfo block at 24 (type 0x80000001,
+   length 54; sample_rate/channels/bits/
+   channel_mask/total_samples=samples_per_channel/
+   frame_samples=nominal_frame_samples/pcm_sha256
+   equal dump header); SeekTable block at 86
+   (type 3, length 4+20*frame_count, u32 count,
+   entries sample_offset u64/byte_offset u64/
+   frame_len u32 at 98+20*i, byte_offset field
+   106+20*i); template_len=98+20*frame_count;
+   only byte_offset fields patch in arm files.
+   Frame record header: sample_len u32,
+   payload_len u32, CRC-32C u32, payload.
+   nominal_frame_samples=shipped
+   auto_frame_samples(stage effort,sample_rate);
+   frame sample_len=nominal except last
+   1..nominal; frame_count=ceil(samples/nominal).
+4. Capture timing/parity/warmup: dump and sidecar
+   entry written only after Off encode
+   verify-by-readback passes; off_sha256 is the
+   pinned encoder binary's file under §2.11.1
+   options, probe reconstruction byte-identical
+   to it (off_reconstruction assert includes this
+   parity); failed encode writes no dump/sidecar
+   entry. Warmup divergence predicate: wrapper
+   0/2, kind 7, captured section_history=0,
+   template bit0=1, frame_index>0, pitch_lag>
+   segment_offset-order; any such leaf refuses
+   dump and escalates as encoder bug, unmeasured.
+   Wrapper 3 normalized warmup=captured; wrapper
+   1 has no kind-7 leaf (item 1).
+5. Canonical JSON: sorted keys, separators
+   (",",":"), ensure_ascii=false, allow_nan=false,
+   UTF-8, no trailing newline in hashed objects,
+   JSONL one LF/line; reader refuses duplicate
+   keys, non-integer numbers, -0, leading zeros,
+   lone surrogates, and any byte sequence whose
+   re-serialisation differs. Probe header exact
+   keys §2.15.6 plus amendment_reason; scalars:
+   arm_table S exact bytes between §2.7f markers
+   at spec_commit, build_flags/compiler/
+   target_arch non-empty S, derivation_python_
+   version S [0-9]+\.[0-9]+\.[0-9]+ [COINED],
+   effort I stage matrix §2.17.7, encoder/probe
+   binary H64, encoder_pin/probe_source/spec
+   commit C40, manifest_files exactly
+   [docs/corpus/real-v1-manifest.json,
+   docs/corpus/extra-manifest.json, extra2..extra10
+   same pattern] in §2.11.5 order,
+   manifest_set_sha256 §2.12.1 value, stage S,
+   parent H64|null and amendment_reason S|null
+   per §2.17.7 (non-null iff same-stage amendment
+   of parent). ab {a:[{file:S,performer:S}],
+   a_performers:I,a_tracks:I,b:[same],
+   b_performers:I,b_tracks:I,list_sha256:H64,
+   rule:S} [COINED keys], rule exactly
+   "bucket=int(sha256(performer.strip().lower()
+   .encode()).hexdigest()[:8],16)%100;A=60..69;
+   B=70..79" [COINED string]; counts=lengths/
+   distinct performers, file-sorted unique,
+   disjoint, performer-disjoint, union
+   validation-87, hash §2.11.5. calibration
+   {rule:S,selected:[{file:S,performer:S}] length
+   3,validation_totals:{channel_samples:I,
+   seconds:R,tracks:87},validation_tracks:
+   [{bits_per_sample:I,channels:I,file:S,
+   sample_rate:I,samples_per_channel:I}]}
+   [COINED keys], rule exactly
+   "sha256(flitzsound-f7f1-calibration-v1+0x00+
+   file) ascending;skip performer match;first 3"
+   [COINED string]; validation_tracks file-sorted
+   87, totals recompute §2.11.5, selected subset,
+   performer-disjoint. cost {cache_state:
+   non-empty S,cpu_clock:"process_cpu_time",
+   encoder_thread_count:I>=1,gpu:false,hardware:
+   non-empty S,repetitions:I>=1,rss_method:
+   "linux-vmhwm-kib",thread_count:I>=1} [COINED
+   keys/values]. encode_options {accelerator:
+   null,effort:I=probe effort,frame_samples:0,
+   picture:null,residual_dump_path:"",
+   section_history:true,tags:[],
+   verify_after_encode:true}. frozen33 {count:33,
+   list_sha256:H64,tracks:[S] file-sorted unique}
+   [COINED keys], hash §2.11.6. owner_decisions
+   {b,d,e,h}: b null|{consequence:S,decided_by:S,
+   date:YYYY-MM-DD valid calendar,denominator:S,
+   hardware_pin:S,metric:S,threshold:D}|
+   {date,decided_by,report_only:true}; d null|
+   {budget_bytes:I>=0,budget_ram_kib:I>=0,
+   ceiling_referent:S,consequence:S,date,
+   decided_by}; e null|{date,decided_by,pre_gate:
+   B,pre_gate_threshold:D|null}; h null|{date,
+   decided_by,effort_gate:6|8,fto_stage:S};
+   S fields non-empty, §2.17.8 null mapping and
+   coined-domain ratification stand.
+6. Dump header exact keys §2.11.2, types:
+   ab_label S|null (§2.17.7), bits_per_sample/
+   channels/sample_rate I (format domains),
+   channel_mask I 0..2^32-1, effort I, encoder_
+   binary_sha256/excerpt_sha256/manifest_set_
+   sha256/off_sha256/pcm_sha256/probe_header_
+   sha256 H64, encoder_pin_commit/spec_commit
+   C40, frame_lengths [I], nominal_frame_samples
+   I 1..2^20, off_bytes I>0, samples_per_channel
+   I>0, stage/track S, track no / or \ or NUL.
+   Assert effort/stage/spec/encoder/manifest/
+   probe-header hash match probe header,
+   frame_lengths=frame sample_lens, template
+   StreamInfo equality item 3, off_bytes §2.17.6,
+   ab_label matches ab lists or null at gate.
+   Envelope: magic F7D1, u32 version 1, u32
+   header_len=JSON bytes <=remaining file bytes,
+   records u8 type/u64 payload_len/payload/u32
+   CRC-32C, payload_len<=remaining-13 checked
+   before allocation, sequence type-0 then frame
+   + its leaves, EOF exact, no trailing bytes.
+   Sidecar exact keys §2.11.2, types bytes/
+   eligible_leaves/leaves I>=0, dump_file=
+   track+".f7d1", probe_header_sha256/sha256
+   H64 (sha256=dump file bytes, bytes=file size),
+   stage/track S matching dump header; lines
+   track file-sorted, counts match dump.
+7. Results exact top keys §2.11.6; effort/
+   encoder_pin_commit/probe_header_sha256/
+   spec_commit/stage match probe header (full87:
+   screen header, effort 6). arms [{arm:I,name:S}]
+   calibration [], screen/full87 arms 0..3 names
+   Off/F7-only/F1-only/F1+F7, gate [0,best].
+   populations [{arm_results:[{arm:I,d_bits:I,
+   delta_bytes:I,exact_leaf_delta_bits:I,
+   forced_d_bits:I,forced_delta_bytes:I,
+   forced_leaf_delta_bits:I,pass:B|null,
+   saved_bytes:I,saving_pct:D6}],name:S,
+   off_bytes:I,tracks:I}] [COINED keys]:
+   calibration [calibration/3, arm_results []],
+   screen [A,B], full87 [A,B,full87], gate
+   [frozen33/33]; arm_results in arms order,
+   saved_bytes=-delta_bytes, d_bits=8*delta_bytes
+   -exact_leaf_delta_bits, forced likewise,
+   saving_pct §2.11.6, pass null for arm 0/A/
+   calibration, else saved_bytes*5000>=off_bytes;
+   arm 0 all-zero, saving_pct "0.000000".
+   tracks file-sorted: calibration [{ab_label:S,
+   coverage:{eligible_leaf_count:I,eligible_len:I,
+   fit_rows:I,residual_count:I,sparse_inner_
+   stream_samples:I,total_leaves:I,total_stream_
+   samples:I},dump_bytes:I,file:S,off_bytes:I}]
+   [COINED keys], no saving_pct/delta at any
+   depth; screen/full87 [{ab_label:"A"|"B",
+   arm_results:[{arm,d_bits,delta_bytes,exact_
+   leaf_delta_bits,forced_d_bits,forced_delta_
+   bytes,forced_leaf_delta_bits}],file,off_bytes}];
+   gate ab_label null, arms [0,best]. diagnostics
+   exact keys {decomposition,failure_counts,
+   forced,global_alpha,inheritance,nested,
+   stratification} [COINED]: failure_counts
+   [{arm,counts:{admitted,exact_evaluation_
+   failure,evaluated_not_admitted,identical_to_
+   earlier_alpha,identical_to_incumbent,mad_zero_
+   or_nonfinite_scale,nonfinite_iterate,pivot,
+   quantisation_reject:I},population:S}] arms
+   1..3 (gate best) x populations, calibration
+   []; forced [{arm,counts:{applied,incumbent_
+   all_failed,incumbent_all_identical,incumbent_
+   no_surviving_variant:I},population}] same
+   scope; global_alpha [{alpha:D in menu decimal
+   strings 0,0.00001,0.00003,0.0001,0.0003,0.001,
+   0.003,0.01,0.03,0.1,admitted_leaves:I,failed_
+   or_rejected_or_identical:I,leaf_delta_bits:I,
+   population:"A"|"B"}] screen/full87 only, else
+   []; nested [{gross_e:I,gross_s:I,identity_
+   verified:B,population:"A"|"B",shared_eval_
+   credit:I|null,shared_solve_credit:I|null,
+   unique_e:I|null,unique_s:I|null}] screen/
+   full87 only, credits/unique null unless
+   identity_verified; decomposition [{b3_eq_b2_
+   lt_inc:I,b3_eq_inc:I,b3_lt_b2:I,eligible_
+   leaves:I,population:"A"|"B",sum_m_bits:I}]
+   screen/full87 only; inheritance [{eligible_
+   leaves:I,form0_leaves:I,otherwise_eligible_
+   excluded_sources:I,population:S,source_leaves_
+   by_kind:{kind3:I,kind4:I,kind5:I,kind7:I}}]
+   all stages/populations; stratification
+   [{dimension:S in bits_per_sample|channels|
+   decorr_mode|swapped|wrapper|kind|method_mode_
+   submode|cascade,leaf_delta_bits:I,leaves:I,
+   population:S,value:S}] screen/full87/gate,
+   calibration []. cost {per_arm_wall_ns:
+   [{arm:I,wall_ns:I>=0}],phases:[{median_wall_
+   ns:I,name:S in dump_off|scoring|reconstruction,
+   range_wall_ns:[I,I],repetitions:[{cpu_ns:I>=0,
+   peak_rss_kib:I>=0,wall_ns:I>=0}]}],total_
+   scoring_wall_ns:I>=0,work_counts:{exact_
+   evaluations:{arm_admission:I,incumbent_
+   recompute:I,reconstruction:I},g0_builds:I,
+   gram_multiply_adds:I,irls_iterations:I,
+   median_sorts:I,residual_evaluations:I,solves:
+   I,weighted_gram_builds:I,weighted_gram_
+   multiply_adds:I}} [COINED keys]; phases
+   calibration [dump_off,reconstruction], screen/
+   gate all three, full87 [scoring,reconstruction];
+   repetitions length=probe cost repetitions,
+   median=lower median of wall_ns [COINED],
+   range=[min,max]; per_arm arms 1..3 screen/
+   full87, best gate, [] calibration (total 0);
+   work counts §2.9.5/§2.11.7, calibration arm
+   work zero. asserts {failures:[S],form0_
+   identity,incumbent_recompute,off_reconstruction,
+   tree_identity: each "pass"|"fail"|"not_run"}
+   [COINED values]; halt {halted:B,reason:S|null},
+   halted iff reason non-null, reason prefixed
+   "before_saving: " or "after_saving: " [COINED];
+   before_saving halt: populations/tracks
+   arm_results [], diagnostics arrays [], cost
+   completed phases only; after_saving halt:
+   values present but invalid, §2.11.6 stands.
+8. Blockers: §2.7a baseline pin, §2.13.2
+   verification + any fix/re-verification, D7+D4/
+   D5 sequencing, item 5-7 interiors independent
+   check, A/B + calibration derivation, calibration
+   execution, probe implementation, owner b/d/e/h
+   incl. coined-domain ratification. Saving, dump
+   size, DP manifestation remain unmeasured.
 
 
 ## 3. Screen protocol (reconciled)

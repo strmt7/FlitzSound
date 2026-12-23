@@ -2797,7 +2797,9 @@ product call); no numeric bound is coined.
    observation before the completed marker, §9.9).
    Manifest identity: role `manifest`, fit = manifest
    fit_id, except selection = `selection_result`/`n/a`
-   (§9.9 fit rule) and dump/sealed = `manifest`/`n/a`.
+   (§9.9 fit rule) and dump/sealed =
+   `dump_manifest`/`sealed_manifest` with fit `n/a`
+   (§9.23.2 governs; §9.32 item 1).
    Base enumeration, all kinds: `inputs` = every
    identity read or hash-verified by the producer,
    `outputs` = every identity written, each sorted
@@ -3612,6 +3614,146 @@ hardening/roles absent/owed.
    checks sealed counts/MACs/mismatch zeros, not
    118/117; synthetic result never a gate result.
 
+
+### 9.32 Wave-53 amendment: sealed intermediates, role/path completion, parent/pre-sentinel templates
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. CORRECTION: §9.31
+"spec-authorable with slots below" overstated
+(sealed intermediate entries, delta/export-parity
+identity, parent modes, pre-sentinel templates
+unpinned); items below pin them, [COINED] flagged.
+Still blocked: B1-B3, §9.18.3(a), I2 build flags
+(owner), threads numeric value, env-null smoke
+(§9.28.5), RAM-safe code/smokes. Gate roles in
+code still 29 (`tools/ai449_gate.hpp`); spec
+vocabulary 34 with item 1, missing in code:
+invocations, meta_context, evaluator_intermediate,
+export_parity, delta_q9.
+
+1. Roles/paths [COINED delta_q9]: vocabulary
+   33->34. Arm dir holds `delta_q9.json`
+   (`delta_q9/<fit>`, length = export-parity rows,
+   values in [-2048,2048], abort otherwise) and
+   `export_parity.json` (`export_parity/<fit>`);
+   companion `.leaves.csv` is `probe_dump/<fit>`
+   pre-sentinel, `probe_dump/oneshot` at G3 (same
+   role/fit as its dump bin, path distinguishes).
+   Candidate TU exists for candidate arms only
+   (sel244 candidate42/7, final331 candidate42;
+   control none, export candidate_header null);
+   §9.9 "(final331)" and §9.29.1 tree read so.
+   `weights.pt` has no checkpoint_meta sidecar
+   (R8 sidecars are trainer checkpoints only;
+   int-export checks weights.bin meta). Dump/
+   sealed manifest identities are
+   `dump_manifest/n/a`, `sealed_manifest/n/a`
+   (§9.23.2 governs; §9.25.1 `manifest/n/a` for
+   these two withdrawn). Launch captures carry
+   no identity role; hashes in wave audit only.
+2. Sealed log [COINED order]: intermediate-kind
+   entries exist, one per intermediate artifact
+   (11: G3 dump+companion, shipped0/1 and
+   candidate0 rows+leaves, cand331+inc387
+   streams, evaluator intermediate; shipped1.rows
+   empty by construction), placed after the
+   producing INV, before that step's executor_step
+   entry; step = producing step, invocation null,
+   inputs = producer inputs sorted, outputs =
+   [the intermediate]. Step and intermediate
+   entries encode empty captures as b64 "",
+   sha256 of empty, bytes 0. Attempt 1 prepends
+   resume_genesis, then the same order.
+3. Parent [COINED completion]: modes closed,
+   §9.27.4 fourteen steps in that order; final331
+   probe-fit/emit/train candidate42/export/parity
+   then incumbent/invocations/sentinel/execute;
+   sel244 parity once after control+candidate42
+   exports, candidate7 export after band
+   selection42, no second parity (export-parity
+   still per arm). Prepare/crop-encode/leaves-
+   only/invocations forbid fit/arm/seed; pin and
+   sentinel forward registrar flags verbatim;
+   incumbent requires `--fit-id final331`, no
+   arm/seed; invocations step has no child.
+   Launch captures supersede §9.25.3 naming:
+   `guard/launch/<step>-<fit|na>-<arm|na>-
+   <seed|na>-<tool>[-<counter>].{stdout,stderr}`,
+   counter from 2 on collision [COINED], O_EXCL,
+   never reused (restart/resume takes next
+   counter); sentinel/execute captures created
+   before launch, read/hashed only after the
+   completed marker. Grad-check launches inside
+   sel244 candidate42 train step, after
+   meta_context creation, before trainer; failure
+   aborts pre-train; capture as non-access pair.
+4. Pre-sentinel templates [COINED order, values
+   quoted]: cwd `.`, stdin closed, env per
+   §9.31.2 rule. Probe-fit fit run `wave3_probe
+   --gate --root R --fit-id F --fit-splits
+   train[,validation] --split train --cfg
+   dump449:<§3 verbatim>` (no --dump-all-leaves,
+   dump env null; §9.29.2 unconditional reading
+   withdrawn), then dump-only per §9.31.5 split
+   with `--dump-only --bundle
+   R/bundle/F/bundle.txt --split S --cfg ...
+   --dump-all-leaves` + WAVE3 env per §9.29.2.
+   Emit `ai_diverse_extract --gate --root R
+   --fit-id F --emit <§9.30.2 list> --bundle-dump
+   <split>=R/probe/F/dump-<split>.bin...`
+   (+`--cap-rows 180000` iff training stream).
+   Train `ai_mlp_train_fast --hidden 48 --depth 2
+   --epochs 8 --bs 16384 --seed S --lr 2.8e-3
+   --wd 1e-4 --ema 0.999 --features 64|65 --loss
+   bce|softmin --files <§9.5 order> --out
+   R/models/F/<arm>-s<S>/weights.bin
+   --meta-context <arm-dir>/meta_context.json`
+   (+resume pair only). Export chain per arm:
+   `tools/ai_mlp_weights_to_pt.py`,
+   `tools/ai_mlp_int_export.py` (or
+   `--gate-export-finalize` control finalize),
+   evaluator `--mode export-parity`, candidate
+   `tools/gen_mode3_tables.py`; each Python step
+   `--gate-export --root R --fit-id F --arm A
+   --seed S` [COINED], argv[0]=script path, tool
+   identity = script file `tool_binary/n/a`, TC
+   interpreter basename+version, actual exec
+   interpreter+script. Parity: parent launches
+   I6 `--tables candidate --submode 0
+   --expect-tables-sha256 <F bundle.txt>
+   --dumps R/dumps --split validation
+   --leaves validation=R/leaves_v2.validation.csv`
+   (sel244) / `--split train --split validation`
+   + both leaves (final331), outputs
+   `R/manifests/parity-F-<pop>.{rows,leaves}`
+   (only the `.json` sibling is a manifest,
+   §9.25.1), then comparator §9.29.2 form.
+   Selection `ai_union_eval --gate --root R
+   --mode selection --fit-id sel244 --seed 42|7`
+   (final331 selection forbidden). Incumbent
+   `tools/gen_mode3_tables.py --gate --root R
+   --incumbent`. Operator tool inventory adds
+   comparator/I5 scripts (repo paths, hash-
+   verified pre-launch), I6 binary, executor
+   `tools/ai449_guard.py` to §9.31.3 list.
+5. Manifest invocations: probe_fit = [last
+   dump-only, fit run, earlier dump-only runs in
+   run order]; export = [gen/finalize,
+   weights-to-pt, int-export, evaluator
+   export-parity]; stream = [emit]; selection =
+   [evaluator]; parity/training as §9.31.4.
+   Toolchain is the producer's TC. Held-out
+   per-track crop fields have no dump-manifest
+   home (§9.31.4 train+validation tracks); their
+   sealed home is part of blocked §9.18.3(a),
+   not silently dropped from §2.
+6. Edges: stream rows=0 or no contributing cap
+   track aborts pre-manifest (ratio denominator
+   >0); synthetic evaluator per_track = synthetic
+   heldout count, gate 118/117 not applied
+   (§9.31.7). AI track unchanged: h48 -0.3203%
+   exact held-out leaf bits 111/111, whole-file
+   unmeasured; dumps/training blocked as above.
 
 ## Source contradictions found while freezing (recorded, not hidden)
 

@@ -1,6 +1,6 @@
 # Library-level compression: shared model, dictionary and history
 
-> Status (2026-12-22): library/pool/component mechanisms below are measured negative at excerpt scale (pool charged negative through N=141, docs/POOL.md; component templates/VQ/NMF negative). Revisit only as carrier for a passing asset or on full-track evidence. B12 section copy is the exception: crop receipt only, full-track measurement owed, no full-track ratio claimed (docs/CODEC.md). Owner-direction framing below is historical.
+> Status (2026-12-22, reaffirmed wave53, docs/WAVE53_AUDIT.md): library/pool/component mechanisms below are measured negative at excerpt scale (pool charged negative through N=141, docs/POOL.md; component templates/VQ/NMF negative). Revisit only as carrier for a passing asset or on same-album/full-track evidence (excerpt same-album already charged-negative; full-track same-album unmeasured). Bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission; B12 is the exception: Komiku crop -9.159% only, full-track measurement owed, population/effort/gate not pre-registered, no full-track ratio claimed, no queue position until pre-registered (docs/PLAN.md item 7). Owner-direction framing below is historical.
 
 Owner direction (2026-12-14): do not stop at per-track compression.
 Compress the whole music library with a small local AI model, in the
@@ -833,7 +833,7 @@ percentage is claimed until it completes. Wave-6 update
 resumable); Komiku 76 graph verified exact (21 frames, 20
 candidate, gated 150/161), but current-stack effort-8 frame
 pairs exceed 600 CPU-seconds, putting the 699-frame slice at
-~100 core-hours -- still outstanding, no percentage claimed.
+~100 core-hours -- still outstanding, no percentage claimed. Superseded as queue item by PLAN item 7: 13+6 slice/e8 shape is historical, not pre-registered population/effort/gate; no queue position until pre-registered.
 Effort 6 delta is exactly 0 by construction (graph built only
 at effort >= 8).
 

@@ -1923,7 +1923,7 @@ revisit set. Seed variance at h64 was not measured
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
 Corpus-449 follow-up frozen as protocol in
-`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.30 wave-30/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47/48/49/50/51 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.28 deferred-slot closures/corrections, remaining slots remain);
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.32 wave-30/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47/48/49/50/51/52/53 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.28 deferred-slot closures/corrections, §9.31 interior enumeration, §9.32 sealed/role/parent pins, remaining slots remain);
 I1-I6 completion owed (R7/helpers/I6 authored inert
 uncompiled wave 37; ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled); ai449_gate.hpp
@@ -1932,7 +1932,7 @@ UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke
 for any; sole includer tools/ai_incumbent_parity.cpp
 uncompiled), dumps/training blocked
 (B1-B3 incl. inheritance verdict+pin/audio mapping,
-§9.30 remaining deferred slots + §9.18.3(a) + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46; §9.26 wave 47; §9.27 wave 48; §9.28 wave 49, §9.29 wave 50, §9.30 wave 51),
+§9.32 remaining slots + §9.18.3(a) + I2 flags/threads + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46; §9.26 wave 47; §9.27 wave 48; §9.28 wave 49, §9.29 wave 50, §9.30 wave 51, §9.31 wave 52, §9.32 wave 53),
 heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3
 claims above unchanged.

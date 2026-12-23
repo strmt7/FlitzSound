@@ -350,7 +350,7 @@ a carrier or same-album/full-track revisit under (d). Carrier/full-track
 is the only open revisit path, per the banner at the top
 of this document.)
 
-## Scaling to N = 50–100, same-album/artist, hierarchy (2026-12-18)
+## Scaling to N = 50–141, same-album/artist, hierarchy (2026-12-18)
 
 The v1 verdict above left revisit conditions (a) pools of
 N = 50–100 and (b) a same-album pool. Both are now measured, on
@@ -485,7 +485,7 @@ worse. Concentration is high: the top 5 held tracks contribute
 dominates artist/album; one historical track is 12% of
 cross100), so these means rest on a few favourable slices.
 
-### Verdict at N = 50–100
+### Verdict at N = 50–141
 
 Specificity is now measurable where v1 could not see it —
 same-album and same-artist training genuinely beats equal-size
