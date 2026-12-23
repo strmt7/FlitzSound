@@ -3167,6 +3167,90 @@ claim; excerpt existence/lengths unmeasured
    Saving, dump size, DP manifestation, excerpt
    lengths remain unmeasured.
 
+### 2.26 Wave-62 corrections/pins (docs-only)
+
+Supersedes §2.25 items 1-6 and §2.24 items 1, 4,
+6, 7, 8 and §2.22 item 1 / §2.23 item 1 replaced-
+sequencing where they conflict (correcting
+§2.25's incomplete supersession list). Coined
+pins [COINED], ratification owed §2.23-§2.26.
+Screen still cannot run; owner §2.7b/d/e/h open
+undecided. No probe run, no ratio claim.
+1. Retractions: §2.25.6 PLAN/ROADMAP staleness
+   was true at bf6effe, false at b887fa5 (both
+   cite wave-61 §2.25) -- retracted; only §3/§4
+   blocker lines remain stale, superseded here.
+   §2.25.3 "resolves totals-vs-replaced" and
+   WAVE61 "thread completed" retracted: sequencing
+   is pinned subject to items 2-4 below. §2.25.3
+   "parse all 87 excerpt headers (read_wav)"
+   retracted: read_wav (core/src/wav.cpp:31) is
+   whole-file parse with planar allocation and no
+   sample_rate>0 check; read each excerpt whole,
+   one at a time, parse, discard before next;
+   sample_rate>0 asserted [COINED]. §2.25 pins
+   excerpt path/kind/length only; content identity
+   is unverified (recorded hash, no expected hash)
+   until derivation records one.
+2. Frozen-33 kind/gate preflight [COINED]:
+   frozen33 excerpt_kind is not assumed in
+   {ss30_20s,full_track,full_utterance}: the
+   15.2 s Komiku track (670320 frames/44100,
+   competitors JSON) fits none as defined; its
+   kind/length assert is OWED with its derivation
+   and §2.25.4 does not apply to frozen-33 until
+   pinned. Gate preflight: parse all 33 excerpts,
+   format-vs-manifest, length per pinned kind,
+   unreadable/mismatch halts/escalates; no
+   replaced[] at gate. excerpt_path/excerpt_kind
+   are non-null in every frozen header; null only
+   in an unfrozen draft, and a header containing
+   null is invalid, not merely unfreezable.
+   manifest is the stem (real-v1|extra|...|
+   extra10), not the manifest_files path;
+   excerpt_path is relative to the corpus root,
+   recorded once in the header, never a personal
+   absolute path [COINED mechanism].
+3. Replaced/screen scope [COINED]: replaced[]
+   contains only selection-walk candidates
+   (§2.22.1); manifest_mismatch found in the
+   all-87 parse outside the walk is recorded in
+   validation_tracks derivation only and does not
+   enter replaced[] or selection. Length asserts
+   (§2.25.4) apply to all 87 pre-calibration.
+   Screen header cannot freeze while any
+   validation track is manifest_mismatch.
+   Dump-assert source: calibration/screen read
+   calibration.validation_tracks[] (screen
+   calibration = final calibration), gate reads
+   frozen33.excerpts[]; excerpt_sha256 is SHA-256
+   of the excerpt file bytes read.
+4. Totals/diagnostics: for arms 1-3 delta_bytes,
+   saved_bytes, d_bits, exact_leaf_delta_bits,
+   forced_delta_bytes, forced_d_bits,
+   forced_leaf_delta_bits each equal A+B;
+   off_bytes/tracks equal A+B; saving_pct and
+   pass recomputed (§2.11.6); arm 0 all-zero,
+   pass null, saving_pct "0.000000" (§2.18.7)
+   [COINED completion of §2.25.5]. global_alpha/
+   nested/decomposition entries exist for A and B
+   in the full87 results object, none for
+   population full87. FORMAT correction owed
+   additionally at FORMAT.md:561 ("first stream's",
+   kind-5; correct form FORMAT.md:482 "first
+   decoded stream's"), in no prior list; §2.25.5
+   FORMAT.md:740 stands.
+5. Blockers: §2.22.7 + §2.25.6 as corrected
+   above; derivation records for 3 validation +
+   33 frozen-33 tracks still OWED (not coined);
+   layout-discharge independent check scope is
+   §2.18 as amended by §2.20-§2.26; §3/§4 blocker
+   lines superseded by this item. Owner §2.7b
+   (cost cap), §2.7d (calibration budget/
+   consequence), §2.7e (pre-gate), §2.7h (FTO/
+   effort) open. Saving/dump/DP/excerpt lengths
+   unmeasured; no f7f1/F7D1 code at HEAD.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

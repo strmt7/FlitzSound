@@ -4785,6 +4785,152 @@ header. This section alone authorises nothing.
    Parser/trace behaviour above is specified,
    not measured; no smoke has run.
 
+### 9.40 Wave-62 amendment: §9.39 corrections,
+access/parser/trace/failure/snapshot completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Still blocked as §9.35
+header. This section alone authorises nothing.
+[COINED] = coordinator pin, not sourced.
+
+1. Retractions/corrections: §9.39.3 "12 non-ASCII
+   performers" is retracted: 12 tracks / 9 unique
+   non-ASCII performer strings in the 11 manifests
+   (verified wave 62); strip citation is
+   `tools/corpus_splits.py:18`, not :17. §9.39.2
+   hash_verify/sentinel_create deep-equal is normal
+   sentinel mode only; recovery mode has no
+   hash_verify entry (§9.22.3) and is verified per
+   §9.25.5; fail mode has no sentinel_create.
+   §9.39.7 "no smoke has run" is scoped: no parser/
+   trace smoke has run (canonical writer hash
+   vectors §9.9 excepted, already run). Role/fit_id
+   combinations follow §9.34 as amended by
+   §9.35.2/§9.36 plus §9.8/§9.9 fit rules and
+   §9.31.4 interiors; §9.34 alone is not the
+   combination table and its G7 "No splits" line is
+   superseded by §9.35.2. Generic identity
+   validation cannot enforce table context.
+2. Access completion [COINED]: corpus-manifest
+   paths are set-checked against the splits_identity
+   access entry's 11 inputs (gate: sorted
+   docs/corpus/*-manifest.json), not splits.json
+   (which does not list them) nor the dump manifest
+   itself. Synthetic root: corpus-manifest
+   identities are <synth>/inputs/corpus-manifests/
+   <name>; tools/ and docs/corpus/ are not
+   root-substituted except as so pinned.
+   sentinel_create verification is the full entry:
+   schema, seq=head+1, prev=head sha256,
+   tool=registrar tool_binary/n/a, argv recorded,
+   nine inputs, outputs=[sentinel], captures=[],
+   exit_code=null, outcome=pass (§9.20.3).
+   Normal mode: exactly one hash_verify entry,
+   outcome pass, at seq=access_head.seq immediately
+   before sentinel_create; a fail hash_verify or a
+   second hash_verify is killed G1/prelaunch_input
+   unless a retry rule is coined. Access recovered
+   partials match ^[0-9]{6}\.json\.partial-
+   [0-9]{8}T[0-9]{6}Z(-[1-9][0-9]*)?$, are
+   lstat-only, never opened, type/dev/ino/nlink
+   recorded; a partial duplicating a chain seq or
+   aliasing (dev/ino) any chain/sentinel identity
+   is killed G1/prelaunch_input. Capture-partial
+   -0 form (§9.25.4) is withdrawn to same grammar.
+   Access directory components are symlink-checked
+   as table paths (§9.39.4).
+3. Parser completion [COINED]: shared vectors
+   additionally cover \u000c reject, \u001f accept,
+   \u001F reject, leading-zero/+1/1.0/1e3 reject,
+   raw DEL/non-ASCII accept, overlong/CESU UTF-8
+   reject, empty file, lone LF, trailing data
+   after final LF, depth 32 accept/33 reject, size
+   exactly 16 MiB accept/+1 reject. Writer
+   round-trip: canonical writer output re-parses
+   deep-equal (type-strict, bool != int) in all
+   three implementations; writer rejects tuple/
+   non-string-key/lone-surrogate inputs (shipped
+   ai449_canonical.py does not yet). Splits:
+   whitespace-only performer is Python str.strip()
+   semantics (corpus_splits.py:18); C++ must match
+   on vectors incl. NBSP, U+2003, U+202F, U+3000,
+   U+0085-only. Splits size <=16 MiB over exact
+   file bytes including trailing LF/whitespace.
+   Python splits parser duplicate-key mechanism
+   must be pinned with its vectors.
+4. Trace completion [COINED]: verdicts apply to
+   libc and syscall forms (rename/renameat/
+   renameat2 flags=0 only temp->partial, shipped
+   writer rename ai449_gate.hpp:314; unlink/
+   unlinkat flags=0 only temp; faccessat2 follows
+   stat set; mkdirat=mkdir). Open flags are part
+   of the verdict: R=O_RDONLY only, V absent,
+   temp=O_WRONLY|O_CREAT|O_EXCL, fsync-dir per
+   §9.39.1; any O_TRUNC/O_RDWR/O_WRONLY on an R/V
+   path fails. is_regular_file stat (:241) is an
+   allowed stat path only for R/V/output/parent.
+   All executor fds CLOEXEC, V/sealed-log fds
+   closed before spawn; /proc/self/fd opens,
+   fork/clone children (trace follows children),
+   mmap/io_uring/sendfile/copy_file_range on gate
+   paths fail the smoke. Pre-launch R/V/output/
+   snapshot dev/ino sets pairwise disjoint
+   (hardlink alias refuses preexisting_output).
+   lstat-to-open TOCTOU is a disclosed non-sandbox
+   limitation, not a checked property.
+5. Failure completion [COINED]: running-marker
+   write failure before link = refusal, partial
+   preserved, attempt not consumed; killed-marker
+   write failure = exit 1, no resume, operator-
+   recorded, never retried in-guard. §9.39.5
+   attempt-1 mismatch killed is an explicit
+   exception to §9.37.5 refusal and requires
+   attestation present (absent = grammar refusal
+   first). G9 recovery: attestation neither
+   required nor recorded only when no running-1
+   exists; otherwise §9.23.4 grammar governs
+   first. Completed/killed presence = refusal,
+   attempt not consumed. Killed schema: running
+   is ID|null, null only where no running marker
+   exists at detection (G9-recovery/planted
+   result); §9.39.5 sentinel ID|null alone was
+   incomplete. Result/writer partial in R/guard/
+   never operator-renamed (exception to §9.38.6,
+   INV output directories only), never deleted/
+   reused/identity-recorded.
+6. Snapshot completion [COINED]: partial
+   timestamp must be a valid UTC calendar
+   timestamp; partial-of-partial names refuse. A
+   partial whose dev/ino equals any R/V input,
+   earlier table output, sentinel, sealed
+   manifest/log, access entry, or capture identity
+   refuses preexisting_output; symlink partials
+   refuse unless target resolution stays inside
+   the same directory and is not a gate identity.
+   For partials §9.39.6 lstat-only supersedes
+   §9.37.6 bytes/sha256. RAM-safe owed additionally:
+   writer-destructor partial rename to lstat-
+   absence, timestamp taken once, NOREPLACE-or-
+   fail (never overwrite dangling symlink; shipped
+   writer ai449_gate.hpp:310-314 re-takes timestamp,
+   stats, rename-overwrites); until fixed shipped
+   writer partial naming is not §9.39.6-conforming.
+7. Edges/track: open blockers unchanged and not
+   exhaustive by omission: B1 verdict, B2 root/
+   mapping + §9.18.3(a) schema home, B3 RAM-safe
+   slot, env-null smoke (§9.28.5), I2 build flags
+   (owner, if recipe-affecting), threads numeric
+   value (coordinator). RAM-safe code owed includes
+   five absent gate tools, access routine,
+   §9.18.1 hardening, leaf_id/cross_r, writer
+   partial-rename fix, parser (x3 + splits x2),
+   trace harness, access-chain verification,
+   snapshot lstat form, gate roles 29->35. AI
+   unchanged: h48 -0.3203% exact held-out leaf
+   bits 111/111, whole-file unmeasured; h64 gate
+   FAILED, mlp48 kept; corpus-449 untrained.
+   Parser/trace specified, not measured.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

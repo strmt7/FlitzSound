@@ -1311,3 +1311,43 @@ inference, mlp48) still OPEN before blank-filling.
   validator counts must equal probe counts;
   preliminary/hole counts have no probe
   counterpart and are audit-only.
+
+## Wave-62 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run authorised, execution gated
+recorded held-out 33/33, no ratio claim. Retracts
+wave-61 "closes G3": G3 scope is enumerated, not
+closed. G1/G2/G6 and G3 residual pins below owed;
+owner fix-vs-freeze + scope (warmup, kind-1 filter,
+provenance-pinned swap inference, mlp48) OPEN.
+- Reconstruction contributors are all dump leaves
+  (prepare_frame precedes preliminary/guard checks,
+  probe:643-644): every leaf writes warmup values
+  for i<min(warmup,seg_len) if present; kind-3
+  leaves with order>=1 and len(coeffs)==order
+  additionally write pos=seg_off+warmup+i for
+  i<len(primary), breaking at pos>=x.size(), only
+  where pos>=order and all order history samples
+  are known; later writes overwrite earlier.
+  x extent per (frame,stream) is max
+  seg_off+seg_len over all leaves in that stream
+  (probe:551-560), so non-kind-3 leaves affect
+  reconstruction bounds, not warmup only.
+  Preliminary/guard-failing leaves still contribute.
+- Preliminary is len(primary)>=1024 (not
+  primary>=1024). replay_mismatch counts only
+  leaves passing stages (1)-(4) (probe:662-673).
+  Per-leaf row codebook_frame_age/codebook_track_age
+  is null iff corresponding codebook_*_bits is
+  null; non-null age in [2,32] (aggregates excluded
+  from wave-61 age-null statement).
+- A leaf passing stages (1)-(3) with
+  hist+warmup<order must abort pre-compile
+  (primary_const would read before x start,
+  probe:398-406); disclosure does not cover it.
+  Validator replication of reconstruction/primary
+  values additionally requires owed G2 shift/
+  coefficient/value bounds (unchecked lpc_predict
+  magnitudes probe:572-585); G3 is not validator-
+  implementable standalone until G2 is pinned.
