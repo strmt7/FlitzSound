@@ -1838,3 +1838,78 @@ compiled/run, owner fix-vs-freeze OPEN):
 - Validate-spec pin per ring leaf: 1<=order<=32 and coeffs
   length = order, before candidate-distance ranking.
 - G1/G2/G6+G3 owed stands; owner decision still open.
+
+Wave-72 corrections (govern over wave-71 where conflict;
+execution gated ON recorded held-out 33/33 -- 22/33 at
+d1fc6f0, probe never compiled/run, owner fix-vs-freeze
+OPEN; probe warmup still charged pre-wasted width
+probe:680,762-763 vs shipped effective width
+codec.cpp:4252, callers :9373,9684,9770):
+- Bundled gate is in the callee: trial_bundled returns
+  empty for n<1024 (codec.cpp:1870), despite no n-gate
+  at :2215 call site. Base (primary>=1024) always
+  bundled-eligible; candidates coded length 992..1023
+  are not -- disclose base/candidate asymmetry in
+  verdict record. Arith n>=1, bitplane/mode-3 n>=256,
+  bundled n>=1024.
+- Plane-63: counts[64] write (codec.cpp:481,487-490,
+  called :704 plain/:1630 masked) precedes plane+1
+  shifts in plain/masked bitplane; conditions differ
+  per site (cross-known vs cross_enabled vs
+  unconditional); cross sites need own max_plane==63;
+  :1486 guard plane+1<63 also zeroes plane 62;
+  decode :754/:1501 plane 63 unreachable (max_plane
+  <=62 enforced), not merely defined; encoder
+  max_plane==63 collides bundled escape u6=63 /
+  decoder refusal >62 -- format-illegal, not only UB.
+- Excess construction UB precedes best_rice/arith:
+  codec.cpp:1773-1775 at r==INT64_MIN, threshold==0
+  is (-1)*INT64_MIN; threshold>0 safe. write_rice
+  also needs has_c4, excess non-empty <=n/4 (:1778),
+  excess_arith>=excess_rice incl. SIZE_MAX cases.
+  payload_limit underflow: :1808-1809 header_bits
+  within last ~4 bytes below byte_limit*8 wraps
+  size_t payload_limit near-unbounded (final consider
+  still rejects; abandonment/RSS protection lost);
+  byte_limit*8 itself can wrap. Pin overflow-safe
+  gate or saturate payload_limit at 0.
+- DP record depth = gate(interval_len) +
+  split_depth_within_interval - gate(planned nominal)
+  (splits recurse depth+1 :8401-8410); plain record
+  depth = split_depth. Sparse nominal
+  nominal==0?tlen:max(1,nominal*tlen/max(len,1))
+  (:10189-10193): denominator guard, nominal*tlen
+  overflow and tlen==0 pins owed.
+- Ring pin misattributed: validate_spec (:8561-8573)
+  checks order 1..32, shift 8..20, sum_abs bound,
+  not coeffs.size()==order (that is probe
+  ring_pushable:696-701, no order/shift bound).
+  Ranking ldexp(coeff,-shift) probe:824-832 precedes
+  payload guard: shift==INT_MIN UB, extreme shifts
+  inf/NaN, format-illegal candidates can take top-K.
+  Pin before ranking: kind 3/4/5/7, 1<=order<=32,
+  coeffs.size()==order, stream 0/1, shift/sum
+  validator-abort (owner scope) or disclosed
+  admission with 0..31 safety bound; kind-5 sum
+  needs cross_coeffs probe does not load (:273-275).
+- NLMS hazard wider: all searches unbounded from
+  first "nlms":{ (probe:278,285-307); duplicate
+  enabled inside object, extra key after, or shadow
+  nlms object all change extraction. Validator
+  exact-field-set abort must cover duplicates/
+  shadowing anywhere in line.
+- Dump identity enumerate exactly: synth_block and
+  synth_blocks; section_history/segment_abs/
+  uses_section_history; cached_residuals/cached_
+  offset/cached_len; frame-level wrapped mode-5
+  lane/grid/decimation, mode-6 DP interval, epoch
+  candidate/planned nominal, swap/decode order,
+  bundled C4/C5 alpha/threshold (only entropy_mode=4
+  emitted). Classify identity vs provenance/cache.
+- Wrap list add: unsigned_rice_bits gap_bits,
+  excess/header_bits sums (:1787,1804-1807),
+  incumbent ue totals (:2216-2226), byte_limit*8,
+  BitWriter::bit_count_ (bit_io.hpp:36,72), probe
+  int64 header+warmup+entropy and aggregates;
+  screen_thresholds sorted -r (:1970) separate site.
+- G1/G2/G6+G3 owed stands; owner decision still open.

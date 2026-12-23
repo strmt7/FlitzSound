@@ -1,6 +1,6 @@
 # Player output paths: honest bit-perfect design
 
-Status (2026-12-23, wave70): Android native-depth chain and
+Status (2026-12-23, wave72): Android native-depth chain and
 albums/artists/playlists implemented; Windows
 albums/artists/playlists implemented, WASAPI exclusive probe-only
 (the render pipeline below is the design it probes for, not
@@ -11,12 +11,11 @@ a .fls/.flsound file-type association + initial-activation
 handling, second-launch instance redirection not implemented).
 Evidence so far is CI only — compile-verified in CI only.
 Last cited CI evidence: exact-head workflow success at
-`f939b6b` (run 51315696788, exact-head success verified
-wave-70; covers that head only, not current head;
-prior `f50aa47` run 51313508577 cancelled,
-`615ada4` run 51305382090 success). No player code
-changed `a7c1a05..0ca8c47` (docs+README only, verified
-2026-12-22). No hardware verification.
+`fd0c543` (run 51321643738; covers that head only);
+head `d1fc6f0` run 51328368468 completed success
+(exact-head conclusion observed wave-72 before
+landing; covers that head only). No `apps/` change `0ca8c47..d1fc6f0`
+(verified by diff wave-72). No hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and
 no bit-perfect or exclusive claim is made anywhere in the UI

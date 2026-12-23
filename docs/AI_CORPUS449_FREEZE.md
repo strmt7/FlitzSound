@@ -5797,6 +5797,96 @@ owed sets extend, never narrow by omission.
     sole includer of ai449_gate/dump.hpp is
     tools/ai_incumbent_parity.cpp (uncompiled).
 
+### 9.50 Wave-72 amendment: §9.49 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing; undecided verdicts below block
+harness authoring. Governs over §9.49 where named;
+owed sets extend, never narrow by omission.
+1. Trace (§9.49.1): parenthetical is not the full
+   set. §9.41.4 governs over §9.40.4 gate-path mmap
+   fail: loader/tool/library exempt, R-input mmap
+   allowed-or-banned OWED; per-class verdicts owed
+   incl. R/V/output-temp/output-final/sealed/
+   snapshot/partial/capture/pin/invocations/access/
+   anonymous//proc as applicable, for mmap and
+   io_uring/sendfile/copy_file_range alike.
+   Recording OWED faccessat2/mmap/io_uring/
+   sendfile/copy_file_range/fork/clone/clone3/
+   vfork/posix_spawn, CLONE_THREAD following,
+   openat2 verdict, per-call fields (§9.48.1).
+2. Timestamps (§9.49.2): destructor throw scope
+   is timestamp + string allocation + partial_note
+   (ai449_gate.hpp:305-317,340-343), not timestamp
+   alone. Pin whole-destructor no-throw form incl.
+   fallback partial naming, or accept terminate
+   explicitly. §9.48.2 %Y-range, partial-class
+   enumeration and sentinel_create bounds stand.
+3. Writers (§9.49.3): parity sole use is
+   ai_incumbent_parity.cpp:261, not :260.
+   Bound-or-forbid list also write_canonical_
+   json_once (:658) and Python canonical_bytes/
+   _encode_str (ai449_canonical.py:21-60); guard
+   Python rejects remain authoring spec. Depth
+   recursion-parameter/iterative form, construction/
+   destruction recursion and encoding-time RAM
+   bound (§9.48.3/§9.47.3) stand.
+4. Sentinel (§9.49.4): audit destination is not
+   the nine-input pin (§9.48.4); sentinel partial
+   needs full entry form. Presence rule covers
+   registrar/executor/parent + G1 guard/ name-set
+   (temp/partial/extras); sentinel-committed/
+   no-sentinel_create coexistence OWED stands.
+5. Prepare (§9.49.5): §9.47.5 recovery list stands
+   only as amended by §9.48.5: capture resolved
+   (stderr launch capture only), complete-prepare
+   rerun refusal pinned, tree-only exception is a
+   proposed change. Pre-validation/tree order,
+   existing-dir reconciliation, launch-stderr and
+   splits/access temp/partial recovery stand OWED.
+6. Registrar (§9.49.6): parent strips --gate/
+   --mode; forwarded --root/--mode/--gate aborts
+   (§9.33.3). G1 flag-reorder comparison rule and
+   hash_verify/sentinel_create argv equality
+   (normal vs recovery/rebuilt registrar) OWED
+   stand alongside recorded/synthetic-root forms.
+7. G3 (§9.49.7): reconciliation covers probe/
+   {sel244,final331,oneshot}/bundle.txt and
+   .partial- renames, not final331 only. Alias
+   original-name snapshot class, different-dev/ino
+   and lstat timing OWED stand (§9.48.7).
+8. Sentinel stat (§9.49.8): V scope exact
+   (§9.36.3): sentinel G4/G5/G6/G7, bundle
+   G6-cand331 only, dump manifest both G6.
+   G4/G5 shipped is_regular_file follows symlinks
+   (parity:189-190, gate:239-242); reconcile with
+   executor lstat non-symlink and G6/G7 duty,
+   swap-window residue and NOFOLLOW recording.
+9. O_CLOEXEC (§9.49.9): shipped sites also
+   extractor ifstream:71,99, fopen:754,846;
+   probe ifstream:139,170,2065, fopen:1897,1990,
+   2018,2161,2164. Directory-iteration/mkdir
+   removal gate-side stands (§9.37.4), not wrapper
+   only. Allowed-vs-required, syscall-level pin
+   by trace, fopen `e` form per mode, pre-sentinel
+   and trainer scope (§9.48.9) stand OWED.
+10. Blockers: §9.42.7 as extended by §9.43.10/
+    §9.44.9/§9.45.9/§9.46.10/§9.47.10/§9.48.1-10/
+    §9.49.1-9/items 1-9 above, incl. B2 +
+    §9.18.3(a), env-null, threads, RAM-safe code/
+    smokes; I2 ratification conditional on
+    recipe-affecting. Wave-71 sweep incomplete:
+    NEURAL/PLAN/ROADMAP body enumerations still
+    §9.48/wave-70; fixed wave-72 sweep. AI status
+    unchanged: h48 -0.3203% leaf bits 111/111
+    whole-file unmeasured; h64 gate FAILED
+    mlp48 kept; corpus-449 untrained; no
+    parser/trace smoke has run (hash vectors
+    excepted). ai449_rows.hpp has no includer;
+    sole includer of ai449_gate/dump.hpp is
+    tools/ai_incumbent_parity.cpp (uncompiled).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

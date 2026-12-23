@@ -4030,6 +4030,59 @@ retraction, no f7f1/F7D1 code.
    byte_rate (:107) u32 wrap stand -- only
    block_align overflow is retracted.
 
+### 2.36 Wave-72 amendment: §2.35 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.35 and §2.34 where they
+conflict, in addition to §2.35's governs-list.
+Verified no correction: §2.34.10 FORMAT refs,
+§2.34.4 arithmetic, block_align retraction,
+no f7f1/F7D1 code; owner §2.7b/d/e/h open,
+§2.7a pin absent, D7+D4/D5 ahead in queue,
+probe/derivation 3+33 owed.
+1. Placement (§2.35): §2.35 (and this §2.36)
+   sits inside §3 Inputs, out of sequence; it
+   is an amendment, not an Inputs item.
+   Relocation before §3 owed with layout
+   discharge.
+2. Blockers (§2.35.1): delete §2.7c remainder
+   -- closed by §2.9.1 pin (diagonal basis,
+   MAD/sigma, init, fixed-10 all pinned);
+   §4/PLAN remaining lists agree. Add layout
+   NOT discharged, excerpt verification
+   unmeasured, expected-hash/attempt records
+   OWED. Full set: §2.7a pin, owner
+   §2.7b/d/e/h, D7+D4/D5, probe implementation,
+   derivation 3+33, layout, excerpt
+   verification, expected-hash/attempt records.
+3. Receipt (§2.35.2): truncated data and
+   duplicate fmt/data hash silently (last
+   wins, benchmark.py:34-42); truncated fmt
+   raises at unpack (:39), not silent.
+   Trailing partial chunk header and RIFF
+   size field ignored. Frames derivable only
+   with channels >0, bits in {8,16,24,32},
+   pcm_bytes frame-aligned. Valid-bits rule
+   scopes to WAVE_FORMAT_EXTENSIBLE only
+   (read_wav ignores valid-bits/cbSize,
+   wav.cpp:51-55); justification direction
+   is a pin choice, unverified in-repo.
+4. write_wav (§2.35.3): bits not in
+   {8,16,24,32} truncates/empties only for
+   bits <40 (33-39 writes 4 bytes); bits >=40
+   is shift UB (raw >> 32, wav.cpp:118-120),
+   not silent truncation. RIFF size 36+data_len
+   (:100) also u32-wraps. Unequal-length OOB
+   scopes to planar[0] longest or
+   planar.size() < channels; extra channels
+   ignored, channels=0 silently empties.
+5. Pointers: PLAN/ROADMAP F7 enumeration
+   still ended §2.34 (independent check
+   §2.20-§2.34); advanced to §2.36 wave-72.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
