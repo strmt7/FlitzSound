@@ -1691,3 +1691,59 @@ never compiled/run, owner fix-vs-freeze OPEN):
   includes codec.cpp) vs validator-abort-only.
 - G1/G2/G6+G3 residuals owed; G3 enumerated not
   closed.
+
+Wave-69 corrections (govern over wave-68 where conflict; execution
+gated held-out 33/33, probe never compiled/run, owner fix-vs-freeze
+OPEN):
+- Zigzag reachability exacted: store codec.cpp:460 is earliest,
+  stream-0 in-bounds coded only (probe:319-325). For each scored/
+  candidate vector, best_rice_bits (mapped wrap at INT64_MIN,
+  quotient_bits size_t sum, double mean/log2 cast) precedes arith
+  :373 (abandonment-conditional), bitplane :688 and mode-3 :1538
+  (upfront, n>=256), bundled screen :1970/masked :1614, :2201
+  only on strict mode-3 win, write_rice :297 only on Rice/
+  partitioned or bundled excess-Rice win. screen_thresholds -r
+  is not an independent bound for residuals or regressed t
+  (plain bitplane on same vector precedes it); new bundled sites
+  are regression subtractions codec.cpp:1898-1902,1943-1947 and
+  alpha/screen double inf/NaN sort exclusion.
+- Value bound exact: every write_residuals input (base/candidate
+  coded, regressed t) requires zigzag z<2^63, i.e.
+  -2^62<=r<=2^62-1, else bw=64 writes WindowMax counts[64] OOB
+  (codec.cpp:480-488,688-690) and plane-63 shifts are UB.
+  Symmetric |r|<=2^62 is insufficient (admits r=2^62). Partner/
+  coded-store bound must separately make regression subtraction
+  and t satisfy the above. r_at/cross_residual_value (z+1)/2,
+  c5_prediction cast/-pred (alpha in [-128,127]), and bundled
+  excess cast/*-1 are safe/redundant given store input
+  !=INT64_MIN; remove as owed bounds. write_se is probe-
+  unreachable (shipped-hardening scope only, bit_io.hpp:56-60);
+  probe se_bits_i64 and mode3_round_div are safe-by-caller.
+- Identity disclosure extended beyond synth_block: section_
+  history/segment_abs/uses_section_history, inherit_coeffs,
+  synth program, wrapped frame mode 6/7, depth_offset/DP depth
+  formula gate(interval)-gate(nominal); extra-field abort is
+  validator-only, probe ignores extra fields. Classify ranges
+  as probe-safety vs validator-identity: frame_offset/
+  generalized_k/cross/pitch/constant/entropy and header fields
+  except version/frame_samples are not probe-loaded;
+  decorr/depth/wasted are meta-only at effort 5.
+- Consistency exacted: channels!=2 => decorr mode 0 (converse
+  false); generalized_k=0 outside mode 4, [-2048,2048] inside;
+  exact stream_bits table; entropy method -1 iff kind 0/1 else
+  0..3, mode -1 unless method 3 then 0..4; header effort 0..10
+  plus effort-joint mode/kind availability; frame_samples is
+  nominal (extent<=nominal, last/epoch may be smaller),
+  total_samples int-vs-null by encode path; exactly one first
+  header, per-frame constants, per-stream leaf tiling,
+  frame_offset by actual lengths, kind-by-kind array lengths
+  and effective-width value ranges owed.
+- Disabled/kind table extended: NLMS unrepresentable kind 0/1,
+  nested under use_nlms otherwise; coeffs/shift/cross/pitch/
+  constant exact by kind incl. kind-6 order 0 and inherit
+  precedence; exact signsign step sets by order/mode.
+- Candidate-distance shift UB is ring-entry p->shift only;
+  validate-spec shift pin closes it only if applied to every
+  ring leaf. Owner hardening scope includes WindowMax/
+  best_rice/regression/bit_io write_se, not negation sites only.
+- G1/G2/G6+G3 residuals owed; G3 enumerated not closed.

@@ -5556,6 +5556,81 @@ blocker list stands, extended not replaced.
     h64 gate FAILED mlp48 kept; corpus-449 untrained;
     no parser/trace smoke (hash vectors excepted).
 
+### 9.47 Wave-69 amendment: §9.46 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing. [COINED] = coordinator pin, not
+sourced. Governs over §9.46 where they conflict;
+§9.42.7 blocker list stands, extended not replaced;
+undecided verdicts below block harness authoring.
+1. Trace (§9.46.1): citation is §9.41.4/§9.42.5,
+   not §9.41.5; §9.41.4 governs over §9.40.4
+   gate-path mmap fail. Verdicts OWED also V/
+   output-temp/sealed/anonymous//proc mmap.
+   §9.45.7 recording-owed (faccessat2/mmap/
+   io_uring/sendfile/copy_file_range/fork/clone),
+   openat2 verdict and per-call fields stand.
+2. Timestamps (§9.46.2): format-only also pin/
+   manifest/sentinel/running/killed/sealed-log/
+   result/completed timestamp_utc, pin.superseded-
+   <UTC>.json and non-snapshot writer partials;
+   sentinel vs sentinel_create validity may
+   differ. Producer calendar-valid by construction;
+   gap is validator acceptance. Pin per field/
+   class or accept format-only explicitly.
+3. Writers (§9.46.3): canonical_json_string is
+   NOT bounded: canonical_json_bytes/write-once
+   enforce no depth/size (ai449_gate.hpp:476-478,
+   658-667); string reaches stdout via string_
+   array and files via canonical_json. Bound at
+   canonical_json_bytes/write_canonical_json_once
+   and string_array, depth pre-recursion, encoding-
+   time RAM bound OWED; guard-Python rejects are
+   authoring spec (file absent).
+4. Sentinel partial (§9.46.4): states also
+   unrenamed writer temp and sentinel-committed/
+   no-sentinel_create; recovery_partial before a
+   retry PASS is a third disposition needing a
+   second-PASS crash exception; registrar/executor
+   partial-presence rule and audit destination
+   (nine-input pin) OWED.
+5. Prepare (§9.46.5): order also pre-validation
+   and full-tree creation; capture-pair vs
+   stderr-only conflict to reconcile; recovery
+   restores splits-written/no-entries, genesis-
+   only, fail form, plus verify-failure, child
+   failure/partial stdout, mid-tree crash; tree-
+   only/complete rerun needs exception to refuse-
+   pre-existing-root or refusal stands.
+6. Registrar (§9.46.6): argv[0] not fixed until
+   argv-form pin (§9.42.3); bytes differ => sha
+   differs (collision aside); flag-reorder retry
+   and hash_verify/sentinel_create argv equality
+   OWED; synthetic-root path form OWED.
+7. G3 (§9.46.7): alias different-dev/ino and
+   lstat timing OWED stand (§9.45.3), incl.
+   .partial- renames thereof; clarify bundle.txt
+   presence in probe/final331 snapshot set.
+8. Sentinel stat (§9.46.8): is_regular_file stat
+   follows symlinks (gate.hpp:239-242) vs executor
+   lstat non-symlink; TOCTOU, NOFOLLOW recording,
+   G6/G7 duty, and G6 bundle/dump-manifest V stat
+   OWED, not distinction only.
+9. O_CLOEXEC (§9.46.9): fopen has glibc `e` flag;
+   ifstream/directory_iterator do not. Scope also
+   pre-sentinel tools, Python tools (PEP 446),
+   trainer itself; directory-iteration removal is
+   extractor/probe gate forms. Replacement/wrapper
+   form per site class OWED.
+10. Blockers: §9.42.7 full list stands (B1-B3,
+    env-null, threads, RAM-safe code/smokes, OWED
+    pins) + I2 conditional; §9.46.10 summary does
+    not narrow it. PLAN/ROADMAP enumerations skip
+    WAVE67/§9.45: fixed wave-69 sweep. AI status
+    unchanged as §9.46.10; no parser/trace smoke
+    has run (hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

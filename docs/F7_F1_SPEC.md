@@ -3778,6 +3778,106 @@ Governs over §2.31 where they conflict. Owner
     449 stems ASCII unique under lower/NFC; prefix
     still depends on unresolved manifest slot.
 
+### 2.33 Wave-69 amendment: §2.32 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.32 and §2.7b/d/e/h/§2.17.7-8/
+§2.18.5/§2.20.2/§2.20.5/§2.25.2/§2.26.1-2/
+§2.28.3 where they conflict. Owner §2.7b/d/e/h
+open; layout NOT discharged; derivation 3+33,
+expected-hash/attempt records OWED. Verified no
+correction: 449 stems ASCII, unique lower/NFC;
+342 manifested excerpt paths unique, pattern-
+conforming; no receipt generator, no f7f1/F7D1
+code in core/cli/tests/tools at f50aa47.
+1. Competitors: data-chunk provenance alone does
+   not give equivalence -- also bits in {16,24,32},
+   frame-aligned data (read_wav throws, benchmark
+   hashes short), fmt bits describing that data.
+   info.{frames,rate,bits,channels} remains a
+   candidate format-identity source; only
+   pcm_sha256 provenance is owed. COMPETITORS.md
+   also says canonical PCM. benchmark.py add:
+   fmt audio-format tag discarded (float/
+   extensible hashed as PCM); docstring PCM-size
+   formula contradicts pcm_bytes=len(pcm).
+2. Gate-header equality is a partition, not all
+   non-stage fields: stage-varying by design --
+   stage, effort/encode_options.effort 6->8,
+   calibration object->null, frozen33 null->
+   object, parent hash, owner e/h null->filled.
+   ab equality already pinned (same lists/hash).
+   OWED partition for the rest (probe/encoder
+   binary+commit, compiler/build_flags/
+   target_arch, derivation_python_version,
+   manifest_*, cost, arm_table, spec_commit,
+   amendment_reason); arm_table string equality
+   is checkable directly, spec_commit equality
+   neither necessary nor sufficient.
+3. 637MB derivation is not neutral: manifested 84
+   approx 153.5M ch-samples (79 ss30 = 151.35M
+   exact + 5 full approx 2.14M); inherited 159M
+   matches the 3 unspecified as ~20s crops
+   (approx 159.6M), not full tracks (approx
+   205.9M, raw int32 approx 824MB). Derivation
+   choice swings the scale +29%; recompute from
+   validation_totals after derivation OWED.
+   159M x 4B = 636MB = 606.5MiB (decimal MB).
+4. Identity slot list OWED wider than §2.25.2:
+   ab/calibration file+performer, dump track,
+   results name/population S scope vs §2.18.5
+   sentence (owner_decisions paragraph). Manifest
+   entry-vs-stem conflict scope (validation only
+   vs both objects) is itself OWED; §2.26.2 stem
+   sentence sits in gate-preflight text.
+5. Halt: full87 before_saving normally has
+   A_completed+B_completed = 87 (screen dumps
+   reused); OWED precondition -- no full87 object
+   on incomplete screen dumps. Before_saving
+   enumeration still omits §2.18.7/§2.22.5/
+   §2.26.4/§2.27.1/§2.29.5; §2.23.6/§2.25.5 are
+   completed-dump/after_saving rules. After_saving
+   assertion of A+B identities remains OWED.
+6. Owner schema narrowed: fto_stage coined domain
+   {probe,integration,release} exists, semantics/
+   ratification owed. b/d consequence S slots
+   exist; missing is structured enforceable
+   values (cost pass/kill, proceed/stop), and
+   ceiling-delete semantics ("none" is recordable
+   as non-empty S). Cross-header owner equality
+   must exempt e/h null->filled; change-after-read
+   partly pinned (§2.7b post-hoc, decisions
+   before any A/B saving) -- remainder OWED.
+   Zero budget/ram semantics still absent.
+7. Pre-gate is not gate excerpt preflight.
+   pre_gate=true owed list is wider than pass
+   consequence/timing: unit/comparison/
+   denominator, arm selection, stage/header/
+   results, parent chain, owner-d applicability,
+   blocked/failed emission. pre_gate=false =
+   none option stands; proceed wording OWED.
+8. read/write_wav add: write_wav no validate_audio
+   (out-of-range samples truncated), RIFF-size/
+   byte_rate u32 + block_align u16 overflow;
+   read_wav accepts rate>768000 (validate_audio
+   rejects) and zero-frame data. Rate>0 already
+   coined §2.26.1; ordering before seconds totals
+   OWED. Pin/forbid write/read canonicalisation
+   stands (§2.32.9).
+9. Layout: FORMAT 1153-1154 is retained/unknown
+   semantics, not refusal scope (acceptance at
+   1157-1158); §2.31.1 stands. Duplicate-path
+   uniqueness is prefix-independent (stems have
+   no slash/dot, unique); manifest slot affects
+   path value/identity, not uniqueness. Union
+   add PLAN/ROADMAP/WAVE audits, §1-§4 stale
+   enumeration; ROADMAP F7 list skips §2.31
+   (fixed wave-69 sweep). Coined ratification
+   owed §2.17-§2.33.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
