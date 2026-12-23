@@ -236,7 +236,7 @@ docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AU
 docs/WAVE50_AUDIT.md, docs/WAVE51_AUDIT.md, docs/WAVE52_AUDIT.md,
 docs/WAVE53_AUDIT.md, docs/WAVE54_AUDIT.md,
 docs/WAVE55_AUDIT.md, docs/WAVE57_AUDIT.md, docs/WAVE58_AUDIT.md, docs/WAVE59_AUDIT.md, docs/WAVE60_AUDIT.md, docs/WAVE61_AUDIT.md, docs/WAVE62_AUDIT.md, docs/WAVE63_AUDIT.md, docs/WAVE64_AUDIT.md, docs/WAVE65_AUDIT.md, docs/WAVE66_AUDIT.md, docs/WAVE67_AUDIT.md,
-docs/WAVE68_AUDIT.md, docs/WAVE69_AUDIT.md, docs/WAVE70_AUDIT.md);
+docs/WAVE68_AUDIT.md, docs/WAVE69_AUDIT.md, docs/WAVE70_AUDIT.md, docs/WAVE71_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -268,7 +268,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) 22/33 verified at wave-70 audit, runner active (not a claim;
+  (pre-h48, pre-C-deeper) 22/33 verified at wave-71 audit, runner active (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -279,7 +279,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 22/33 verified at wave-70 audit). CI green is
+1. **Held-out e8 runner to 33/33** (running, 22/33 verified at wave-71 audit). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe source present, never compiled; wrapper/validator/dump-effort reader owed in filled amendment.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf

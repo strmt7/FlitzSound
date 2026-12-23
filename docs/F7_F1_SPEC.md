@@ -3999,6 +3999,37 @@ unmeasured; screen cannot run.
   Frozen-33 is touched once, at the e8 gate, by the best
   passing arm only (§2.6 item 22).
 
+### 2.35 Wave-71 amendment: §2.34 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs additionally over §2.7c/g, §2.25.5,
+§2.26.4, §2.27.1, §2.32, §3, §4 where conflict.
+Verified no correction: §2.34.10 FORMAT refs,
+§2.34.4 arithmetic, §2.34.9 block_align
+retraction, no f7f1/F7D1 code.
+1. Blockers everywhere (§2.34 header, §3 Arms,
+   §4): §2.7a pin, §2.7c remainder, owner
+   §2.7b/d/e/h, D7+D4/D5, probe implementation,
+   derivation 3+33. §3 "approx. 637 MB"
+   superseded by §2.34.4 recomputation pending
+   validation_totals.
+2. Receipt (§2.34.2): info.frames absent as a
+   field but derivable iff pcm_bytes frame-
+   aligned under verified channels/bits;
+   equivalence also requires no truncated/
+   duplicate fmt/data chunks (benchmark.py
+   :34-42 hashes silently), valid-bits =
+   container bits or explicit left-justification
+   rule, bits truncation check wav.cpp:50
+   alongside channels :48.
+3. read/write_wav (§2.34.9): add unequal
+   channel lengths OOB (frames() is planar[0]
+   only, codec.hpp:26); write_wav bits not in
+   {8,16,24,32} silently truncates/empties
+   (wav.cpp:96,115-121); data_len (:97) and
+   byte_rate (:107) u32 wrap stand -- only
+   block_align overflow is retracted.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

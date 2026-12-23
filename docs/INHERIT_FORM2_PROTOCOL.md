@@ -1807,3 +1807,34 @@ OPEN):
   tables/bounds), "exactly validate_spec" not implementable
   from dump alone; G3 enumerated not closed; G6 no
   consolidated meta/validity enumeration. G1/G2/G6+G3 owed.
+
+Wave-71 corrections (govern over wave-70 where conflict; execution
+gated ON recorded held-out 33/33 -- 22/33 at fd0c543, probe never
+compiled/run, owner fix-vs-freeze OPEN):
+- Plane-63 shift-64 UB sites: codec.cpp:475,674,1000,1276,1304,
+  1324,1420,1424 (1486 guarded; 754/1501 1ull<<63 defined).
+- Earliest -r UB in probe scoring is arith codec.cpp:373,
+  preceding plain bitplane :688; bundled has no n>=256 gate
+  (:2215) -- probe-sized safety rests on n>=992 + order.
+- Excess-Rice write_rice on tie/win conditional on header gate
+  and non-empty masked payload; excess bound must cover arith/
+  write_rice negation. screen_thresholds(t) follows alpha
+  screening, C5-alone and C4-alone trials.
+- Masked C4 needs unmasked bw<=63 (-2^62<=r<=2^62-1 unmasked);
+  mag<=threshold alone does not bound bw (counts[64] OOB).
+- mag = r if r>=0 else -(r+1)+1 (unsigned); wrap owed for
+  quotient_bits and partitioned/rice/arith/bitplane totals.
+- DP record depth = gate(interval_len) - gate(planned nominal);
+  planned nominal != header frame_samples under epoch trial.
+  Sparse nominal = max(1, nominal*tlen/len) truncated when
+  nominal!=0, else tlen. Header-alone derivation insufficient.
+- segment_abs = frame_offset+segment_offset only for section-
+  history leaves in plain frames, not mode-5 transformed
+  domain. Dump line (codec.cpp:2755-2803) emits none of mode/
+  lane/synth/section/template/x_prefix/lpc_source/inherit/
+  cached fields -- that absence is the identity gap.
+- Canonical NLMS enabled extraction is quote-anchored safe;
+  extra/shadowing keys after the nlms object remain the hazard.
+- Validate-spec pin per ring leaf: 1<=order<=32 and coeffs
+  length = order, before candidate-distance ranking.
+- G1/G2/G6+G3 owed stands; owner decision still open.

@@ -5737,6 +5737,66 @@ block harness authoring.
     corpus-449 untrained; no parser/trace smoke
     has run (hash vectors excepted).
 
+### 9.49 Wave-71 amendment: §9.48 corrections
+
+Docs-only; B1-B3 unchanged, no dumps/training,
+no ratio claim. Governs over §9.48 where named;
+owed sets extend, never narrow by omission.
+1. Trace (§9.48.1): §9.47.1 owed set stands in
+   full (V/output-temp/sealed/anonymous//proc
+   mmap; faccessat2/fork/clone recording; openat2
+   verdict); §9.48.1 additions extend it. Gate-
+   path fail already pinned §9.40.4; per-class
+   verdicts owed for non-gate classes only.
+2. Timestamps (§9.48.2): producer claim scoped
+   to writer-partial renames only
+   (ai449_gate.hpp:310,312); access routine
+   absent/spec-only (:14). Destructor timestamp
+   throw->terminate failure mode OWED: pin
+   no-throw form or accept explicitly.
+3. Writers (§9.48.3): bound-or-forbid list is
+   canonical_json (:428), canonical_json_string
+   (:53), canonical_json_bytes (:476),
+   canonical_json_string_array (:107; sole use
+   parity stdout ai_incumbent_parity.cpp:260).
+   "string_array" reads canonical_json_string_
+   array. Encoding-time RAM bound (§9.47.3) stands.
+4. Sentinel (§9.48.4): §9.47.4 unrenamed-temp
+   state, second-PASS crash exception, audit
+   destination stand OWED, not narrowed.
+5. Prepare (§9.48.5): recovery owed set is
+   §9.47.5 full list plus §9.48.5 additions.
+6. Registrar (§9.48.6): launched argv =
+   R/tools/ai449_registrar --root R --mode
+   pin|sentinel + forwarded flags in operator
+   order (§9.33.3); recorded form and synthetic-
+   root path form both OWED.
+7. G3 bundle.txt (§9.48.7): presence in
+   probe/final331 OWED pending reconciliation
+   of §9.9 layout vs §9.31.4/§9.34.2/§9.37.6;
+   derivability claim retracted.
+8. Sentinel stat (§9.48.8): G7 duty and G6
+   bundle/dump-manifest V-stat scope (§9.47.8)
+   stand OWED alongside G6 duty question.
+9. O_CLOEXEC (§9.48.9): shipped sites gate
+   ::open :257,:294 (no O_CLOEXEC), ifstream
+   gate:134/dump:173,358, extractor
+   directory_iterator:737 + create_directories
+   :749, probe directory_iterator
+   prob_primitives_wave3_probe.cpp:161;
+   replacement/wrapper form per class OWED.
+10. Blockers: §9.42.7 as extended by §9.43.10/
+    §9.44/§9.45.9/§9.46.10/§9.47.10/§9.48.1-9
+    incl. B2 + §9.18.3(a); I2 ratification
+    conditional on recipe-affecting. AI status
+    unchanged: h48 -0.3203% leaf bits 111/111
+    whole-file unmeasured; h64 gate FAILED
+    mlp48 kept; corpus-449 untrained; no
+    parser/trace smoke has run (hash vectors
+    excepted). ai449_rows.hpp has no includer;
+    sole includer of ai449_gate/dump.hpp is
+    tools/ai_incumbent_parity.cpp (uncompiled).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
