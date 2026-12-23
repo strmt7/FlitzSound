@@ -3383,3 +3383,50 @@ unless stated):
   (8786-8798) + validate bounds (8562-8579).
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed; owner decision open.
+
+Wave-92 corrections (govern over wave-91 where
+named; gate NOT met: held-out 22/33 verified
+at wave-92 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched; probe never
+compiled/run, owner fix-vs-freeze+scope OPEN,
+no gain claimed; core/src/codec.cpp lines
+unless stated):
+- allow_arith conjunct only is vacuous: default
+  true (4341), never assigned; companion gates
+  still fire (!empty 2123, residuals>=256 2140,
+  try_bundled 2215). Wave-91 "gates never fire"
+  narrowed accordingly.
+- bundled_done/inherit_done set after gate pass
+  (7461/7482) but each lambda runs at most once
+  per node (8466/8467 vs 8501/8502 mutually
+  exclusive); no retry occurs. inherit_done is
+  consumed before same_spec (7499), bundled_done
+  even if trial_bundled generates nothing.
+- Bundled payload_limit (1808-1809) underflows
+  when header_bits<8*byte_limit but
+  header_bits/8+4>byte_limit: abandonment
+  vacuous in that window, admission still
+  strict-exact (1871-1873/2229); production
+  reachability unproven, code-arithmetic
+  window only. Governing limits win_limit
+  2147-2150, win28 2176-2180, arith 2127-2128,
+  excess-arith 1789-1790.
+- Mode-3 checks: per-plane 1268 both submodes,
+  intra-plane 1297 submode-1 only, final 1523
+  before finish; plain/masked bitplane
+  plane-start only (702/1628), unchecked finish
+  (730/1659). finish >=1B stands
+  (range_coder.hpp:55-63).
+- Citations corrected: gate_depth defined 9322
+  (call 9372-9373); alpha read 2318-2320;
+  threshold check 2326-2330; kind-3/4/5/7
+  validate bounds 8561-8574.
+- Prev-LPC also not updated by kind 2 (update
+  kinds 3/4/5/7 only 8888-8890); inherited spec
+  becomes predecessor, chains (8796-8798/8890).
+  Sparse-inner mode-3/bundled/inherit possible
+  only effort>=5 (submode-1 >=8); decoder
+  refuses nested sparse 5/6/7 (10274-10277,
+  9818-9822).
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; owner decision open.

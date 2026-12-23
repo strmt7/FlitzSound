@@ -5655,6 +5655,96 @@ queue-vs-blocker-vs-distinct-object unresolved
    + owner §2.7b/d/e/h open. Screen cannot run;
    no discharge claimed.
 
+### 2.56 Wave-92 amendment: §2.55 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.55 and WAVE91/PLAN/
+ROADMAP F7 summaries where they conflict;
+§2.35-§2.56 inside §3, relocation/scope-
+restatement OWED. Dump/header/results fields
+pinned across §2.9.4, §2.10.3/§2.10.6,
+§2.11.1/§2.11.2/§2.11.6, §2.12.3, §2.15-§2.22
+as amended thereafter (§2.13/§2.14 capture/
+assert/DP separate; list non-exhaustive, also
+§2.25.2/§2.33.4/§2.34.5 identity slots;
+§2.55 list silently skipped §2.12);
+enumeration/restatement OWED. Calibration
+selected/replaced derivation, execution and
+dump-calibration identity owed/unpinned;
+queue-vs-blocker-vs-distinct-object unresolved
+(§2.41.1/§2.42.2/§2.50.2 double-count risk).
+1. Bucket also: no argv silently {} and
+   duplicate file last-wins (tools/
+   corpus_splits.py:24,28-29), missing file
+   KeyError :27-28, tracks null/non-dict
+   manifest crash :25-26 (only missing tracks
+   key silently empty), non-string performer/
+   artist/file strip crash :18,27. §2.55.1
+   remainder stands; PLAN/ROADMAP self-include
+   §2.56 after wave-92 sweep; union
+   restatement OWED.
+2. Comparator union non-exhaustive: also
+   schemas (§2.11.2/§2.11.6, §2.41.3), WAVE
+   audits plural; PLAN:339 (not §2.55.2's
+   :338)/ROADMAP:46 omission claims are
+   line-scoped, not whole-document.
+   Circularity also in governs-clause: §2.55
+   governed PLAN/ROADMAP summaries whose
+   ranges self-included §2.55. "FORMAT owed
+   only" misleading stands.
+3. Gate partition §2.55.3 stands; pre-gate
+   also §2.34.8 recording location, explicit
+   fail consequence, owner threshold/population
+   values, e-null timing, effort conflict;
+   origin/mechanics §2.28.3/§2.29.1/§2.21.2/
+   §2.22.2/§2.23.5/§2.24.5 as narrowed
+   §2.31.2/§2.32.8/§2.33.7/§2.34.8 (§2.49.3).
+   Encoder-pin field sources §2.10.6/§2.15.6/
+   §2.18.5/§2.11.2 (§2.31.3); subset/source/
+   timing OWED (§2.30.3/§2.42.2/§2.47.3).
+4. wav.cpp §2.55.4 stands plus: declared
+   bits {264,272,280,288} alias stored
+   {8,16,24,32} (core/src/wav.cpp:50,68-70),
+   declared channels 257-264 alias 1-8
+   (:48,67); fmt assignments :48-50,53
+   non-contiguous, throws :52/55/57 after
+   partial mutation, all unobservable (:35);
+   trailing<8 return also needs >=44B header
+   :32-34 and frame alignment :73.
+5. benchmark.py §2.55.5 stands plus: partial
+   fmt body <16B throws unpack
+   (tools/benchmark.py:37-39), partial data
+   accepted, hashed truncated (:37,40-41,47),
+   duplicate fmt/data last-wins independently
+   (:38-41), zero-frame pcm=b"" passes
+   presence (:40-44), trailing <8 ignored
+   only if reached (jump :42 may skip it).
+6. Timing §2.55.6 stands; pre-gate timing
+   also §2.34.8 recording/consequence/owner
+   values, §2.49.3 origin chain; encoder-pin
+   sources item 3; do not restate §2.41.1
+   un-narrowed (§2.42.2 narrowing stands).
+7. 637MB neither verified nor dump bound,
+   recompute OWED; §3 Denominators wording
+   was :5691-5692 pre-§2.56 (not §2.55.7's
+   :5602, inside §2.55.2; line numbers shift
+   on insertion, cite section); 3-track+637MB
+   co-located intro:31, §1:87, §2.5.18:
+   246-249, §2.6.23:276 (not separate sites,
+   §2.55.7/WAVE91 wording corrected), §2.7:
+   663-664 raw only, §3 Sequencing 3-track
+   without 637MB. §4 probe omission + broader
+   §3/§4 omissions §2.50.8/§2.51.7 stand.
+   Subset footer non-exhaustive: §2.7a/
+   derivation/layout/check/table/probe/
+   calibration/coined/excerpt-asserts/parse-
+   87+33/expected-hash/queue/stage-table/
+   §2.13.2 verification/D7+D4/D5 predecessors/
+   attempt record/gate+pre-gate partition/
+   FORMAT corrections/relocation/union/
+   canonicalisation + owner §2.7b/d/e/h open.
+   Screen cannot run; no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

@@ -7503,6 +7503,81 @@ owed sets extend, never narrow by omission.
    remainder, no parser/trace harness/smoke
    (hash vectors excepted); remain open.
 
+### 9.70 Wave-92 amendment: §9.69 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.70 items 1-5 govern as
+§9.69.1-§9.69.5 corrections where in conflict;
+owed sets extend, never narrow by omission.
+1. Enumerations: wave91 advanced NEURAL to
+   §9.69/wave91 (§9.9-§9.69, §9.42-§9.69
+   still-blocked, §9.37-§9.69 waves 59-91);
+   PLAN/ROADMAP also advanced, NEURAL-only
+   account incomplete. §9.69.1 line cites
+   corrected: PLAN enumeration is :316 (not
+   :315, registrar line), ROADMAP ranges
+   :38,45 (not :43, uncompiled-includer line;
+   :45 is §9.18-§9.69 resolutions). h48
+   qualifier sites EXTREME:1963/ADAPTATION:458/
+   FORMAT:1180/ROADMAP:114 re-verified wave92
+   (leaf-admission stated); sweep current
+   status lines only; E_TRACK_REVIEW:129,272
+   state leaf-admission but omit e5-crop/
+   111/111/whole-file-unmeasured qualifiers,
+   exempt-or-fix OWED, append-only status for
+   that review still unsourced (only historical
+   enumerations append-only); COMPETITORS:20
+   wave-92 qualifier in this sweep. Recovery/
+   sha owed sets §9.69.1 stand non-exhaustive;
+   "completed" remains retracted.
+2. Citations re-verified wave92: writer sites
+   WriteOnceWriter write/commit
+   tools/ai449_gate.hpp:319,334,345, JsonValue
+   :395, Python nested enc
+   tools/ai449_canonical.py:40, sole includer
+   tools/ai_incumbent_parity.cpp:51-52
+   uncompiled; serialisers :559-646 and RAM/
+   registrar/prepare chains §9.69.2 not
+   re-derived this wave, carried as recorded,
+   non-exhaustive; §9.64.3 full-order still
+   unreconciled; no settled order. Bare .5
+   pin §9.63 header stands.
+3. Retained 4/5/8/9 scope §9.69.3 stands
+   (standalone §9.54.4/5/8/9 not inside
+   §9.54.3; "§9.56.3-§9.63.3" retraction
+   stands); restate-or-incorporate OWED.
+   §9.66.3 exact cite set §9.69.3 carried,
+   not re-derived wave92.
+4. Item-10 set §9.69.4 stands (§9.43,46-63
+   .10 each, §9.46.10 label conflict
+   §9.64.5 vs §9.65.4 unresolved, base
+   §9.42.7, §9.44/§9.45 item 9 terminal,
+   §9.30.10 probe); extended: §9.69 and
+   §9.70 are items 1-5 only, no .10.
+5. §5 binds as §9.69.5; §7 broader list
+   non-exhaustive stands. AI unchanged: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797, 111/111, e5
+   hybrid crops, whole-file unmeasured; mlp48
+   alone -0.2644% 784/797; h64 union -0.3219%
+   gate FAILED (required >=0.010pp, actual
+   +0.0016pp, missed 19,988 bits), mlp48 kept;
+   h64 alone -0.2790% 786/797; corpus-449
+   (244/87/118) untrained. Blockers
+   non-exhaustive: B1 inheritance verdict/pin,
+   B2 corpus root+mapping+§9.18.3(a), B3 heavy
+   slot/runner-finished+RAM (held-out 22/33
+   verified at wave-92 audit, pin 2c671d4
+   pre-h48, partial not a total, runner
+   active), I1/I3-I6 bodies/completion + I2
+   body (inert parts excepted as recorded),
+   env-null smoke, threads, RAM-safe code/
+   smokes, I2 [COINED] ratification, §9.17 as
+   corrected, §9.59.10/§9.60-§9.70 remainder
+   (§9.69.5 ended §9.68, self-omission
+   corrected), no parser/trace harness/smoke
+   (hash vectors excepted); remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
