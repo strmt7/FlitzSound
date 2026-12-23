@@ -4231,6 +4231,191 @@ header. This section alone authorises nothing.
    build flags (owner, if recipe-affecting),
    threads numeric value (coordinator).
 
+### 9.37 Wave-59 amendment: §9.36 corrections,
+identity selection/parser, failure/sealed-log,
+snapshot/rename completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Still blocked as §9.35
+header. This section alone authorises nothing.
+
+1. Tool inventory correction: absent coined gate
+   tools are exactly five: guard
+   (`tools/ai449_guard.py`), evaluator
+   (`tools/ai_union_eval.cpp`), registrar
+   (`tools/ai449_registrar.cpp`), parent
+   (`tools/ai449_parent.cpp`), comparator
+   (`tools/ai449_parity.py`) — all verified absent
+   wave 59. Parity/I6
+   (`tools/ai_incumbent_parity.cpp:5-13`) is
+   gate-authored inert/uncompiled (class A, wave
+   37), not legacy as §9.36.1 stated; extract/
+   probe/trainer/export sources are legacy, gate
+   forms owed. Encoder/crop tool remain
+   B2-unchosen, not counted.
+2. Identity selection [COINED]: executor hash-
+   verifies dump manifest against sentinel
+   `dump_manifest` before parsing it. Selection is
+   by full (path, role, fit_id), never role alone
+   (§9.36.2 "exactly one entry each" is false by
+   role: dump `inputs` hold three leaves
+   identities, §9.32): splits = exactly one
+   `inputs` entry `R/inputs/splits.json`
+   `splits/n/a`, deep-equal to dump named `splits`
+   field; leaves = exactly one `inputs` entry at
+   the held-out leaves path `leaves/n/a` (train/
+   validation leaves are the other two), deep-
+   equal to the `outputs` entry at that path.
+   Missing/duplicate/divergent = killed stage G1,
+   reason prelaunch_input. H identities =
+   sentinel `heldout_dump_sha256` entries at
+   `R/dumps/<stem>.jsonl` `residual_dump/n/a`,
+   bytes executor-measured, paths unique and
+   sorted ascending UTF-8 bytewise; synthetic
+   root substitution supersedes §9.22.2 literal
+   `ai449/` form. H path set must set-equal
+   splits-derived held-out stems (§9.36 omitted
+   this reconciliation); count is 118 gate,
+   synthetic = sentinel list length (independent
+   of splits; §9.36.3 synthetic count was
+   circular). Sentinel ID from running marker
+   must deep-equal measured `R/guard/sentinel.json`
+   `sentinel/n/a`, not path only.
+3. Parsers [COINED]: canonical parsing is a
+   per-language surface with identical acceptance:
+   C++ `parse_canonical_json` (§9.21/§9.22) and a
+   Python equivalent in `tools/ai449_canonical.py`
+   used by the executor; depth <=32, size <=16 MiB,
+   duplicate keys/floats/trailing data abort,
+   shared §9.9 vectors. Code owed RAM-safe;
+   neither parser exists in code yet (verified
+   wave 59: no `parse_canonical_json` in
+   `tools/ai449_gate.hpp`; `ai449_canonical.py`
+   exposes only `canonical_bytes`/`check_closed`).
+   Executor parses sentinel/running/invocations/
+   access/dump manifest only via it, hash-
+   verifying before parse wherever an identity
+   is pinned. Splits is non-canonical
+   corpus_splits format (§9.25-era pin: must not
+   be rewritten canonical), never canonical-
+   parsed: strict JSON, duplicate keys/trailing
+   data abort, top object exactly file ->
+   {performer, split} string pair (keys are
+   filenames, `tools/corpus_splits.py:28-29`),
+   split in {train, validation, heldout},
+   performer non-empty; stem = file key minus
+   final extension, extension exactly `.flac` or
+   `.wav`, no slash/comma/quote in stem, duplicate
+   file key or stem across all splits aborts,
+   held-out stems sorted UTF-8 bytewise. Gate
+   counts/frozen hashes (§9.25.6(b)) apply
+   gate-side only — §9.36.3 does not narrow them;
+   all other rules apply synthetic too. Executor
+   parses splits at G1 after hash-verify against
+   item 2 identity, for H set equality only, no
+   access entry; G3/G6/G7 use the same rule.
+4. R/V trace completion [COINED]: stat/existence
+   in-guard allowed only for R inputs, V inputs,
+   table outputs, their parent directories, and
+   tool binary/loader; stat of any other gate
+   artifact forbidden. Synthetic open-trace smoke
+   records open/openat/openat2, getdents64,
+   mkdir/mkdirat, rename/renameat, link/linkat,
+   unlink/unlinkat with path arguments — directory
+   listing is not a file open, so §9.36.3's
+   open-trace alone would miss it (legacy sources
+   still `fs::directory_iterator` dump dirs:
+   `tools/ai_diverse_extract.cpp:737`,
+   `tools/prob_primitives_wave3_probe.cpp:161`);
+   any directory open/getdents or mkdir fails.
+   Sole write exceptions: write-once temp
+   create/link/unlink in table output directory
+   and writer-destructor partial rename. Exit-0
+   trace must equal §9.36.3 must-open R set with
+   V absent; failure trace is a subset. Legacy
+   directory iteration must be removed gate-side.
+5. Failure/sealed log [COINED]: grammar/state/env
+   failure before current attempt running marker
+   is refusal: exit 1, no marker/entry, attempt
+   not consumed (§9.25.2 governs; §9.36.4 G0
+   blanket killed withdrawn). After that marker,
+   detected failure is killed. Sealed log
+   `R/guard/sealed_log.attempt-<attempt>.jsonl`
+   created O_EXCL empty immediately after running
+   marker, before G1; every entry appended and
+   fsynced before next step/INV. Identity
+   `sealed_log/n/a` at that path. On killed:
+   failure invocation entry first if launched or
+   spawn-failed, fsync, close+fsync log, hash
+   exact bytes, then killed marker with that
+   identity; `sealed_log_partial` null only if
+   log creation itself failed (without a creation
+   point it could always be null). Sealed log
+   never operator-renamed; attempt-1
+   resume_genesis prev = attempt-0 log hash
+   computed unopened, or sentinel file hash if
+   no attempt-0 log. Prelaunch/preexisting
+   failure writes no invocation/intermediate/step
+   entry for that INV/step (§9.33.5 failure
+   sentence narrowed to launched/spawn-failed
+   INVs, reconciling §9.35.3); spawn_failure
+   entry has table inputs, empty captures,
+   outputs=[], exit_code null. Precedence:
+   preexisting_output > prelaunch_input >
+   input_mutated > spawn_failure > nonzero_exit
+   > output_invalid; `executor_step` only for
+   post-running G0 and G1/G2/G8/G9 failures with
+   no specific reason. Earlier successful INV
+   intermediate entries in same G4/G6 step stand;
+   no step entry for failed step.
+6. Snapshot/rename completion [COINED]: snapshot
+   entry = (name, lstat type, dev, ino, nlink,
+   bytes, sha256) for regular files only (bytes/
+   sha256 undefined for dirs/symlinks/FIFOs;
+   hashing a FIFO would block); snapshot names
+   must be regular non-symlink and subset of
+   {earlier table outputs in that directory, G3
+   final331 train/validation probe dump+
+   companions, `.partial-` renames thereof}; any
+   other name/type incl. dot-temps refuses launch
+   as preexisting_output, never opened. Exit-0
+   outputs must have nlink 1 and (dev, ino)
+   distinct from every snapshot entry and table
+   input; snapshot unchanged includes dev/ino/
+   nlink; hardlink output = output_invalid.
+   §9.35.3 partial-rename ban narrowed:
+   writer-destructor temp-to-partial is sole
+   in-guard rename; no committed table output
+   renamed in-guard. Operator renames only delta
+   extra/table-output files in INV output
+   directories, excluding already-`.partial-`
+   writer files, never overwriting: base name if
+   absent by lstat (dangling symlink counts
+   present — writer `stat`+`rename` at
+   `tools/ai449_gate.hpp:234-237,309-315` could
+   overwrite one), else smallest n>=1 suffix
+   absent by lstat, via link+unlink or NOREPLACE
+   rename, directory fsynced. Non-regular extras
+   renamed by path only, never opened, audit
+   path+type only. Regular-file audit: after
+   killed/completed terminal marker, old/new
+   path+bytes+sha256; on resume path before
+   rerun, old/new path only, no bytes/sha/size
+   (existence only; §9.36.4 audit-on-resume was
+   observation, contra §9.8).
+7. Edges/track: synthetic root as §9.36.5 with
+   items 2-3 count/parser rules; synthetic result
+   never a gate result. AI unchanged: h48
+   -0.3203% exact held-out leaf bits 111/111,
+   whole-file unmeasured; h64 gate FAILED, mlp48
+   kept; corpus-449 untrained; dumps/training
+   blocked as header. Open decisions unchanged:
+   B1 verdict, B2 root/mapping + §9.18.3(a)
+   schema home, I2 build flags (owner, if
+   recipe-affecting), threads numeric value
+   (coordinator). Parser/trace/snapshot code is
+   RAM-safe-slot owed, not a decision.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

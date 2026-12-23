@@ -4,7 +4,7 @@ Development is main-only. No release, tag or publication without the
 owner's explicit permission. Each milestone is done when its evidence
 exists, not when its code exists.
 
-State as of 2026-12-23 (wave 57) (all numbers bit-exact, complete file bytes,
+State as of 2026-12-23 (wave 58) (all numbers bit-exact, complete file bytes,
 20 s excerpts; methodology and receipts in BENCHMARKS.md):
 
 - 9-excerpt real-music set, effort 6: 23,000,178 bytes, **-4.19% vs

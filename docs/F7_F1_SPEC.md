@@ -2871,6 +2871,122 @@ are superseded by §2.21 item 7 as amended here.
    §2.21). Saving, dump size, DP manifestation
    unmeasured.
 
+### 2.23 Wave-59 corrections/pins (docs-only)
+
+Supersedes §2.22 items 1, 3, 4, 5, 6 where they
+conflict; §3 Inputs also superseded (item 8).
+No probe run, no ratio claim.
+
+1. Calibration manifest check corrected: §2.22
+   item 1 required excerpt SHA-256 = manifest
+   sha256, but manifest sha256/bytes/duration
+   describe the full source file (e.g.
+   `docs/corpus/extra10-manifest.json`: 336.92 s
+   FLAC) while F7 input is the 20 s excerpt WAV
+   (§2.11.1) — as written preflight could never
+   select. Manifest check is: excerpt file
+   exists and parses by shipped `read_wav`, and
+   manifest bits/channels/sample_rate equal
+   parsed bits_per_sample/channels/sample_rate.
+   Manifest sha256 is source-file hash, NOT
+   compared to excerpt; `excerpt_sha256` recorded
+   in dump header, no manifest counterpart.
+   Missing/unparseable excerpt = `unreadable`;
+   parsed-field mismatch = `manifest_mismatch`.
+   Calibration exhaustion pinned [COINED]: fewer
+   than 3 selectable after exhausting
+   validation-87 halts before_saving and
+   escalates (no silent short calibration);
+   excerpt path derivation from manifest
+   `file`/`excerpt` must be recorded in header
+   (84/87 validation tracks carry an `excerpt`
+   string, 3 none — verified wave 59);
+   performer-match is against selected-so-far
+   only, replaced tracks' performers do not
+   block later selection [COINED];
+   `validation_tracks[].samples_per_channel`/
+   totals for all 87 are parsed before the
+   calibration header freezes, parse failure
+   halts/escalates.
+2. Sanitisation corrected: §2.22 item 6 field
+   list could not make `validate_spec` pass
+   (defaults all-zero/false, codec.cpp:2531-2546;
+   leaving `use_signsign=1` with order/step 0
+   still throws codec.cpp:8588-8601; NLMS
+   order/mu sanitised to 0/0 fails
+   codec.cpp:8575-8586 legal_stage). Before any
+   `validate_spec` call on a captured spec, probe
+   must, on a copy only, clear every cascade
+   stage inactive for that leaf — kind 0/1 or
+   use_nlms=0: use_nlms=use_nlms2=use_signsign=
+   false and all nlms/nlms2/signsig order/mu/
+   step/mode to PredictorSpec defaults; active
+   cascade with use_nlms2=0/use_signsign=0: that
+   sub-stage's order/mu resp. order/step/mode to
+   defaults — or replicate validate_spec's
+   active-field checks exactly. Captured dump
+   values unchanged.
+3. rss_scope/header governance: probe-header
+   `cost` gains `rss_scope:"per_phase_process"|
+   "shared_process_cumulative"` [COINED key,
+   amending §2.18 item 5 exact keys, which had
+   no rss_scope]; results `cost.rss_scope` must
+   equal governing header's. Calibration/screen/
+   gate governed by own frozen header; full87
+   governed by frozen screen header (full87 has
+   no own header, §2.18/§2.20) — §2.22 item 4
+   read literally forbade any full87 results
+   object. Full87 topology differing from screen
+   declaration halts before_saving, escalates.
+   No results object for a stage whose governing
+   header is not frozen.
+4. full87 diagnostic sums scoped: for
+   diagnostics with a full87 population (forced,
+   failure_counts, inheritance, stratification),
+   every integer equals A+B sum, stratification
+   missing entries counting as 0 (zero-leaf
+   values omitted); global_alpha/nested/
+   decomposition remain A/B-only, no full87
+   entry (§2.22 item 3 unscoped was unsatisfiable
+   for those).
+5. Pre-gate sequencing [COINED]: threshold
+   unit/comparison/denominator mechanics frozen
+   before owner e may record `pre_gate=true`
+   (§2.20 required non-null threshold while
+   §2.21/§2.22 left unit owed — circular); also
+   owed before recording: pre-gate stage value,
+   effort, arm selection, results-object
+   emission on blocked/failed pre-gate.
+6. Screen owner-null + completed-dump equality
+   [COINED]: screen with null b/d emits no screen
+   results object (mirroring gate rule);
+   completed dump requires sidecar bytes,
+   probe_header_sha256, stage, track, counts all
+   matching, duplicate sidecar lines for one
+   track = invalid.
+7. Repetition identity scope [COINED]: full
+   results equality across repetitions except
+   cost phase/per-arm/total wall/cpu/RSS fields,
+   screen/full87/gate only; calibration exempt
+   (no scoring phase). saving_pct/pass/asserts/
+   halt/diagnostics identity fields are inside
+   the equality, not exempt integers.
+8. §3 Inputs superseded: "manifest verification
+   result" in probe header (§3 Inputs) does not
+   exist in exact header key set; §2.18 keys +
+   item 3 above govern. FORMAT.md cross-residual
+   wording flagged, not edited here: mode-7
+   section says cross context from stream 1
+   (first decoded) while normative entropy
+   sections (FORMAT.md:747-751, 779-781, 809-811,
+   995-998, 1150-1154, 1405-1406) still say
+   stream 0/second stream; code follows
+   first-decoded/second-decoded
+   (codec.cpp:9382-9389, 9852-9856). FORMAT
+   correction to first/second-decoded wording
+   is owed as its own verified change; until
+   then code + mode-7 section govern reading.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

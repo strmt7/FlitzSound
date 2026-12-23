@@ -1116,3 +1116,78 @@ authorised, execution gated recorded held-out 33/33.
   must still choose fix-vs-freeze + fix-scope
   (warmup, kind-1 filter, provenance-pinned swap
   inference, mlp48) before blank-filling.
+
+## Wave-59 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no probe run, no ratio claim. Corrects
+wave-58 note where it conflicts.
+
+- G4 per-leaf field count is exactly 21, not 20:
+  emitter `tools/inherit_extended_probe.cpp:
+  1152-1181` writes track, frame, stream, seg_off,
+  seg_len, frame_samples, header_frame_samples,
+  order, shift, n_primary, base_bits,
+  inherit_frame_bits, codebook_frame_bits,
+  codebook_frame_age, inherit_track_bits,
+  codebook_track_bits, codebook_track_age,
+  union_frame_bits, union_track_bits,
+  incr_frame_bits, incr_track_bits (counted
+  wave 59). `inherit_*_bits`, `codebook_*_bits`,
+  `codebook_*_age` int-or-null (only codebook has
+  ages; no inherit age field); track str; all
+  other fields int. A strict validator built on
+  "20" rejects every genuine row.
+- Warmup scope corrected: dump warmup sets
+  cross-store offset (probe:321), base entropy
+  offset (probe:680-681 via :384), reconstruction
+  positions (probe:566-577) and primary positions
+  (probe:404); candidate entropy offset uses
+  recomputed warmup (probe:755-756,764-769), not
+  dump warmup. Cross store has no kind filter
+  (probe:318-323), so abort/disclose scope must
+  cover every leaf whose dump warmup can affect a
+  scored leaf through cross-store/reconstruction,
+  or amendment must prove no such leaf violates
+  the equality for its kind — "unscored/non-usable
+  counted in audit only" does not bound effect.
+- Swap inference restored to both-streams-present:
+  per (dump file, frame) exactly two stream
+  blocks, streams exactly {0,1} in some order,
+  contiguous dump_index interval, no
+  interleaving/revisit; one block, empty frame, or
+  stream outside {0,1} = swap-unknown (wave-58
+  "at most two blocks" admitted the ambiguous
+  single-block case). Exactly one header line,
+  first in file, channels==2 required; probe must
+  load `channels` (currently loads only
+  version/frame_samples, probe:241-245). Under
+  adoption entropy meta `stream` remains original
+  stream index (codec.cpp:9368,9591; probe
+  meta_of :365); cross source is first-decoded
+  with predictor_kind>=2 filter + dump-warmup
+  offset [pin].
+- G4 strictness pins [COINED]: JSON true/false is
+  not an int (Python bool is int subclass;
+  analyzer tools/inherit_extended_analyze.py:
+  28-50 would silently sum booleans — validator
+  must reject bool explicitly); stdout scope/
+  gate/note literal values and %.6f pct textual
+  equality pinned; per-leaf row order sorted
+  track/frame/stream/seg_off with ties broken by
+  seg_len then order [COINED] so analyzer
+  top_tracks tie order is deterministic.
+- Warmup-bias tie attribution [COINED]: when
+  base==inherit or form0==codebook bits but warm
+  counts differ (probe:887-891 value-only min),
+  bias accounting attributes base, then inherit,
+  then codebook.
+- G5 attempt-name grammar pinned [COINED]:
+  `<stage>-a<n>` (e.g. `calib3-a2`, wave-57
+  example); pointer names the attempt, not the
+  stderr filename
+  (`inherit-form2-<stage>-<pinned7>.stderr.txt`).
+- Owner must still choose fix-vs-freeze + fix-scope
+  (warmup, kind-1 filter, provenance-pinned swap
+  inference, mlp48) before blank-filling; G1/G2/
+  G3/G6 unchanged and still owed.
