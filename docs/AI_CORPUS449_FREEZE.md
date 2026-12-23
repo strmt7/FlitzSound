@@ -6677,6 +6677,101 @@ section alone authorises nothing.
     validation-87 and held-out-118 disclosure
     caveats stand.
 
+### 9.60 Wave-82 amendment: §9.59 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.59
+where named; §9.53.1/§9.54.2 are cited as
+standing sources in items 1-2, not overridden
+(§9.59 header governs-list was ambiguous).
+Registrar equality status is §9.52.6 as
+extended by §9.53.6/§9.54.6/§9.56.6/§9.57.6
+and item 6 below, not §9.52.6 alone (§9.59
+header omitted the later extensions). Owed
+sets extend, never narrow by omission.
+[COINED] = coordinator pin, not sourced; this
+section alone authorises nothing.
+1. Trace: §9.59.1 union (§9.50.1 + §9.51.1/
+   §9.53.1 + §9.52.1) stands, but its
+   restatement dropped rmdir/fchmodat/
+   utimensat verdict+recording and
+   O_LARGEFILE/O_NOFOLLOW/O_NOATIME verdicts
+   (§9.51.1/§9.53.1, present §9.58.1) and
+   openat2 recording pinned §9.37.4 (§9.52.1);
+   re-listed here, all OWED. Subprocess
+   process-creating-only, OpenMP allowed.
+2. Timestamps: §9.59.2 citation "(valid-
+   calendar otherwise pinned §9.42.4/§9.44.4)"
+   is WRONG -- §9.42.4 is writer bounds;
+   correct is §9.41.2/§9.44.4 (§9.44.4 pins
+   no year/leap rule). Snapshot partials
+   hour 00-23/min/sec 00-59/year 0001-9999
+   (§9.54.2) stand; partials are the pinned
+   class, not the only timestamp scope --
+   WAVE81 "snapshot partials only" and
+   "completed" wordings are not repeated.
+3. Writers: §9.59.3 stands verified (sole
+   canonical_json_string_array use
+   ai_incumbent_parity.cpp:261, surrogate
+   rejection ai449_gate.hpp:94-97, tuple/key
+   unrepresentable :395-400; §9.48.3 source).
+4/8/9. Item-1 O_NOFOLLOW verdict shares the
+   open-flag surface with item-8 NOFOLLOW
+   recording and item-9 O_CLOEXEC/exact-flag
+   (§9.59.4/5/8/9); items 4/8 (sentinel
+   disposition/audit destination; V-stat
+   scope, swap-window) not restated in full
+   since §9.54.4/5/8/9 -- restate or
+   incorporate by reference is OWED, drift
+   not discharged by "stand as corrected".
+5. Item-5 normative-order/existing-dir/
+   recovery stand (§9.52.5/§9.53.5); buffering
+   condition (only if validation precedes
+   writing, §9.53.5) was not restated in
+   §9.59 -- WAVE81 "item-5 list completed"
+   overstated, corrected here.
+6. Registrar: nine-input PASS deep-equal
+   stands §9.25.5/§9.42.1 (fail excepted);
+   §9.39.2 is invocations identity, not
+   nine-input source. §9.59.6 "argv[0] fixed
+   (§9.46.6)" unqualified is corrected:
+   path/role/fit fixed, launched argv[0]
+   fixed (§9.46.6 as qualified §9.47.6/
+   §9.48.6); recorded argv form OWED.
+   Launched argv incl. forwarded flags is
+   §9.49.6 citing §9.33.3. Dropped
+   restatement re-listed: hash_verify vs
+   sentinel_create argv/tool equality OWED,
+   scoped normal vs recovery/rebuilt
+   (§9.52.6/§9.54.6/§9.56.6).
+7. G3: §9.59.7 "no bundle/oneshot is named"
+   corrected: no bundle/oneshot PATH is
+   named in the §9.9 tree or created by
+   §9.23.5 (bundle/ and oneshot each named).
+   Snapshot set is final331 train/validation
+   probe dumps plus companions (§9.37.6/
+   §9.46.7; companions train/validation
+   only §9.39.1) -- heldout probe dump is
+   not in the set. Only-refusal/alias/lstat/
+   .partial- OWED and incumbent pin stand.
+10. Chain: §9.59.10 chain was circular
+    (included §9.59.10 itself and §9.56.10,
+    the exact circularity §9.54.10 corrected).
+    Correct chain: §9.56.1-3,6,7, §9.57
+    uncorrected parts, §9.58.1-9 and items
+    1-9 above; blockers restated separately.
+    ROADMAP AI enumeration skipped §9.52
+    (PLAN/NEURAL complete) -- fixed wave82.
+    Blockers unchanged: B1, B2+§9.18.3(a),
+    B3, I1/I3-I6, env-null/threads/RAM-safe,
+    I2 [COINED] conditional not removed.
+    AI unchanged: Mode 3 h48 union -0.3203%
+    exact held-out leaf-admission bits
+    111/111 (e5 hybrid crops) whole-file
+    unmeasured; h64 gate FAILED mlp48 kept;
+    corpus-449 (244/87/118) untrained; §5
+    validation-87/held-out-118 caveats stand.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

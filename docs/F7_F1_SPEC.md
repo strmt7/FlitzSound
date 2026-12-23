@@ -4839,6 +4839,84 @@ discharged; independent check OWED.
    derivation 3+33, stage table OWED, footers
    subsets stand. Screen cannot run; no claim.
 
+### 2.46 Wave-82 amendment: §2.45 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.45 in addition to prior
+governs-lists, incl. §3/§4 where conflict;
+§2.35-§2.46 sit inside §3, relocation/scope-
+restatement OWED. Layout NOT discharged;
+independent check OWED (expanded re-check,
+§2.19 recorded check found NOT discharged).
+1. §2.7c/g RETRACTION: §2.44 header and
+   §2.45 (header, items 1/7) reintroduced
+   "§2.7c remainder, §2.7g" as undecided/
+   omitted -- WRONG, own correction. Both
+   closed §2.9 (mechanics remainder §2.7c
+   IRLS, §2.7g A/B/full-87/dump); deletion
+   ordered §2.36.2, verified §2.37/§2.38.
+   PLAN/ROADMAP "remaining §2.7a + owner
+   §2.7b/d/e/h" is correct, not an omission;
+   §3/§4 blocker lines omit layout/
+   derivation/probe/stage-table only.
+   WAVE81_AUDIT F7 "§2.7c/g omissions"
+   superseded on this point. Ranges at
+   f86c578 are §2.20-§2.45/§2.9-§2.45
+   (PLAN.md:338/ROADMAP.md:46), wave-75
+   §2.39 omission persists (fixed wave82
+   sweep); §2.45/§2.46 self-inclusion inside
+   §3 and both ranges recurses structurally
+   until relocation/restatement, not
+   discharged per-amendment. Comparator
+   union incl. §2.31.9/§2.32.10/§2.33.9,
+   full restatement OWED.
+2. Gate/calibration: encoder-pin omission
+   §2.28.3-only stands; §2.30.3 as narrowed
+   §2.31.3: field set pinned, subset/source/
+   timing OWED (§2.45 overstated field-set
+   OWED). Pre-gate undefined narrowed
+   §2.32.8/§2.33.7/§2.34.8 -- §2.45 cited
+   §2.33.8 (read/write_wav) wrongly and
+   omitted §2.34.8. Calibration list still
+   non-exhaustive (§2.42.2/§2.43.2 also name
+   execution); consolidated stage table is
+   the only fix, OWED. Layout §2.16 claim
+   was conditional, retracted §2.17.
+3. Receipt/rate: validate_audio call sites
+   codec.cpp:10647/10662/10932/11426 stand;
+   StreamEncoder ctor is :11417-11426.
+   Benchmark over-long-data return only if
+   fmt already found; over-long data before
+   fmt jumps past it to missing-fmt/data
+   ValueError (§2.45 unconditional shorthand
+   corrected, §2.44.3 condition restored).
+4. Excess: §2.45 stands (precedence,
+   throw-propagation unobservability, stale
+   mask :53, last-wins §2.29.3/§2.40.6).
+5. Valid-bits: drop attribution corrected
+   -- GUID tail/fmt-extra/non-fmt-data
+   chunks are dropped at READ (read_wav
+   stores only mask; AudioBuffer has no
+   field), not by write_wav; write_wav
+   recomputes RIFF size/byte_rate/
+   block_align, emits plain fmt-16 only.
+6. Truncation: benchmark condition is
+   SLICED body >=16 bytes, not declared
+   length >=16 (§2.45 ambiguous, corrected);
+   rest of §2.45.6 stands.
+7. Trailing §3/§4: 637MB superseded,
+   two-pass wave-41, kinds exclusions,
+   ineligible-not-parity, run_f7f1_final
+   absent stand. "Pre-S8 deferrals"
+   overstated: E2_DESIGN §8 item 11
+   discharged item-10 deferrals except S7
+   pin/state, done-flag, F7/F1 verdict, S10;
+   genuinely omitted from §4: phase-4/
+   F7-in-DP open-at-S7 and done-flag detail.
+8. Footer kind-assert 33 / length-assert
+   87+33 stand; stage table OWED. Screen
+   cannot run; owner §2.7b/d/e/h open.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

@@ -2659,3 +2659,90 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   large alpha overflow/wrap; cross store UBs on
   INT64_MIN residual (456-461).
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-82 corrections (govern over wave-81 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at f86c578 partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal/DP: split-return condition
+  completed -- entry split_bits<best_bits
+  after run_mode3_final is not the return
+  condition; e9 parent search (8450-8468)
+  can lower best_bits and return requires
+  best_bits<split_bits (8468), so post-DDS
+  equality still returns split (8470).
+  depth_offset gates also DDS depth+offset
+  <=2 (8087-8089) and gain-trend meta.depth
+  (7435) beyond wave-81 list; comment
+  4352-4355 stale (meta.depth also consumes
+  actual depth). DP mode-3 depth mismatch
+  is arithmetically provable, not only
+  agreement-owed: encoder meta.depth =
+  gate(interval)-gate(nominal)+splits vs
+  decoder splits (159-163,9149,9372-9373,
+  9542,9685,9892-9895); gate(interval)>
+  gate(nominal) gives encoder >= decoder+1
+  feeding F35 (1418) if a mode-3 trial wins
+  that DP leaf; no decode failure claimed
+  unexecuted, pin owed is the signed diff.
+  Dump-record depth uses separate context
+  offset (7372), not params.depth_offset.
+- Filler/probe: seeding iff completed --
+  order>=1 && coeffs.size()==order, pos<
+  x.size(), per primary index pos=seg_off+
+  warmup+i (probe:566-585); non-kind-3
+  seg_len==0 can still assign non-empty
+  lf.x from history window (probe:591-603),
+  seg_len>0 needed only for own-sample
+  coverage. New: seeding lpc_predict uses
+  unchecked spec.shift (probe:583; guard
+  probe:655 later) -- shift<0/>=64 UB
+  (2889-2890), plus accumulation and
+  primary+prediction overflow.
+- Payload: alpha+128 UB additionally needs
+  alpha>INT_MAX-128, header gate and
+  payload_limit non-underflow (1751,1808-
+  1809); called alpha in [-128,127], no UB.
+  INT64_MIN -r: C4 masked bitplane same
+  hazard (1613-1614), excess construction
+  precedes it; uncalled has_c5=false/
+  alpha!=0 stands.
+- Mode-3/arith: same -r hazard in mode-3
+  z-loop (1536-1538), post-admission max_z
+  (2199-2201) and plain bitplane (687-688),
+  all before bundled in write_residuals
+  order; allow_arith=false bundled never
+  runs (2215). C5/C4 INT64_MIN reachability
+  in shipped path is pre-empted/hypothetical
+  unless earlier hazards avoided.
+- Section/same_spec/inherit: same_spec ten
+  ignored fields stand (6265-6280). Retained
+  stale inherit fields mostly inert (kind-3
+  variant): segment_abs/constant_value/
+  cached_offset/len need later mutation or
+  non-null cached_residuals to be observable,
+  no such mutation found; live retained
+  field is lpc_source. Decoder warmup
+  overflow pre-empted by validate_spec
+  (8887 before 8902, lag cap 8603-8609),
+  generic/direct-call only.
+- Wrap: shipped bound needs per-caller
+  residual-magnitude proof (small-k large
+  residuals can wrap even 64-bit size_t,
+  264-267); write_rice itself -r UB on
+  INT64_MIN (297). Probe warmup_count
+  order<0 casts huge size_t need before
+  order guard (2823-2824, probe:757),
+  capped to skip.
+- C5: INT64_MIN reaches bitplane iff pred
+  ==0 OR partner unknown at that position
+  (regress/screen subtract 0, 1899-1901/
+  1945-1947) -- wave-81 pred0-only corrected.
+  c5_prediction wrap precise: uint64 wrap
+  defined, int64 conversion modular C++20,
+  -pred UB only pred==INT64_MIN; alpha=
+  INT_MIN UB at -alpha stands. C4 screen
+  -r (1970) another INT64_MIN site, ordering
+  hypothetical per mode-3 item above.
+- G1/G2/G6+G3 owed stands; owner decision open.
