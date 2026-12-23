@@ -6228,6 +6228,68 @@ owed sets extend, never narrow by omission.
     unmeasured; h64 FAILED mlp48 kept; corpus-
     449 (244/87/118) untrained, caveats stand.
 
+### 9.55 Wave-77 amendment: §9.54 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.54
+where named; owed sets extend, never narrow
+by omission.
+1. Trace: §9.54.1 "restores §9.51.1 scope only"
+   overstates -- §9.53.1 also adds path/dirfd/
+   flags/mode fields + unlisted-flag classifi-
+   cation. Fork/clone pin is decided §9.52.1
+   (subprocess process-creating only, OpenMP
+   thread-clone allowed), not OWED; per-class
+   verdicts/openat2 verdict stand OWED. Item-9
+   parenthetical must re-list unlisted-flag
+   default verdict (§9.52.9); item-5 must re-
+   list buffering form + splits/access temp/
+   partial recovery (§9.52.5).
+2. Timestamps: §9.54.2 "§9.47.2 in full" drops
+   pin.superseded-<UTC>.json (.json suffix),
+   sentinel vs sentinel_create validity may
+   differ, explicit capture partials, and
+   producer-scope/%Y-range/partial-class/
+   destructor no-throw (§9.48.2-§9.52.2).
+3. Writers: §9.54.3 corrects a restriction
+   §9.53.3 never made -- "C++ depth/size only"
+   meant no tuple/key/surrogate in C++, and
+   §9.52.3 already owed depth/size in all
+   three. "Both Python writers" drops that
+   guard Python is absent/authoring-spec.
+6. Registrar: §9.51.6 split stands --
+   hash_verify equality normal-mode only
+   (recovery appends none), sentinel_create
+   equality normal vs recovery/rebuilt OWED
+   separately; not equality between modes.
+   §9.53.6 "sha may change at equal bytes"
+   stands; retraction is not full dependence.
+7. G3: §9.54.7 rationale false. Companions
+   ARE defined §9.39.1 (dump-train/validation
+   .bin.leaves.csv, not coined), so with
+   §9.37.6 other-name refusal is derivable,
+   not merely [COINED]. sel244 addressed
+   §9.29.2 canonical bundle path; incumbent
+   caller-supplied is §9.23, later pinned
+   §9.29.1 inputs/incumbent_{model,bundle}.bin.
+   §9.52.7 probe/{sel244,final331,oneshot}
+   supersession scope stands, not probe/
+   final331 only.
+10. Code labels: ai449_gate.hpp is canonical-
+    JSON writer surface, ai449_dump.hpp dump/
+    leaves loader, ai449_canonical.py runnable
+    (--self-test) -- none "inert parse helpers";
+    still no §9.21 parser/trace harness/smoke.
+    Chain incl. §9.42.7+§9.43.10/§9.44.9/
+    §9.45.9/§9.46.10/§9.47.10 and §9.53.1-9;
+    §9.53.10 blocker list stands in full
+    (B1/B2+§9.18.3(a)/B3/I1/I3-I6/env-null/
+    threads/RAM-safe/I2-conditional etc.).
+    AI unchanged: h48 -0.3203% exact held-out
+    leaf bits 111/111 (e5 crops) whole-file
+    unmeasured; h64 FAILED mlp48 kept;
+    corpus-449 (244/87/118) untrained.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

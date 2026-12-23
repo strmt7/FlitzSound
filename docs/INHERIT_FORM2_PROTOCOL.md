@@ -2303,3 +2303,48 @@ freeze + fix-scope OPEN, no gain claimed):
   validate_spec codec:8606, set 8883-8884 --
   wave-75 "not a validate_spec field" retracted.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-77 corrections (govern over wave-76 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at 883505f partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal DP: meta.depth = gate(interval_len)
+  + split_depth - gate(nominal_frame); wave-76
+  formula is root/unsplit leaf only. Split
+  recurses depth+1 codec:8401-8406 when
+  explore_split fires, reachable in DP
+  intervals (only dds/section disabled).
+- Filler: primary[i] = x[i] - lpc_predict(x,i)
+  for all i (probe:405,662-663), not primary
+  = x unless prediction 0 everywhere. Whole-
+  segment filler-after needs same frame/stream,
+  seg_off=0, later dump_index, full coverage.
+- Payload scope: byte_limit=2/3 claims hold
+  only for called has_c5/has_c4 forms (3 call
+  sites 2032/2037/2047). Generic has_c5=false
+  threshold<0 header_bits=13 passes gate at
+  byte_limit=2, underflows payload_limit,
+  reaches payload trial; =3 underflows via 13.
+- Mode-3 gate nested/stricter, not same:
+  allow_arith && n>=256 plus entropy_effort
+  >=5 (submode1 >=8); ordering conclusion
+  stands at probe effort=5. "Plain" =
+  encode_residuals_bitplane, first invoked
+  as enhanced/cross mode, not mode 0.
+- section_history split: encoder candidate
+  sets true pre-header codec:8228 (segment_abs
+  paired, cleared :7493); decoder header-
+  derived kind-7 only :8883-8885; validate_
+  spec consumes kind-7 lag_hi branch only.
+- Wrap hazards classified: quotient/bits and
+  partitioned accumulation wrap only abstract
+  crafted-dump (k cap 30, count ~2^29+);
+  shipped frames <=1<<20 samples, no wrap in
+  shipped encoding. No reachability without
+  per-site bound proof (wave-75 rule stands).
+- C5-else ordering: regress subtraction
+  codec:1897-1901 and alpha-screening :1943-
+  1947 precede screen_thresholds(t) -r :1970;
+  INT64_MIN overflow is UB there first.
+- G1/G2/G6+G3 owed stands; owner decision open.

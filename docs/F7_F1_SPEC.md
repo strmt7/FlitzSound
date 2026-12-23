@@ -4445,6 +4445,62 @@ Governs over §2.39/§2.25/§2.38 where conflict.
 Layout, derivation 3+33, owner §2.7a/b/d/e/h,
 independent check, stage table OWED; no claim.
 
+### 2.41 Wave-77 amendment: §2.40 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.40 in addition to prior
+governs-lists (§2.38/§2.39 form), incl. §3/§4
+where conflict; §2.35-§2.41 sit inside §3,
+relocation/scope-restatement still OWED.
+1. Footer: §2.40.1 "footer corrected" is not
+   the actual footer (layout, derivation 3+33,
+   owner §2.7a/b/d/e/h, independent check,
+   stage table OWED) -- excerpt parse 87+33
+   omitted there, derivation stage-unscoped;
+   footers are subsets (§2.39.2). Gate timing
+   split: kind/length/expected-hash frozen
+   before gate preflight (§2.28.3), parse/
+   length-assert in preflight (§2.26.2), gate
+   freeze blocked on identity slot (§2.28.4),
+   gate-header timing OWED (§2.30.3) -- not
+   all "block gate freeze" alike. Dump
+   calibration is BOTH screen blocker (§2.38.2)
+   and queue predecessor (§3), not queue-only.
+   Independent-check origin §2.18 (discharged
+   only after independent check), §2.19 check
+   finding, §2.20 restatement; §2.38.8 later
+   scope, not origin.
+3. Comparator range §2.40.3 drops §3/§4/code/
+   corpus manifests/competitors JSON/schemas
+   (§2.38.8/§2.39.1, PLAN/ROADMAP wave76);
+   §2.41 in both amended-by and comparator
+   repeats circularity -- restate scope owed.
+4. Receipt: benchmark.py fmt>=16 is sliced-
+   body unpack (benchmark.py:37-39), every
+   encountered fmt must unpack, not declared
+   length/last only. Channels/bits/frame-
+   alignment checked by read_wav last fmt/
+   data only; benchmark checks none, returns
+   channels/bits. Tag/extensible fmt-chunks
+   only (wav.cpp:45-58), overrun every chunk.
+   Benchmark over-long declared length jumps
+   pos past EOF ignoring later material;
+   read_wav throws overrun instead.
+5. Valid-bits list: zero-mask already added
+   §2.39.4, stale mask already hazard §2.31.6;
+   only new is attaching stale-mask to list.
+6. Excess: unknown tags ignored not bad-tag;
+   excess fmt may throw fmt-too-small/
+   extensible-too-small/bad-subformat; <8
+   ignored only if reached after data+pad.
+   bits>=40 no-access case frames=0 or
+   channels=0: neither shift UB nor OOB.
+   bits33-39 scope incl. pre-loop >=44/RIFF/
+   WAVE check and uint8 truncation of declared
+   channels/bits (stored, not declared u16).
+Layout, derivation 3+33, owner §2.7a/b/d/e/h,
+independent check, stage table OWED; no claim.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
