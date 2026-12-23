@@ -3157,6 +3157,159 @@ coordinator pin; no numeric bound/threshold coined.
    parameter. Registrar authorable; sentinel/executor/
    parent code blocked until deferred slots close.
 
+### 9.29 Wave-50 amendment: authoring-surface pins
+
+Docs-only; B1-B3 unchanged, no `ai449/` created, no
+dumps/training. [DERIVED]=from existing pins/code;
+[COINED]=coordinator pin. §9.28 item 8's deferred list
+was incomplete against §9.17; this section closes the
+derivable remainder. Remaining blockers after §9.29:
+B1-B3, §9.18.3(a) (B2-dependent), I2 build flags
+(owner ratification if recipe-affecting), threads/
+OMP numeric value (form pinned item 8), RAM-safe
+code + synthetic smokes. Registrar, sentinel,
+executor and parent are now spec-authorable (code
+still RAM-gated); spec-blocked != code-blocked !=
+dump-blocked.
+
+1. Supersession index [DERIVED]: do not author from
+   §9.5 invocations (->§9.27/§9.29), §9.7 evaluator/
+   I6 argv (->§9.14/§9.27.3), §9.8 heldout_access +
+   env-plus-tool-specific (->§9.9/§9.20.5(b)),
+   §9.18.2 pin/sentinel assignment (->§9.20),
+   §9.25.2 env (->§9.26), §9.27.2 full-eval legacy
+   (->§9.28.7). Tree §9.9 gains `<root>/tools/`,
+   `<root>/leaves_v2.{train,validation,heldout}.csv`,
+   `<root>/inputs/incumbent_{model,bundle}.bin`,
+   `<root>/guard/{invocations.json,launch/,
+   intermediates/}`, `models/<fit>/<arm>-s<seed>/
+   {meta_context.json,model.bin,candidate_tables.cpp}`.
+   Role vocabulary is 31 (code has 29; gate-header
+   update owed RAM-safe).
+2. Gate argv enumeration [COINED flag names, DERIVED
+   values; §9.27.2 "closed sets" was not enumerative]:
+   I1 `--gate --root R (--leaves-only | --fit-id
+   sel244|final331|oneshot --emit <list> (--bundle-dump
+   <split>=<path>|--bundle-rows <path>)+ --cap-rows
+   180000)`, splits/dumps/leaves derived from tree;
+   `--sentinel` required iff oneshot, forbidden else;
+   `--eval-cap-res/--only-split/--full-eval` forbidden
+   gate-side. I3 `--gate --root R --fit-id ...
+   (--fit-splits train[,validation] | --dump-only
+   --bundle <root>/bundle/<fit>/bundle.txt) --split
+   train|validation|heldout --cfg dump449:<§3 verbatim>
+   --dump-all-leaves`; one fit+export run then one
+   `--dump-only` run per needed split (bundle import
+   exercised pre-sentinel); canonical bundle path is
+   `<root>/bundle/<fit>/bundle.txt` only; probe dumps
+   `<root>/probe/<fit>/dump-<split>.bin` + `.leaves.csv`
+   companion, both role `probe_dump`. WAVE3 env exact:
+   fit run EXPORT_TABLES=bundle path, DUMP/LEAVES/
+   DUMP_ALL null; dump-only DUMP=dump path,
+   LEAVES=`leaves_v2.<split>.csv`, DUMP_ALL="1",
+   EXPORT_TABLES null; all non-probe gate tools all
+   four null. I2 legacy flags enumerated + `--features
+   64|65 --loss bce|softmin --meta-context <path>
+   --softmin-grad-check`; `--init-ema` aborts gate-side;
+   values must equal §9.5 exactly or abort pre-input;
+   `--files/--out` must equal derived paths. Evaluator
+   §9.27.3 form + `--seed 42|7`; selection writes
+   manifest, stdout empty; oneshot writes no manifest/
+   result, only write-once `guard/intermediates/
+   evaluator-oneshot.json` schema
+   `ai449.evaluator_oneshot/1` {a_held_ubits,
+   u_incumbent_ubits, u_candidate_ubits, per_track,
+   invariants}, no verdict (executor G8 computes it).
+   Comparator name `tools/ai449_parity.py` [COINED],
+   `--gate --root R --fit-id ... --population
+   train|validation|train_validation`, stdout empty.
+   I5 exporters gain `--gate-export --root R --fit-id
+   ... --arm ... --seed ...`; gen gains `--gate --root
+   R --fit-id ... --arm candidate --seed 42` (derived
+   candidate_tables.cpp + export manifest) and `--gate
+   --root R --incumbent` (materialises incumbent bins,
+   no export manifest). Parent interiors: prepare =
+   tree + corpus_splits over 11 manifests sorted,
+   stdout write-once to inputs/splits.json, verify
+   244/87/118 + frozen hashes, genesis+splits_identity;
+   pin/sentinel = registrar launches only; train =
+   per-arm meta_context + trainer launch; incumbent
+   step final331 chain only.
+3. Build lines except I2 [COINED I1 OpenMP choice,
+   assigned to authoring by §9.28.6, not owner]:
+   macro records optimisation/std/OpenMP tokens only
+   (I6 precedent; compiler/-I/-D/sources/-o are
+   invocation identity). I1 `g++ -O3 -fopenmp
+   -std=c++20 -Icore/include -D...BUILD_FLAGS=
+   '"-O3 -fopenmp -std=c++20"' tools/
+   ai_diverse_extract.cpp -o <root>/tools/
+   ai_diverse_extract` (-fopenmp added: pragmas +
+   §9.2 1-vs-N smoke presuppose it; bytes must not
+   change, smoke verifies, unmeasured until then).
+   I3 same form, legacy tokens, `-o <root>/tools/
+   wave3_probe`. Registrar/parent/evaluator `c++
+   -std=c++20 -O2 -Icore/include`, macro
+   `"-std=c++20 -O2"`, no OpenMP. I6 unchanged except
+   `-o <root>/tools/ai_incumbent_parity`, rebuilt per
+   candidate TU, binary identity recorded per use.
+   I2 line remains unpinned (owner).
+4. Determinism/stdout [DERIVED]: gate I3 per-track
+   FitAgg partials merged in sorted-track index order
+   regardless of completion/thread count (current
+   omp-critical completion-order merge of doubles is
+   not gate-conforming); baseline `/tmp` cache never
+   read/written gate-side; gate stdout empty for
+   I1/I3/I2/evaluator/comparator/I5/parent/registrar
+   (exceptions I6 §9.15.2, grad-check item 6);
+   legacy aggregate prints suppressed, not redirected.
+5. Bundle import [DERIVED]: exactly 10 export
+   sections in order, exact counts, no extra tokens;
+   warm in [1,32767], cs q1 in [0,1024],
+   feat_delta_milli %16==0 in [-1984,1984]; cs freq
+   = q1/1024 exactly (k must be 4 else abort);
+   Warm.cross unset, abort if cfg would read it;
+   cfg_effective (§9.28.2) byte-equality is an
+   equality string only, never re-parsed (derived
+   frac/cs_general are key-presence effects; field
+   inventory is the Cfg struct at the B1 pin, so the
+   string is not stable across pins -- recorded).
+6. I2 surface [DERIVED]: pre-training meta_context
+   verification (arm/fit/features/loss/paths, argv/
+   env/tool-hash equality, rows hashes); checkpoints
+   `weights.bin` (final), `weights.ep<0..7>.bin`,
+   `weights.ema.ep<ep>.bin` + `weights_ema.bin`,
+   .ema2/.ema3 never gate-side, each `.meta.json`
+   sidecar write-once after close+hash;
+   `--softmin-grad-check` stdout exactly
+   `softmin_grad_check pass`+LF exit 0, failure exit
+   1 one stderr line; control equivalence smoke is
+   v1/non-swapped synthetic only, field-wise, never
+   byte compare; control legacy float LUT bit-identical,
+   candidate soft-min exact double, asymmetry disclosed.
+7. Cap/leaf/stream [COINED schema]: stream manifest
+   gains `cap_rows` (180000 training, 0 eval) +
+   `cap_keep_permille_min/max`; leaf ordinal 0-based
+   among non-empty leaves in dump order, ti 0-based
+   sorted all-449 index, leaf_id=(ti+1)*10^6+ordinal;
+   streamed validation_eval_full produced inside
+   selection step if used, else materialised in emit;
+   logical_bytes=80*rows, overflow aborts; oneshot
+   streams always materialised.
+8. Access entries + OMP form [DERIVED/COINED]:
+   prepare genesis+splits_identity; pin none;
+   crop-encode crop+encode_verify_dump per track;
+   leaves-only one leaves_only; probe-fit/emit/train/
+   export/parity/selection/incumbent/invocations none;
+   sentinel hash_verify then sentinel_create;
+   execute none in access log (sealed log §9.9).
+   No other pre-sentinel hash_verify entries.
+   OMP_SCHEDULE/DYNAMIC/PROC_BIND/PLACES null in
+   every gate env; OMP_NUM_THREADS identical across
+   all gate launches, numeric value deferred.
+   §8 checklist I1-I5 presentation is stale (I6 is
+   §9.4); corpus_splits docstring `performer.lower()`
+   stale, code `strip().lower()` governs.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

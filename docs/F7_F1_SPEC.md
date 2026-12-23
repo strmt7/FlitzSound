@@ -1765,6 +1765,138 @@ probe does not exist + sequencing + §2.13.2 not run
    Stale §3/§4 blocker lines below are superseded by
    §2.13/§2.14 where they omit DP verification/layout.
 
+### 2.15 Wave-50 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+Screen still cannot run (§2.7a + owner b/d/e/h +
+probe does not exist + sequencing + §2.13.2 not
+run). Discharges §2.12.3 layout freeze; §2.14
+item 6 closed by items 1-5. §2.14.1 delta>=1
+premise stated: nominal>=131072 (DP len>=131072,
+len<=nominal in shipped paths); formula verified.
+Stale OPEN pointers §2.3 items 6-7, §2.4 item 12,
+§2.5 items 14/18, §2.6 item 21, §2.7 heading/c/g
+are superseded where §2.9.1/§2.9.3/§2.9.4 closed
+mechanics; §3/§4 blocker lines superseded by
+§2.13-§2.15 where they omit probe/DP-verification/
+layout. No substance change in those pointers.
+
+1. Record sequence: header, then exactly one type-0
+   record, then per frame in file order type-1 frame
+   record + its type-2 leaf records (§2.11.2 order;
+   types amended 0/1/2). Type 0 carries §2.10.2
+   file-header template (previously homeless):
+   `u64 template_len + template bytes + u64
+   seek_count + seek_count x u64 seek positions`
+   (ascending, each +8<=template_len, seek_count=
+   frame count, patched values §2.11.3). Other type,
+   second type-0, or frame not followed by exactly
+   its chunk-referenced leaf count refuses dump.
+2. Frame interior order (widths §2.9.4/§2.10.3,
+   arrays u64 count+elements): frame_index u64,
+   sample_offset u64, sample_len u64, payload_bytes
+   u64, wrapper u8, decorr_mode u8 (0-4),
+   generalized_k i64 (0 unless decorr_mode=4),
+   swapped u8, section_history_used u8, decode_order
+   u8 array (permutation), stream_bits i32 array
+   (original order), wasted i32 array (original),
+   sparse_lane i8 (-1 iff wrapper!=3 else 0-6),
+   grid_w u8 array (empty unless lane 0/6),
+   decim_mode i8 (-1 unless lane 3 else 0-3),
+   inner_len u64 (=sample_len unless wrapper=3),
+   dp_intervals (per original stream u64 arrays;
+   empty unless wrapper=1, then tiling asserts),
+   cross_present u8 (=1 iff channels=2), cross z
+   u64 array + known mask u8 array iff present
+   (length inner_len), chunks last (u64 count +
+   §2.11.2 chunks). Chunk bits + leaf bitstrings =
+   8*payload_bytes-padding, 0<=padding<8, zero.
+3. Leaf interior order: frame_index u64,
+   stream_index u8 (original), decode_position u8,
+   ordinal_in_stream u64, frame_local_index u64,
+   interval_index i64, segment_offset u64,
+   segment_len u64, depth i64 (decoder depth, DP
+   root 0), form u8, source_ordinal i64 (-1 unless
+   form-0), eligible u8, inheritance_source u8,
+   PredictorSpec (§2.11.2), method i8, mode i8,
+   submode i8, allow_arith u8, entropy_effort i32,
+   try_bundled u8, meta_present u8 + EntropyMeta
+   iff present, cross_present u8, bundled_present
+   u8 + descriptor (has_c5 u8, alpha i32, has_c4
+   u8, threshold u64, use_cross u8) iff present,
+   warmup_count u64, warmup_values i64 array,
+   entropy_offset u64, exact_leaf_bits u64, leaf
+   bitstring (u64 bit length + MSB-first bytes),
+   coded_residuals_present u8 + i64 array iff,
+   signal_present u8 + base/begin u64 + i64 array
+   iff, reference_present u8 + i64 array iff.
+   Asserted: meta_present=(method>=0);
+   bundled_present=(method=3 and mode=4);
+   coded_residuals=(second stream, method=3,
+   mode 2/3/4), count=segment_len-warmup_count;
+   signal_present=eligible, span [base,
+   segment_offset+segment_len); reference=
+   (eligible and kind=5), same span;
+   exact_leaf_bits=bitstring bit length.
+4. Method -1: entropy_offset=UINT64_MAX iff
+   method=-1 (no entropy payload, §2.11.3 splicing
+   never applies); else entropy_offset<
+   exact_leaf_bits. Warmup count 0, values empty.
+5. Inactive PredictorSpec: §2.11.2 stored-as-
+   captured stands; §2.14 item 6 reopening
+   withdrawn (it contradicted §2.11.2). synth_blocks
+   count 0 encodes null and empty (unread unless
+   kind=6, where count=ceil(segment_len/
+   synth_block)>0 asserted); coeffs/cross_coeffs as
+   captured. Range asserts only fields write_leaf
+   reads for kind/cascade state.
+6. Probe-header keys (exact set, canonical JSON):
+   {ab, arm_table, build_flags, calibration,
+   compiler, cost, derivation_python_version,
+   effort, encoder_binary_sha256, encoder_pin_commit,
+   encode_options, frozen33, manifest_files,
+   manifest_set_sha256, owner_decisions,
+   parent_probe_header_sha256, probe_binary_sha256,
+   probe_source_commit, spec_commit, stage,
+   target_arch}; stage calibration|screen|gate
+   (full-87 reuses screen header); ab/frozen33/
+   calibration/cost/encode_options interiors per
+   §2.9.3/§2.9.6/§2.11.1/§2.11.5 (seconds exact
+   rational); owner_decisions {b,d,e,h} null or
+   owner object with decided_by+date and b
+   {metric,denominator,hardware_pin,threshold,
+   consequence}|{report_only:true}, d
+   {budget_bytes,budget_ram_kib,ceiling_referent,
+   consequence}, e {pre_gate,pre_gate_threshold},
+   h {effort_gate,fto_stage}. Values owner's; null
+   blocks. Unknown/missing key refuses.
+7. Results interiors: stage calibration|screen|
+   full87|gate ("full87" frozen); arms array in
+   arm-table order (calibration [], screen/full87
+   0-3, gate [0,best passing]); populations,
+   tracks (file-sorted; calibration coverage +
+   dump_bytes, no saving_pct at any depth, no
+   delta fields), asserts {failures,form0_identity,
+   incumbent_recompute,off_reconstruction,
+   tree_identity}, halt {halted,reason}, diagnostics
+   per §2.7f/§2.10.4/§2.11.6 (alpha decimal strings,
+   never JSON floats), cost phases+work_counts
+   §2.11.7. Full87 reuses screen dumps/header hash.
+8. Capture correction to §2.14.2: write_residuals
+   entry captures meta + winning-call parameters
+   only; (method,mode,submode) captured at winning
+   return branch; bundled descriptor threaded from
+   build_bundled_trial call sites (consider() sees
+   only writer/bits, cannot recover it). Capture
+   bound to try_exact replacement installing winning
+   payload; losing/gain-trend trials must not
+   overwrite captured state.
+
+After §2.15, F7 blocked solely on §2.7a/sequencing/
+probe implementation + owner b/d/e/h; DP defect
+manifestation, A/B counts, calibration IDs, dump
+size and any saving remain unmeasured/unverified.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

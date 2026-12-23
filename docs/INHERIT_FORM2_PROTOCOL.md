@@ -505,3 +505,49 @@ still not authorised.
   line; per-leaf blank lines are invalid.
 Execution still gated on recorded held-out 33/33; blanks
 still not authorised.
+
+## Wave-50 clarifications (blanks/gate unchanged)
+
+- Failure paths: analyzer runs unless floor-abort/
+  operator-kill of stage (including probe exit !=0);
+  analyzer failure commits empty analyzer.json;
+  never-ran invocation sub-object is null in meta;
+  attempt suffix consumed once any stage file written.
+- Environment: LC_ALL=C compile/probe; LC_ALL=C +
+  PYTHONUTF8=1 + PYTHONHASHSEED=0 analyzer; probe
+  OMP_NUM_THREADS=2, other OMP_*/GOMP_* scrubbed;
+  recorded in meta env in pinned order (probe %.6f
+  and analyzer encoding are locale-dependent).
+- Paths: cwd=repo root all invocations; probe
+  out-path and analyzer argv repo-relative; stderr
+  verbatim except disclosed redaction of absolute
+  splits/dumpdir paths (no personal paths committed).
+- Stability: HEAD==pinned_commit re-verified before
+  gate/topk8 (intervening docs commit aborts);
+  binary SHA re-hashed before each stage; splits/
+  dump-set hashes re-verified after last invocation;
+  binary loss = pre-invocation abort, restart calib
+  under next suffix, no silent recompile-continue.
+- Serialisation forms: wall_s Python f"{wall:.6f}";
+  created_utc floored to seconds; meta json.dumps
+  indent=2 ensure_ascii=False, wave-45 key order,
+  UTF-8 LF one final newline, written last
+  (completion marker); peak_rss_kib rusage as-is,
+  byte sources ceil(bytes/1024).
+- Validity additions: header gate_labelled false
+  calib / true gate+topk8; usable_leaves==
+  scored_usable at stride 1; all SHA-256 hex
+  lowercase; dumpdir other-type entries (fifo/
+  socket/device/hidden) abort; dump basename with
+  ':', CR, LF or non-UTF-8 aborts pre-compile.
+- Dump-effort read: reader committed in filled
+  amendment; exactly one type:header line, first
+  line of each dump, effort JSON integer; multiple/
+  non-first headers pre-compile abort.
+- Non-validity: per-leaf order beyond sort key is
+  not a validity claim (unstable ties); analyzer
+  extra fields ignored except rows/aggregates;
+  per-stage checklist + MemAvailable recorded in
+  reporting wave audit.
+Execution still gated on recorded held-out 33/33; blanks
+still not authorised.
