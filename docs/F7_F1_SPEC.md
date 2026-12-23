@@ -3714,6 +3714,70 @@ Layout NOT discharged; derivation 3+33 OWED;
 owner §2.7b/d/e/h open; excerpt verification
 unmeasured; screen cannot run.
 
+### 2.32 Wave-68 amendment: §2.31 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.31 where they conflict. Owner
+§2.7b/d/e/h open; layout NOT discharged.
+1. Competitors pcm_sha256 provenance OWED, not
+   proven: receipt schema (files.<stem>.wav.info,
+   flitz5/flac8) is not benchmark.py output schema
+   (results[], flitzsound-6/flac-8); no receipt
+   generator in tree; JSON/BENCHMARKS say canonical
+   PCM. Equivalence 16/24/32-bit holds only if
+   data-chunk provenance established; not an
+   expected-identity source until then.
+2. benchmark.py hazards add: last fmt/data paired
+   independently (info may describe other chunk),
+   truncated fmt <16B throws struct.error unlike
+   truncated data, RIFF size ignored.
+3. Gate-header equality OWED wider than encoder
+   pin: all non-stage fields (probe_source/binary,
+   compiler/build_flags/target_arch, arm_table,
+   manifest_*, ab, cost, encode_options,
+   owner_decisions); arm_table is exact bytes at
+   spec_commit, so spec_commit change can change
+   arm definition -- not innocuous.
+4. 637MB is inherited approx raw scale, neither
+   verified bound nor dump bound: 159M ch-samples
+   underived, heterogeneous 87-track population,
+   MB/MiB unpinned; dump i64 arrays can exceed it
+   several-fold. Derivation/recompute from
+   validation_totals OWED; dump bound separate.
+5. Identity: S-non-empty sentence predates §2.25.2
+   slots, cannot cover them unamended -- explicit
+   slot list OWED. Manifest conflict definite for
+   validation manifest; frozen excerpts[].manifest
+   domain separately OWED.
+6. Halt population scoped: full87 before_saving
+   completed dumps only vs full87 full A+B;
+   calibration/gate not A+B. Before_saving
+   amendment enumeration add §2.20.5/§2.23.6/
+   §2.25.5.
+7. Owner schema pre-decides options: ceiling
+   delete unrecordable (ceiling_referent non-empty),
+   zero budget/ram semantics absent, no cost-pass/
+   kill or proceed/stop consequence slots, fto_stage
+   domain undefined; cross-header owner equality and
+   change-after-read prohibition OWED.
+8. Preflight narrowed: pre_gate=false mostly pinned
+   (population/threshold null = none option); OWED
+   true-case pass consequence, false proceed wording,
+   and timing after final best incl. full87 branch.
+9. read_wav add: valid_bits/cbSize/plain-fmt extra
+   ignored, channel_mask popcount unchecked;
+   write_wav drops mask, u32 length truncation --
+   pin or forbid write/read canonicalisation;
+   rate-0 breaks seconds totals unless >0 assert
+   precedes totals.
+10. Layout scope is explicit union (incl. code/
+    manifests/competitors JSON, E2/D5, FORMAT owed,
+    BENCHMARKS/COMPETITORS, benchmark/corpus_splits);
+    FORMAT 1153-1154 is refusal scope, not retained/
+    unknown semantics. Duplicate proof narrowed:
+    449 stems ASCII unique under lower/NFC; prefix
+    still depends on unresolved manifest slot.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

@@ -11,8 +11,9 @@ a .fls/.flsound file-type association + initial-activation
 handling, second-launch instance redirection not implemented).
 Evidence so far is CI only — compile-verified in CI only.
 Last cited CI evidence: exact-head workflow success at
-`0ca8c47` (run 51028533335, exact-head success verified
-wave-26; prior `be2a5e2` run 51022001503 success). No player code
+`4a8df42` (run 51298410633, exact-head success verified
+wave-67; covers that head only, not current head;
+prior `0ca8c47` run 51028533335 success). No player code
 changed `a7c1a05..0ca8c47` (docs+README only, verified
 2026-12-22). No hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run

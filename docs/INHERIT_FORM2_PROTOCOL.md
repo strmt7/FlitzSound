@@ -1653,3 +1653,41 @@ conflict (wave-66 governs list omitted 57/59/60).
 - G1/G2/G6+G3 residuals owed; G3 enumerated not
   closed; probe never compiled/run; owner
   fix-vs-freeze + scope still OPEN.
+
+Wave-68 corrections (govern over wave-67 where
+conflict; execution gated held-out 33/33, probe
+never compiled/run, owner fix-vs-freeze OPEN):
+- Zigzag list still incomplete: add codec.cpp:1970
+  screen_thresholds -r (bundled, n>=1024, earlier
+  than masked bitplane) and name CrossResiduals::
+  store :460; reachability conditions per site,
+  not unconditional. Value-bound add r_at/
+  cross_residual_value (z+1)/2 wrap, c5_prediction
+  cast/-pred, bundled-excess cast/*-1. Safe-by-type
+  distinguished: probe se_bits_i64, BitWriter::
+  write_se int32 callers.
+- synth_block misclassified: PredictorSpec field
+  not emitted by residual_dump_line; extra dump
+  field aborts; owed is kind-6 identity disclosure,
+  not range. Enumerate-owed add cross-leaf/header
+  consistency (frame/stream invariants, channels vs
+  stream, bps/mode vs stream_bits, frame_samples vs
+  extent, total_samples), joint ranges (entropy
+  method/mode by kind, generalized_k mode-4 only
+  decoder -2048..2048, mode-0 non-stereo, exact
+  stream_bits offset), derivable header ranges
+  (channels 1..8, bps 8/16/24/32, rate 1..768000,
+  frame 1..1048576), depth interval/nominal split.
+- Disabled fields add stage2_enabled/signsign_
+  enabled flag combinations and kind-by-field table
+  (kind 0/1,2, pitch 4/7, constant 0, cross coeffs
+  written kind5 but sum-abs validated kinds 3/4/5/7).
+- Bounds add load_track frame-length/cross-resize
+  before prepare_frame; candidate-distance shift
+  (shift==INT_MIN UB, inf/NaN sort) before payload
+  guard, or state validate-spec shift pin closes it.
+- Owner decision scope add: hardening shipped
+  codec.cpp negation sites under freeze (probe
+  includes codec.cpp) vs validator-abort-only.
+- G1/G2/G6+G3 residuals owed; G3 enumerated not
+  closed.

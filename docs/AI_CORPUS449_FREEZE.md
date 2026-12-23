@@ -5495,6 +5495,67 @@ list stands except as corrected/extended here and in
    blocked; no parser/trace smoke has run (hash
    vectors excepted).
 
+### 9.46 Wave-68 amendment: §9.45 corrections
+
+Docs-only; no dumps/training, no ratio claim.
+Governs over §9.45 where they conflict; §9.42.7
+blocker list stands, extended not replaced.
+1. Trace verdicts (§9.45.7 corrected): mmap
+   loader/tool/library exempt, R-input allowed-or-
+   banned OWED (§9.40.4/§9.41.5 undecided);
+   fork/clone verdict process-creating only;
+   clone3/vfork/posix_spawn verdict, recording and
+   CLONE_THREAD following all OWED, not recording
+   only.
+2. Timestamps (§9.45.4): sentinel_create is
+   valid-calendar access entry, snapshot partials
+   calendar-pinned; only other access kinds and
+   access/capture partials format-only; year/leap
+   bounds OWED. Current launch names carry no UTC;
+   removed from UTC-name list.
+3. Writers (§9.45.6): depth/size explicit rejects
+   owed in C++, guard Python and ai449_canonical.py,
+   plus Python tuple/key/surrogate ValueError.
+   canonical_json_string_array stdout/capture-bound
+   or file use forbidden; canonical_json_string is
+   bounded via canonical_json_bytes in the file
+   writer (ai449_gate.hpp), not stdout-only.
+4. Sentinel partial (§9.45.2): disposition OWED --
+   rename/audit actor and form with no intervening
+   access entry (wave-audit-only vs refuse);
+   recovery_partial append between PASS and
+   sentinel_create kills under adjacency and is
+   incompatible with reuse.
+5. Prepare (§9.45.5): reconcile normative order
+   (tree -> corpus_splits -> stdout write-once ->
+   verify -> genesis+splits_identity) or retract;
+   buffering form OWED if validation precedes
+   writing; recovery OWED extended: tree-only,
+   splits/access partials, launch-capture-only,
+   complete-prepare rerun.
+6. Registrar identity (§9.45.1): path/argv[0]/role/
+   fit fixed (tool is <root>/tools/ai449_registrar);
+   rebuilt registrar may change sha256 and/or bytes
+   independently; argv may differ by hash values or
+   flag order.
+7. G3 category (§9.45.3): final331 train/validation
+   probe dumps plus companions, not companions only;
+   alias criterion must state original name's
+   snapshot class.
+8. Sentinel stat (§9.45.7): allowed V-class already
+   (G4-G7); OWED only stat-follows-symlink vs
+   executor lstat distinction.
+9. O_CLOEXEC (§9.45.8): scope by process class --
+   INV tools incl. absent G7 evaluator authoring
+   spec, executor, parent/registrar/comparator/
+   trainer launchers; pin replacement/wrapper form
+   and directory-iteration removal, not flag only
+   (ifstream/fopen/directory_iterator have no flag).
+10. Blockers: B1-B3 + I2 conditional stand; h48
+    -0.3203% leaf bits 111/111 whole-file unmeasured;
+    h64 gate FAILED mlp48 kept; corpus-449 untrained;
+    no parser/trace smoke (hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
