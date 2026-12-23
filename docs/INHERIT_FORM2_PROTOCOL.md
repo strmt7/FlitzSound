@@ -2820,3 +2820,61 @@ codec.cpp lines unless probe:):
   2036-2049. WAVE82 summary 63-79 superseded
   where named; do not quote standalone.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-84 corrections (govern over wave-83 where
+named; execution gated on recorded held-out
+33/33, gate NOT met: 22/33 verified pin
+2c671d4 pre-h48 partial not a total, 0aacb1e
+was prior CI head only -- wave-83 pin wrong;
+probe never compiled/run, owner fix-vs-freeze
++ fix-scope OPEN, no gain claimed; codec.cpp
+lines unless probe:):
+- Depth: record.depth=encoder meta.depth both
+  paths; plain also =decoder splits (9149/
+  9323/9372-9373 vs 8905/9905); DP differs
+  gate(interval)-gate(nominal) (9542/9685/
+  9765-9766 vs 9892-9895). Gain-trend 7435
+  meta.depth inert (entropy_effort=0, re-
+  encoded 7439/7342). Depth consumed F35
+  1418 max(depth,0), submode1 e>=8 (2183),
+  DP e>=8/len>=131072 (4432/9540-9541);
+  mode-3 allow_arith+n>=256 (2140), strict
+  2191-2192/7349, <=partitioned 2236-2237;
+  9793 is DP-frame admission, not mode-3.
+- Filler/shift: warmup seeding probe:566-571
+  unbounded x/kn writes, wrap at 555 can be
+  OOB not aliasing; primary iff also i<
+  primary.size(), hist_ok pos>=order+known.
+  Shift defined 32..63 later-excluded (not
+  32..62); UB <0/>=64 stands. seg_len==0
+  history needs hist>0 + known lf.x.
+- Payload/C4: INT64_MIN always masked via
+  sole caller (1765-1769); unmasked hazard
+  direct-call only. payload_limit underflow
+  shown small byte_limit; shipped reachability
+  (1875-1876/2022/2026) OWED; admission exact
+  regardless (1871-1873). Alpha 1828 after
+  1778-1779 only when has_c4.
+- Pre-emption/inherit: max_z -r 2201 dead
+  (already traversed); bundled 2228 unreach-
+  able shipped order (allow_arith+n>=1024
+  pre-empted bitplane, else never runs);
+  allow_arith never false shipped, write_rice
+  path hypothetical; arith abandon 363-364
+  first. constant_value dump only if inherit
+  wins+dump+survives, likely always 0 (kind-0
+  4991 vs inherit kind>=2 7478-7480); cache/
+  last_lpc retention not proven live reuse;
+  lpc_source incumbent's, coeffs prev's --
+  DDS ==2 can mislabel inherited coeffs.
+- Warmup/wrap/probe/C5: coeffs==order kinds
+  3/4/5/7 + kind6 8754-8766; kind2 order1-4
+  empty coeffs exception. Validate caps kind-
+  scoped. Rice wrap count ~2^29-2^30 k=30
+  (64-bit; 32-bit earlier), mean->inf cast UB
+  scope owed. Probe order>kMax at warmup_
+  count harmless, guard protects later use.
+  C5 pred==0 OR partner-unknown (1899-1901);
+  C4-alone 2036 vs C4+C5 2046 screens distinct.
+  WAVE82 form-2 summary is WAVE82_AUDIT:62-81.
+- G1/G2/G6+G3 owed stands; owner decision open.

@@ -6868,6 +6868,87 @@ extend, never narrow by omission.
     unmeasured; h64 FAILED mlp48 kept; corpus-
     449 (244/87/118) untrained.
 
+### 9.62 Wave-84 amendment: §9.61 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. §9.61 governs over
+§9.60 where named (§9.61 header never said
+so; WAVE83 "chains completed" overstated).
+[COINED]=coordinator pin, not sourced; this
+section alone authorises nothing (dropped in
+§9.61, restored). Registrar EQUALITY status
+(not all registrar status) is §9.52.6 as
+corrected/scoped by §9.53.6/§9.54.6/§9.56.6/
+§9.57.6/§9.58.6/§9.59.6/§9.60.6/§9.61.6;
+§9.55.6 superseded by §9.56.6, excluded for
+that reason; earlier pins (§9.39.2, §9.45.1,
+§9.46.6-§9.50.6) stand separately. §9.61.5
+alone is ambiguous (combined 4/5/8/9 plus
+standalone 5-buffering); cite distinctly.
+1. Trace re-list was partial: full §9.59.1
+   union + §9.60.1 rmdir/fchmodat/utimensat,
+   O_LARGEFILE/O_NOFOLLOW/O_NOATIME stand.
+   Unlisted-flag default is item-9 open-flag
+   OWED, cross-ref only here. OpenMP thread-
+   clone ALLOWED (§9.52.1); subprocess fork/
+   clone process-creating only. Openat2:
+   verdict OWED, recording pinned §9.37.4
+   synthetic smoke only; non-smoke recording
+   status unstated in §9.61 -- OWED to pin
+   or forbid, not silently narrowed.
+2. Year/leap-SECOND (not "leap"); other-class
+   year/leap treatment, sentinel format-only/
+   validity-may-differ, snapshot bounds,
+   §9.41.2/§9.44.4 citation stand (§9.59.2).
+3. Parity:261 corrected by §9.50.3 alone
+   from §9.49.3's :260 (§9.48.3 has no parity
+   line; §9.61 attribution wrong). Owed
+   writer pins stand un-discharged, not
+   "unverified" code; depth/size rejects +
+   Python ValueError (§9.52.3) stand.
+4/5/8/9. Conflation originated §9.59,
+   repeated §9.60 (not §9.60 alone). Item-1/
+   item-9 DO share open-flag surface; item-8
+   statx/newfstatat recording distinct.
+   Restate-or-incorporate OWED all four;
+   [COINED] scope = that expansion only.
+5. Buffering condition stands; recovery list
+   partial -- pre-validation/tree order,
+   launch-stderr, rerun forms, §9.51.5 states,
+   splits-validation order all still OWED
+   (WAVE83 "restored" overstated).
+6. Parent strip/abort source §9.50.6 (not
+   §9.59.6). Nine-input PASS deep-equal
+   (§9.59.6/§9.60.6) restored. Bytes-differ
+   =>sha-differ; sha may change at equal
+   bytes. Equality scope incl. argv/tool
+   qualifier; §9.57.6 within-mode wording
+   supersedes §9.56.6 retracted phrasing --
+   reconciled here, not silently re-adopted.
+7. Heldout dump+leaves.csv companion are G3
+   output pair; pre-existing heldout dump
+   under §9.37.6 earlier-output class OWED
+   reconciliation. bundle.txt (lowercase)
+   refusal pinned probe/final331, OWED
+   probe/{sel244,oneshot}; incumbent pin +
+   .partial- renames OWED restored.
+10. Chain ends ...§9.60.1-9 as corrected
+    §9.61.1-9 (§9.61 omitted itself; §9.60
+    listed twice). Blockers/code full
+    §9.59.10 incl. B2+§9.18.3(a), I1/I3-I6,
+    threads value, I2 conditional, §5
+    caveats; parentheticals non-exhaustive.
+    PLAN complete through wave82 at 0aacb1e;
+    only NEURAL wave list lagged at 81
+    (range already §9.60), fixed wave83.
+    WAVE82 correction list non-exhaustive;
+    WAVE83 summary phrases qualified above.
+    AI unchanged: Mode 3 h48 -0.3203% exact
+    held-out leaf-admission 111/111 e5 crops
+    whole-file unmeasured; h64 FAILED mlp48
+    kept; corpus-449 (244/87/118) untrained;
+    §5 validation-87/held-out-118 caveats.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

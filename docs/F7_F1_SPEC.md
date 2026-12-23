@@ -4992,6 +4992,62 @@ check, stage table, owner §2.7b/d/e/h open.
    footers subsets not blocker lists. WAVE82
    F7 summary abbreviated/superseded here.
 
+### 2.48 Wave-84 amendment: §2.47 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.47 plus prior governs-lists.
+Header open list in §2.47 was an unlabelled
+subset; full set §2.37.2 (probe, D7+D4/D5,
+calibration, excerpt asserts, expected-hash,
+coined) + §2.7a/derivation/layout/check/
+stage-table/owner §2.7b/d/e/h. WAVE83 "full
+list"/"eligibility full" overstated below.
+1. PLAN/ROADMAP quote is "§2.7g dump identity
+   partially frozen wave 42"; identity fields
+   stand via §2.9.4, NOT superseded; owed
+   derivation is A/B lists/counts/hash only.
+   No EXPLICIT §2.7g deletion order/verify;
+   implicit omission §2.35.1/§2.36.2/§2.37.2.
+2. Comparator chain partial: add §2.21/
+   §2.22/§2.27.4 origins; "+later" undefined,
+   contents of §2.31.9/§2.32.10 not restated;
+   restatement OWED. Blocker additions
+   stage-scope: expected-hash/attempt = gate
+   preflight, excerpt asserts per stage; also
+   §2.13.2 verification, D7+D4/D5, calibration
+   execution, sequencing omitted -- list
+   illustrative, not exhaustive.
+3. Pre-gate phrase originates §2.28.3,
+   flagged §2.29.1; mechanics §2.21.2/
+   §2.22.2/§2.24.5 stand. Gate-header
+   partition also §2.34.3 additions OWED.
+4. Layout: §2.12.3 origin, §2.15 claim,
+   §2.16/§2.17 retractions, §2.18 condition,
+   §2.19 NOT discharged, §2.20 residuals --
+   still no valid discharge.
+5. Non-fmt/non-data chunks not stored; data
+   stored planar (wav.cpp:60-89). channel_
+   mask stored :53, dropped write_wav fmt-16.
+   Truncation :97/:100/:107 only; :108 cast
+   range-safe (retracted §2.34.9), :111
+   re-emits truncated data_len.
+6. Benchmark: later fmt raising = no return;
+   over-long chunk skips later fmt -- "last"
+   = last encountered. Zero-frame: schema
+   >0 already pinned; canonicalisation pin/
+   forbid for read_wav zero-frame OWED.
+7. Eligibility full: kinds 3+5 only (4/6/7
+   excluded), final-incumbent only, hybrid
+   skipped, kind-5 second DECODED stream
+   2ch incl. swapped, plus len/source/form/
+   order. E2: phase-4/F7-in-DP at S7, S8
+   tooling before S9 -- not screen blockers;
+   §4 does name S7 pin/state/done-flag/DP.
+8. Derivation 3 calibration/screen + 33
+   gate, stage-scoped; expected-hash frozen
+   before preflight (§2.41.1) restored.
+   Footers subsets, not blocker lists.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
