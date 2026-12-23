@@ -2987,6 +2987,76 @@ No probe run, no ratio claim.
    is owed as its own verified change; until
    then code + mode-7 section govern reading.
 
+### 2.24 Wave-60 corrections/pins (docs-only)
+
+Supersedes §2.23 items 1,3,5,6,7 and §2.22 item 2
+where they conflict; §3 Inputs superseded only for
+"manifest verification result". Coined-domain
+ratification and §2.12.3 discharge check extend to
+§2.23-§2.24. Screen still cannot run; owner
+§2.7b/d/e/h unchanged. Item-9 disposition (wave-42)
+is closed, not an open owner decision. No probe
+run, no ratio claim.
+1. Calibration: excerpt is not uniformly 20 s
+   (79x20s, 4 full-track, 1 full-utterance,
+   3 unspecified of 87 validation). Manifest excerpt
+   string grammar is "<path>.wav" + one of the three
+   manifested suffixes [COINED grammar]; derivation
+   for the 3 tracks without excerpt, a header schema
+   slot for excerpt path/derivation (exact keys §2.18
+   have none), and totals-vs-replaced sequencing
+   are OWED: an unreadable track has no
+   samples_per_channel, so validation_totals
+   cannot freeze while it is merely "replaced".
+   Until pinned, calibration header cannot freeze
+   on an unreadable/missing excerpt; halt/escalate.
+   Format-field check stands; it does not verify
+   excerpt identity/length.
+2. Sanitisation stands; rationale corrected:
+   inactive nlms2 0/0 does not fail legal_stage
+   (codec.cpp:8583-8586 gates on use_nlms2).
+   "Replicate checks" means §2.20 item 7 active
+   cascade definition plus all non-cascade
+   validate_spec checks.
+3. rss_scope: probe-header key is §2.20 item 6,
+   not new. Results cost exact keys (§2.18 item 7)
+   gain rss_scope, equal to governing header's
+   [COINED key]. Full87 governed by screen header
+   for its scoring/reconstruction phases.
+4. full87 sums keyed: forced/failure_counts by
+   (arm,population), inheritance by population,
+   stratification by (arm,population,dimension,
+   value), missing stratification entry = 0;
+   other diagnostics entries must exist.
+5. Pre-gate: §2.23 sequencing is [COINED],
+   ratification owed; recording location for
+   unit/comparison/denominator/consequence,
+   stage value, arm selection, timing vs full87,
+   parent chain, owner-d applicability, and
+   blocked/failed emission remain OWED. Effort
+   is e8 (§2.21 item 2), not reopened. No
+   threshold/unit coined; owner e undecided.
+6. Null mapping §2.11.6 stands: null d => no
+   screen dumping/results; null b with d non-null
+   => dumps permitted, no A/B saving, halt
+   before_saving shape §2.20 item 5. Completed
+   dump = unique sidecar line with dump_file,
+   bytes and sha256 verified against file,
+   probe_header_sha256/stage/track matching dump
+   header, eligible_leaves/leaves matching dump
+   contents; duplicates invalid.
+7. Repetition identity scopes to scoring
+   repetitions within the single results object:
+   non-cost result integers and work_counts
+   identical, wall/cpu/RSS exempt, saving from
+   repetition 1. Asserts/halt/pass are
+   single-object fields. Calibration phases
+   length 1; no exemption needed.
+8. FORMAT correction owed additionally at
+   FORMAT.md:761,1067; first-decoded wording at
+   324-328,429-431,482 and code codec.cpp:
+   9375,9382-9389,9896-9897 govern meanwhile.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

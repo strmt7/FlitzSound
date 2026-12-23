@@ -1191,3 +1191,55 @@ wave-58 note where it conflicts.
   (warmup, kind-1 filter, provenance-pinned swap
   inference, mlp48) before blank-filling; G1/G2/
   G3/G6 unchanged and still owed.
+
+## Wave-60 clarifications/corrections (owner decision
+still open)
+
+Wave-59 headline corrections verified against code
+(21 fields probe:1152-1181; warmup scope; swap
+exactly-two-blocks). Gaps pinned [COINED] where
+marked; owner fix-vs-freeze + scope still OPEN,
+G1/G2/G3/G6 owed. No execution, no ratio claim.
+- G5 naming: `attempt := <stage>-a<n>`, stage in
+  {calib3,gate-topk3,gate-topk8}, n>=1, no leading
+  zeros [COINED]; all filenames
+  `inherit-form2-<attempt>-<pinned7>.*`; pointer
+  names `<attempt>` (wave-59 reused `<stage>`
+  inconsistently with the filename definition).
+- Row order: actual sort is 4 keys, unstable
+  (probe:1089-1096); seg_len/order tiebreak is
+  unimplemented and cannot determine analyzer
+  top_tracks ties (per_track insertion is
+  alphabetical, stable sorted breaks ties
+  alphabetically). Pin instead: reject duplicate
+  (track,frame,stream,seg_off) rows [COINED];
+  top_tracks tie = alphabetical.
+- Strict JSON beyond bool: reject duplicate keys,
+  NaN/Infinity, integral floats via
+  object_pairs_hook + parse_constant + exact type
+  checks. Codebook age in [2,32] when bits
+  non-null (probe:117-118,813).
+- Stdout literals enumerated: scope in
+  {frame,track}, gate "frame_incremental_pct>=0.03",
+  note "pass authorises whole-file 20s trial only"
+  (probe:1199-1209); %.6f checked by raw-text regex
+  + recomputation in probe division order.
+- Swap adoption completed: flip store key to
+  first-decoded and recipient predicate to
+  second-decoded, not cross source only; header
+  must be exactly one, first, format=
+  "flitzsound-residual-dump", version=1
+  (validator-enforced; append mode/probe accept
+  headers anywhere). Swap-unknown (incl. zero-leaf
+  stream) => cross disclosed/re-registered, never
+  inferred.
+- Warmup residuals: cross-store overlap overwrites
+  last-wins in dump order — collision scope must
+  abort/disclose; candidate cross offset uses
+  recomputed warmup against dump-warmup-offset
+  residuals (state mismatch, plain and swapped);
+  usability guards key on dump warmup; non-kind-3
+  leaves contribute reconstruction warmup values.
+- Histogram ties as coded (strict <): codebook tie
+  counts in best_age_hist only, never
+  admitted/wins.
