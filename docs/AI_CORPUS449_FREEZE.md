@@ -5631,6 +5631,112 @@ undecided verdicts below block harness authoring.
     unchanged as §9.46.10; no parser/trace smoke
     has run (hash vectors excepted).
 
+### 9.48 Wave-70 amendment: §9.47 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing; no item is [COINED] (all are
+corrections/OWED). Governs over §9.47 and, where
+named, §9.20.3/§9.23.5/§9.25.5/§9.30.6/§9.31.3/
+§9.33.3/§9.37.4/§9.40.4/§9.42.3/§9.42.5/§9.45.1/
+§9.45.3/§9.46.1-10; §9.42.7 blocker list stands,
+extended not replaced; undecided verdicts below
+block harness authoring.
+1. Trace (§9.47.1): restate §9.46.1 clone3/vfork/
+   posix_spawn verdict+recording+CLONE_THREAD-
+   following OWED (not narrowed by the §9.45.7
+   list). Mmap-owed classes also output-final,
+   snapshot/partial, capture, pin/invocations/
+   access gate artifacts. io_uring/sendfile/
+   copy_file_range need the same per-class verdict
+   as mmap (§9.40.4 gate-path fail), not mmap
+   alone. Per-call fields name fd-provenance
+   (sendfile/copy_file_range in/out), faccessat2
+   flags, mmap prot/flags (shared/writable/exec).
+2. Timestamps (§9.47.2): "producer calendar-valid
+   by construction" scoped to shipped gate
+   utc_timestamp_now (ai449_gate.hpp:224-231,
+   access routine + writer partials); pin/
+   sentinel/executor/manifest producers absent,
+   form unpinned/OWED, and %Y range vs TS grammar
+   unpinned. Enumerate sealed-log and guard/
+   manifest/meta_context/invocations partials;
+   sentinel_create year/leap bounds OWED stand.
+3. Writers (§9.47.3): bound points bypassable --
+   canonical_json (:428) and canonical_json_
+   string (:53) are public; bound or forbid
+   direct file/stdout use. Depth bound needs a
+   recursion parameter or iterative pre-walk
+   (construction/destruction also recurse), not
+   "pre-recursion" alone. string_array bound
+   value/form OWED. Shipped Python mirror
+   (ai449_canonical.py:34-60) has no depth/size
+   reject, accepts tuple, non-string-key/surrogate
+   raises only incidentally; §9.46.3 all-three-
+   writers rejects stand, not guard-Python only.
+4. Sentinel partial (§9.47.4): sentinel-committed/
+   no-sentinel_create is already pinned recovery
+   (§9.20.3/§9.25.5 append-entry-only); OWED is
+   only coexistence with partial/temp.
+   recovery_partial is capture-specific; sentinel
+   partial needs full entry form (role/inputs/
+   captures/attestation), nine-input pin cannot
+   absorb it. Presence rule also parent + G1
+   guard/ name-set (temp/partial/extras).
+5. Prepare (§9.47.5): capture conflict resolved,
+   not open -- stderr launch capture only, no
+   capture pair (§9.31.3/§9.33.3 supersede
+   §9.30.6). Complete-prepare rerun refusal
+   pinned (§9.33.3 refuse pre-existing root
+   except tools/); tree-only exception is a
+   proposed change. Actual gap: pre-validation
+   vs tree-creation order (tools-only vs tree-
+   only abort state) and §9.23.5 existing-dir
+   acceptance vs §9.33.3. Recovery add launch-
+   stderr capture, splits/access temp/partial.
+6. Registrar (§9.47.6): launched argv[0] fixed
+   (R/tools/ai449_registrar --root R --mode
+   pin|sentinel); only recorded argv form OWED.
+   Flag reorder already permitted; OWED is G1
+   comparison rule. hash_verify/sentinel_create
+   argv equality scoped normal vs recovery
+   (rebuilt registrar). §9.45.1 "relocated"
+   retracted: synthetic-root substitution only.
+7. G3 (§9.47.7): bundle.txt presence derivable,
+   not owed -- bundle/final331/bundle.txt is not
+   in probe/final331 snapshot set, so there it
+   is an other-name refusal. Restate §9.46.7
+   alias original-name snapshot class; alias
+   different-dev/ino + lstat timing OWED stand.
+8. Sentinel stat (§9.47.8): V stat already
+   allowed (§9.37.4); G6 OWED is duty vs
+   allowed-unused vs forbidden. TOCTOU already
+   disclosed (§9.40.4); sentinel residue is
+   executor-hash vs subprocess-stat swap window.
+   NOFOLLOW recording = newfstatat/statx flags
+   under per-call fields.
+9. O_CLOEXEC (§9.47.9): allowed-vs-required
+   choice (§9.42.5) still OWED, not required
+   branch only. ifstream/directory_iterator
+   flag absence is API-level; syscall-level
+   CLOEXEC implementation-defined, pin by trace.
+   fopen `e` glibc-only, form per mode OWED.
+   Enumerate pre-sentinel scope (encoder/crop
+   B2, I5 exporters/gen, selection/comparator);
+   directory-iteration removal also extractor
+   create_directories; trainer rationale per
+   class (no exec in trainer).
+10. Blockers: §9.42.7 full list stands incl.
+    B2 + §9.18.3(a) (omitted §9.47.10
+    parenthetical) + I2 conditional. Wave-69
+    sweep was incomplete (ROADMAP latest-audit
+    WAVE68, NEURAL body §9.46/wave-68): fixed
+    wave-70 sweep. AI status unchanged: h48
+    -0.3203% leaf bits 111/111 whole-file
+    unmeasured; h64 gate FAILED mlp48 kept;
+    corpus-449 untrained; no parser/trace smoke
+    has run (hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

@@ -3878,6 +3878,115 @@ Layout NOT discharged; derivation 3+33 OWED;
 owner §2.7b/d/e/h open; excerpt verification
 unmeasured; screen cannot run.
 
+### 2.34 Wave-70 amendment: §2.33 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.33 and §2.7a/b/d/e/h/§2.10.6/
+§2.11.6/§2.16.9/§2.17.7-8/§2.18.5/§2.20.2/
+§2.20.5/§2.21-§2.24/§2.25.2/§2.26.1-2/§2.28.3/
+§2.29-§2.31/§3/§4 where they conflict. Owner
+§2.7b/d/e/h open; layout NOT discharged;
+derivation 3+33, expected-hash/attempt records
+OWED. Verified no correction: 449 stems ASCII
+unique lower/NFC; 342 all-manifest manifested
+excerpt paths unique (not validation-84 scope);
+no f7f1/F7D1 code in core/cli/tests/tools at
+f939b6b (wave69 docs-only, so §2.33 f50aa47
+code claim still holds); no receipt generator
+found (search-bounded, not proven absence).
+1. Owner timing: §2.10.6 decisions before any
+   A/B saving conflicts e/h null->filled after
+   screen (§2.33.2/6) and b/d calibration-null
+   (§2.17.8); reconcile per decision, blanket
+   exemption wrong. Footer blockers also §2.7a
+   pin, §2.7c remainder, D7+D4/D5, probe impl.
+2. Competitors (§2.33.1): not only pcm_sha256
+   owed -- receipt info.frames absent from
+   benchmark.py output, rate vs sample_rate
+   naming differs; whole receipt provenance
+   OWED. Equivalence also format tag PCM/
+   extensible-PCM, channels 1..8 without
+   u16->u8 truncation (wav.cpp:48,67), valid-
+   bits, rate 1..768000 (codec.cpp:10629-30).
+   Docstring/formula divergence is conditional
+   on inconsistent/truncated header only.
+3. Gate partition (§2.33.2): add owner b/d
+   equality/change rules; e/h filled at screen
+   must then not change (value-conditional).
+   amendment_reason is stage-varying, not an
+   equality candidate; cost rss_scope per-stage,
+   repetitions may differ; manifest_files
+   exact-pinned, encode_options fixed except
+   effort, screen calibration equality already
+   pinned. Arm-table equality not sufficient:
+   arm definition includes §2.7c/f text outside
+   markers.
+4. 637MB (§2.33.3): totals recomputed ss30
+   151.35M, manifested approx 153.49M, +20s
+   unspecified approx 159.57M, +full approx
+   205.91M x4B approx 823.6MB (+29.0% vs
+   159.6M). But "151.35M exact" assumes manifest
+   rate/channels = unverified excerpt headers;
+   full uses rounded duration_s; one unspecified
+   track (32.15s mono 16kHz) cannot yield
+   ss30+20s. Headline 637MB implies 159.25M,
+   not 159M x4 = 636MB. Recompute from
+   validation_totals after derivation OWED.
+5. Identity (§2.33.4): performer already
+   non-empty/normalised, ab/calibration rule
+   strings exact-pinned (redundant). Omitted S
+   slots: replaced file/performer/reason,
+   validation_tracks file, sidecar track/
+   dump_file/stage, diagnostics population/
+   dimension/value, cost phase, asserts
+   failures, halt reason, header stage/compiler/
+   cache_state/hardware. Slot-by-slot OWED.
+6. Halt (§2.33.5): "no full87 object on
+   incomplete dumps" would forbid the
+   before_saving halt object itself; scope to
+   non-halt scoring/rerun, re-dump/invalidation
+   exceptions. §2.26.4/§2.27.1 non-halt-total,
+   §2.22.5/§2.29.5 trigger/owed -- not
+   before_saving shape. §2.23.6 owner-null
+   no-results, §2.25.5 full87 sums/sidecar
+   population also omitted. After_saving A+B
+   assertion OWED stands.
+7. Owner schema (§2.33.6): fto_stage domain
+   (§2.16.9) not carried into §2.18.5 schema
+   (any non-empty S). Ceiling "none" does not
+   record deletion: budget_bytes/ram still
+   required I>=0. b report-only and e/h have
+   no consequence slot. Cross-header equality
+   value-conditional; zero budget/ram semantics
+   absent stands.
+8. Pre-gate (§2.33.7): owed also recording
+   location, explicit fail consequence, owner
+   threshold/population values, e-null vs
+   pre_gate=false timing. Effort conflict: e8
+   pinned vs effort owed -- reconcile.
+9. read/write_wav (§2.33.8): block_align u16
+   overflow impossible (uint8 channels/bits,
+   max 7905 < 65536) -- retracted. Add planar/
+   channel mismatch OOB (wav.cpp:112-114),
+   invalid bits/channels truncation. Rate>0
+   is excerpt-parse scope; <=768000 ordering
+   also OWED. Zero-frame conflicts samples_
+   per_channel>0. Pin/forbid canonicalisation
+   stands.
+10. Layout (§2.33.9): FORMAT retained :1152,
+    unknown :1153, cross-absent :1154;
+    acceptance :1157-58 is submode, not cross.
+    PLAN also skipped §2.31 pre-wave69, not
+    ROADMAP only; ROADMAP latest-audit WAVE68
+    stale (fixed wave-70 sweep). Coined
+    ratification not §2.17-§2.33 only (earlier
+    pins carried, range not exhaustive).
+    Duplicate proof scopes manifested paths;
+    derived 3+33 paths could still collide.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

@@ -1747,3 +1747,63 @@ OPEN):
   ring leaf. Owner hardening scope includes WindowMax/
   best_rice/regression/bit_io write_se, not negation sites only.
 - G1/G2/G6+G3 residuals owed; G3 enumerated not closed.
+
+Wave-70 corrections (govern over wave-69 where conflict; execution
+gated held-out 33/33, probe never compiled/run, owner fix-vs-freeze
+OPEN):
+- Best-Rice "mapped wrap" retracted: mag=-(r+1)+1, mapped=
+  mag*2-(r<0) (codec.cpp:262-264); INT64_MIN gives mapped
+  2^64-1 exactly. Mean/log2 cast is not an independent hazard
+  for representable vectors (mean finite, log2<=63). Remaining
+  hazard is quotient_bits/total-bits unsigned wrap (:265-274);
+  value bound alone does not prevent it without an n bound.
+- Value bound scoped: -2^62<=r<=2^62-1 is exact for bw<=63 and
+  necessary for probe base/candidate vectors reaching plain
+  bitplane (n>=256, allow_arith), not general n<256/
+  allow_arith=false. Screening t need only avoid subtraction
+  overflow; WindowMax bound applies only if t reaches C5/plain
+  or unmasked C4 bitplane. Masked positions forced zero
+  (:1612); excess does not enter write_residuals. WindowMax
+  mechanism add/remove :489-502; plane-63 shifts :475,674,
+  1000,1276,1304.
+- Reachability narrowed: plain bitplane :688 precedes mode-3/
+  bundled/:2201/main write_rice for probe-sized vectors, so
+  those -r sites are not independently INT64_MIN-reachable in
+  probe scoring. Masked :1614 negation unreachable via bundled
+  (unmasked mag<=threshold<=INT64_MAX, masked=0). Excess-Rice
+  write_rice reached on tie as well as win, inside bundled
+  trial before admission, not only overall bundled win.
+  screen_thresholds(residuals) precedes its masked trial, but
+  screen_thresholds(t) follows C4-alone masked trial.
+- Alpha/screen inf/NaN sort exclusion already coded/impossible
+  for representable inputs: alpha sums finite; screen NaN/+inf
+  fail score+base/2000<base gate (:2008-2009), sort sees only
+  finite scores. Excess safety: bundled excess additionally
+  requires transformed value !=INT64_MIN (or threshold>0);
+  store-input condition alone does not cover t=INT64_MIN,
+  threshold 0. r_at/c5 safety stands as wave-69.
+- Identity extended: wrapped frame mode 5 (sparse-PCM lane/
+  grid/decimation, transformed domain, inner decorr 0..4,
+  wrapped modes disabled inside); decimation tiling extent
+  tlen<len any frame, extent not necessarily frame length or
+  frame_offset difference. Classify synth_blocks, template_
+  values, x_prefix, lpc_source, cached residuals/offset/length
+  (derived/provenance/cache vs identity). segment_abs derivable
+  frame_offset+segment_offset in section trials;
+  uses_section_history is not merely the section flag.
+- Depth nominal ambiguous: DP depth uses planned nominal
+  (epoch candidate), not header frame_samples; sparse nominal
+  scaled tlen/len. Header-alone derivation insufficient.
+  Probe extra fields: first-substring-match extraction and
+  NLMS substring search mean duplicate/shadowing keys or extra
+  "enabled" can change extraction; extra-field abort is
+  validator-only but probe does not universally ignore extras.
+- Candidate-distance: ring-entry shift INT_MIN UB and extreme
+  shifts inf/NaN before payload guard; scored shift guarded.
+  Validate-spec pin must apply to every ring leaf incl.
+  order/shift, not only scored usable leaves.
+- G1 wrapper/validator/dump-effort reader absent; G2
+  enumeration incomplete (mode5/tiling/effort-joint/kind
+  tables/bounds), "exactly validate_spec" not implementable
+  from dump alone; G3 enumerated not closed; G6 no
+  consolidated meta/validity enumeration. G1/G2/G6+G3 owed.
