@@ -2410,3 +2410,65 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   INT64_MIN for screen -r. Unconditional
   "UB there first" retracted.
 - G1/G2/G6+G3 owed stands; owner decision open.
+Wave-79 corrections (govern over wave-78 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at fa82975 partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal DP: dp_params also clears measure_
+  cache, narrows exact_candidates=2/nlms_
+  bases=1/lpc_orders (codec:9542-9560). Split
+  conditions gate explore_split only; accept-
+  ance is split_bits<best_bits (:8397-8414).
+  Ungates off via section=null/dds_extreme=
+  false/joint_flags=0 (:9543-9548,8363-8394);
+  depth starts gate(interval_len)<=0, so
+  depth<6 is literal, not six split levels.
+- Filler: kind-3 warmup>=order is necessary
+  only at seg_off=0/no prior known window;
+  mid-frame known history seeds with warmup<
+  order (probe:561-585), and incomplete
+  warmup_values holes propagate. Later leaves
+  overwrite via warmup and kind-3 reconstruc-
+  tion; known never cleared (:566-585). Non-
+  kind-3 cover needs warmup>=seg_len and
+  warmup_values.size()>=seg_len (:566-572).
+- Payload generic: alpha=0/out-of-range and
+  use_cross/cross mismatch are also uncalled
+  families (codec:1812-1827,1936); alpha+128
+  signed-overflow UB if alpha>INT_MAX-128
+  before u8 mask (:1828, bit_io.hpp:19-22);
+  byte_limit*8 wraps for byte_limit>=2^61
+  (:1808). Header-13 exact 0-3 stands.
+- Mode-3: array 2,1,0; executed mode 0 is
+  third only with cross, second without
+  (codec:2151-2160). Arith -r is first only
+  among write_residuals -r sites, if allow_
+  arith/nonempty (:2076,2095,2123-2129);
+  earlier probe/cross UB not excluded.
+- section_history: plain.section_history=
+  true does not imply uses_section_history
+  (codec:8228-8247,7355); decoder sets spec
+  only kind-7+declared (:8883-8887), then
+  validate/warmup (:8887,8902). Stale
+  segment_abs ignored by warmup kind-3/false
+  and same_spec (:2831-2834,6265-6281).
+- Wrap: quotient_bits[0] alone wraps only
+  count>2^29 at per-element max; bits[0]
+  +30*count can wrap at 2^29; near-max
+  average, not literal all-max (codec:254-
+  274). Shipped <=2^55 needs mean-k proof
+  plus frame cap. Probe candidate wrap is
+  size-sufficient with seg_len/x/warmup_
+  values ~2^29 and primary/coded 1024
+  (probe:643-663,755-769); feasibility owed.
+- C5 sequence: alpha screen -> candidate
+  gate -> C5 regress/build -> C4 screen/
+  build -> C4+C5 regress/screen/build
+  (codec:1934-1947,1957-1959,2030-2050).
+  pred=0 INT64_MIN hits C5 bitplane z-loop
+  if candidate+header gate pass, else C4-
+  alone screen -r, not first C4+C5 screen.
+  Pred condition assumes c5_prediction/
+  partner safely bounded (:1586-1597).
+- G1/G2/G6+G3 owed stands; owner decision open.

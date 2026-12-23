@@ -6360,6 +6360,123 @@ section alone authorises nothing.
     corpus-449 (244/87/118) untrained, §5
     validation-87/held-out-118 caveats stand.
 
+### 9.57 Wave-79 amendment: §9.56 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.56
+where named; §9.37.6/§9.39.2 are cited, not
+overridden. Owed sets extend, never narrow
+by omission. [COINED] = coordinator pin, not
+sourced; this section alone authorises nothing.
+1. Trace: fields not new §9.53.1 (§9.45.7 full
+   set; §9.52.1 path/dirfd/mode/fd-provenance;
+   §9.48.1 faccessat2-flags/mmap-prot/flags).
+   Recording OWED is the full §9.50.1 list
+   (faccessat2/mmap/io_uring/sendfile/
+   copy_file_range/fork/clone/clone3/vfork/
+   posix_spawn + CLONE_THREAD-following), not
+   fork/clone+faccessat2 only; per-class
+   verdicts/openat2 verdict stand OWED.
+   Unlisted-flag default remains item-9 OWED
+   (§9.52.9/§9.53.1), cross-ref only here.
+   Buffering conditional (§9.46.5/§9.53.5);
+   §9.52.5 unconditional listing and splits/
+   access temp/partial recovery stand to
+   reconcile, not discharged by §9.56.1.
+2. Timestamps: §9.56.2 listing restores, not
+   "still dropped". Format-only OWED scope:
+   §9.47.2 in full (access kinds/partials;
+   pin/manifest/sentinel/running/killed/
+   sealed-log/result/completed timestamp_utc;
+   pin.superseded-<UTC>.json; non-snapshot
+   writer partials) plus sealed-log/guard/
+   manifest/meta_context/invocations partial
+   enumeration, absent access routine,
+   writer-partial-only producer, absent
+   pin/sentinel/executor/manifest producers,
+   %Y-vs-TS-grammar, partial-class enumeration,
+   whole-destructor no-throw (timestamp +
+   allocation + partial_note + fallback name,
+   §9.50.2), sentinel and sentinel_create
+   year/leap bounds; pin per field/class or
+   accept format-only explicitly, OWED.
+   Pinned, not owed: snapshot bounds, launch
+   names carry no UTC, checkpoint_meta has
+   no timestamp_utc, capture partials listed.
+3. Writers: depth/size explicit rejects owed
+   in all three writers (§9.54.3); tuple/key/
+   surrogate ValueError in ai449_canonical.py
+   (tuple accepted :53) and absent guard
+   Python (authoring spec); C++ tuple/key
+   unrepresentable, surrogate rejected, writer
+   inert/uncompiled (ai449_gate.hpp:7-8,12-13).
+   Bound-or-forbid list §9.49.3+§9.50.3 stands
+   in full (canonical_json/_string/_bytes/
+   _string_array, write_canonical_json_once,
+   Python canonical_bytes/_encode_str), with
+   encoding-time RAM bound and construction/
+   destruction/depth recursion scope.
+4/5/8/9. §9.55.1 item-5/9 demands are
+   sentences, not parentheticals. §9.52.4/5/8/9
+   lists stand in full alongside §9.53.4/5/8/9
+   via §9.54.4/5/8/9; item 1 conditions only
+   item-5 buffering and item-9 unlisted-flag.
+6. Registrar: argv/tool equality OWED is
+   hash_verify<->sentinel_create in normal
+   and in recovery/rebuilt cases (§9.52.6;
+   recovery appends no new hash_verify), not
+   same-entry equality between modes.
+   Identities deep-equal (§9.39.2) = nine
+   invocation input identities, not tool
+   identity; rebuilt registrar tool may change
+   (§9.45.1). Recorded argv form and synthetic-
+   root path form are separate OWED items;
+   G1 flag-reorder comparison OWED; fail<->
+   pass equality must not be required. Sha
+   may change at equal bytes (§9.53.6); bytes
+   differ => sha differs, collision aside
+   (§9.47.6). Launched argv form stands
+   (§9.48.6); parent strip/abort (§9.50.6).
+7. G3: companions derived (§9.39.1); refusal
+   in probe/final331 rests on [COINED]
+   snapshot subset (§9.37.6) plus that
+   directory being the G3 snapshot directory
+   (§9.52.7). Canonical bundle paths are
+   bundle/{sel244,final331}/bundle.txt;
+   bundle/oneshot and bundle.txt refusal in
+   probe/{sel244,oneshot} OWED. Incumbent
+   pinned §9.25.5, restated §9.29.1. Alias
+   different-dev/ino, lstat timing, original-
+   name snapshot class, .partial- renames
+   OWED stand (§9.53.7/§9.54.7).
+10. Gate is canonical-JSON writer surface,
+    dump is dump/leaves loader; both inert/
+    uncompiled (ai449_gate.hpp:7-8,12-13,
+    ai449_dump.hpp:7-8), neither is the §9.21
+    canonical-JSON parser. canonical.py
+    runnable --self-test (:204-208),
+    authoring-only (:7-9); sole includer
+    parity.cpp:51-52 uncompiled; rows.hpp no
+    includer (syntax-checked wave 38). No
+    §9.21 parser/trace harness/smoke (hash
+    vectors excepted). Chain §9.42.7+§9.43.10/
+    §9.44.9/§9.45.9/§9.46.10/§9.47.10/
+    §9.48.1-9/§9.49.1-9/§9.50.1-9/§9.51.1-9/
+    §9.52.1-9/§9.53.1-9/§9.54.1-9/
+    §9.55.1-3,6,7/items 1-9; §9.53.10
+    blockers stand in full (B1 inheritance
+    verdict/pin, B2+§9.18.3(a), B3 RAM-safe
+    slot, I1/I3-I6 bodies, env-null, threads,
+    RAM-safe code/smokes, I2 [COINED] owner-
+    ratification incl. whether recipe-
+    affecting, conditional not removed).
+    AI unchanged: Mode 3 h48 union -0.3203%
+    exact held-out leaf-admission bits 111/111
+    (e5 hybrid crops) whole-file unmeasured;
+    h64 gate FAILED mlp48 kept; corpus-449
+    (244/87/118) untrained, §5 validation-87/
+    held-out-118 caveats stand.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

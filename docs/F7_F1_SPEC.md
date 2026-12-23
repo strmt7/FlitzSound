@@ -4574,6 +4574,82 @@ Layout, derivation 3+33, excerpt parse 87+33,
 owner §2.7a/b/d/e/h, independent check, stage
 table OWED; screen cannot run; no claim.
 
+### 2.43 Wave-79 amendment: §2.42 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.42 in addition to prior
+governs-lists, incl. §3/§4 where conflict;
+§2.35-§2.43 sit inside §3, relocation/scope-
+restatement OWED; owner §2.7a/b/d/e/h, layout,
+derivation undecided here. Layout NOT
+discharged; independent check OWED.
+1. Pointers/comparators (§2.42.1): ranges at
+   fa82975 are §2.20-§2.42/§2.9-§2.42
+   (PLAN.md:338/ROADMAP.md:46), not §2.41;
+   wave-75 §2.39 omission there stands.
+   Comparator omission list also incomplete
+   vs §2.32.10 union (E2/D5, FORMAT owed,
+   BENCHMARKS/COMPETITORS, benchmark/
+   corpus_splits) atop §2.31.9 additions;
+   full scope restatement still OWED.
+   Circularity is threefold: amendments
+   inside comparator §3, amended-by range
+   subset of comparator range, §2.18 itself
+   inside comparator range.
+2. Gate/origin (§2.42.2): §2.28.3 requires
+   best PASSING arm recorded and ANY
+   RECORDED pre-gate passed (conditional),
+   not pre-gate passed unconditionally.
+   §2.38.2 does not cite §2.21.7 for
+   calibration execution (earlier, e.g.
+   §2.17/§2.19 lists); not-double-counted
+   is accounting, identity still unpinned.
+   Layout: §2.12.3 completion requirement;
+   §2.18 adds discharge CONDITION only
+   (recorded check vs §2.9-§2.17+code);
+   §2.19 check found NOT discharged +
+   residuals; §2.20 pins residuals, still
+   NOT discharged (check vs §2.9-§2.19).
+   No discharge has occurred; OWED.
+3. Receipt/rate (§2.42.3): sample_rate>0
+   unchecked by benchmark.py/read_wav only;
+   validate_audio checks 0/>768000
+   (codec.cpp:10629-10630), assert OWED
+   on non-canonical paths (§2.30.6).
+   Over-long data return hashes truncated
+   body (benchmark.py:37,41,47), not
+   declared length; fmt unpack raises
+   struct.error, not ValueError (:39).
+4. Excess (§2.42.4): trailing <8 ignored
+   as chunk, missing fmt/data still throws
+   (wav.cpp:66). Excess fmt overwrites
+   precede format validation (:47-50 vs
+   :56-57), unobservable on throw; stale
+   mask only after successful plain fmt
+   (mask set :53 extensible branch).
+   Excess data replaces data_ptr/len
+   (:60-62), last-wins.
+5. Valid-bits (§2.42.5): write_wav drops
+   mask only -- AudioBuffer has no
+   valid-bits field (codec.hpp:18-27).
+   All elements previously recorded
+   (§2.32.9, §2.38.5, §2.30.5/§2.31.5);
+   only pin-list attachment is new.
+6. Truncation (§2.42.6): bits 288/channels
+   257 pass only :68-70/:67, conditional
+   on >=44/RIFF/WAVE, loop completion,
+   valid format, fmt+data present, frame
+   alignment on stored values (:32-34,
+   43-44,66,73). Benchmark returns
+   declared u16 channels/bits
+   (benchmark.py:45): aliasing divergence
+   receipt-vs-read_wav pin OWED.
+Layout NOT discharged; derivation 3+33,
+excerpt parse 87+33 (stage-scoped §2.40.1),
+owner §2.7a/b/d/e/h, independent check,
+stage table OWED; screen cannot run;
+no claim. Footers are subsets (§2.39.2).
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
