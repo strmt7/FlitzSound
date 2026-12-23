@@ -3037,3 +3037,38 @@ claimed; codec.cpp lines unless probe:):
   G4/G5 pinned/narrowed waves 58-60 do not
   re-list owed unchecked; decoder refuses
   form!=0 (8792-8795); owner decision open.
+
+Wave-87 corrections (govern over wave-86 where
+named; gate NOT met: held-out 22/33 verified at
+wave-87 audit, pin 2c671d4 pre-h48, partial not
+a total, runner untouched; blanks/owner/G
+closure also required, probe never compiled/run,
+owner fix-vs-freeze+scope OPEN, no gain claimed;
+codec.cpp lines unless probe:):
+- INT64_MIN: arith first UB -r only inside
+  write_residuals if allow_arith && non-empty
+  (2123-2129/373; Rice screening 2076/2095
+  earlier but wrapping-safe 249-264); shipped
+  allow_arith never false (4341/7346/7437) but
+  bullet false for direct false call. After
+  abandonment bitplane+mode-3 intervene before
+  bundled (2215-2228); bundled pre-empted, not
+  next. Bundled also !bundled_done && try_c45
+  e>=5 (7458-7463/4431), try_bundled &&
+  allow_arith (2215), leaf-return/DDS paths
+  only (8466/8501).
+- Depth: meta.depth every try_exact (7342),
+  sole consumer mode-3 F35 (1418) only
+  entropy_effort>=5 in allow_arith&&n>=256
+  (2140/2175, submode1 >=8 2183); bundled/
+  inherit consume only via mode-3 sub-trial;
+  gain-trend winner re-runs try_exact (7439).
+  "Fourth comparison" undefined counting;
+  bundled admission 2229 additional only.
+- Swapped also e>=5/stereo/len>=8192/!best
+  (9498-9499); DP also allow_wrapped_modes &&
+  !best (9540-9541). Sparse false stands.
+- G4/G5 specified, implementation/enforcement
+  owed under G1 (no wrapper/validator/reader);
+  not closed. G1/G2/G6 owed, G3 enumerated.
+  ROADMAP enumerations lagged 85 corrected 87.

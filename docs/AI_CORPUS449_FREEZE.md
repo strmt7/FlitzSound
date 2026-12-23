@@ -7150,6 +7150,52 @@ nothing alone.
    kept; corpus-449 (244/87/118) untrained.
    B1-B3+I1/I3-I6+env/threads/RAM-safe+I2 open.
 
+### 9.65 Wave-87 amendment: §9.64 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. §9.65 governs over
+§9.64 where named; prior governs-lists stand;
+citations elsewhere standing unless expressly
+corrected; owed sets extend, never narrow by
+omission. (§9.64 "miscounted" charge on §9.63
+header unproven/retracted: three omissions
+defensible.) [COINED]=coordinator pin, not
+sourced; authorises nothing alone.
+1. Enumerations/banner: NEURAL pins lagged
+   §9.9-§9.63/§9.37-§9.63 waves 59-85 at
+   wave86 (sweep claim incomplete); advanced
+   §9.65/wave87. NEURAL banner h48 restored
+   e5 HYBRID crops qualifier (was leaf bits
+   only). Within-recovery identity pairing
+   pinned (no new hash_verify, nine inputs
+   deep-equal sentinel_create); OWED narrowed
+   to argv/tool equality + sha/bytes exemption.
+   §9.56.6 sha citation §9.47.6 flagged:
+   §9.47.6 is bytes-differ only; sha-at-equal-
+   bytes source remains §9.53.6.
+2. Citations: writer encoding-time RAM source
+   §9.50.3 not §9.59.3; registrar path/role/fit
+   source §9.58.6/§9.45.1 not §9.61.6; full
+   order §9.46.5 (§9.44.5/§9.45.5 pin
+   validation-before-writing/order-OWED only).
+3. Retained lists: underlying §9.50/§9.51 stand
+   only as corrected/scoped (§9.52.4 corrected
+   §9.51.4; §9.54 item-4 presence only from
+   §9.50.4), not wholesale.
+4. Item-10s §9.64.5 list non-exhaustive (also
+   §9.43.10/§9.47.10/§9.50.10/§9.54.10/
+   §9.55.10/§9.56.10/§9.58.10/§9.60.10-
+   §9.63.10); §9.46.10 is blockers/status, not
+   mere summary; §9.44.9/§9.45.9 item 9 stands.
+5. §5 disclosures binding for reporting (frozen
+   into every report), not training blockers;
+   §5 invariants/gate/kill binding. AI: h48
+   -0.3203% exact held-out leaf-admission bits
+   111/111 e5 HYBRID crops, whole-file
+   unmeasured; h64 FAILED (gate miss, mlp48
+   kept); corpus-449 (244/87/118) untrained.
+   B1-B3+I1/I3-I6+env/threads/RAM-safe+I2 open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

@@ -5244,6 +5244,82 @@ header/identity fields pinned §2.9.4/
    (non-exhaustive). No saving/screen/layout
    discharge claimed; negations stand.
 
+### 2.51 Wave-87 amendment: §2.50 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.50 where named, prior
+governs-lists stand; §2.35-§2.51 inside §3,
+relocation OWED. No exhaustive blocker list;
+stage table OWED. §2.47 items neither amended
+by §2.48 nor restated stand; only amended form
+must not be resurrected. Calibration RULE
+pinned (§2.11.5/§2.18.5); derivation execution/
+selected list, calibration execution, dump-
+calibration identity owed/unpinned (§2.42.2);
+dump fields pinned as spec, layout NOT
+discharged, coined ratification owed.
+1. A/B hash serialization DEFINED §2.11.5
+   (SHA-256 UTF-8 "A\n"+A files+"\n"+"B\n"+
+   B files+"\n"), §2.18.5 incorporates;
+   §2.50.1 "undefined OWED" retracted. Only
+   lists/counts derivation execution owed.
+   Performer: §2.11.5 present/non-empty, file
+   fallback halts; §2.12.6 supersedes artist/
+   file fallbacks (corpus_splits.py fallback
+   must not resurrect); normalised lists/
+   distinct counts stand. Layout discharge
+   §2.12.3/§2.18 header, NOT §2.9.4 (dump pin),
+   NOT discharged §2.19.
+2. Comparator gap list §2.50.2 incomplete:
+   union also §2.31.9/§2.32.10 non-section
+   comparators (§1/§2.1-§2.8, §2.19, WAVE,
+   PLAN/ROADMAP, E2/D5, FORMAT-owed,
+   BENCHMARKS/COMPETITORS, tools, manifests,
+   §2.11.2/§2.11.6; §2.42.1/§2.43.1); PLAN/
+   ROADMAP ranges exclude §2.19 amended-by,
+   include §2.18 comparator (circularity
+   §2.43.1). Dump-calibration both-vs-unpinned
+   unresolved disjunction, not settled queue+
+   blocker. Union restatement OWED.
+3. Gate-header debts stand beyond §2.33.2
+   remainder: encoder-pin subset/source/timing
+   (§2.47.3/§2.49.3), owner b/d rules + e/h
+   must-not-change (§2.34.3), pre-gate
+   recording/consequence/owner values
+   (§2.49.3). §2.32.3 equality replaced stands.
+4. wav.cpp: chunk scan :40-65 (not :60-65),
+   frames :74, conversion :75-91 after :66-73;
+   last-fmt/data = last successfully processed
+   (later throwing fmt prevents return, overrun
+   :43-44). Write shift-UB/OOB conditional
+   (accessed sample, §2.37.6/§2.38.7/§2.41.6);
+   truncation starts :96 bits/8. Thresholds
+   §2.50.4 otherwise stand.
+5. Benchmark citation :37-44 (missing raise
+   :43-44); over-long fmt supplies only if
+   >=16 sliced bytes else struct.error :39;
+   over-long data may supply pcm=b""; other
+   chunk must pre-exist. §2.49.6 canonicalisation
+   pin-or-forbid stands (not dropped).
+6. Timing §2.50.7 corrected: best PASSING arm,
+   ANY RECORDED pre-gate passed (conditional
+   §2.28.3/§2.43.2), encoder-pin unchanged
+   §2.29.1, attempt slots unrecordable §2.49.8;
+   general parse/assert in preflight, frozen-33
+   kind/length assert owed §2.26.2. Footer:
+   §2.49.8 did carry subset footer; §2.50.7
+   parenthetical false, retracted.
+7. §3/§4: §4 omits probe IMPLEMENTATION (mentions
+   probe-header freeze); Arms omission list
+   illustrative (also independent check, excerpt
+   asserts, expected-hash/attempt, coined,
+   queue predecessors); ~637MB recompute OWED,
+   "raw bound" neither verified nor dump bound
+   §2.32.4. Subset footer (non-exhaustive):
+   §2.7a/derivation/layout/check/table/probe/
+   calibration/coined + owner §2.7b/d/e/h open.
+   Screen cannot run; no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
