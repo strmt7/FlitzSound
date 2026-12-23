@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave90 pointers). Historical top-10 items
+> from here" below (wave91 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave90 on 2026-12-23)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave91 on 2026-12-23)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -226,7 +226,7 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-7, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave 90 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave 91 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
@@ -236,7 +236,8 @@ docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AU
 docs/WAVE50_AUDIT.md, docs/WAVE51_AUDIT.md, docs/WAVE52_AUDIT.md,
 docs/WAVE53_AUDIT.md, docs/WAVE54_AUDIT.md,
 docs/WAVE55_AUDIT.md, docs/WAVE57_AUDIT.md, docs/WAVE58_AUDIT.md, docs/WAVE59_AUDIT.md, docs/WAVE60_AUDIT.md, docs/WAVE61_AUDIT.md, docs/WAVE62_AUDIT.md, docs/WAVE63_AUDIT.md, docs/WAVE64_AUDIT.md, docs/WAVE65_AUDIT.md, docs/WAVE66_AUDIT.md, docs/WAVE67_AUDIT.md,
-docs/WAVE68_AUDIT.md, docs/WAVE69_AUDIT.md, docs/WAVE70_AUDIT.md, docs/WAVE71_AUDIT.md, docs/WAVE72_AUDIT.md, docs/WAVE73_AUDIT.md, docs/WAVE74_AUDIT.md, docs/WAVE75_AUDIT.md, docs/WAVE76_AUDIT.md, docs/WAVE77_AUDIT.md, docs/WAVE78_AUDIT.md, docs/WAVE79_AUDIT.md, docs/WAVE80_AUDIT.md, docs/WAVE81_AUDIT.md, docs/WAVE82_AUDIT.md, docs/WAVE83_AUDIT.md, docs/WAVE84_AUDIT.md, docs/WAVE85_AUDIT.md, docs/WAVE86_AUDIT.md, docs/WAVE87_AUDIT.md, docs/WAVE88_AUDIT.md, docs/WAVE89_AUDIT.md, docs/WAVE90_AUDIT.md);
+docs/WAVE68_AUDIT.md, docs/WAVE69_AUDIT.md, docs/WAVE70_AUDIT.md, docs/WAVE71_AUDIT.md, docs/WAVE72_AUDIT.md, docs/WAVE73_AUDIT.md, docs/WAVE74_AUDIT.md, docs/WAVE75_AUDIT.md, docs/WAVE76_AUDIT.md, docs/WAVE77_AUDIT.md, docs/WAVE78_AUDIT.md, docs/WAVE79_AUDIT.md, docs/WAVE80_AUDIT.md, docs/WAVE81_AUDIT.md, docs/WAVE82_AUDIT.md, docs/WAVE83_AUDIT.md, docs/WAVE84_AUDIT.md, docs/WAVE85_AUDIT.md, docs/WAVE86_AUDIT.md, docs/WAVE87_AUDIT.md, docs/WAVE88_AUDIT.md, docs/WAVE89_AUDIT.md, docs/WAVE90_AUDIT.md,
+docs/WAVE91_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -268,7 +269,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) 22/33 verified at wave-90 audit, runner active (not a claim;
+  (pre-h48, pre-C-deeper) 22/33 verified at wave-91 audit, runner active (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -279,7 +280,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (running, 22/33 verified at wave-90 audit). CI green is
+1. **Held-out e8 runner to 33/33** (running, 22/33 verified at wave-91 audit). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe source present, never compiled; wrapper/validator/dump-effort reader owed in filled amendment.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf
@@ -312,14 +313,14 @@ head in question, never inferred from this section.
    registrar/hardening/leaf_id pins docs-only (§9.18.2
    pin/sentinel assignment superseded by §9.20
    registrar split; wave-42 §9.21 read-surface/
-   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, wave-44 §9.23 argv/inputs/directory/synthetic pins, wave-45 §9.24 executor/invocations-form/meta_context/capture-seq pins, wave-46 §9.25 manifest/env/parent/capture pins, wave-47 §9.26 blocking-surface/env-supersession pins, wave-48 §9.27 flag/mode grammar pins, wave-49 §9.28 deferred-slot closures/corrections, wave-50 §9.29 authoring-surface pins, wave-51 §9.30 contradiction/interior pins, wave-52 §9.31 interior enumeration, wave-53 §9.32 sealed/role/parent pins, wave-54 §9.33 corrections/recovery/identity pins, wave-55 §9.34 per-INV table, wave-57 §9.35 corrections/read-verify classes, wave-58 §9.36 identity/R-V/executor corrections, wave-59 §9.37 identity/parser/failure corrections, wave-60 §9.38 corrections/identity/parser/trace/failure completion, wave-61 §9.39 corrections/identity/access-chain/parser/trace/failure/snapshot completion, wave-62 §9.40 corrections/access/parser/trace/failure/snapshot completion, wave-63 §9.41 corrections/access/trace/failure/snapshot completion, wave-64 §9.42 corrections/partial-completion/full-blocker restatement, wave-65 §9.43 corrections/crash-intervening/writer-trace scope, wave-66 §9.44 corrections, wave-67 §9.45 corrections, wave-68 §9.46 corrections, wave-69 §9.47 corrections, wave-70 §9.48 corrections, wave-71 §9.49 corrections, wave-72 §9.50 corrections, wave-73 §9.51 corrections, wave-74 §9.52 corrections, wave-75 §9.53 corrections, wave-76 §9.54 corrections, wave-77 §9.55 corrections, wave-78 §9.56 corrections, wave-79 §9.57 corrections, wave-80 §9.58 corrections, wave-81 §9.59 corrections, wave-82 §9.60 corrections, wave-83 §9.61 corrections, wave-84 §9.62 corrections, wave-85 §9.63 corrections, wave-86 §9.64 corrections, wave-87 §9.65 corrections, wave-88 §9.66 corrections, wave-89 §9.67 corrections, wave-90 §9.68 corrections; corpus-449 untrained; B1-B3 blocked; no parser/trace smoke has run (canonical hash vectors excepted); remaining B1-B3/§9.18.3(a)/I2-flags/threads); no
+   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, wave-44 §9.23 argv/inputs/directory/synthetic pins, wave-45 §9.24 executor/invocations-form/meta_context/capture-seq pins, wave-46 §9.25 manifest/env/parent/capture pins, wave-47 §9.26 blocking-surface/env-supersession pins, wave-48 §9.27 flag/mode grammar pins, wave-49 §9.28 deferred-slot closures/corrections, wave-50 §9.29 authoring-surface pins, wave-51 §9.30 contradiction/interior pins, wave-52 §9.31 interior enumeration, wave-53 §9.32 sealed/role/parent pins, wave-54 §9.33 corrections/recovery/identity pins, wave-55 §9.34 per-INV table, wave-57 §9.35 corrections/read-verify classes, wave-58 §9.36 identity/R-V/executor corrections, wave-59 §9.37 identity/parser/failure corrections, wave-60 §9.38 corrections/identity/parser/trace/failure completion, wave-61 §9.39 corrections/identity/access-chain/parser/trace/failure/snapshot completion, wave-62 §9.40 corrections/access/parser/trace/failure/snapshot completion, wave-63 §9.41 corrections/access/trace/failure/snapshot completion, wave-64 §9.42 corrections/partial-completion/full-blocker restatement, wave-65 §9.43 corrections/crash-intervening/writer-trace scope, wave-66 §9.44 corrections, wave-67 §9.45 corrections, wave-68 §9.46 corrections, wave-69 §9.47 corrections, wave-70 §9.48 corrections, wave-71 §9.49 corrections, wave-72 §9.50 corrections, wave-73 §9.51 corrections, wave-74 §9.52 corrections, wave-75 §9.53 corrections, wave-76 §9.54 corrections, wave-77 §9.55 corrections, wave-78 §9.56 corrections, wave-79 §9.57 corrections, wave-80 §9.58 corrections, wave-81 §9.59 corrections, wave-82 §9.60 corrections, wave-83 §9.61 corrections, wave-84 §9.62 corrections, wave-85 §9.63 corrections, wave-86 §9.64 corrections, wave-87 §9.65 corrections, wave-88 §9.66 corrections, wave-89 §9.67 corrections, wave-90 §9.68 corrections, wave-91 §9.69 corrections; corpus-449 untrained; B1-B3 blocked; no parser/trace smoke has run (canonical hash vectors excepted); remaining B1-B3/§9.18.3(a)/I2-flags/threads); no
    link/smoke for any of these; sole includer of ai449_gate/dump.hpp
    tools/ai_incumbent_parity.cpp; ai449_rows.hpp has no includer (wave 37,
    uncompiled, not in CMake),
    docs/AI_CORPUS449_FREEZE.md; I1-I6 completion owed
    (R7 header/helpers/I6 authored inert wave 37, codec.cpp
    hook + smokes RAM-gated, R8 validator core done wave 32,
-   §9.10-9.68 pins incl. dump decode_index/channels;
+   §9.10-9.69 pins incl. dump decode_index/channels;
    §9.18 resolves §9.17 item 3 except §9.18.3, §9.19
    resolves §9.18.3(b) as spec only, §9.20 resolves
    §9.19.5(i)-(iii) as pins only, §9.18.3(a)
@@ -327,7 +328,7 @@ head in question, never inferred from this section.
    §9.24 wave 45); RAM-safe slot owes
    gate+rows syntax checks, access-log routine,
    registrar, §9.18.1 hardening, leaf_id tightening,
-   §9.21 parser), dumps blocked B1-B3 + §9.42-§9.68 still-blocked list +
+   §9.21 parser), dumps blocked B1-B3 + §9.42-§9.69 still-blocked list +
    §9.18.3(a) + §9.17 blockers): before D7+D4.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5
@@ -335,7 +336,7 @@ head in question, never inferred from this section.
 5. **F7/F1 screen** (parameter import landed wave 30,
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
-   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 + wave-49 §2.14 + wave-50 §2.15 + wave-51 §2.16 + wave-52 §2.17 + wave-53 §2.18 mechanics/layout pins + wave-54 §2.19 independent check + wave-55 §2.20 residual interiors + wave-57 §2.21 corrections + wave-58 §2.22 pins + wave-59 §2.23 + wave-60 §2.24 + wave-61 §2.25 + wave-62 §2.26 + wave-63 §2.27 + wave-64 §2.28 + wave-65 §2.29 + wave-66 §2.30 + wave-67 §2.31 + wave-68 §2.32 + wave-69 §2.33 + wave-70 §2.34 + wave-71 §2.35 + wave-72 §2.36 + wave-73 §2.37 + wave-74 §2.38 + wave-75 §2.39 + wave-76 §2.40 + wave-77 §2.41 + wave-78 §2.42 + wave-79 §2.43 + wave-80 §2.44 + wave-81 §2.45 + wave-82 §2.46 + wave-83 §2.47 + wave-84 §2.48 + wave-85 §2.49 + wave-86 §2.50 corrections/pins + wave-87 §2.51 + wave-88 §2.52 + wave-89 §2.53 + wave-90 §2.54 (layout NOT discharged; independent check OWED, §2.18 as amended by §2.20-§2.54 against §2.9-§2.54/§3/§4/code/corpus manifests/competitors JSON/schemas (§2.11.2/§2.11.6)) (owner b/d/e/h unchanged; DP verification spec executable not run; probe does not exist); freeze remaining §2.7a + owner §2.7b/d/e/h open
+   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 + wave-49 §2.14 + wave-50 §2.15 + wave-51 §2.16 + wave-52 §2.17 + wave-53 §2.18 mechanics/layout pins + wave-54 §2.19 independent check + wave-55 §2.20 residual interiors + wave-57 §2.21 corrections + wave-58 §2.22 pins + wave-59 §2.23 + wave-60 §2.24 + wave-61 §2.25 + wave-62 §2.26 + wave-63 §2.27 + wave-64 §2.28 + wave-65 §2.29 + wave-66 §2.30 + wave-67 §2.31 + wave-68 §2.32 + wave-69 §2.33 + wave-70 §2.34 + wave-71 §2.35 + wave-72 §2.36 + wave-73 §2.37 + wave-74 §2.38 + wave-75 §2.39 + wave-76 §2.40 + wave-77 §2.41 + wave-78 §2.42 + wave-79 §2.43 + wave-80 §2.44 + wave-81 §2.45 + wave-82 §2.46 + wave-83 §2.47 + wave-84 §2.48 + wave-85 §2.49 + wave-86 §2.50 corrections/pins + wave-87 §2.51 + wave-88 §2.52 + wave-89 §2.53 + wave-90 §2.54 + wave-91 §2.55 (layout NOT discharged; independent check OWED, §2.18 as amended by §2.20-§2.55 against §2.9-§2.55/§3/§4/code/corpus manifests/competitors JSON/schemas (§2.11.2/§2.11.6)) (owner b/d/e/h unchanged; DP verification spec executable not run; probe does not exist); freeze remaining §2.7a + owner §2.7b/d/e/h open
    (b/d/e/h owner items, part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import

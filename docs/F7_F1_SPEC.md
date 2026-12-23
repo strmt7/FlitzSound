@@ -5566,6 +5566,95 @@ owed/unpinned.
    §2.7b/d/e/h open. Screen cannot run; no
    discharge claimed.
 
+### 2.55 Wave-91 amendment: §2.54 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.54 and WAVE90/PLAN/
+ROADMAP F7 summaries where they conflict;
+§2.35-§2.55 inside §3, relocation/scope-
+restatement OWED. Dump/header/results fields
+pinned across §2.9.4, §2.10.3/§2.10.6,
+§2.11.1/§2.11.2/§2.11.6, §2.15-§2.22 as amended
+thereafter (§2.13/§2.14 capture/assert/DP
+separate); enumeration/restatement OWED,
+WAVE90 "completed" retracted. Calibration
+selected/replaced derivation, execution and
+dump-calibration identity owed/unpinned;
+queue-vs-blocker-vs-distinct-object unresolved
+(§2.41.1/§2.42.2/§2.50.2 double-count risk).
+1. Bucket also must not depend on argv/manifest
+   order (tools/corpus_splits.py:24-28), missing
+   tracks silently empty :26, performer type for
+   strip :18, whitespace-only truthy :27 but
+   normalises empty; docstring :6-7 omits strip/
+   UTF-8/hexdigest()[:8]/%100; §2.12.6 fallback
+   supersession, §2.9.3 A=60-69/B=70-79;
+   §2.21.1 fallback citation :26 corrected :27.
+   Layout list §2.29.7-§2.34.10 cumulative/
+   non-exhaustive; PLAN/ROADMAP self-include
+   §2.55; union restatement OWED.
+2. Comparator union non-exhaustive: also code,
+   manifests, competitors JSON, E2/D5,
+   BENCHMARKS/COMPETITORS, benchmark/
+   corpus_splits, §3/§4 (§2.32.10/§2.38.8/
+   §2.39.1); PLAN:338/ROADMAP:46 omit §1/
+   §2.1-§2.8, WAVE, themselves, E2/D5, FORMAT-
+   owed, BENCHMARKS/COMPETITORS, named tools;
+   "FORMAT owed only" misleading; circularity
+   is a property (amended-by subset of
+   comparator, amendments inside §3, self-
+   inclusion), not a union item.
+3. Gate partition also §2.34.3 owner b/d,
+   value-conditional e/h, screen-calibration,
+   arm-definition outside markers; pre-gate also
+   §2.33.7 (unit/comparison/denominator, arm
+   selection, stage/header/results, parent
+   chain, owner-d, blocked/failed emission,
+   pre_gate=false wording); encoder-pin field
+   set pinned, subset/source/timing OWED
+   (§2.30.3/§2.31.3/§2.42.2/§2.47.3/§2.49.3).
+4. wav.cpp: trailing <8 ignored as chunk
+   (core/src/wav.cpp:40 loop guard), post-loop
+   throws :66-73 separate (:71-72 no throw);
+   valid fmt+data+trailing<8 can return. Fmt
+   mutation :48-53 before some throws, overrun
+   :43-44/fmt-too-small :46 before mutation,
+   all externally unobservable (local :35).
+   Stored-bits :68-70 after uint8 truncation
+   :50, declared 272/288 alias 16/32 and pass.
+   write_wav :95-125; read rejects stored
+   {8,16,24,32}; have_fmt :59 only.
+5. benchmark.py remainder also samples>0,
+   zero-frame/mask/truncation (§2.52.5/§2.53.5);
+   trailing partial undefined (ignore <8 header
+   tools/benchmark.py:34, slice partial :37,
+   jump declared :42); data-chunk hash
+   provenance/equivalence (benchmark/
+   competitors) separate from wav.cpp write/
+   read canonicalisation pin-or-forbid owed.
+6. Timing: §2.28.4 blockers plural (slot,
+   expected-hash, canonical path, consequence)
+   as narrowed §2.42.2; §2.30.3/§2.31.3 subset/
+   source+timing; also §2.34.1 owner timing,
+   §2.34.8 e-null/pre_gate/effort; do not
+   restate §2.41.1 un-narrowed.
+7. 637MB neither verified nor dump bound,
+   recompute OWED; 3-track attachment intro/
+   §1/§2.6.23 separate from raw/upper-bound
+   wording §2.5.18:247-248, §2.7:663-664,
+   §3 Denominators:5602 (WAVE90 "only"
+   overbroad). §4 probe omission + broader
+   §3/§4 omissions §2.50.8/§2.51.7 stand.
+   Subset footer non-exhaustive: §2.7a/
+   derivation/layout/check/table/probe/
+   calibration/coined/excerpt-asserts/
+   expected-hash/queue/stage-table/§2.13.2
+   verification/D7+D4/D5 predecessors/attempt
+   record/gate+pre-gate partition/FORMAT
+   corrections/relocation/union/canonicalisation
+   + owner §2.7b/d/e/h open. Screen cannot run;
+   no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

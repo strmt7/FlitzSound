@@ -7418,6 +7418,91 @@ by omission.
    no parser/trace harness/smoke (hash
    vectors excepted); remain open.
 
+### 9.69 Wave-91 amendment: §9.68 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.69 items 1-5 govern as
+§9.68.1-§9.68.5 corrections where in conflict;
+owed sets extend, never narrow by omission.
+1. Enumerations: wave90 advanced NEURAL to
+   §9.68/wave90 (§9.9-§9.68, §9.42-§9.68
+   still-blocked, §9.37-§9.68 waves 59-90;
+   59 labels, 60 sections, wave36 = §9.14+§9.15
+   non-1:1); PLAN:315/ROADMAP:38,43 also
+   advanced, NEURAL-only account incomplete.
+   h48 qualifier fixes EXTREME:1963/ADAPTATION:458
+   (not §9.68's 456, stale at its own head)/
+   FORMAT:1180/ROADMAP:114; sweep current status
+   lines only; E_TRACK_REVIEW:129,272 unqualified,
+   exempt-or-fix OWED, append-only status for
+   that review unsourced (only historical
+   enumerations append-only, WAVE90:114);
+   COMPETITORS:20 wave-89 held-out qualifier
+   stale, fixed wave91. Recovery owed
+   non-exhaustive (WAVE90 "completed" retracted):
+   crash-before-sentinel pre-sentinel (§9.44.2/
+   §9.45.2 distinction), sentinel-partial also
+   §9.47.4/§9.48.4, FAIL-PASS, duplicate-seq,
+   missing-file FAIL. Sha chain also §9.54.6/
+   §9.59.6/§9.62.6 restatements (§9.68 dropped
+   §9.59.6/§9.62.6 silently); non-exhaustive.
+2. Citations: RAM chain add §9.54.3/§9.58.3/
+   §9.59.3/§9.60.3/§9.62.3 restatements,
+   non-exhaustive; writer sites add
+   WriteOnceWriter write/commit
+   tools/ai449_gate.hpp:319,334,345, JsonValue/
+   serialisers :395,559-646, Python nested enc
+   tools/ai449_canonical.py:40; inert/uncompiled
+   sole includer tools/ai_incumbent_parity.cpp:
+   51-52 uncompiled. Registrar: §9.58.6 corrected
+   by §9.59.6; chain further §9.62/§9.63 headers;
+   restated also §9.64.4. Prepare order also
+   §9.54.4/5/8/9/§9.55.1/§9.56.4/5/8/9/
+   §9.57.4/5/8/9/§9.58.4/5/8/9/§9.59.4/5/8/9
+   between §9.53.5 and §9.60.5, and
+   §9.61.5-buffering/§9.62.5-buffering/
+   §9.63.5-buffering (not §9.63.3; §9.68/WAVE90
+   label reversed, bare .5 violates §9.63
+   header pin); §9.64.3 full-order unreconciled;
+   no settled order.
+3. Retained 4/5/8/9 only as corrected/scoped
+   (§9.52.4/5/8/9, §9.53.4/5/8/9, §9.54.4/5/8/9
+   standalone not inside §9.54.3, §9.55.1,
+   §9.56.4/5/8/9-§9.59.4/5/8/9, §9.60.4/8/9+
+   §9.60.5, §9.61.4/5/8/9-§9.63.4/5/8/9-combined,
+   §9.64.3; §9.68 "§9.56.3-§9.63.3" retracted,
+   those are Writers/Parity); restate-or-
+   incorporate OWED. §9.66.3 cites exactly
+   §9.52.3/§9.52.4/§9.53.6/§9.53.7/§9.54.7.
+4. Item-10s §9.43-§9.63 are §9.43,46,47,48,49,
+   50,51,52,53,54,55,56,57,58,59,60,61,62,63
+   (.10 each; §9.46.10 labels conflict §9.64.5
+   vs §9.65.4); base §9.42.7 not a .10;
+   §9.44/§9.45 item 9 terminal; §9.64-§9.68
+   items 1-5 only, no .10; §9.30.10 probe.
+5. §5 binds as §9.68.5; §7 broader list
+   non-exhaustive (also one-shot margin/wins,
+   bundle cross-check, row-alignment, feature-64,
+   core-vs-probe, population/manifest/hash,
+   decode-accounting, sentinel/guard/second
+   touch). AI unchanged: union min(bundle,mlp48)
+   -0.3203% exact held-out leaf-admission bits
+   790/797, 111/111, e5 hybrid crops, whole-file
+   unmeasured; mlp48 alone -0.2644% 784/797;
+   h64 union -0.3219% gate FAILED (required
+   >=0.010pp, actual +0.0016pp, missed 19,988
+   bits), mlp48 kept; h64 alone -0.2790% 786/797;
+   corpus-449 (244/87/118) untrained. Blockers
+   non-exhaustive: B1 inheritance verdict/pin,
+   B2 corpus root+mapping+§9.18.3(a), B3 heavy
+   slot/runner-finished+RAM, I1/I3-I6 bodies/
+   completion + I2 body (inert parts excepted
+   as recorded), env-null smoke, threads, RAM-
+   safe code/smokes, I2 [COINED] ratification,
+   §9.17 as corrected, §9.59.10/§9.60-§9.68
+   remainder, no parser/trace harness/smoke
+   (hash vectors excepted); remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

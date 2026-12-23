@@ -3298,3 +3298,88 @@ core/src/codec.cpp lines unless stated):
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed (protocol status,
   not codec-derived); owner decision open.
+
+Wave-91 corrections (govern over wave-90 where
+named; gate NOT met: held-out 22/33 verified at
+wave-91 audit, pin 2c671d4 pre-h48, partial not
+a total, runner untouched; probe never
+compiled/run, owner fix-vs-freeze+scope OPEN,
+no gain claimed; core/src/codec.cpp lines
+unless stated):
+- 8413 calls run_mode3_final after split
+  children, before 8414 decision; trials only
+  if entropy_effort>=5 && have_best_spec
+  (7395-7397), incumbent spec, kind 0/1 no
+  residual trial (4168-4175), re-runnable
+  8465/8500/bundled/inherit (7463/7500).
+  Close-gate failure returns split, parent
+  DDS/gain/fine/coeff/bundled/inherit unrun.
+- allow_arith vacuous: default true (4341),
+  never cleared, gates 2123/2140/2215 never
+  fire. Bundled via run_bundled (try_c45) or
+  run_inherit (try_inherit, 7478-7480/7500);
+  done flags set only after gate pass
+  (7461/7482), gate failure retryable.
+- Depth: segment_gate_depth<=0 (159-163),
+  offset=-gate(nominal) (9149), root
+  gate(nominal) (9372-9373), encoder meta.depth
+  = decoder depth normally; DP interval root
+  gate(interval) (9685/9771), nominal offset
+  inherited (9542), decoder DP root 0
+  (9892-9895): encoder = decoder +
+  gate(interval)-gate(nominal) >= decoder,
+  feeding F35 (1418). Negative not DP case;
+  max(depth,0) clamp inert decoder-side.
+- byte_limit is periodic abandonment threshold
+  on emitted bytes, not payload cap: limits
+  2154-2157/2184-2187, bundled 1875-1877/
+  2022-2027/1808-1820; checks arith/1024
+  (363) then unchecked finish (396), bitplane
+  per plane (702/730), masked (1628/1659),
+  mode-3 (1268/1297/1523); finish emits >=1B
+  (range_coder.hpp:55-63), empty=abandonment;
+  over-limit candidates may generate and lose
+  charged selection, winners may never generate.
+- Ties also: mode-3 win28 strict vs Rice/
+  arith/partitioned (2176-2180); bitplane
+  2>1>0, submode 0>1 strict payload
+  (2151-2166/2181-2196); bundled strict vs
+  incumbent (2229), first screened wins ties
+  C5->C4->C4+C5 (1871-1873/2029-2050); leaf
+  re-encode equal retains incumbent (7349);
+  pairwise charged ties only when both
+  generated; arith beats bitplane charged tie.
+- Mode-3 win28 always includes bitplane bound
+  (SIZE_MAX if none), final charged selection
+  applies; >=1B vs existing bitplane incumbent
+  stands; caller gates above also apply.
+- Decoder-unemitted non-exhaustive (WAVE90
+  "completed" retracted) also: submode-0/1
+  below effort/residual/incumbent gates
+  (2420-2453), bundled alpha=0 (encoder excl.
+  1936, decoder -128..127 2315-2320), C5
+  partner-known<n/2 (encoder 1893, decoder
+  2404-2416, threshold ue<=2^62 2326-2335),
+  bitplane modes residuals<256, zero-length
+  range payloads (2378-2381/2429-2437/
+  2461-2464/2356-2364, zero-padding decode);
+  all subject to caps 2475-2480 etc; arith-
+  excess tie at excess/outlier count>=64.
+- DP also try_c8_dp effort>=8 (4432);
+  dp_params disables section/cache/template/
+  DDS/joint/synth/pitch/gain-trend/inherit
+  (9542-9560), retains bundled C4/C5, mode-3,
+  allow_arith, depth_offset in intervals.
+  Sparse inner allow_wrapped_modes=false
+  (10195-10199), mode-3/bundled/inherit remain
+  possible inner; decoder sparse-inner 6/7
+  refused (9818-9822).
+- Prev-LPC: kind 0/1 early-return before
+  validate/update (8712-8719), kind 6 coeffs
+  no update, update after validate/NLMS
+  before warmup/residuals (8832-8913), later
+  failure already mutated state; crafted
+  form-0 inherit needs kind-3 order-0
+  (8786-8798) + validate bounds (8562-8579).
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; owner decision open.
