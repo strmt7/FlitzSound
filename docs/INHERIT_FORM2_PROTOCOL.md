@@ -2878,3 +2878,103 @@ lines unless probe:):
   C4-alone 2036 vs C4+C5 2046 screens distinct.
   WAVE82 form-2 summary is WAVE82_AUDIT:62-81.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-85 corrections (govern over wave-84 where
+named; gate NOT met at wave-84 audit: cumulative
+e8 runner 22/33 verified pin 2c671d4 pre-h48
+partial not a total, runner active; wave-83
+"verified at 0aacb1e" was an as-of head, not
+the runner pin -- wave-84 "pin wrong" misstates
+it; execution also requires blanks/owner/G-item
+closure, no compile/run authorised, probe never
+compiled/run, owner fix-vs-freeze + fix-scope
+(warmup/cross/kind-1/mlp48) OPEN before blank-
+filling, no gain claimed; codec.cpp lines
+unless probe:):
+- Depth: record.depth only for winning recorded
+  leaf (7349/7367-7372; DP re-encode 9754-9772),
+  =encoder meta.depth both paths; plain =
+  decoder split depth (159-162/8401-8406/8704-
+  8707/8905/9149/9323/9372-9373/9905); DP
+  encoder-decoder = gate(interval)-gate
+  (nominal) signed (9542+9149/9685/9771 vs
+  9892-9895). Gain-trend 7435 inert in its
+  screening encode (entropy_effort=0, F35 1418
+  sole consumer); consumption only via later
+  mode-3/bundled/inherit re-encode, not
+  7439/7342 (with_mode3=false default).
+  Mode-3 also entropy_effort>=5 (submode1
+  >=8), n=residuals after warmup not leaf
+  length; strictness three comparisons
+  (2191-2192, 2236-2237, 7349). DP also
+  allow_wrapped_modes && !best.empty()
+  (9540-9541), sparse-wrapped inner false
+  (10195-10199).
+- Filler/shift: warmup seeding probe:566-571
+  no explicit bounds check, in-bounds absent
+  size_t wrap at 555; wrap can alias OR go
+  OOB (wave-84 exclusive reading wrong).
+  Primary literal predicate probe:572-585:
+  kind3/order>=1/coeffs==order/i<primary.size,
+  pos=seg_off+warmup+i, break pos>=x.size,
+  hist_ok pos>=order && kn[pos-j] all j;
+  pos wrap can alias past check. Shift count
+  defined 32..63, later-excluded >31; acc
+  addition/accumulation overflow not excluded;
+  UB <0/>=64 stands. seg_len==0 history:
+  hist=min(64,seg_off), seg_off<=x.size, all
+  kn[seg_off-hist..seg_off) known.
+- Payload/C4: masked bitplane safe via sole
+  caller (1813, mask 1765-1769, zeroed 1612);
+  screen -r 1970, excess threshold=0 overflow
+  1773-1775, C5-alone unmasked 1817-1819
+  remain, shipped-pre-empted only (not
+  direct-call only). Admission exact if trial
+  completes; underflow destroys abandonment
+  bound, byte_limit*8 wraps direct huge.
+  Called alpha [-128,127]\{0}; direct
+  alpha>INT_MAX-128 UB 1828.
+- Pre-emption INT64_MIN ONLY (wave-84 dropped
+  qualifier, false as written): bundled and
+  Rice/write_rice are reachable shipped
+  (try_c45 e>=5 4431/7458-7463, 2215, n>=1024
+  1870; rice 2252-2267); unreachable is their
+  INT64_MIN -r (max_z 2201, bundled lane,
+  write_rice 297), pre-empted by bitplane
+  z-loop 685-688 if n>=256 else arith 373;
+  arith abandon 363-364 not guaranteed first.
+  allow_arith never false shipped stands.
+- Inherit: constant_value no shipped nonzero
+  path (sole assignment fresh kind-0 4991,
+  inherit incumbent kind>=2), dump prints
+  every leaf 2778. last_lpc retention IS live
+  reuse (right-sibling prev_lpc 8409-8410,
+  coeffs 7485-7487); only cached_residuals
+  inside unread via prev_lpc; winning/warm
+  caches reset. lpc_source incumbent's, coeffs
+  prev's; DDS base refit relabels correctly,
+  mislabel only cascade-only neighbours
+  retaining coeffs; source 3 collapses to 1;
+  warm inherit flag cleared at entry.
+- Coeffs/validate/rice/probe/C5: decoder-
+  constructed coeffs==order kinds 3/4/5/7,
+  kind6 incl. order0, kind2 order1-4 empty,
+  kind0/1 order0, kind5 cross_coeffs==8;
+  validate_spec kind-scoped, never checks
+  coeffs.size()==order, kind6 shift only
+  order>0. Rice wrap: k=30, all-INT64_MIN
+  quotient/bits wrap count ~2^29, |r|<=2^62
+  ~2^30, near-max average required, shipped
+  frame cap 2^20 unreachable, probe owed;
+  32-bit size_t truncates cast 265-267;
+  mean->inf cast infeasible count. Probe
+  order>kMax harmless only at warmup_count;
+  ring order>=1/coeffs==order, seeding
+  precedes guard. C5 pred==0-or-unknown needs
+  candidate gates + INT64_MIN context; C4-
+  alone/C4+C5 same lambda, different inputs,
+  C5-alone build first. WAVE82 summary
+  WAVE82_AUDIT:62-81 superseded where named,
+  do not quote standalone (restated).
+- G1/G2/G6 owed, G3 enumerated not closed;
+  owner decision open as header.

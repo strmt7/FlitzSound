@@ -6949,6 +6949,116 @@ standalone 5-buffering); cite distinctly.
     kept; corpus-449 (244/87/118) untrained;
     §5 validation-87/held-out-118 caveats.
 
+### 9.63 Wave-85 amendment: §9.62 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. §9.63 governs over
+§9.62 where named; §9.62 governs over §9.61
+where named; citations elsewhere are standing
+sources unless expressly corrected. Owed sets
+extend, never narrow by omission (§9.62 header
+omitted all three clauses). [COINED]=coordinator
+pin, not sourced; this section alone authorises
+nothing. Registrar EQUALITY status chain has a
+gap: §9.51.6 stands only as superseded in part
+by §9.52.6/§9.53.6/§9.54.6 (not silently
+skipped); §9.55.6 mode-split superseded by
+§9.56.6 but its sha-at-equal-bytes sentence
+stands via §9.57.6; earlier pins stand only as
+corrected/scoped (§9.46.6 "independently" and
+§9.45.1 "relocated" retracted); equality-
+relevant parts only of cited .6 items. Cite
+combined items as §9.62.4/5/8/9-combined vs
+§9.62.5-buffering, never bare ".5" (§9.62
+repeated §9.61.5's ambiguity it flagged).
+1. rmdir/fchmodat/utimensat verdict+recording,
+   O_LARGEFILE/O_NOFOLLOW/O_NOATIME verdicts
+   only; already in union via §9.51.1/§9.53.1
+   (§9.59.1 restatement dropped them).
+   OpenMP thread-clone verdict allowed
+   (§9.41.4 via §9.52.1), recording OWED --
+   not unqualified ALLOWED; subprocess
+   fork/clone verdict process-creating-only,
+   recording OWED. Openat2 non-smoke item is
+   [COINED] pin-or-forbid OWED with context
+   still to define, or retract if no pinned
+   non-smoke recording surface; verdict OWED.
+2. sentinel_create year/leap-second bounds
+   OWED; other classes pin per field/class or
+   explicitly accept format-only incl. year/
+   leap-second treatment; snapshot partials
+   hour 00-23, minute/second 00-59, year
+   0001-9999; citation §9.41.2/§9.44.4 via
+   §9.60.2 correcting §9.59.2 (which cited
+   §9.42.4/§9.44.4).
+3. Parity:261 sole correcting source §9.50.3,
+   restated §9.58.3/§9.59.3. Depth/size rejects
+   all three writers; tuple/key/surrogate
+   ValueError both Python writers incl. absent
+   guard; bound-or-forbid/RAM/recursion stand.
+4/5/8/9-combined. Retained lists are §9.52/
+   §9.53 via §9.54.4/5/8/9 as amended
+   §9.56-§9.62; item-8 NOFOLLOW recording is
+   newfstatat/statx flags under per-call
+   fields (distinct surface, linked recording).
+   [COINED] here = this expansion only;
+   pre-existing [COINED] pins (e.g. I2) retain
+   that status.
+5-buffering. Condition: only if validation
+   precedes writing. Launch-stderr recovery
+   OWED (capture form resolved); tree-only
+   rerun exception OWED (complete-prepare
+   rerun refusal pinned); splits-validation
+   already inside §9.51.5 states, not twice;
+   list non-exhaustive, §9.61.5 normative-
+   order/existing-dir/write-vs-verify/temp-
+   partial items stand.
+6. Nine-input PASS deep-equal, fail-excepted
+   (§9.25.5/§9.42.1). Bytes-differ => sha-
+   differ, collision aside. Equality scope:
+   hash_verify vs sentinel_create within
+   normal and within recovery/rebuilt, not
+   same-entry between modes -- that distinction
+   reconciles §9.56.6/§9.57.6. Remaining
+   §9.61.6 pins (launched argv[0], recorded/
+   synthetic-root OWED, G1, tool fields/sha-
+   exemption, fail/pass non-equality) stand.
+7. G3 pair is probe/final331/dump-heldout.bin
+   + .leaves.csv companion (not snapshot
+   train/validation companions, not input
+   leaves_v2.heldout.csv); pre-existing dump+
+   companion+.partial- reconciliation OWED.
+   bundle.txt refusal [COINED]-pinned
+   final331, OWED probe/{sel244,oneshot};
+   alias/lstat-timing/original-name OWED
+   stand; incumbent pin stands, only
+   .partial- renames OWED.
+10. Chain non-duplicative: ...§9.58.1-9,
+    §9.59.1-9, §9.60.1-9, §9.61.1-9, §9.62.1-9
+    as corrected §9.63.1-9; no item 10 except
+    named blocker extensions §9.43.10/
+    §9.44.9/§9.45.9/§9.46.10/§9.47.10.
+    Blockers/code: §9.59.10 extended by
+    §9.60-§9.63 OWED items (restate-or-
+    incorporate, openat2 non-smoke, heldout
+    reconciliation); abbreviations non-
+    exhaustive incl. B1/B3/env-null/RAM-safe;
+    I2 [COINED] owner-ratification incl.
+    recipe-affecting, conditional not removed;
+    §5 validation-87/held-out-118 disclosure
+    caveats stand (not blockers). PLAN-vs-
+    NEURAL scope: NEURAL enumeration lagged,
+    its second list was complete; ROADMAP
+    §9.52 skip/fix stands; WAVE82/83 summary
+    qualifications non-exhaustive with
+    pointers, do not quote standalone.
+    AI unchanged: Mode 3 h48 union -0.3203%
+    exact held-out leaf-admission bits 111/111
+    e5 crops, whole-file unmeasured, hybrid/
+    gate/disclosure qualifiers §9.59.10; h64
+    FAILED mlp48 kept; corpus-449 (244/87/118)
+    untrained.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

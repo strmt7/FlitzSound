@@ -5048,6 +5048,116 @@ list"/"eligibility full" overstated below.
    before preflight (§2.41.1) restored.
    Footers subsets, not blocker lists.
 
+### 2.49 Wave-85 amendment: §2.48 corrections
+
+Docs-only; screen and gate preflight/touch
+cannot run, no ratio claim. Governs over
+§2.48 where they conflict, in addition to
+prior governs-lists, incl. pre-amendment
+§3/§4 where they conflict; §2.35-§2.49 sit
+inside §3, relocation/scope-restatement OWED
+(§2.48 header omitted conflict scope, §3/§4,
+placement, footer). §2.47 items not corrected
+below stand unamended. No exhaustive blocker
+list exists; consolidated stage table OWED;
+§2.48 header "full set" was itself partial
+(§2.37.2 also names §2.13.2 verification,
+A/B+calibration derivation, calibration
+execution, probe implementation, conditional
+pre-gate, derivation 3+33, excerpt
+verification, §3 sequencing, expected-hash/
+attempt; stage-table is later debt; §2.38.2
+retracts exhaustiveness again). Calibration
+derivation/execution/dump identity unpinned,
+not double-counted. WAVE84 "full"/"eligibility
+full" overstated below.
+1. Within §2.7g/A/B, owed derivation is
+   byte-sorted lists, track/performer counts,
+   canonical-list hash, validity asserts
+   (§2.9.3); wave-42 identity fields stand as
+   incorporated by §2.9.4. Derivation 3+33
+   separately owed. No explicit §2.7g
+   deletion; implicit omission stands.
+2. Comparator chain partial/non-exhaustive:
+   origin §2.18-§2.20, later amendments incl.
+   §2.21/§2.22/§2.27.4 and §2.28-§2.46
+   comparator items; "+later" undefined;
+   §2.31.9/§2.32.10 partly restated later;
+   PLAN/ROADMAP ranges self-include current
+   section; full union restatement OWED.
+   Antecedent named: §2.47.2/header lists are
+   illustrative. §2.13.2 verification plus
+   any fix/re-verification; D7+D4/D5 queue
+   predecessor and screen blocker; held-out/
+   inheritance/AI queue-only.
+3. Phrase is "any recorded pre-gate has
+   passed" (§2.28.3, flagged §2.29.1).
+   Mechanics §2.21.2/§2.22.2/§2.23.5/§2.24.5
+   stand only as narrowed/widened by
+   §2.31.2/§2.32.8/§2.33.7/§2.34.8; recording
+   location/consequence/owner values OWED.
+   Gate-header partition OWED for unresolved
+   fields §2.32.3/§2.33.2/§2.34.3; §2.34.3
+   pinned classifications stand; encoder-pin
+   field set pinned, subset/source/timing OWED.
+4. Layout: §2.12.3 origin; §2.13.3 missing
+   inventory; §2.15 claim; §2.16 conditional/
+   narrowed (not plain retraction); §2.17 not
+   discharged; §2.18 check condition; §2.19
+   recorded check NOT discharged, residuals;
+   §2.20 residuals pinned, expanded re-check
+   OWED; no valid discharge stands.
+5. On successful return last data chunk is
+   converted planar (wav.cpp:60-91 after
+   checks :66-75); non-fmt/non-data chunks and
+   fmt cbSize/valid-bits/GUID-tail/extra not
+   stored. Extensible channel_mask stored :53
+   (chunk_len>=40), may be stale after later
+   plain fmt, dropped write_wav fmt-16.
+   Truncation :97/:100/:107 for write_wav
+   header length/rate fields only, under
+   stated thresholds; :108 range-safe, :111
+   re-emits data_len; read-side u16->u8 and
+   sample truncation separate; OOB/UB
+   completion conditions stand.
+6. Benchmark "last" = last successfully
+   unpacked fmt before loop exit; later fmt
+   body <16 raises, no return; over-long
+   chunk skips later material, missing
+   fmt/data then raises unless already found;
+   trailing partial headers not encountered.
+   Dump-header samples_per_channel>0 pinned;
+   validation-tracks domain to name/check;
+   broader write/read canonicalisation
+   pin-or-forbid incl. zero-frame/mask/
+   truncation OWED.
+7. Eligibility shorthand, not exhaustive:
+   len>=8192, order>=1, kinds 3+5 only,
+   final-incumbent, inheritance sources
+   excluded, plain dense kind 3 excl. form-0/
+   D7 form-1/D5 form-3/E2 order-33, form-1/
+   form-3/hybrid skipped and counted, kind 3
+   any stream incl. mono, kind-5 reference
+   first decoded stream, second decoded
+   stream 2ch incl. swapped, len/source/form/
+   order. E2 post-screen/S7-S9 blockers as
+   scoped E2_DESIGN §8.10-11, not screen
+   blockers; §4 names pin/state/done-flag/DP/
+   verdict-wait only, omits phase-4/F7-in-DP,
+   S8 tooling, S10. §3/§4 blocker/queue/
+   eligibility/next-step lines are non-
+   exhaustive subsets; §2.7f closure incl.
+   wave-42 accounting scope.
+8. Derivation 3 calibration/screen + 33 gate;
+   parse/length-assert 87, parse/kind/length-
+   assert 33 gate preflight; kind/length/
+   expected-hash frozen before preflight,
+   attempt disclosure and slots/schema OWED
+   (presently unrecordable); stage table
+   OWED; footers subsets. Subset footer:
+   §2.7a/derivation/layout/check/stage-table/
+   owner §2.7b/d/e/h open (non-exhaustive).
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
