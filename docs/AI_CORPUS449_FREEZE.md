@@ -3405,6 +3405,214 @@ bodies, registrar/executor/parent/evaluator absent.
     both oneshot streams, evaluator intermediate]
     in production order.
 
+### 9.31 Wave-52 amendment: §9.30 interiors enumerated
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training. CORRECTION: §9.30 "closes the derivable
+part" was overstated; items below pin remaining
+spec-authorable interiors, [COINED] flagged. After
+§9.31 registrar/executor/parent/evaluator/I1-I5 are
+spec-authorable with slots below; code/smokes RAM-
+gated. Still blocked: B1-B3, §9.18.3(a) crop source/
+`crop_aggregates`, I2 build flags (owner), threads
+numeric value (coordinator slot; artifact creation
+blocked until amended), env-null smoke (§9.28.5),
+RAM-safe code/smokes. R7 header exists; codec hook/
+dump-v2, I1-I5 bodies, registrar/executor/parent/
+evaluator/comparator, parser, access routine, gate
+hardening/roles absent/owed.
+
+1. Paths/roles/schemas [COINED]: §9.30 paths are
+   `<root>/`-relative; identities repo-relative with
+   root substitution, synthetic alike. Leaves-only
+   writes `leaves_v2.{train,validation,heldout}.csv`
+   only, no combined file; sealed-leaves hash over
+   heldout per-split rows, header excluded. Parity
+   `probe:ID|null` -> `probes:[ID]` (sel244
+   [validation]; final331 [train,validation]);
+   companions are manifest inputs, not `probes`.
+   Roles gain `evaluator_intermediate`,
+   `export_parity` (31->33); `weights.pt`=
+   `float_checkpoint/<fit>`, candidate TU=
+   `candidate_header/<fit>`, evaluator intermediate=
+   `evaluator_intermediate/oneshot`.
+2. Invocations exact [COINED templates]: cwd `.`,
+   stdin closed, argv order as written, tools
+   `<root>/tools/...`, env 13 keys: WAVE3_* per
+   probe rule else null; OMP_NUM_THREADS=threads
+   slot, other OMP_* null; PYTHONHASHSEED/TZ/LANG/
+   LC_ALL null. G3 `wave3_probe --gate --root R
+   --fit-id final331 --dump-only --bundle
+   R/bundle/final331/bundle.txt --split heldout
+   --cfg dump449:<§3 verbatim> --dump-all-leaves`;
+   WAVE3_DUMP=`R/probe/final331/dump-heldout.bin`,
+   WAVE3_LEAVES=`R/leaves_v2.heldout.csv`,
+   DUMP_ALL=`1`, EXPORT_TABLES null. G4/G5
+   `ai_incumbent_parity --tables shipped|shipped|
+   candidate --submode 0|1|0
+   --expect-tables-sha256 <shipped|shipped|final331
+   bundle.txt> --dumps R/dumps --split heldout
+   --leaves heldout=R/leaves_v2.heldout.csv
+   --sentinel R/guard/sentinel.json --out-rows
+   R/guard/intermediates/i6-<name>.rows --out-leaves
+   R/guard/intermediates/i6-<name>.leaves`; one
+   candidate-TU I6 binary serves G4+G5, same tool
+   identity, stub never a gate binary. G6 cand331
+   `ai_diverse_extract --gate --root R --fit-id
+   oneshot --emit heldout_eval_full --bundle-dump
+   heldout=R/probe/final331/dump-heldout.bin
+   --sentinel R/guard/sentinel.json`; inc387
+   replaces bundle flag `--bundle-rows
+   R/guard/intermediates/i6-shipped0.rows`. Mapping
+   bundle-dump->`rows_v2/oneshot/
+   heldout_eval_full.cand331.bin`, bundle-rows->
+   `...inc387.bin`; other combos abort, no cap.
+   G7 `ai_union_eval --gate --root R --mode oneshot
+   --fit-id final331 --seed 42 --sentinel
+   R/guard/sentinel.json` [COINED sentinel flag].
+3. Parent argv/state [COINED flags]: base `--gate
+   --root R --mode <step>`; pin forwards registrar
+   flags verbatim; execute optional
+   `--resume-attestation <s>` only; probe-fit/emit/
+   train/export/parity/selection/incumbent require
+   `--fit-id sel244|final331`; train/export also
+   `--arm control|candidate --seed 42|7`; selection
+   `--seed 42|7`; train optional `--init <path>
+   --start-epoch <n>` pair only. Order by artifacts:
+   sel244 probe-fit, emit, train control42,
+   candidate42, export both, parity once,
+   selection42; iff band train/export candidate7,
+   selection7 (parity not rerun, seed-independent);
+   final331 only after governing selection pass.
+   Band selection42: `seed7_required=true`,
+   `verdict="kill"` pending, never governing;
+   governing=selection42 outside band/selection7
+   inside. Per-track sorted by stem, zero-leaf U=0.
+   Operator builds parent/registrar/I1/I3/I2/
+   evaluator into `R/tools` before first use;
+   prepare accepts existing tools. Parent hash-
+   verifies child binaries/scripts pre-launch.
+   Python resolved from parent PATH once; argv[0]=
+   script path, TC interpreter basename+version.
+   Non-access captures `guard/launch/<step>-<fit-
+   arm-seed>-<tool>.{stdout,stderr}` O_EXCL, hashes
+   in wave audit only; access uses sealed captures
+   only. corpus_splits stdout=splits write-once,
+   stderr=launch capture; no capture pair.
+4. Manifest interiors [COINED]: self excluded;
+   invocations producer first, then earlier/
+   subprocess INVs in run order; TC compiler=
+   `__VERSION__`, flags=macro split,
+   openmp_runtime=`_OPENMP=<v>` or null. Leaves-
+   only order: 3 leaves, sealed, dump manifest.
+   Sealed inputs=[splits,pin,11 corpus manifests,
+   449 dumps,3 leaves,crop_aggregates IDs],
+   outputs=[3 leaves]; dump tracks train+validation
+   only, inputs=[pin,splits,11 manifests,train+
+   validation dumps,3 leaves,sealed manifest],
+   outputs=[3 leaves,sealed manifest] (no cycle).
+   Probe-fit producer=last dump-only; inputs=
+   [splits,fit+dump leaves/dumps,bundle,governing
+   selection if final331], outputs=[bundle,probe
+   dumps+companions]. Stream producer=emit; inputs
+   [splits,split leaves,dump manifest,bundle,probe
+   dump+companion], outputs=[stream]. Training
+   producer I2; inputs=[meta_context,row streams],
+   outputs=[checkpoints+metas], invocations=
+   [initial INV], `resume`=resume INV or null.
+   Export producer gen (candidate)/int-export
+   finalize (control); inputs=[weights,meta,
+   weights.pt,delta,parity,bundle if candidate],
+   outputs=[model,candidate TU if candidate].
+   Parity producer comparator after parent launches
+   I6; invocations=[comparator,I6], inputs=[probes,
+   companions,population leaves,bundle,I6 rows/
+   leaves], outputs=[I6 rows/leaves]. Selection
+   producer evaluator; inputs=[control model,
+   candidate model,bundle,validation stream/leaves,
+   stream manifest], outputs=[].
+5. I1/I3: emit order §9.30.2; bundle-dump splits
+   sel244/final331 train+validation, oneshot
+   heldout; leaves-only forbids fit/emit/bundle/
+   cap/sentinel. Streams commit emit order, then
+   manifests; partials `.partial-<ts>`, never
+   reused. Stream `leaves`/`ge256_leaves`=pre-cap
+   population; eval leaves=ge256, lt256 ratio
+   0/rows; training lt256=emitted <256/emitted.
+   Contributing cap tracks=residuals>0. Materialised
+   eval logical hash/bytes=file; streamed form
+   withdrawn. Probe splits: sel244 fit train, dump
+   train+validation; final331 fit train+validation,
+   dump train+validation; fit `--split train`, no
+   dump env. Companion=dump+`.leaves.csv`, header
+   `leaf_id,track,ordinal,stream,n,adm,var`, non-
+   empty leaves only, var=-1 iff n<256, adm=legacy
+   exact admission bits. G3 companion=sealed-log/
+   result intermediate only, never probe_fit.
+6. I5/I2 [COINED chain]: per arm weights-to-pt,
+   int-export `--gate-export` (model.bin+
+   `delta_q9.json` `{schema:"ai449.delta_q9/1",
+   delta_q9:[I]}`), evaluator `--mode export-parity
+   --fit-id F --arm A --seed S` (`export_parity.json`
+   `{schema:"ai449.export_parity/1",rows:I,
+   mismatches:I}`), then gen candidate/int-export
+   `--gate-export-finalize` control writes export
+   manifest. Parity stream sel244=
+   validation_eval_full, final331=validation_train;
+   rows=min(200000,stream rows); mismatch>0 aborts
+   pre-manifest. Gen candidate bundle+model->TU;
+   gen incumbent reconstructs blob/model from
+   shipped tables, asserts blob SHA=shipped SHA,
+   writes `inputs/incumbent_{bundle,model}.bin`.
+   I2 `--out <arm-dir>/weights.bin`, never `--out=`;
+   sidecars every checkpoint incl. weights_ema.bin,
+   ep 0..7. Restart pre-validation renames arm dir
+   `.partial-<ts>`, recreates meta_context; resume
+   keeps both. Grad-check sel244 candidate42
+   meta_context+files, invocation-equality exempt;
+   pass iff max|analytic-numeric|<=
+   1e-5*max(1,|numeric|), first 1024 rows.
+7. Access/sealed/evaluator/synthetic [COINED]:
+   genesis empty. Splits_identity tool=parent,
+   argv=prepare argv, inputs=11 corpus manifests,
+   outputs=[splits], captures empty. Crop sorted:
+   tool=parent, argv=crop argv (B2), inputs=[crop
+   tool,corpus manifest], outputs=[crop_wav],
+   captures pair. Encode argv §9.5, inputs=[encoder,
+   crop_wav], outputs=[encoded_fls,residual_dump],
+   pair. Leaves_only argv=I1 leaves-only, inputs=
+   [I1,splits,pin,449 dumps], outputs=[3 leaves,
+   sealed,dump manifest], pair. Hash_verify/
+   sentinel_create §9.25.5 nine inputs; recovery/
+   post-completed §9.25.4/§9.9, actor tool.
+   Sealed order: steps G0,G1,G2; INV G3, step G3;
+   INVs G4x2, step G4; INV G5, step G5; INVs G6x2,
+   step G6; INV G7, step G7; steps G8,G9; attempt1
+   prepends resume_genesis. Step captures empty;
+   INV entries carry captured bytes; inputs/outputs
+   identities read/written, sorted, self excluded.
+   Intermediates: G3 dump, G3 companion, shipped0
+   rows/leaves, shipped1 rows/leaves, candidate0
+   rows/leaves, cand331 stream, inc387 stream,
+   evaluator intermediate. Evaluator schema
+   `ai449.evaluator_oneshot/1` {schema,a_held_ubits,
+   u_incumbent_ubits,u_candidate_ubits,per_track,
+   invariants}; per_track 118 sorted, win bool
+   strict. Bundle crosscheck=ge256 leaves evaluator
+   bundle!=probe var-27; i6_payload=leaf-comparisons
+   incumbent bundle/mlp+candidate bundle vs I6;
+   G3/G5 p_bundle mismatch aborts G7 pre-
+   intermediate. Executor checks I6 build_flags,
+   heldout empty count at G4/G5. Reasons exactly
+   `margin_below_threshold` and/or `wins_below_117`,
+   empty on integrate. Synthetic root §9.23.5;
+   guard copied `<synth>/tools/ai449_guard.py`, hash
+   =source, launched from copy; synthetic prepare
+   bypasses frozen split counts/hashes only; G8
+   checks sealed counts/MACs/mismatch zeros, not
+   118/117; synthetic result never a gate result.
+
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

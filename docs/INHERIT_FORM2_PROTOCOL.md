@@ -594,3 +594,77 @@ still not authorised.
   required typed fields. Failure = pre-compile abort.
 Execution still gated on recorded held-out 33/33;
 blanks still not authorised.
+
+## Wave-52 clarifications (blanks/gate unchanged)
+
+- Meta env moves into each invocation sub-object
+  (compile/probe/analyzer each exactly one `env`;
+  wave-51 top-level `env` superseded). Env keys in
+  order PATH, LC_ALL, OMP_NUM_THREADS, PYTHONUTF8,
+  PYTHONHASHSEED, absent omitted; values wave-50/51
+  (PATH=/usr/bin:/bin, LC_ALL=C, probe
+  OMP_NUM_THREADS=2, analyzer PYTHONUTF8=1/
+  PYTHONHASHSEED=0). Top-level key order wave-45
+  list with `wrapper_sha256` after `dump_effort`;
+  no other keys. [COINED env placement/PATH/key]
+- No commit between compile and final stage (calib,
+  gate, any topk8 uncommitted at pinned HEAD; all
+  attempt files committed together after verdict/
+  kill/abort). Reboot/crash mid-sequence disclosed
+  in reporting audit with uncommitted hashes.
+  [COINED commit timing; resolves HEAD-stability
+  vs stage-commit contradiction]
+- Validator equivalence: committed validator
+  replicates probe substring extraction (load_splits;
+  per-leaf get_int/get_array/nlms) and aborts
+  pre-compile unless extracted=JSON-parsed exactly
+  every .flac splits entry/dump leaf (probe breaks/
+  truncates on spacing miss, defaults missing
+  fields, narrows int64->int32/size_t). JSON rejects
+  duplicate keys, non-integer numbers, bools in
+  numeric fields; coeffs/cross_coeffs int32, frame/
+  stream/order/shift/stream_bits/wasted/depth
+  int32, segment_offset/len/warmup>=0, residuals
+  int64. Required leaf fields exactly
+  residual_dump_line + residual_dump_header fields;
+  extra fields abort. Splits keys .flac/.wav;
+  performer/split strings no quote/backslash/control.
+  [COINED equivalence/ranges/extra-field rule]
+- Accounting disclosure (no arithmetic change): base
+  charges own-coeff header even leaves shipped
+  form-0 (dumps no inherit flag; base != shipped
+  bits there); ring push/age exactly as coded
+  (kinds 3/4/5/7, coeffs.size()==order, order>=1,
+  stream 0/1, regardless usable/guard; guard-skipped
+  occupy age; inheriting re-push inherited coeffs);
+  candidate bits retain leaf NLMS syntax/cascade,
+  warmup at candidate order, entropy meta order=
+  candidate order.
+- Failure matrix: compile failure commits stderr,
+  empty stdout.jsonl, empty analyzer.json, meta
+  (compile present, probe/analyzer null,
+  binary_sha256 null), no per-leaf. Wrapper pre-
+  creates per-leaf O_EXCL empty after floor/hash
+  checks, before probe start: per-leaf present
+  (possibly empty/partial) every probe-started
+  attempt. Analyzer floor-abort/compile failure=
+  invalid attempts, retryable next suffix, bind no
+  verdict. [COINED null/pre-create/retry]
+- Wrapper/validator/dump-effort reader one committed
+  file; wrapper_sha256 binds all. Floor/hash checks
+  precede stage-file creation; creation consumes
+  attempt. cgroup_peak only wrapper-created isolated
+  cgroup, peak reset pre-compile; else proc_poll
+  recorded interval enumerating descendants (shared
+  cgroup would include held-out runner). Reporting
+  audit records uname -m; no -march/-ffast-math
+  beyond pinned flags (candidate ranking is double).
+  [COINED single file/cgroup isolation]
+- Wrapper performs validity checklist strict types
+  (type(x) is int aggregate/count; blank per-leaf,
+  duplicate keys, non-integer JSON invalid);
+  analyzer acceptance alone never satisfies (it
+  skips blanks, last-wins duplicates, accepts
+  floats/bools).
+Execution gated recorded held-out 33/33; blanks
+not authorised.

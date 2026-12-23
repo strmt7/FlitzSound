@@ -1967,6 +1967,133 @@ not run); DP manifestation/saving unmeasured.
     (incl. A/B + calibration derivation), owner
     b/d/e/h. §2.15 "solely" sentence superseded.
 
+### 2.17 Wave-52 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+CORRECTION: §2.16 item 3 is an obligation, not a
+freeze; §2.12.3 layout freeze is NOT discharged
+until item 7 interiors are authored and checked.
+Screen still cannot run. Invented pins [COINED];
+owner values remain owner's alone.
+1. Capture candidate-scoped, not frame-keyed: each
+   leaf/mode/DP-interval/sparse candidate own
+   capture buffer [COINED mechanism], committed
+   only when installed at every level to final
+   frame payload. Gain-trend screening, losing
+   mode/DP/sparse/split trials, DP pricing, equal-
+   bit mode-3/bundled re-encodes never overwrite
+   installed capture. Split commits child captures
+   discarding parent, or vice versa. Thread-local
+   state cleared per candidate, carries track/
+   stage/frame identity.
+2. Split bit belongs to syntax chunks: leaf
+   bitstring/exact_leaf_bits exclude it; chunk
+   sequence includes internal 1/leaf 0 bits.
+   entropy_offset leaf-local excl. split bit:
+   method>=0 bit position write_residuals starts;
+   method=-1 UINT64_MAX (§2.15.4 stands). Method=-1
+   canonical winning-call allow_arith=1,
+   entropy_effort=0, try_bundled=0 [COINED] (kinds
+   0/1 return before write_residuals, codec.cpp).
+3. Zero-byte absent payloads after present flag:
+   EntropyMeta, bundled descriptor, coded-residual
+   array, signal base/begin+array, reference array,
+   frame cross z+mask. Count-0 arrays: grid_w off
+   lanes 0/6, dp_intervals arrays off wrapper=1,
+   warmup_values, synth_blocks, coeffs/
+   cross_coeffs when captured empty. Every record/
+   type-0 payload consumed exactly; leaf bitstring
+   bytes=ceil(bits/8), padding zero; no trailing
+   dump bytes. u8 booleans {0,1}; wrapper 0..3;
+   channels 1..8; bits {8,16,24,32};
+   samples_per_channel>0 [COINED].
+4. Frame asserts: decode_order identity except
+   wrapper=2 [1,0], channels=2; decorr_mode 0
+   unless channels=2; stream_bits original order
+   by mode (0: bits all; 1: bits+1,bits+1; 2/3:
+   bits,bits+1; 4: bits+1,bits+2);
+   0<=wasted<stream_bits, wasted<=31;
+   generalized_k=0 unless mode=4, then
+   [-2048,2048]. Sparse factor=4 iff decim_mode=1
+   else 2, sample_len%factor=0 lane 3; grid block
+   512 lane 0, 256 lane 6, values 0..15; lane bit-
+   depth §2.14.5 stands. section_history_used=0
+   wrapper=1/3; else OR leaf uses_section_history;
+   template must-understand section bit=OR frames.
+   Frame cross_present=(channels=2); leaf
+   cross_present=1 iff channels=2,
+   decode_position=1, method>=0. Known mask {0,1};
+   z=0 where mask=0.
+5. Leaf asserts: kind 0..7; method -1..3; mode=-1
+   unless method=3, then 0..4; submode=-1 unless
+   mode=3, then 0..1. form=0 iff kind=3 and
+   inherit_coeffs=1, expanded order/shift/coeffs,
+   source_ordinal=pass-1 prev_lpc source same
+   frame/stream; else form=255, source=-1. Eligible
+   iff kind 3/5, order>=1, segment_len>=8192,
+   form=255, not inheritance source, kind 5 only
+   decode_position=1 in 2-channel frame. Active
+   coeffs=order kinds 3/4/5/7, kind 6 order>0;
+   cross_coeffs=8 iff kind 5 active. Signal/
+   reference base<=begin<=segment_offset, count=
+   segment_offset+segment_len-base, begin/base
+   §2.9.4. Depth/tiling agree chunk dyadic tree per
+   stream/DP interval. Warmup captured spec;
+   decoder-normalized warmup must also match, else
+   refuse dump and escalate (kind-7 section_history
+   normalization divergence risk, unmeasured).
+6. Template/seek: template exactly stream-info
+   then seek-table block, no tags/picture/padding/
+   unknown; seek count=frame count; positions seek
+   payload offset+4+20*i+8; full entry inside
+   template; sample_offset/frame_len=frame record;
+   byte_offset=cumulative 12+payload_bytes, first
+   0. template_len LE u32 bytes 20..23,
+   24<=len<=64MiB. frame_index from 0; first
+   sample_offset 0; 1<=sample_len<=2^20;
+   payload_bytes>=1, <=max_frame_payload;
+   off_bytes=template_len+sum(12+payload_bytes).
+7. Interiors owed pre-probe: exact key sets/types/
+   nullability probe ab/calibration/cost/
+   encode_options/frozen33/owner_decisions, scalar
+   fields; results arms/populations/tracks/
+   diagnostics/cost/asserts/halt; dump-header/
+   sidecar scalar types. Stage matrix [COINED]: ab
+   non-null all stages same lists/hash; calibration
+   non-null calibration/screen, null gate; frozen33
+   null calibration/screen, non-null gate; cost/
+   encode_options non-null all, effort 6/6/8. Dump
+   ab_label "A"/"B" calibration/screen, null gate.
+   amendment_reason null|string added [COINED];
+   parent null only first calibration header;
+   amended parent=prior same-stage; screen parent=
+   final calibration; gate parent=final screen;
+   full87 reuses screen header.
+8. Owner schema: decided_by non-empty string, date
+   YYYY-MM-DD inside every non-null b/d/e/h
+   [COINED placement/formats]. b report-only keys
+   {decided_by,date,report_only:true}; other b no
+   report_only. pre_gate=false=>threshold null;
+   true=>non-null decimal string [COINED].
+   effort_gate 6/8=minimum authorised effort
+   [COINED semantics, owner ratification];
+   fto_stage §2.16.9 coined/undefined until owner
+   ratifies stage meaning. Null mapping §2.11.6
+   stands: b blocks A/B saving computation, d
+   blocks screen dumping after calibration, e/h
+   block gate scoring; §2.16.9 coarse wording does
+   not supersede. Probe authoring pre-h not
+   authorised here if fto_stage could gate probe/
+   build; risk unresolved.
+9. Blockers: §2.7a baseline pin, §2.13.2
+   verification + any fix/re-verification, D7+D4/
+   D5 sequencing, layout interiors item 7, A/B +
+   calibration derivation, calibration execution,
+   probe implementation, owner b/d/e/h incl. coined-
+   domain ratification. §2.15/§2.16 discharge and
+   blocker sentences superseded accordingly.
+
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

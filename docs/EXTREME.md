@@ -41,8 +41,7 @@ Frozen held-out 33, e8 re-run 2026-12-19 (BENCHMARKS.md):
 90,763,381 B, -4.99% vs FLAC-8 (33/33), -0.61% vs Monkey's
 -c5000, +1.54% vs OptimFROG max, Sac --high -13.33% vs FLAC-8
 on the 16-bit slice - not SOTA. Cumulative-stack e8 re-measure
-(pin 2c671d4, pre-h48) partial, 22/33 verified at wave-51
-verified at wave-48 landing; Mode 3 h48
+(pin 2c671d4, pre-h48) partial, 22/33 verified at wave-52 landing; Mode 3 h48
 -0.3203% exact held-out leaf bits (whole-file unmeasured); h64
 guarded gate FAILED 2026-12-22, mlp48 kept. The 2026-12-16
 figures originally here (e8 -4.50%, behind OptimFROG ~0.94%)
@@ -218,7 +217,7 @@ integer-deterministic. Neural-codec reconstruction (DAC/EnCodec) as
 predictor is measured poor in Trilobyte's appendix; do not replace
 the predictor with a perceptual codec.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE51_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier or same-album/full-track revisit only (excerpt same-album already charged-negative; full-track same-album unmeasured)); component decomposition templates/VQ/NMF negative; bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission (Komiku crop -9.159%, controls byte-identical); B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE52_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier or same-album/full-track revisit only (excerpt same-album already charged-negative; full-track same-album unmeasured)); component decomposition templates/VQ/NMF negative; bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission (Komiku crop -9.159%, controls byte-identical); B12 full-track owed, no ratio claimed.
 
 ## Ranked architecture proposal
 
@@ -411,7 +410,7 @@ the honest negatives.
   bytes are not charged, or pool references that break standalone
   playback silently.
 
-> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE51_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier or same-album/full-track revisit only (excerpt same-album already charged-negative; full-track same-album unmeasured)); component decomposition templates/VQ/NMF negative; bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission (Komiku crop -9.159%, controls byte-identical); B12 full-track owed, no ratio claimed.
+> HISTORICAL (2026-12-16 proposal), superseded as a queue by docs/PLAN.md "Ranked queue from here" and docs/WAVE52_AUDIT.md: held-out e8 33/33 -> inheritance form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Estimates below are pre-measurement planning ranges, not claims. Pooled archive closed negative at excerpt scale (charged negative through N=141; carrier or same-album/full-track revisit only (excerpt same-album already charged-negative; full-track same-album unmeasured)); component decomposition templates/VQ/NMF negative; bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission (Komiku crop -9.159%, controls byte-identical); B12 full-track owed, no ratio claimed.
 
 ## Sequenced plan with gates
 
@@ -1443,7 +1442,7 @@ track (1.5 KB codebook per performer pool); k256 -0.3125% /
 -0.1755% charged on the 30 tracks with >=256 pool vectors
 (Andy excluded, pool too small). Gate net positive held-out at
 codebook <=64 KB: cleared only in the same-performer pool
-form. Next: per-performer/album codebook inside the pool
+form. Next (superseded: pool closed negative to N=141, docs/POOL.md; carrier/full-track revisit only): per-performer/album codebook inside the pool
 container (delete = rebuild), entry+delta/sparse in LOTO form,
 and interaction with shipped coefficient syntax (screening
 coder charges flat 192 bits; shipped syntax may already price
@@ -1879,7 +1878,7 @@ still (-0.3379% same-frame subset, -0.2338% same-track,
 275/315 wins, about -0.179% of all-leaf bits) and
 delta-from-previous admits -0.026%/-0.027%; codebook is reserved form 2 (form 1 D7, form 3 D5, neither
 inheritance; delta-from-previous unallocated), revisit codebook
-first, with the codebook charge and decoder state priced
+first (now PLAN queue item 2, docs/INHERIT_FORM2_PROTOCOL.md, gated on recorded held-out 33/33), with the codebook charge and decoder state priced
 exactly. The same-performer pool codebook verdict above is
 unchanged (pool-only). Inheritance inside DP intervals is
 disabled in the encoder (interval cache is
@@ -2391,7 +2390,7 @@ niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
 D5 neighbour taps, E2 hybrid geometry (order superseded
-2026-12-22 queue (WAVE30/32, reaffirmed through wave51): held-out e8 -> inheritance -> AI-449 -> D7+D4
+2026-12-22 queue (WAVE30/32, reaffirmed through wave52): held-out e8 -> inheritance -> AI-449 -> D7+D4
 (D4 stage-0 at S3 exit) -> D5 -> F7/F1 screen verdict -> E2 S7); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13
