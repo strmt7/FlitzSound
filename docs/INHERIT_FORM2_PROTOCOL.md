@@ -551,3 +551,46 @@ still not authorised.
   reporting wave audit.
 Execution still gated on recorded held-out 33/33; blanks
 still not authorised.
+
+## Wave-51 clarifications (blanks/gate unchanged)
+
+- Meta env: schema 1 gains top-level `env` object
+  (keys LC_ALL, OMP_NUM_THREADS, PYTHONUTF8,
+  PYTHONHASHSEED in order, absent omitted per
+  invocation class); wave-45 exact-key list amended
+  (resolves contradiction with wave-50 recording).
+  Wrapper SHA also recorded (`wrapper_sha256`).
+- Compile failure: probe/analyzer do not run; empty
+  stdout.jsonl + empty analyzer.json, no
+  per-leaf.jsonl, meta probe/analyzer null;
+  gate/topk8 meta omits `compile` entirely (not
+  null). Analyzer floor-abort after probe:
+  analyzer.json absent, analyzer null, attempt used.
+- Environment whitelist only: PATH=/usr/bin:/bin,
+  LC_ALL=C plus pinned per-invocation variables;
+  PYTHONPATH/PYTHONHOME/LD_*/CPATH etc scrubbed.
+  Whitelist recorded in meta env.
+- Stability: splits SHA, dump-set SHA, dumpdir
+  exact population re-verified immediately before
+  every stage and after last invocation; mismatch
+  before = pre-invocation abort, after = invalid.
+- Peak RSS: probe/analyzer `rusage_children` only;
+  compile single named tree method; proc_poll not
+  permitted for calib probe (drives gate floor).
+- Usable/guard/candidate-skip semantics and
+  allow_arith=true exactly as
+  tools/inherit_extended_probe.cpp at pinned commit
+  (kind 3, primary>=1024, guards/hole-exclusion as
+  coded); any change is a new pin.
+- Wrapper committed in filled amendment before
+  porcelain snapshot, SHA in meta; operator kill
+  signals child only, wrapper survives to write
+  meta; no wall timeout (kill is only stop); stage
+  files + binary path O_EXCL, symlinks abort.
+- Input validation pre-compile (committed validator
+  in filled amendment): splits JSON parses, keys
+  unique, performer/split strings; every dump line
+  JSON, type header first line only or leaf with
+  required typed fields. Failure = pre-compile abort.
+Execution still gated on recorded held-out 33/33;
+blanks still not authorised.

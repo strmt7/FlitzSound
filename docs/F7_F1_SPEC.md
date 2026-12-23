@@ -1897,6 +1897,76 @@ probe implementation + owner b/d/e/h; DP defect
 manifestation, A/B counts, calibration IDs, dump
 size and any saving remain unmeasured/unverified.
 
+### 2.16 Wave-51 mechanics pins (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+CORRECTION: §2.15 did NOT fully discharge §2.12.3
+layout freeze (items 2-8 residual ambiguity);
+discharge claimed only after §2.16 interiors below
+are authored. Screen still cannot run (§2.7a +
+owner b/d/e/h + probe absent + sequencing + §2.13.2
+not run); DP manifestation/saving unmeasured.
+1. Capture: per-frame (thread-local, keyed
+   frame_index), committed only with candidate
+   (SegmentResult/mode/DP/sparse) becoming final
+   frame payload; other candidates' captures
+   discarded. Leaf bitstring/entropy_offset exclude
+   try_exact leading split bit (codec.cpp write_bit(0)).
+2. Absent iff-fields occupy zero bytes (no count);
+   decode_order/stream_bits/wasted exactly `channels`
+   elements; dp_intervals exactly `channels` arrays,
+   each empty unless wrapper=1; trailing payload
+   bytes refuse dump.
+3. Interiors frozen before probe authoring: exact
+   key sets/types for ab/calibration/cost/
+   encode_options/frozen33 and results populations/
+   tracks/diagnostics/cost. Stage matrix: frozen33
+   null except gate (no held-out-33 at screen, §3);
+   parent_probe_header_sha256 null only calibration,
+   else previous stage header hash; calibration
+   ab_label = A/B bucket label.
+4. channels!=2 => decorr_mode=0, swapped=0,
+   wrapper!=2, leaf cross_present=0 (code 1-8ch,
+   cross stereo-only). "Second stream" means
+   decode_position=1 in a 2-channel frame.
+5. wrapper=2 iff swapped=1 else swapped=0;
+   wrapper=3 => section_history_used=0, inner decorr
+   modes 0-4 only. inner_len=sample_len except lane
+   3: sample_len/factor+(decim_mode=3); grid count
+   ceil(sample_len/block).
+6. Refuse-dump asserts: frame_index sequential;
+   sample_offsets contiguous summing to
+   samples_per_channel; header frame_lengths match
+   frame records; leaf indices/decode_position agree
+   with record order + decode_order; leaves tile
+   [0,inner_len) per stream/interval;
+   interval_index=-1 iff wrapper!=1, segment inside
+   its interval.
+7. Leaf asserts: method -1..3, mode -1 unless
+   method 3, submode -1 unless mode 3; form 0/255
+   at current head (decoder refuses form 1-3;
+   1-3 only at future D7/D5 pin); form-0 iff
+   inherit_coeffs; eligible/inheritance_source in
+   {0,1} recomputed pass-1; warmup_count = shipped
+   warmup_count(spec,offset,len) = values count;
+   entropy_offset = header+warmup bits; method -1
+   stores winning-call parameters as captured.
+8. Seek positions are exactly byte_offset fields
+   (entry sample_offset u64+byte_offset u64+
+   frame_len u32, spacing 20); neighbouring
+   sample_offset/frame_len equal frame records;
+   template_len = header-length field bytes 20-23.
+9. Owner schema: decided_by+date required both b
+   forms; pre_gate=false => threshold null;
+   effort_gate in {6,8}, fto_stage in {probe,
+   integration,release} [COINED domains, owner
+   ratification]; null b/d block screen, null e/h
+   block gate.
+10. Blocker correction: blocked on §2.7a, §2.13.2
+    verification, sequencing, probe implementation
+    (incl. A/B + calibration derivation), owner
+    b/d/e/h. §2.15 "solely" sentence superseded.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

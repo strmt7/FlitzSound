@@ -1,9 +1,10 @@
 # Pooled archive: many songs, one shared model
 
-Status (2026-12-22, wave-45 banner, reaffirmed wave 47/48/49/50 incl. condition (c) closure): closed negative at
+Status (2026-12-22, wave-45 banner, reaffirmed wave 47/48/49/50/51 incl. condition (c) closure): closed negative at
 excerpt scale, charged negative through N=141 (see the
 N=50-141 scaling verdict below); revisit only as carrier
-for a passing asset or on full-track evidence. Design/
+for a passing asset or on same-album/full-track
+evidence (excerpt same-album charged-negative). Design/
 workflow sections below are retained as the carrier
 contract, not a live queue item.
 
@@ -345,7 +346,7 @@ a charged, control-beating win. (Superseded 2026-12-18/22: revisit conditions (a
 (b) were measured in the scaling section below and closed
 negative; condition (c) delta+warm combined is also closed
 as a standalone lane -- it may only be measured as part of
-a carrier/full-track revisit under (d). Carrier/full-track
+a carrier or same-album/full-track revisit under (d). Carrier/full-track
 is the only open revisit path, per the banner at the top
 of this document.)
 

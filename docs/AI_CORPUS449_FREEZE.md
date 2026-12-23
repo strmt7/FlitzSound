@@ -3310,6 +3310,101 @@ dump-blocked.
    §9.4); corpus_splits docstring `performer.lower()`
    stale, code `strip().lower()` governs.
 
+### 9.30 Wave-51 amendment: contradictions corrected, interiors pinned
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training. CORRECTION: §9.29 "registrar, sentinel,
+executor and parent are now spec-authorable" was
+overstated (invocations contents + interiors below
+were unpinned); §9.30 closes the derivable part,
+[COINED] flagged. Still blocked: B1-B3, §9.18.3(a),
+I2 build flags (owner ratification), threads numeric
+value, RAM-safe code/smokes. Gate roles still 29 in
+code (`tools/ai449_gate.hpp` roles list; invocations/
+meta_context 29->31 not implemented); R7 hook, I1-I5
+bodies, registrar/executor/parent/evaluator absent.
+
+1. Invocations contents [COINED paths]: parent writes
+   exactly 7 argv/env (OMP value slot excepted);
+   I6 outputs `guard/intermediates/{i6-shipped0,
+   i6-shipped1,i6-candidate0}.{rows,leaves}`; G6 emit
+   `heldout_eval_full` both INVs, output derived from
+   `--bundle-dump` (cand331) / `--bundle-rows`
+   (inc387); G4 expect-hash = shipped blob SHA, G5 =
+   final331 bundle.txt SHA.
+2. I1 emit/cap correction: `--emit` comma-joined
+   stream_roles, no duplicates, exact set per fit
+   (sel244 train_train,validation_eval_full; final331
+   train_train,validation_train; oneshot
+   heldout_eval_full); `--cap-rows 180000` required
+   iff a `*_train` stream is emitted, forbidden
+   otherwise (§9.27.2 governs; §9.29.2 unconditional
+   reading withdrawn).
+3. Manifest homes: dump/sealed manifests live only at
+   `<root>/dump_manifest.json` /
+   `<root>/sealed/sealed_manifest.json`; §9.25.1
+   `manifests/dump-n/a.json`/`sealed-n/a.json` entries
+   withdrawn, no copy under `manifests/`.
+4. Synthetic executor: accepts `--root ai449` or a
+   §9.23.5 synthetic root; synthetic sentinel/
+   invocations/tools lie under synthetic root, never
+   satisfy a gate check; §9.23.4 refusal superseded.
+5. Evaluator [COINED source]: `tools/ai_union_eval.cpp`,
+   binary `<root>/tools/ai_union_eval`; intermediate
+   closed canonical JSON, ubits integers,
+   `per_track:[{track,u_incumbent_ubits,
+   u_candidate_ubits,win}]`, invariants exactly §9.9
+   result object; mismatch counts computed by
+   evaluator from G3/G4/G5 intermediates.
+6. Parent interiors: arms exactly §4 (sel244
+   control42+candidate42, candidate7 only on band;
+   final331 candidate42 only); parity I6 outputs
+   `manifests/parity-<fit>-<pop>.{rows,leaves}`
+   [COINED]; prepare runs corpus_splits.py via
+   recorded interpreter, §9.25.2 clean env, capture
+   pair, after parent-side duplicate-key/empty-
+   performer pre-validation aborting per §9.25.6
+   (script itself overwrites duplicates/falls back).
+7. I5 assignment: weights-to-pt `weights.bin`->
+   `weights.pt` (float_checkpoint, arm dir);
+   int-export `--gate-export` writes model.bin, parity
+   on first 200,000 derived-stream rows recording
+   parity_rows/mismatches; gen `--incumbent` writes
+   shipped blob bytes verbatim as incumbent_bundle.bin
+   + canonical reconstructed model.bin; all suppress
+   legacy stdout prints gate-side.
+8. I2 naming: `--out=<arm-dir>/weights.bin`; gate
+   names exactly `weights.bin`, `weights.ep<ep>.bin`,
+   `weights.ema.ep<ep>.bin`, `weights_ema.bin` (gate
+   naming overrides legacy concatenation in
+   ai_mlp_train_fast.cpp); `--softmin-grad-check`
+   standalone (requires --meta-context+--files,
+   forbids --out/--init), first 1024 rows of first
+   --files entry, eps 1e-6 rel tol 1e-5 (§9.7).
+9. validation_eval_full always materialised in emit
+   [COINED choice]; streamed form not used this round.
+10. Probe: G3 `--fit-id final331 --split heldout`,
+    dump `probe/final331/dump-heldout.bin`, identity
+    fit_id `oneshot`; gate probe emits <256 rows,
+    companion var=-1, eval column dropped gate-side;
+    parity `probe`=dump bin, companion in probe_fit
+    `probe_dumps` only.
+11. Access entries enumerated: genesis inputs empty;
+    splits_identity inputs=11 corpus_manifests,
+    outputs=[splits]; crop/encode per-track sorted,
+    crop_wav/encoded_fls/residual_dump identities;
+    leaves_only inputs=all 449 dumps, outputs=leaves
+    + dump/sealed manifests. Prepare creates full
+    §9.29.1 tree incl. tools/launch/intermediates;
+    arm dirs before train.
+12. `cap_keep_permille_min/max`=min/max per-track
+    keep-permille over contributing tracks (eval
+    1000/1000); sealed log = one executor_step per
+    G0-G9 + one invocation per INV in order;
+    intermediates=[probe dump, I6 rows/leaves x3,
+    both oneshot streams, evaluator intermediate]
+    in production order.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
