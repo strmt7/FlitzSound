@@ -4650,6 +4650,100 @@ owner §2.7a/b/d/e/h, independent check,
 stage table OWED; screen cannot run;
 no claim. Footers are subsets (§2.39.2).
 
+### 2.44 Wave-80 amendment: §2.43 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.43 in addition to prior
+governs-lists, incl. §3/§4 where conflict;
+§2.35-§2.44 sit inside §3, relocation/scope-
+restatement OWED; §2.7a baseline re-pin,
+§2.7c remainder, §2.7g, owner §2.7b/d/e/h,
+layout, derivation undecided here (§2.43
+"owner §2.7a/b/d/e/h" mislabel retracted:
+§2.7a is not an owner item, §2.7c/g stand).
+Layout NOT discharged; independent check OWED.
+1. Pointers/comparators (§2.43.1): ranges at
+   302fce8 are §2.20-§2.43/§2.9-§2.43
+   (PLAN.md:338/ROADMAP.md:46); wave-75
+   §2.39 omission persists there. Comparator
+   union additionally incl. §2.33.9 (PLAN/
+   ROADMAP/WAVE audits, §1-§4 stale
+   enumeration); full restatement OWED.
+   Circularity: amendments inside comparator
+   §3, amended-by range subset of comparator;
+   §2.18-in-range is subject inclusion by
+   design (§2.20), not circularity.
+2. Gate/origin (§2.43.2): §2.28.3 best
+   passing arm recorded, owner e/h non-null,
+   derivation/kind/length/expected-hash
+   frozen, "any recorded pre-gate has passed"
+   undefined for pre_gate=false vs true-but-
+   mechanics-owed (§2.29.1), encoder-pin
+   identity omitted; not executable until
+   expected-hash/attempt records pinned.
+   Calibration execution listed §2.17.9/
+   §2.19/§2.20.8/§2.21.7 and §2.38.2 (cites
+   none); identity vs §3 dump calibration
+   unpinned, not double-counted.
+   Layout history: §2.15 claimed discharge
+   of §2.12.3; §2.16/§2.17 retracted it;
+   §2.18 set discharge condition; §2.19
+   check NOT discharged + residuals; §2.20
+   pinned residuals, still NOT discharged.
+   No valid discharge stands (§2.43.2 "no
+   discharge has occurred" false as history);
+   independent check OWED.
+3. Receipt/rate (§2.43.3): sample_rate
+   unchecked by benchmark.py wav_pcm_info/
+   read_wav; validate_audio (codec.cpp:
+   10629-10630) rejects 0/>768000 canonical/
+   encode paths; >0 assert §2.26.1,
+   <=768000 + ordering before seconds totals
+   OWED (§2.29.3/§2.33.8). Over-long data:
+   fmt already found => return hashes/counts
+   EOF-truncated body (benchmark.py:37,41,
+   46-47); fmt not yet found => missing-fmt
+   ValueError (:43-44). fmt struct.error
+   already §2.32.2, not new.
+4. Excess (§2.43.4): chunk_len<16 throws
+   before overwrites (wav.cpp:46); channels/
+   rate/bits overwrites (:48-50) precede
+   extensible-length/sub-format/plain-format
+   validation (:52,55-57), unobservable on
+   throw (have_fmt only :59). Stale mask:
+   extensible fmt sets mask (:53), later
+   successful plain fmt leaves it. Excess
+   data: in-bounds full-header data replaces
+   data_ptr/len (:60-62) last-wins (§2.38.3);
+   overrun throws (:43-44).
+5. Valid-bits (§2.43.5): write_wav drops
+   channel_mask, only mask/valid-bits-
+   adjacent AudioBuffer field (codec.hpp:
+   18-27, no valid-bits field); vs source WAV
+   also drops extensible form/sub-format/
+   cbSize/valid-bits (wav.cpp:102-109).
+   Previously recorded: mask drop + valid-
+   bits unread (§2.32.9/§2.38.5), competitors
+   info no mask (§2.30.5); benchmark return
+   no-mask, codec.hpp:22-23-unread-in-
+   write_wav not in cited sections.
+6. Truncation (§2.43.6): bits 288->32 (valid
+   channels) / channels 257->1 (valid bits)
+   separate cases, aliased fmt must be last
+   fmt (later overwrites wav.cpp:48-50),
+   plus fmt chunk_len>=16 (:46), extensible
+   >=40/sub-format (:52-55) conditions.
+   Benchmark unpack :39, assign :45, return
+   :46 (declared u16). Pin already OWED
+   §2.29.3/§2.34.2, not newly owed.
+Layout NOT discharged; derivation 3 validation
++ 33 frozen-33; excerpt parse/length-assert
+87 (calibration/screen freeze) + 33 (gate
+freeze) §2.40.1; §2.7a/c/g + owner
+§2.7b/d/e/h, independent check, stage table
+OWED; screen cannot run; no claim. Footers
+are subsets (§2.39.2).
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

@@ -2472,3 +2472,83 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   Pred condition assumes c5_prediction/
   partner safely bounded (:1586-1597).
 - G1/G2/G6+G3 owed stands; owner decision open.
+Wave-80 corrections (govern over wave-79 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at 302fce8 partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal acceptance: in DP intervals
+  (dds_extreme=false) split returned iff
+  split_bits<best_bits after run_mode3_final()
+  may lower best_bits (codec:8411-8414);
+  general e9 DDS parent-reversal (8450-8468)
+  disabled there, not absent. DP depth starts
+  segment_gate_depth(interval_len) in {0,-1,-2}
+  (159-161,9685,9771); depth<6 (8338)
+  non-binding in DP, len>=2048 binds first;
+  inherited depth_offset not in split gate.
+  DP disables only three ungate sites
+  (section=nullptr/dds_extreme=false/
+  joint_flags=0, 9543-9548); energy/best_bits
+  gate (8353-8354) still explores splits.
+- Filler window: kind-3 seeding iff order>=1,
+  coeffs.size()==order, pos<x.size(), and
+  order-wide kn window before seg_off+warmup
+  fully known (probe:566-585); warmup>=order
+  neither general necessary nor at seg_off=0
+  sufficient (truncated warmup_values,
+  warmup>seg_len, invalid order/coeffs).
+  Non-kind-3 self-cover iff warmup>=seg_len
+  and warmup_values.size()>=seg_len; final
+  coverage may come from other leaves,
+  usability also needs hist window (591-596).
+- Payload called: uncalled via trial_bundled
+  is has_c5=true with alpha=0 or outside
+  [-128,127] (clamp 1935, skip 1936; alpha=0
+  has_c5=false is called C4-alone 2037-2039),
+  and use_cross!=(cross!=nullptr) (2028).
+  alpha+128 UB iff alpha>INT_MAX-128, has_c5,
+  header gate passes, payload nonempty
+  (1808,1820,1828); other out-of-range wraps
+  mod 256 at 8-bit write_bits mask
+  (bit_io.hpp:22). byte_limit*8 wraps for
+  byte_limit>=2^(bits(size_t)-3) (1808).
+- Mode-3 gate: modes{2,1,0} loop entered
+  only allow_arith && size>=256 (2140); mode 0
+  third with cross, second without
+  (2151-2160); mode-3-union + bundled trials
+  after (2175-2228). Arith -r (373) first in
+  write_residuals iff allow_arith, nonempty,
+  INT64_MIN reached before 1024-check
+  abandonment (362-364,2123-2129).
+- Section decoder: decoder sets section_
+  history/segment_abs only kind-7+declared
+  (8883-8885), never uses_section_history;
+  warmup uses segment_abs iff kind==7 &&
+  section_history (2831-2833); same_spec
+  ignores segment_abs/section_history/uses_
+  section_history/template_values/x_prefix/
+  lpc_source (6265-6280); inherit variant
+  retains stale segment_abs (7493-7496).
+- Wrap k30: at k=30 (mean>=2^30, cap 255)
+  quotient_bits[0] wraps iff count*avg
+  (mapped>>29)>=2^64, e.g. literal all-
+  INT64_MIN count>2^29; bits[0]=quotient_
+  bits[0]+30*count wraps at count=2^29 there
+  (254-274). Shipped bound needs k<30 mean-
+  bound + k=30 per-element/frame-cap split
+  (double rounding owed). Probe candidate
+  needs seg_len-warm>=2^29 and near-max
+  residuals UB-free via primary_cand/NLMS
+  (probe:420-422,657,661,755-769).
+- C5 preconditions: trial_bundled-internal
+  partner build -> (have_partner && den>0)
+  alpha screen -> sort -> top-2 gate -> C5
+  -> C4 -> C4+C5 (1882-2050); write_residuals
+  arith/bitplane -r precede overall. INT64_MIN
+  reaches C5 bitplane z-loop (687-688) iff
+  pred<=0 every screened + candidate alpha
+  and gates pass, else C4-alone screen -r
+  (1970); c5_prediction/partner bounds
+  (1586-1597) unenforced by cross_residual.
+- G1/G2/G6+G3 owed stands; owner decision open.

@@ -6477,6 +6477,93 @@ sourced; this section alone authorises nothing.
     (244/87/118) untrained, §5 validation-87/
     held-out-118 caveats stand.
 
+### 9.58 Wave-80 amendment: §9.57 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.57
+where named; §9.51.6-superseded/§9.52.6-
+governing status (§9.56 header) stands.
+Owed sets extend, never narrow by omission.
+[COINED] = coordinator pin, not sourced; this
+section alone authorises nothing.
+1. Trace: recording/verdict OWED is §9.53.1
+   in full, not §9.50.1 alone (§9.57.1
+   narrowed it): add clone3/vfork/posix_spawn
+   verdict, rmdir/fchmodat/utimensat verdict+
+   recording, O_LARGEFILE/O_NOFOLLOW/O_NOATIME
+   verdicts; openat2 verdict OWED, recording
+   pinned §9.37.4; fork/clone pin decided
+   process-creating-only, OpenMP thread-clone
+   allowed (§9.52.1), discharges no recording.
+2. Timestamps: year/leap bounds OWED for
+   sentinel_create only; sentinel timestamp_utc
+   is format-only, sentinel-vs-sentinel_create
+   validity may differ (§9.47.2/§9.51.2) --
+   §9.57.2 sentinel year/leap retracted.
+   Access/capture partials format-only OWED
+   (§9.46.2), not pinned; "capture partials
+   listed" discharges nothing. Snapshot bounds
+   pinned hour 00-23, minute/second 00-59,
+   year 0001-9999 (§9.54.2). §9.57.2 listing
+   restores what §9.56.2 named still dropped.
+3. Writers: bound-or-forbid additionally
+   covers direct file/stdout use of public
+   canonical_json/_string, depth recursion-
+   parameter/iterative-pre-walk form, and
+   string_array bound value/form OWED
+   (§9.49.3/§9.50.3); sole string_array use
+   ai_incumbent_parity.cpp:261. C++ surrogate
+   rejection ai449_gate.hpp:94-97, tuple/key
+   unrepresentable :395-400.
+4/5/8/9. Item 1 conditions item-5 buffering,
+   leaves item-5 splits/access temp/partial
+   recovery to reconcile, cross-refs item-9
+   unlisted-flag; conditions nothing else in
+   4/8/9 (§9.57.4/5/8/9 "only" corrected).
+6. Registrar: §9.57.6 nine-identity reading
+   retracted. §9.39.2 deep-equal is the single
+   invocations file identity in both entries'
+   inputs (§9.24.2/§9.25.5), one of the nine;
+   other eight pinned as sentinel inputs, not
+   by §9.39.2. Tool identity separate OWED
+   equality, neither discharged nor excluded
+   by §9.39.2; must state fields covered and
+   whether sha/bytes exempt in recovery/
+   rebuilt -- unresolved. Rebuilt registrar:
+   path/argv[0]/role/fit fixed, sha256/bytes
+   may change, argv may differ by hash values/
+   flag order, synthetic-root substitution
+   only, no relocation (§9.45.1/§9.48.6).
+   Launched argv §9.48.6 incl. forwarded
+   flags in operator order stands.
+7. G3: no bundle/oneshot exists in §9.9 tree
+   or §9.23.5 directory creation; §9.57.7
+   bundle/oneshot OWED retracted, not owed
+   presence/refusal. bundle/<fit>/bundle.txt
+   fit in {sel244,final331} (§9.29.2) unless
+   amended. Only bundle.txt refusal in
+   probe/{sel244,oneshot} OWED stands.
+   Companions exactly dump-train.bin.leaves.csv
+   / dump-validation.bin.leaves.csv.
+10. Gate is primitives plus canonical-JSON
+    writer surface, inert/uncompiled, syntax
+    check deferred; rows.hpp wave-38 syntax
+    check does not cover wave-39 edits
+    (deferred/uncompiled), no includer.
+    Chain adds §9.56.1-3,6,7,10 uncorrected
+    parts; blockers read env-null smoke,
+    threads value. §9.53.10 blockers stand
+    in full (B1, B2+§9.18.3(a), B3, I1/I3-I6
+    bodies, env-null smoke, threads value,
+    RAM-safe code/smokes, I2 [COINED] owner
+    ratification incl. recipe-affecting,
+    conditional not removed). AI unchanged:
+    Mode 3 h48 union -0.3203% exact held-out
+    leaf-admission bits 111/111 (e5 hybrid
+    crops) whole-file unmeasured; h64 gate
+    FAILED mlp48 kept; corpus-449 (244/87/118)
+    untrained, §5 caveats stand.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
