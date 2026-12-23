@@ -2978,3 +2978,62 @@ unless probe:):
   do not quote standalone (restated).
 - G1/G2/G6 owed, G3 enumerated not closed;
   owner decision open as header.
+
+Wave-86 corrections (govern over wave-85 where
+named; gate NOT met at wave-86 audit: cumulative
+e8 runner 22/33 verified pin 2c671d4 pre-h48
+partial not a total, runner active on
+55_kimiko since 17:42 UTC 2026-12-23, untouched;
+execution also requires blanks/owner/G-item
+closure, no compile/run authorised, probe never
+compiled/run, owner fix-vs-freeze + fix-scope
+(warmup/cross/kind-1/mlp48) OPEN, no gain
+claimed; codec.cpp lines unless probe:):
+- INT64_MIN order: arith first (2123-2129,
+  -r 373), bitplane second (2140/2158, z-loop
+  685-688); wave-85 order inverted. Arith
+  abandonment 363-364 (every 1024th, before
+  processing) may return before INT64_MIN,
+  then bitplane next (n>=256; bundled n>=1024);
+  n<256 arith always reaches it. Bundled
+  reachability len>=1024 && have_best_spec &&
+  kind>=2 (7458-7463); trial_bundled residual
+  n>=1024 (1870), leaf len insufficient.
+- Depth: record.depth assigned any temporarily-
+  winning trial (7349/7367-7372), incl. later
+  superseded/discarded; DP records discarded
+  unless DP strictly wins (9791-9797), collected
+  only stereo stream-0/dump (9754). Equalities
+  hold RETAINED records only. 7342 is how
+  mode-3/bundled/inherit re-encodes consume
+  depth; only gain-trend screening 7436-7439
+  inert. Mode-3 also allow_arith && n>=256
+  (2140); 2236-2237 <= partitioned, bundled
+  admission 2229 fourth comparison.
+- DP/wrapped: allow_wrapped_modes also swapped
+  trial 9498-9499; sparse inner false 10195-
+  10199 disables both. DP also try_c8_dp e>=8
+  (4432), len>=131072 (9540).
+- Payload: alpha+128 (1828) only if has_c5,
+  header gate 1808, non-empty 1820-1821, excess
+  completes; admission exact only if incumbent
+  bits exact/no wrap (254-274/2076-2103 vs
+  2216-2226). Masked-bitplane safety verified.
+- Inherit: lpc_source mislabel not cascade-only
+  unless DDS-scoped: gain-trend OLS refits
+  7082-7112 and coeff-descent 7919-7939 retain
+  incumbent source (2/3 possible). constant_
+  value printed retained dumped records 2778,
+  not every leaf. last_lpc/warm-flag/source
+  3->1 verified stand.
+- Probe: ring_pushable no shift bound (696-702);
+  ranking ldexp -shift 830-832 before guard
+  757-759, shift==INT_MIN overflow, inf/NaN
+  into sort 847-852; order>kMax also ranking
+  loop 824-825. seg_len==0 long cast 601-603
+  overflow caveat owed. Seeding-before-guard
+  stands.
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 pinned/narrowed waves 58-60 do not
+  re-list owed unchecked; decoder refuses
+  form!=0 (8792-8795); owner decision open.

@@ -1,6 +1,6 @@
 # Player output paths: honest bit-perfect design
 
-Status (2026-12-23, wave85): Android native-depth chain and
+Status (2026-12-23, wave86): Android native-depth chain and
 albums/artists/playlists implemented; Windows
 albums/artists/playlists implemented, WASAPI exclusive probe-only
 (the render pipeline below is the design it probes for, not
@@ -33,7 +33,7 @@ completed cancelled; head `0aacb1e` run
 (that head only); head `5d2443f` run
 51409367272 completed success exact-head
 (that head only). No `apps/` change
-`0ca8c47..5d2443f`
+`0ca8c47..be33897`
 (verified by diff). No hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and

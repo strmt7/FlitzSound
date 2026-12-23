@@ -5158,6 +5158,92 @@ full" overstated below.
    §2.7a/derivation/layout/check/stage-table/
    owner §2.7b/d/e/h open (non-exhaustive).
 
+### 2.50 Wave-86 amendment: §2.49 corrections
+
+Docs-only; screen and gate preflight/touch
+cannot run, no ratio claim. Governs over
+§2.49 where they conflict, in addition to
+prior governs-lists, incl. pre-amendment
+§3/§4 where they conflict; §2.35-§2.50 sit
+inside §3, relocation/scope-restatement OWED.
+§2.48 as amended by §2.49, except where
+corrected below, stands (§2.49 header
+"§2.47 items not corrected stand unamended"
+false: §2.48 amended several, §2.49 restated
+corrected form; do not resurrect §2.47).
+No exhaustive blocker list; stage table OWED;
+§2.49 "full set" partial stands. Calibration
+derivation/execution and dump-calibration
+IDENTITY unpinned (§2.42.2); dump format/
+header/identity fields pinned §2.9.4/
+§2.15-§2.20, layout discharge owed -- not
+"dump identity unpinned" generally.
+1. A/B derivation also: lists/counts/hash in
+   probe header pre-dump, performer resolution
+   tools/corpus_splits.py, halt/escalate on
+   validity-assert failure (§2.9.3); canonical
+   serialization for hash undefined OWED;
+   implicit-omission citations §2.35.1/
+   §2.36.2/§2.37.2 stand; §2.7g remainder
+   incl. §2.9.4 layout discharge.
+2. Comparator: layout origin §2.12.3, §2.18
+   check vs §2.9-§2.17+code predates §2.18;
+   chain omits §2.23-§2.26/§2.47.2/§2.48.2/
+   §2.49/§2.50 (PLAN/ROADMAP ranges self-
+   include latest); §2.31.9/§2.32.10 restating
+   sections unnamed OWED; union restatement
+   OWED. Queue/blocker: dump calibration
+   both-or-unpinned-identity (§2.41.1/
+   §2.42.2) added, double-count risk stands.
+3. Gate-header: partition owed only §2.33.2
+   remainder as narrowed §2.34.3; §2.32.3
+   "all non-stage fields" equality replaced,
+   do not resurrect. Pre-gate phrase/mechanics
+   citations §2.49.3 verified stand.
+4. wav.cpp: conversion :75-91 after checks
+   :66-73 (:60-65 chunk scan); last-fmt/last-
+   data selected independently :45-64 (fmt
+   after data reinterprets). Thresholds: :97
+   payload>=2^32 truncates, :100 wraps only
+   truncated data_len>2^32-37, :107 u32
+   byte_rate overflow, :111 re-emits truncated
+   data_len. Sample truncation read u16->u8
+   :48/:50 AND write :112-122 (bits>=40 shift
+   UB, planar OOB). Mask-stale/cbSize/GUID/
+   :108 range-safe verified stand.
+5. Benchmark: missing fmt/data raises unless
+   found before OR supplied by over-long chunk
+   itself (tools/benchmark.py:37-41; §2.42.3).
+   Validation domain partly pinned §2.25.4
+   length identity, dump samples_per_channel
+   I>0 §2.18.6 [COINED] ratification owed.
+6. §4 mentions "before E2 S7-S10" and phase-4
+   placement; omits them AS blockers/deferrals
+   (phase-4/F7-in-DP, S8 tooling, S10).
+   Eligibility restatement must name wave-43
+   no-exclusion+stratification, kind-5 c_i-
+   only source exclusion; "len/source/form/
+   order" undefined duplication dropped.
+7. Timing: kind/length/expected-hash frozen
+   BEFORE preflight, parse/length-assert IN
+   preflight, kind/length assert OWED
+   §2.26.2; derivation frozen, best arm,
+   owner e/h non-null, pre-gate passed
+   §2.28.3. Parse/assert 87 blocks calibration
+   AND screen freeze §2.40.1. Footer: this
+   section carries subset footer below
+   (§2.49 faulted §2.48, had none itself).
+8. §3/§4 tail named: Denominators ~637MB
+   superseded §2.32.4/§2.34.4 recompute OWED;
+   Arms parenthetical omits layout/probe/
+   derivation/D7+D5/calibration; Sequencing
+   "freeze §2.7 OPEN" partial; §4 next-steps
+   omit probe/derivation/layout/queue/coined.
+   Subset footer: §2.7a/derivation/layout/
+   check/stage-table/owner §2.7b/d/e/h open
+   (non-exhaustive). No saving/screen/layout
+   discharge claimed; negations stand.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

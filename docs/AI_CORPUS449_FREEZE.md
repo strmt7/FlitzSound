@@ -7059,6 +7059,97 @@ repeated §9.61.5's ambiguity it flagged).
     FAILED mlp48 kept; corpus-449 (244/87/118)
     untrained.
 
+### 9.64 Wave-86 amendment: §9.63 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. §9.64 governs over
+§9.63 where named; §9.63 governs over §9.62
+where named; citations elsewhere standing
+unless expressly corrected; owed sets extend,
+never narrow by omission. (§9.63 header
+"omitted all three clauses" miscounted: §9.62
+omitted predecessor-governs, standing-
+citations and owed-extend categories; it
+could not omit §9.63-governs.) [COINED]=
+coordinator pin, not sourced; authorises
+nothing alone.
+1. Registrar chain: §9.51.6 equality split
+   also treated §9.55.6, superseded/retracted
+   §9.56.6; its launched-argv/synthetic-root/
+   hash-flag-order parts stand as corrected,
+   not simply superseded. Sha-at-equal-bytes
+   source §9.53.6, preserved §9.56.6, restated
+   §9.57.6 (not "via §9.57.6" alone).
+   §9.55.6 hash_verify/sentinel_create split
+   != later within-mode pairing rule
+   (§9.57.6/§9.61.6/§9.63.6); within-recovery
+   pairing definition OWED (recovery appends
+   no new hash_verify; pre-crash PASS vs
+   recovered sentinel_create, tool/sha-
+   exemption unresolved). Earlier-pin
+   retractions non-exhaustive examples
+   (§9.47.6 argv[0], §9.39.2 scope also);
+   non-equality .6 pins stand separately.
+   Bare-".5" rule binds §9.63 itself: cite
+   §9.61.5-buffering; §9.62.1-9/§9.63.1-9 mean
+   topics 1-9, combined/buffering labels
+   where applicable.
+2. Trace/timestamps/writers: OpenMP recording
+   OWED is inferred (clone recording,
+   §9.50.1/§9.58.1), OpenMP-specific pin
+   [COINED] unless sourced; openat2 non-smoke
+   blocker conditional on define-or-retract,
+   verdict OWED regardless. Snapshot partials
+   source §9.41.6/§9.54.2, separate from
+   sentinel_create bounds §9.41.2/§9.44.4;
+   §9.63.2 owed list non-exhaustive (§9.57.2-
+   §9.59.2 remainder stands). Parity:261 sole
+   correcting source §9.50.3, restatements
+   §9.58.3-§9.62.3 non-exhaustive; writer
+   bound-or-forbid sub-items §9.59.3 stand
+   (direct file/stdout, bound value/form,
+   recursion form, encoding-time RAM decision).
+3. Combined/buffering: retained lists
+   §9.52/§9.53 via §9.54, §9.55.1 demands and
+   §9.56-§9.63 amendments, underlying
+   §9.50/§9.51 sources stand. "[COINED] here"
+   = combined item only, not §9.63-wide.
+   Splits-validation separate conjunct in
+   §9.51.5, not inside recovery-states list;
+   full order §9.44.5/§9.45.5. Buffering:
+   pre-validation/tree order OWED stands;
+   tree-only is decision owed, not exception
+   owed to implement.
+4. Registrar/G3: §9.63.6 remaining-pins list
+   partial (§9.61.6 remainder stands incl.
+   invocations identity, rebuilt sha/bytes,
+   parent strip/abort, path/role/fit fixed);
+   G1 = flag-reorder comparison OWED;
+   fail/pass: equality must not be required,
+   not factual non-equality. G3: alias/
+   lstat/original-name, bundle refusal
+   probe/{sel244,oneshot}, heldout pair
+   reconciliation also OWED ("only .partial-
+   renames" scoped to that sub-item, scope of
+   renames OWED); incumbent = §9.25.5 model/
+   bundle paths; companion+.partial-
+   expansion [COINED]; bundle/oneshot
+   retraction §9.58.7 stands.
+5. Chain/blockers: §9.63.10 chain non-
+   duplicative unproven, ellipsis hides base;
+   item-10s §9.48.10/§9.53.10/§9.57.10/
+   §9.59.10 stand (§9.44.9/§9.45.9 item 9,
+   §9.46.10 summary). Blocker extensions
+   §9.60-§9.64 examples non-exhaustive. I2:
+   ratification incl. WHETHER recipe-
+   affecting. §5 disclosure caveats not
+   blockers; §5 invariants/gate/kill binding.
+   AI: h48 -0.3203% exact held-out leaf-
+   admission bits 111/111 e5 HYBRID crops,
+   whole-file unmeasured; h64 FAILED mlp48
+   kept; corpus-449 (244/87/118) untrained.
+   B1-B3+I1/I3-I6+env/threads/RAM-safe+I2 open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
