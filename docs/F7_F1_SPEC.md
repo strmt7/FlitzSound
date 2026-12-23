@@ -4501,6 +4501,79 @@ relocation/scope-restatement still OWED.
 Layout, derivation 3+33, owner §2.7a/b/d/e/h,
 independent check, stage table OWED; no claim.
 
+### 2.42 Wave-78 amendment: §2.41 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.41 in addition to prior
+governs-lists, incl. §3/§4 where conflict;
+§2.35-§2.42 sit inside §3, relocation/scope-
+restatement OWED; owner §2.7a/b/d/e/h, layout,
+derivation undecided here.
+1. Numbering/footer/pointers: §2.41 items run
+   1,3,4,5,6 -- no item 2, §2.41.2 citations
+   void, item 1 bundles four topics. Its footer
+   repeats §2.40's verbatim, again omitting
+   excerpt parse 87+33/stage-scoping (§2.41.1).
+   PLAN.md:338/ROADMAP.md:46 jump wave-74
+   §2.38 to wave-76 §2.40, omitting wave-75
+   §2.39, ranges now §2.20-§2.41/§2.9-§2.41.
+   Comparators (§2.38.8/§2.39.1/§2.41.3) omit
+   §2.31.9 additions (§1/§2.1-§2.8, §2.19, WAVE
+   audits, PLAN/ROADMAP); circularity is
+   amendments inside comparator §3 (§2.38.8),
+   not merely §2.41 in both ranges.
+2. Gate/blockers/origin (§2.41.1): §2.28.3 also
+   requires derivation frozen, best arm recorded,
+   owner e/h non-null, pre-gate passed. §2.26.2
+   adds format-vs-manifest, halt on unreadable/
+   mismatch, no replaced[]; kind/length assert
+   OWED there. §2.28.4 blockers plural: slot,
+   expected-hash definition/comparison, path
+   canonical equality, failure consequence.
+   §2.30.3 is encoder-pin vs gate-header timing,
+   narrowed §2.31.3 (subset/source+timing, fields
+   pinned), not gate-header timing generally.
+   Dump-calibration screen-blocker unproven:
+   §2.38.2 names calibration execution (§2.21.7),
+   distinguishes §3 queue dump calibration;
+   identity unpinned, not double-counted
+   (§2.40.2). Layout origin §2.12.3; §2.18 adds
+   independent-check discharge, §2.19/§2.20 restate.
+3. Benchmark receipt (§2.41.4): "every fmt" =
+   encountered fmt; earlier over-long chunk
+   jumps past later fmt/data (benchmark.py:37-42),
+   over-long fmt sliced <16 raises :39 pre-jump,
+   jump past EOF raises missing fmt/data :43-44
+   unless both found/supplied by that chunk.
+   Returns also sample_rate/pcm_bytes/pcm_sha256
+   (:45-47), checks RIFF/WAVE+presence (:29-30,
+   43-44); sample_rate>0 checked by neither
+   (wav.cpp:49 stored, :66-73 other checks only).
+4. read_wav excess (§2.41.4/6): checks scope to
+   encountered full-header chunks (wav.cpp:40-44);
+   trailing <8 ignored whenever reached, not
+   only after data+pad (:40,64, missing pad
+   accepted). Excess unknown ignored only if
+   in-bounds, overrun throws (:43-44); excess fmt
+   also plain bad-format (:56-57), overwrites
+   channels/rate/bits (:48-50), stale mask (:53).
+5. Valid-bits (§2.41.5): list still incomplete --
+   write_wav drops mask/valid-bits (plain fmt
+   wav.cpp:102-109; codec.hpp:22-23 unread there),
+   valid-bits bytes unread (wav.cpp:53-54 mask/
+   sub-format only), benchmark/competitors carry
+   no mask (§2.30.5; benchmark.py:45-47).
+6. Truncation (§2.41.6): stored uint8 aliases
+   declared u16 (wav.cpp:48,50): bits 288 stores
+   32 passes :68-70, channels 257 stores 1
+   passes :67 -- rejection is stored-value, not
+   declared >255. No-access bits>=40 (frames=0
+   codec.hpp:26 or channels=0) still emits
+   44-byte header, data_len wav.cpp:97,111.
+Layout, derivation 3+33, excerpt parse 87+33,
+owner §2.7a/b/d/e/h, independent check, stage
+table OWED; screen cannot run; no claim.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

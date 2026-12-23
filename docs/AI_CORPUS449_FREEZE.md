@@ -6290,6 +6290,76 @@ by omission.
     unmeasured; h64 FAILED mlp48 kept;
     corpus-449 (244/87/118) untrained.
 
+### 9.56 Wave-78 amendment: §9.55 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.55 and
+where named §9.37.6/§9.39.2/§9.51.6/§9.52.6;
+owed sets extend, never narrow by omission.
+[COINED] = coordinator pin, not sourced; this
+section alone authorises nothing.
+1. Trace: fork/clone pin decided (§9.52.1),
+   per-class/openat2/unlisted-flag OWED stand,
+   but fields were not new §9.53.1 (path/dirfd/
+   mode §9.52.1, full set §9.45.7); fork/clone
+   + faccessat2 recording OWED omitted
+   (§9.45.7/§9.50.1) -- decided verdict does
+   not discharge recording. Buffering OWED only
+   if validation precedes writing (§9.53.5).
+2. Timestamps: .json/validity/capture stand
+   (§9.47.2/§9.46.2), but sealed-log/guard/
+   manifest/meta_context/invocations partials,
+   absent access routine, writer-partial-only
+   producer (§9.48.2/§9.49.2/§9.51.2),
+   sentinel_create year/leap, snapshot bounds
+   (§9.54.2), launch no-UTC (§9.46.2),
+   checkpoint_meta no timestamp_utc (§9.45.4)
+   still dropped. Producer/%Y/partial-class/
+   destructor are separate owed scope.
+3. Writers stands (§9.52.3/§9.53.3; guard
+   absent, canonical.py tuple accepted :53),
+   but C++ writer inert/uncompiled
+   (ai449_gate.hpp:7-12) and bound-or-forbid/
+   RAM/recursion scope (§9.50.3) dropped.
+4/5/8/9. No §9.55 item 4/8, only parenthetical
+   5/9; §9.54.4/5/8/9 lists stand in full
+   alongside §9.53.4/5/8/9, subject to item 1.
+6. Registrar CORRECTED: §9.55.6 reverts to
+   §9.51.6 split superseded §9.52.6/§9.53.6/
+   §9.54.6 -- hash_verify<->sentinel_create
+   argv/tool equality OWED normal vs recovery/
+   rebuilt, identities deep-equal (§9.39.2);
+   "not equality between modes" retracted.
+   Recorded/synthetic-root argv, G1 reorder,
+   fail<->pass not required, rebuilt-tool stand
+   (§9.54.6); sha-at-equal-bytes stands (§9.47.6).
+7. G3: companions §9.39.1 stands, but refusal
+   rests on [COINED] snapshot subset §9.37.6,
+   so coined status stands. sel244 path §9.29.2
+   is bundle/sel244, not probe/sel244|oneshot
+   refusal (snapshot final331 only); that scope
+   OWED. Incumbent pinned §9.25.5, restated
+   §9.29.1. Alias/lstat/original-name/.partial-
+   OWED stand (§9.54.7).
+10. Gate/dump ARE inert/uncompiled
+    (ai449_gate.hpp:7-12, ai449_dump.hpp:7),
+    not parse helpers; canonical.py runnable
+    --self-test (:204-208), authoring-only
+    (:7-9); sole includer parity.cpp:51-52
+    uncompiled, rows.hpp none. No §9.21 parser/
+    trace harness/smoke (hash vectors excepted).
+    Chain §9.42.7+§9.43.10/§9.44.9/§9.45.9/
+    §9.46.10/§9.47.10/§9.48.1-9/§9.49.1-9/
+    §9.50.1-9/§9.51.1-9/§9.52.1-9/§9.53.1-9/
+    §9.54.1-9/items 1-9; §9.53.10 blockers stand
+    (B1/B2+§9.18.3(a)/B3/I1/I3-I6/env-null/
+    threads/RAM-safe/I2-conditional).
+    AI unchanged: h48 -0.3203% exact held-out
+    leaf bits 111/111 (e5 hybrid crops) whole-
+    file unmeasured; h64 FAILED mlp48 kept;
+    corpus-449 (244/87/118) untrained, §5
+    validation-87/held-out-118 caveats stand.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

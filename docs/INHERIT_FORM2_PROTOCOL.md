@@ -2348,3 +2348,65 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   1947 precede screen_thresholds(t) -r :1970;
   INT64_MIN overflow is UB there first.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-78 corrections (govern over wave-77 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at a8401f1 partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal DP split narrower: dp_params also
+  disables template/joint_flags=0/synth/pitch/
+  gain/inherit (codec:9543-9560); DP split is
+  energy-ratio or best_bits>6*len only, len>=
+  2*min_segment (=2048 e>=8), depth<6 (:8338,
+  4408); gate()<=0 (:159-163), depth_offset=
+  -gate(nominal) inherited via copy (:9149,
+  9542). "only dds/section disabled" retracted.
+- Filler coordinates: primary[i]=lf.x[pos]-
+  lpc_predict(lf.x,pos,spec), pos=hist+warmup+i
+  (probe:398-408,662-663), not x[i]/i. Coverage
+  is final-x (later sorted leaves overwrite
+  warmup :561-570); kind-3 filler seeds only
+  if warmup>=its order, else hole propagates
+  (:576-585); non-kind-3 only via warmup_
+  values covering segment (:565-572).
+- Payload generic wider: build_bundled_trial
+  has no n>=1024/alpha gate itself (n gate
+  :1870, alpha clamp :1929-1936, writer u8
+  :1828); header-13 is one uncalled family.
+  Exact header-13: byte_limit=2 payload_limit
+  SIZE_MAX-2, =3 SIZE_MAX-1, =0/1 gate-return
+  (:1804-1809); called-form claims unchanged.
+- Mode-3 ordering scoped: first bitplane mode
+  2 iff cross else 1, mode 0 third (:2151-
+  2162); z-loop -r (:687-688) precedes byte-
+  limit abandonment (bitplane-before-mode-3
+  stands, probe e5), but arith -r (:373)
+  precedes both, abandoning only at 1024-
+  checks (:363-364) -- not first UB overall.
+- section_history: :8228 only section lag
+  trials (try_template len>=32768 :8111,
+  trial.section :8188; bar lag false); :7493
+  clears inherit variant (kind 3 :7483-7496),
+  segment_abs stale/ignored while false
+  (:2831-2834). Decoder lag cap reads declared
+  :8775 before spec set :8883-8885; validate_
+  spec lag_hi only, warmup_count also consumes.
+- Wrap count unproved: quotient_bits[0] shift
+  k-1, k mean-derived cap 30 (:248-265);
+  ~2^29 needs k=30/all-max; mean, returned-
+  min, partition split omitted wave-77.
+  Shipped frame<=1<<20 (:50,10718) bounds
+  quotient sum <=2^55, no wrap; probe crafted
+  needs usable x/coded/primary that size
+  (probe:643-663), allocation feasibility owed.
+- C5 ordering conditional: alpha screening
+  only have_partner known>=n/2 (:1881-1893),
+  den>0 (:1917,1927), da-neighbourhood alphas
+  (:1934-1947), not C4+C5 t; C4-alone screen
+  (:2036) intervenes before C4+C5 (:2045-2046).
+  INT64_MIN-pred overflows iff pred>0 (known
+  partner, else 0 :1895-1901); pred=0 leaves
+  INT64_MIN for screen -r. Unconditional
+  "UB there first" retracted.
+- G1/G2/G6+G3 owed stands; owner decision open.
