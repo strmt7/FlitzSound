@@ -4290,6 +4290,101 @@ Layout NOT discharged; derivation 3+33 OWED;
 owner §2.7b/d/e/h open; excerpt verification
 unmeasured; screen cannot run.
 
+### 2.39 Wave-75 amendment: §2.38 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.38/§2.37/§2.25.3/§2.34.1/§3/§4
+where they conflict, in addition to prior
+governs-lists. Verified no correction: §2.38.3
+sliced-body/duplicate mechanics, §2.38.6 OOB
+iff and 44-byte header, no f7f1/F7D1 code in
+core/cli/tests/tools/apps at 4c86f7c (docs-only
+since 7de9f0e). Owner §2.7a/b/d/e/h, layout,
+derivation OPEN; nothing below decides them;
+no new pin is coined here, so coined
+ratification remains owed §2.17-§2.38 plus
+earlier pins, range not exhaustive.
+1. Pointers/comparators (§2.38.8): PLAN/ROADMAP
+   carried dropped-comparator shorthand
+   ("§2.18 as amended by §2.20-§2.38 owed"), as
+   did WAVE74_AUDIT ("full comparators
+   §2.20-§2.38"); that range is the amended-by
+   range, not the comparators. Full scope
+   stands as §2.38.8: against §2.9-§2.39, §3,
+   §4, code, corpus manifests/competitors JSON,
+   incl. §2.11.2/§2.11.6 schemas. PLAN/ROADMAP
+   shorthand fixed wave75. This §2.39 also
+   sits inside §3; relocation before §3 and its
+   timing remain OWED, and scope must be
+   restated after any relocation.
+2. Blockers (§2.38.2): excerpt scope corrected
+   -- derivation of the 3 unspecified validation
+   tracks plus derivation/parse of all 87
+   excerpts block calibration AND screen header
+   freeze (§2.25.3), not "3 calibration/screen";
+   33 derivation blocks gate. D7+D4/D5 are both
+   queue predecessors and screen blockers, not
+   distinguished; held-out runner, inheritance
+   verdict, AI gate are queue-only. Owed gaps
+   extend to §2.35-§2.39 (relocation, indepen-
+   dent check, valid-bits pin list, consolidated
+   stage table). Owner timing covers b/d
+   calibration-null as well as e/h (§2.34.1),
+   plus §2.34.3/7/8 equality/schema/pre-gate-
+   timing gaps. List remains non-exhaustive;
+   consolidated exhaustive table by stage
+   (calibration/screen/full87/gate/integration)
+   still OWED. Footers are subsets, not lists.
+3. Receipt (§2.38.3-4): raise/duplicate claims
+   scope to chunks actually encountered in
+   iteration order; an earlier overrunning or
+   misaligning chunk can prevent a later fmt
+   from being seen at all. Equivalence condi-
+   tions scope to every chunk, not only the
+   selected last fmt/data: read_wav validates
+   every fmt tag/extensible length and every
+   chunk overrun incl. unknown chunks
+   (wav.cpp:43-44,51-58); benchmark.py validates
+   none. Same-chunk selection and >=44 bytes
+   are identity/provenance conditions, not
+   necessary for numeric frames equality (>=44
+   is implied by fmt-16 + data headers). The
+   truncated-data counterexample makes read_wav
+   throw on overrun; it does not yield a
+   different frames value. Equivalence still
+   not established; derivation OPEN.
+4. Valid-bits (§2.38.5): no valid-bits rule is
+   coined; the [COINED] label is retracted --
+   only the pin list is owed. Add to it:
+   channel_mask zero/unset semantics, extensible
+   chunk_len >40 extra bytes, duplicate-fmt
+   last-wins interaction. Sign-extension scopes
+   to accepted 16/24/32-bit (wav.cpp:68-70 gate
+   before :86-87); 8-bit unsigned stands.
+5. write_wav (§2.38.7): byte_rate u32 wrap
+   (wav.cpp:107) depends on sample_rate*
+   channels*bytes_per_sample >= 2^32,
+   independent of file size -- "small files
+   agree" retracted for byte_rate. RIFF size
+   (:100) wraps at data_len > 2^32-37, distinct
+   from data_len truncation (:97). read_wav
+   ignores RIFF size/byte_rate/block_align; a
+   truncated declared data_len makes it parse
+   excess payload bytes as further chunks
+   (:59-64), so acceptance is data-dependent.
+   bits<8: zero payload bytes, but the access
+   loop still runs frames*channels iterations
+   and OOB remains possible (:112-114).
+   bits>=40 shift UB requires an in-bounds
+   accessed sample reaching :118-120; short
+   planar is OOB UB first. bits 33-39
+   rejection: channels check (:67) precedes
+   bits check (:68-70).
+Layout NOT discharged; derivation 87+33 OWED
+(stage-scoped per item 2); owner §2.7a/b/d/e/h
+open; excerpt verification unmeasured; screen
+cannot run; no ratio claim.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

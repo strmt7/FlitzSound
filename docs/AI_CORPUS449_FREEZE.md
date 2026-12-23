@@ -6061,6 +6061,102 @@ and are corrected below, not merely restated.
     Sweep: ROADMAP/EXTREME wave72 pointers that
     WAVE73 claimed advanced are advanced wave74.
 
+### 9.53 Wave-75 amendment: §9.52 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing; undecided verdicts block harness
+authoring. [COINED] = coordinator pin, not sourced.
+Governs over §9.52 and, where named, §9.9/§9.29.2/
+§9.48.7/§9.48.9/§9.51.6; owed sets extend, never
+narrow by omission. Items below are deltas plus
+restored scope §9.52 restatements dropped; an item
+not restating an owed set does not discharge it.
+1. Trace (§9.52.1): full owed set restored --
+   clone3/vfork/posix_spawn verdict+recording+
+   CLONE_THREAD-following, rmdir/fchmodat/utimensat
+   verdict+recording, O_LARGEFILE/O_NOFOLLOW/
+   O_NOATIME verdicts (§9.51.1/§9.41.4); per-call
+   fields path/dirfd/flags/mode/fd-provenance incl.
+   faccessat2 flags, mmap prot/flags (§9.48.1).
+   Unlisted-flag default (§9.43.9/§9.44.8) is the
+   open-flag verdict, not a trace verdict.
+2. Timestamps (§9.52.2): year/leap bounds OWED
+   for sentinel_create only (§9.44.4/§9.48.2);
+   snapshot partials pinned 0001-9999, second
+   00-59; other access kinds/partials format-only
+   (§9.43.4) until pinned per class or accepted.
+3. Writers (§9.52.3): tuple/key/surrogate explicit
+   ValueError owed in ai449_canonical.py AND
+   absent guard Python (authoring spec); C++
+   depth/size only, per §9.52.3. Bound-or-forbid
+   public entry points, encoding-time RAM bound,
+   construction/destruction recursion stand
+   (§9.47.3/§9.48.3/§9.50.3).
+4. Sentinel (§9.52.4): also OWED recovery_partial
+   capture-specificity, full-entry fields (role/
+   inputs/captures/attestation), partial/temp
+   coexistence, registrar/executor/parent + G1
+   guard/ presence rule (§9.51.4/§9.50.4);
+   sentinel-committed/no-sentinel_create recovery
+   pinned, not OWED (§9.48.4).
+5. Prepare (§9.52.5): §9.51.5 recovery states and
+   §9.45.5 write-vs-verify/splits-validation order
+   stand OWED; buffering form OWED only if
+   validation precedes writing (§9.46.5).
+6. Registrar (§9.52.6): §9.51.6 "sha256/bytes
+   independently" retracted -- bytes differ =>
+   sha differs, collision aside (§9.47.6); sha may
+   change at equal bytes. hash_verify<->
+   sentinel_create argv equality OWED (§9.47.6);
+   tool equality is new owed scope wave74, not
+   restored scope.
+7. G3 (§9.52.7): canonical bundle path source is
+   §9.29.2; §9.9 probe/{sel244,final331,oneshot}/
+   bundle.txt layout superseded thereby. With
+   that supersession, bundle.txt in probe/final331
+   is an other-name refusal (§9.37.6), not OWED
+   presence; §9.52.7 presence-OWED retracted.
+   Alias different-dev/ino, lstat timing,
+   original-name snapshot class, .partial- renames
+   OWED stand (§9.48.7/§9.50.7).
+8. Sentinel stat (§9.52.8): is_regular_file is
+   inert/uncompiled (ai449_gate.hpp:239-242,
+   parity:189), not shipped; V scope is sentinel
+   G4/G5/G6/G7, bundle G6-cand331 only, dump
+   manifest both G6 (§9.36.3/§9.50.8).
+9. O_CLOEXEC (§9.52.9): extractor create_directories
+   removal stands OWED (§9.48.9,
+   ai_diverse_extract.cpp:749); "mkdir removal
+   in-guard only" does not discharge it.
+   Pre-sentinel enumeration, Python PEP 446 scope,
+   absent-G7/executor/parent/registrar/comparator/
+   trainer-launcher classes, per-class trainer
+   rationale stand OWED (§9.51.9/§9.48.9).
+   Exact-flag amendment = pin amendment + code
+   change (§9.43.9), not "cost" alone.
+10. Blockers: §9.42.7 as extended by §9.43.10/
+    §9.44.9/§9.45.9/§9.46.10/§9.47.10/§9.48.1-10/
+    §9.49.1-10/§9.50.1-10/§9.51.1-10/§9.52.1-10/
+    items 1-9 above, incl. B1 inheritance verdict/
+    pin, B2+§9.18.3(a), B3 RAM-safe slot, I1/I3/
+    I4/I5/I6 bodies, env-null smoke, threads value,
+    RAM-safe code/smokes; I2 [COINED] owner-
+    ratification incl. whether recipe-affecting,
+    conditional not removed. AI unchanged: Mode 3
+    h48 -0.3203% exact held-out leaf bits 111/111
+    (e5 crops, whole-file unmeasured); h64 gate
+    FAILED mlp48 kept; corpus-449 (244/87/118)
+    untrained; validation-87/held-out-118 caveats
+    §5 stand; no parser/trace code or smoke exists
+    (canonical hash vectors excepted).
+    ai449_rows.hpp has no includer (syntax-checked
+    wave 38); sole includer of ai449_gate/dump.hpp
+    is tools/ai_incumbent_parity.cpp (uncompiled).
+    Sweep wave74 was incomplete: ROADMAP §9.51
+    enumerations and BENCHMARKS wave74 pointer
+    lagged; advanced wave75 (grep-verified).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

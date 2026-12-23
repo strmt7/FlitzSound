@@ -2174,3 +2174,87 @@ arms and are retracted as decisions.
   nominal three-way pin, owner fix-vs-freeze +
   fix-scope blank restated before any blank-filling.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-75 corrections (govern over wave-74 only where
+explicitly conflicting; execution gated ON recorded
+held-out 33/33 -- 22/33 at 4c86f7c, probe never
+compiled/run, owner fix-vs-freeze OPEN; G1/G2/G6
+owed, G3 enumerated not closed). Remedies remain
+conditional on owner fix-vs-freeze + fix-scope;
+none adopted. Waves 54-74 owed items not restated
+here remain owed until the consolidated list lands.
+- Bundled 992: wave-74 example (offset 0, base
+  order 1, dump warmup 0) is NOT admitted standalone:
+  prepare_frame leaves pos 0 unknown (probe:576-585),
+  clears lf.x (probe:591-603), usable check fails
+  (probe:661). Probe-as-coded 992 requires an
+  overlapping known-history filler leaf plus primary
+  matching lpc_predict(x,0) self-history (codec.cpp:
+  2878); under a non-overlapping dump invariant
+  (owed, unstated) 992 may be unattainable. Gates
+  split: partitioned n>=256 no allow_arith
+  (codec.cpp:2082,2095); arith allow_arith && n>=1
+  (:2123); bitplane/mode-3 allow_arith && n>=256
+  (:2140), mode-3 submode 0 effort>=5, submode 1
+  effort>=8 (:2175,2183); bundled try_bundled &&
+  allow_arith (:2215), callee n>=1024 (:1870).
+- Plane-63 first-UB table is conditional on no
+  INT64_MIN: zigzag -r UB precedes WindowMax/shifts
+  (plain codec.cpp:688, masked :1614, mode-3 :1538;
+  arith :373 earlier in probe scoring). Mode-3
+  cross sites split by submode: submode 0 bundle
+  :1000 via :1317-1320; submode 1 :1324, then
+  enh.probability (cross_bucket precomputed
+  :1330-1335, no cross shift), then :1420/:1424;
+  :1486 guard as wave-74.
+- Excess ordering adds: alpha-screening subtraction
+  (codec.cpp:1943-1947) precedes regress
+  (:1897-1901); C5-alone build (called :2031-2033)
+  zigzags t (:688) before C4+C5 screen_thresholds
+  (:2046). Arith trial may abandon before the
+  INT64_MIN element (:362-364); guaranteed earlier
+  UB on C4-alone path is bitplane z-loop. write_rice
+  -r (:297) is a further site behind construction UB.
+- payload_limit: "reachable byte_limit is large"
+  retracted -- incumbent min includes arith/bitplane
+  actuals (codec.cpp:2216-2226), no large lower
+  bound from n>=1024. Call-site header_bits minima:
+  C5-only 21 (:1804), C4-only >=31; byte_limit=2
+  always gate-returns, byte_limit=3 underflows only
+  via C5-only header 21..23. header_bits is writer
+  header minus 4 (counts 13 at :1804 vs 17 written
+  :1822-1827); writer bits = header_bits+4+
+  ue(payload)+8*payload. Bound-1000 example is
+  conditional arithmetic, not a construction;
+  attainability owed in both directions.
+- Ring: cross_coeffs.size()==8 is forced only for
+  kind 5 (codec.cpp:8570-8571); non-empty cross for
+  kinds 3/4/7 passes validate_spec (enters sum
+  :8569) and is syntax-impossible only (:8819).
+  ring_pushable (probe:696-701) has no order upper
+  bound; ranking m (probe:824) is dump-controlled;
+  order/shift are int64->int truncations at load
+  (probe:257-258). Validator blank must pin all three.
+- Dump inherit charging exact: probe candidate arm
+  charges hdr-cb-3 = 11+NLMS (+ue(age-2) age>=2)
+  (probe:727-728,780), not explicit coeffs. If the
+  base leaf was shipped-inherited, probe base arm
+  (probe:339-342) overcharges shipped form-0
+  (codec.cpp:4197-4202) by exactly 3+cb, biasing
+  admission and denominator; dump cannot distinguish
+  inherited from own-coeff leaves. Classify/pin.
+- Wrap: gap_bits proof needs sum(gaps)<=n
+  (increasing positions codec.cpp:1770-1772), not
+  per-gap bound + excess<=n/4 alone. Add candidates:
+  best-Rice mapped=mag*2 wrap at INT64_MIN (:264),
+  partitioned accumulation :2095, byte_limit_for +1
+  (:1876), excess sums :1787,1794. No reachability
+  claimed without per-site bound proof.
+- Nominal adds: DP meta.depth uses frame-nominal
+  depth_offset via dp_params copy (codec.cpp:9149,
+  9542,7342); non-DP dump offset :9322-9323;
+  segment_gate_depth ref*2 (:161) overflow pin owed
+  abstractly. G2 wording: section_history is a
+  header flag feeding pitch lag_hi (:8606), not a
+  validate_spec field; consolidated list must say so.
+- G1/G2/G6+G3 owed stands; owner decision open.
