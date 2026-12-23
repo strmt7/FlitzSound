@@ -1035,3 +1035,84 @@ held-out 33/33.
   must still choose fix-vs-freeze + fix-scope
   (now including provenance-pinned swap inference)
   before blank-filling.
+
+## Wave-58 clarifications/corrections (owner decision
+still OPEN; blanks/gate unchanged)
+
+Corrections to wave-57, verified against code at
+eaa46fe; no blank filled, no compile or run
+authorised, execution gated recorded held-out 33/33.
+
+- Citations: analyzer finish() fields are
+  tools/inherit_extended_analyze.py:56-70 (not
+  64-77); probe sorted order is
+  tools/inherit_extended_probe.cpp:527-542 (cross
+  store :318-323, entropy recipient :385-388);
+  shipped warmup assignment core/src/codec.cpp:7382.
+- Warmup: the equality relation is code-grounded
+  (warmup_count kind-3 case, codec.cpp:2821-2836),
+  not [COINED]. [COINED] The filled amendment must
+  record, before compile, abort (default) or
+  disclose for any scored usable kind-3 leaf
+  violating it; unscored/non-usable violations are
+  counted in the reporting audit only. Dump warmup
+  also sets cross-store and entropy offsets
+  (probe:321,384), not only the charge. Bias
+  correction: (warm_form0-warm_union)*wasted is
+  the exact warmup-charge component only, given
+  unchanged min() arm selection; denominator
+  dilution and arm-switching are separate, and
+  warm counts for null inherit/codebook arms are
+  the base warm count. (Wave-57/WAVE57_AUDIT
+  unqualified "exactly" superseded.)
+- Swap inference, if owner selects it, requires
+  all of: header channels==2; per (dump file,
+  frame) a contiguous dump_index interval forming
+  at most two stream blocks, first block =
+  first-decoded stream, second block the other
+  stream, no interleaving/revisit; provenance
+  recorded in the filled amendment (writer commit
+  range where decode-order append held, dump
+  generation commit/effort) covering plain/swap,
+  DP, and sparse-lane inner paths. Any failure =
+  swap unknown for that frame: cross disclosed or
+  re-registered, never inferred. Mono and
+  channels>2 carry no inference. Adoption also
+  changes the cross recipient to the
+  second-decoded stream (probe:385) and the
+  measured-quantity description; both are part of
+  the owner fix-scope decision.
+- Kind-1 filter predicate is predictor_kind>=2 in
+  the cross store of the first-decoded stream
+  (equivalence to entropy_method<0 is HEAD-writer
+  only; probe does not load entropy_method).
+- G4 types pinned: rows/tracks_*/finish counts
+  and bits are ints; incremental_pct, form0_pct,
+  gate_frame_pct, max_track_share_of_incr,
+  share_of_incr are floats (incl. 0.0);
+  gate_pass_ge_0.03pct bool; hists 31 ints;
+  top_tracks track str, incr/denom ints, ordered
+  by decreasing incr_frame_bits, ties by first
+  row occurrence; strata keys are decimal integer
+  strings ("None"/non-decimal invalidates).
+  Field order is not significant; field sets are
+  exact. Stdout five lines and per-leaf rows are
+  enumerated from probe:936-960,1061-1067,
+  1152-1181,1185-1210 (header/counts/frame/track/
+  gate field sets and types as coded; per-leaf
+  20 fields, inherit/codebook bits and ages
+  int-or-null, all other fields int except track
+  str); extra/missing fields invalidate.
+  [COINED strictness; enumerations code-grounded]
+- G5: pointer names the attempt that produced
+  the reused binary (SHA-256 matched), full
+  attempt name, exactly
+  `(compile stderr recorded in the <attempt>
+  attempt file; not repeated)` plus one newline,
+  no blank line. No pointer exists before a
+  binary-producing compile; a stage that compiled
+  holds verbatim stderr. [COINED pointer text]
+- G1/G2/G3/G6 unchanged and still owed. Owner
+  must still choose fix-vs-freeze + fix-scope
+  (warmup, kind-1 filter, provenance-pinned swap
+  inference, mlp48) before blank-filling.

@@ -1,6 +1,6 @@
 # Pooled archive: many songs, one shared model
 
-Status (2026-12-22, wave-45 banner, reaffirmed wave 47/48/49/50/51/52/53/54/55/57 incl. condition (c) closure): closed negative at
+Status (2026-12-22, wave-45 banner, reaffirmed wave 47/48/49/50/51/52/53/54/55/57/58 incl. condition (c) closure): closed negative at
 excerpt scale, charged negative through N=141 (see the
 N=50-141 scaling verdict below); revisit only as carrier
 for a passing asset or on same-album/full-track

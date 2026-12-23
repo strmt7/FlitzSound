@@ -2783,6 +2783,94 @@ discharge requires a recorded independent check of
    dump size, DP manifestation remain unmeasured.
    §2.20 item 8 blocker list superseded accordingly.
 
+### 2.22 Wave-58 correction/pin round (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined, no
+owner decision made. Pins §2.21 ambiguities; invented
+pins [COINED], owner ratification owed. §2.12.3 layout
+freeze NOT discharged: discharge requires a recorded
+independent check of §2.18 as amended by §2.20-§2.22
+against §2.9-§2.21, §3, and code. Screen still cannot
+run. §3 Arms/Sequencing and §4 blocker/next-step lists
+are superseded by §2.21 item 7 as amended here.
+1. Calibration (amends §2.21 item 1): rule string gains
+   ";tie file byte order" after "ascending" [COINED
+   string, restores §2.9.6/§2.20]. replaced order is
+   selection-hash order (digest, then file) and, with
+   selected, supersedes §2.11.5 file-sorted header
+   lists; ab/validation_tracks remain file-sorted.
+   Preflight walks selection order, skipping performer
+   matches without preflighting them, preflights each
+   candidate it would select, records replaced, and
+   stops at 3 selected [COINED scope]. Manifest check
+   is: file exists, excerpt SHA-256 equals manifest
+   sha256, and bits/channels/sample_rate equal parsed
+   header [COINED field set]; missing/unparseable/
+   hash-mismatch is unreadable unless fields parse and
+   mismatch, then manifest_mismatch. Post-freeze
+   unreadability: halt before_saving, escalate; a new
+   selection only under an amended calibration header
+   disclosing parent+reason (§2.11.6), never in place
+   [COINED]. Screen header calibration object equals
+   final calibration header's exactly.
+2. Pre-gate (amends §2.21 item 2): pre_gate=true blocks
+   gate scoring until mechanics are recorded AND the
+   pre-gate has run AND its recorded pass consequence
+   permits the gate; a failed pre-gate never unblocks
+   by having run. Owed mechanics additionally: arm
+   selection, timing vs full87 rerun, dump/header
+   parent chain, owner-d budget applicability, and
+   results emission when blocked/failed. No unit/
+   threshold coined here.
+3. Diagnostics (amends §2.21 item 3): entry-existence
+   sentences scope to non-halt results; before_saving
+   halt diagnostics remain all [] (§2.20 item 5).
+   Stratification sort tuple is (population stage
+   order, arm numeric, dimension bytewise, value
+   bytewise) [COINED]. Inheritance order is population
+   stage order; global_alpha/nested/decomposition
+   order is population A then B, global_alpha then
+   alpha menu order [COINED]. Gate arm alpha count is
+   that arm's screen count. full87 eligible_leaves and
+   every full87 diagnostic sum equal A+B counterparts.
+4. Halt (amends §2.21 item 4): completed-dump counting
+   scopes to before_saving halts only; after_saving
+   stands (§2.20 item 5). Completed dump = sidecar-
+   listed with dump SHA-256 verified [COINED]. No
+   results object for a stage whose own probe header
+   is not frozen (earlier-stage headers do not
+   substitute), escalation only [COINED]. Owner-null
+   or pre-gate-blocked gate likewise emits no gate
+   results object [COINED]. asserts.failures entries
+   are the failing assert names, each once, in
+   form0_identity/incumbent_recompute/
+   off_reconstruction/tree_identity order [COINED].
+5. Cost (amends §2.21 item 5): rss_scope is declared
+   in the probe header from the planned topology
+   before execution, per stage results object [COINED
+   scope]; actual topology differing from the label,
+   or mixed within a stage, halts before_saving and
+   escalates; the frozen header is never relabelled.
+   Repetition identity covers populations/tracks/
+   diagnostics integers and work_counts, excluding all
+   wall/cpu/RSS-derived cost integers [COINED scope].
+6. Cascade (amends §2.21 item 6, code-grounded):
+   signsig validate check (codec.cpp:8588) fires for
+   any kind/use_nlms when use_signsign=1. Probe must
+   sanitise inactive cascade fields to PredictorSpec
+   defaults (codec.cpp:2531-2546) before any
+   validate_spec call, or replicate its active-field
+   checks; captured dump values unchanged [COINED
+   mechanism]. Inactive nlms2 fields are order/mu;
+   inactive signsig fields are order/step/mode.
+7. Blockers: §2.21 item 7 stands, except pre-gate
+   mechanics are owed only if owner e records
+   pre_gate=true, and coined-domain ratification
+   covers §2.17-§2.22 coined keys/domains/strings
+   (incl. §2.20 item 4 definitions, unamended by
+   §2.21). Saving, dump size, DP manifestation
+   unmeasured.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

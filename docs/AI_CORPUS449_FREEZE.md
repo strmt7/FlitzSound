@@ -4127,6 +4127,110 @@ This section alone authorises nothing.
    as header. Owner decisions unchanged: I2
    build flags, B2 root/mapping.
 
+### 9.36 Wave-58 amendment: §9.35 corrections,
+identity/R-V/executor completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Still blocked as §9.35
+header. This section alone authorises nothing.
+
+1. Corrections: leaves identity = dump-manifest
+   `inputs` leaves entry at its §9.34 table path,
+   NOT sentinel `sealed_leaves_sha256` (rows-only,
+   header excluded, §9.31.1; identity sha256 is
+   over exact file bytes, so §9.35.1 (sha,bytes)
+   described no file); executor verifies sealed
+   hash separately, pre-launch every INV and at
+   G2. §9.35.3 citation is §9.29.8, not §9.31.8
+   (§9.31 has items 1-7). Absent tools also
+   include parent (`tools/ai449_parent.cpp`) and
+   comparator (`tools/ai449_parity.py`);
+   parity/extract/probe/export/trainer sources
+   are legacy, gate forms owed.
+   `R/guard/intermediates` is §9.29.1/§9.30.11
+   tree, not a §9.23.5 extension. INV env is
+   pinned conditional on §9.28.5 smoke, threads
+   value still deferred.
+2. Identity completion [COINED]: bundle =
+   sentinel `candidate_bundle`; G7 model =
+   `candidate_model`, incumbent pair =
+   `incumbent_model`/`incumbent_bundle`, G6 dump
+   manifest = `dump_manifest`. Every sourced ID
+   must equal table path (`<root>/` + §9.34 path,
+   outputs included), role and fit_id, else
+   prelaunch_input; H entries are exactly the
+   splits held-out stems (118 gate; synthetic:
+   own count) at `R/dumps/<stem>.jsonl`, no
+   duplicates. Sort is (path, role, fit_id).
+   Executor reads dump manifest once at G1 via
+   canonical parser, for splits+leaves identities
+   only; exactly one entry each, else killed
+   stage G1/prelaunch_input; no access entry
+   (extends §9.29.8 execute-none). Sentinel ID
+   from running marker must name
+   `R/guard/sentinel.json`. Output identities are
+   executor-measured post-exit; intermediates =
+   producing INV outputs, same attempt only.
+3. R/V completion [COINED]: V is per-INV exactly:
+   sentinel at G4/G5/G6/G7 (G3 has none), bundle
+   at G6-cand331 only, dump manifest at both G6;
+   all other §9.34+§9.35.2 inputs R. R/V governs
+   gate artifacts only: stat/existence allowed
+   for V; tool binary/loader exempt; directory
+   listing and mkdir forbidden in-guard (stems
+   derive from splits/leaves); non-symlink means
+   lstat, executor-side. Must-open applies on
+   exit-0 only: G3/G6 open every H, G4/G5 open
+   exactly H tracks present in leaves, other R
+   all opened; failure paths may open any
+   subset. Enforcement is authoring + synthetic
+   open-trace smoke (RAM-safe slot), no runtime
+   sandbox claimed. G7 derives splits at
+   `R/inputs/splits.json`, corpus_splits format,
+   held-out stems sorted, count 118 gate /
+   synthetic H count (§9.32.6), duplicates abort.
+4. Executor completion [COINED]: snapshot =
+   (name incl. dotfiles, lstat type, bytes,
+   sha256) per output directory; exit-0 valid
+   iff post set = snapshot plus exactly table
+   outputs (new regular non-symlink) and every
+   snapshot entry unchanged. Reason precedence:
+   preexisting_output > prelaunch_input;
+   input_mutated > nonzero_exit >
+   output_invalid. Inputs re-hashed post-exit
+   on every exit path. Spawn failure: reason
+   `spawn_failure`, invocation entry recorded,
+   exit_code null, outputs=[]; signal death:
+   nonzero_exit, exit_code 128+signal.
+   output_invalid/input_mutated/nonzero entries
+   record table inputs, actual captures,
+   outputs=[], no intermediate/step entry.
+   Killed stage is per-INV: G3, G4-shipped0,
+   G4-shipped1, G5, G6-cand331, G6-inc387, G7;
+   G0-G2/G8/G9 failures use stage G<n>, reason
+   `executor_step` unless above applies.
+   `sealed_log_partial` = sealed-log identity
+   as closed/fsynced at killed write, null iff
+   no sealed log file exists. Writer-destructor
+   partial renames in-guard stand (§9.16.4;
+   tools/ai449_gate.hpp WriteOnceWriter);
+   operator renames only files still at table/
+   extra paths, after killed marker or running-1
+   resume declaration and before any rerun, to
+   `<name>.partial-<UTC YYYYMMDDTHHMMSSZ>(-<n>)?`,
+   wave audit records old/new path+bytes+sha256,
+   no access entry, never reused or read.
+5. Edges/track: synthetic root as §9.35.4 with
+   item 3 count rule; synthetic result never a
+   gate result. AI unchanged: h48 -0.3203% exact
+   held-out leaf bits 111/111, whole-file
+   unmeasured; h64 gate FAILED, mlp48 kept;
+   corpus-449 untrained; dumps/training blocked
+   as header. Open decisions: B1 verdict, B2
+   root/mapping + §9.18.3(a) schema home, I2
+   build flags (owner, if recipe-affecting),
+   threads numeric value (coordinator).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
