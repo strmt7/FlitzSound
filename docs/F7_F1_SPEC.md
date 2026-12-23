@@ -4154,6 +4154,142 @@ Layout NOT discharged; derivation 3+33 OWED;
 owner §2.7b/d/e/h open; excerpt verification
 unmeasured; screen cannot run.
 
+### 2.38 Wave-74 amendment: §2.37 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.37/§2.36/§2.22.7/§2.25.6/§2.26.5/
+§2.28.6/§3/§4 where they conflict, in addition to
+prior governs-lists (now incl. §2.27-§2.37).
+Verified no correction: §2.7c deletion, FORMAT
+refs, block_align retraction; "no f7f1/F7D1 code"
+means no hits outside docs/manifest hashes at
+7de9f0e. Owner §2.7a/b/d/e/h, layout, derivation
+3+33 OPEN; nothing below decides them.
+1. Placement (§2.37.1): §2.35/§2.36/§2.37 (and
+   this §2.38) sit inside §3 after the Inputs
+   subsection (sibling headings), out of sequence;
+   WAVE73 "after Inputs (not inside)" meant not
+   inside Inputs, still inside §3. Relocation
+   before §3 remains OWED document-layout debt
+   [COINED separation, ratification owed; layout
+   OPEN]: relocation alone neither discharges
+   §2.12.3 nor substitutes for the independent
+   check, whose scope must be restated after any
+   relocation. Amendments accreting inside §3
+   compound the debt; timing OWED.
+2. Blockers (§2.37.2): "full set" retracted, and
+   §2.37.2's list is likewise non-exhaustive --
+   its "are" repeats the §2.36.2 error. Screen
+   blockers include §2.22.7 as carried by
+   §2.25.6/§2.26.5/§2.28.6 (§2.7a pin; §2.13.2
+   verification + any fix/re-verification, not
+   verification only; D7+D4/D5; layout discharge
+   via independent check; A/B+calibration
+   derivation; calibration execution; probe
+   implementation; owner §2.7b/d/e/h incl. coined
+   ratification §2.17-§2.38 plus earlier pins,
+   range not exhaustive; pre-gate mechanics iff
+   pre_gate=true; §2.27.2/§2.28 gaps; FORMAT
+   corrections owed; §2.29-§2.34 owed gaps),
+   plus excerpt derivation/verification stage-
+   scoped (3 calibration/screen, 33 gate -- not
+   "derivation 3+33" as one screen blocker), and
+   §3 queue predecessors (held-out runner,
+   inheritance verdict, AI gate, D7+D4, D5
+   verdict, dump calibration) distinguished from
+   screen blockers; calibration execution vs
+   dump calibration not double-counted. No
+   consolidated exhaustive blocker table exists;
+   producing one by stage (calibration/screen/
+   full87/gate/integration) is OWED.
+   Expected-hash/attempt records block gate
+   preflight (§2.28.3) and gate freeze (§2.28.4);
+   the validation expected-hash/identity slot
+   (§2.26.1/§2.28.4) and exact-key schema
+   amendments (§2.29.1/§2.31.2, layout) remain
+   OWED, not discharged by gate stage-scoping.
+   Owner e/h timing (§2.34.1) OPEN, undecided.
+3. Receipt (§2.37.3): truncated fmt raises at
+   benchmark.py:39 iff the sliced body
+   data[pos+8:pos+8+length] has <16 bytes
+   (declared length <16 raises even if file bytes
+   follow; "present" = in sliced body);
+   truncation beyond 16 sliced bytes (incl.
+   extensible tail, format tag discarded :45) is
+   silent. Duplicate data last-wins on a fully-
+   present later header, overwriting with a
+   possibly truncated/empty body (:40-41);
+   duplicate fmt last-wins only if its sliced
+   body is >=16 bytes, else raises. Trailing
+   partial duplicate header ignored, earlier
+   chunk stands, provided fmt+data already found
+   (:43-44). Header presence necessary, not
+   sufficient.
+4. Receipt frames (§2.37.4): listed conditions
+   are necessary, not sufficient, for benchmark
+   <->read_wav frames equivalence. Also required:
+   >=44 bytes/RIFF/WAVE (wav.cpp:32-34), no chunk
+   overrun (:43-44 vs benchmark.py:37 truncating
+   bodies to file), fmt chunk_len>=16 (:46),
+   extensible >=40 (:52), fmt+data present (:66),
+   same last fmt/data chunk selected, pcm_bytes
+   == data_len (same chunk, untruncated) and
+   frame-aligned (:73). A frame-aligned truncated
+   data chunk satisfies §2.37.4 as written yet
+   gives different frames. Equivalence not
+   established until all pinned/checked in
+   derivation (OPEN).
+5. Valid-bits (§2.37.5): WAVE_FORMAT_EXTENSIBLE
+   only (plain fmt has no valid-bits field);
+   read_wav ignores valid-bits, cbSize, GUID tail
+   (wav.cpp:51-55 mask/sub-format only; absence
+   :31-93) and plain-fmt extra bytes; >8-bit
+   samples sign-extend from container bits
+   (:86-87), 8-bit is unsigned (:80-81) --
+   §2.37.5 sign-extension claim false for 8-bit.
+   Any valid-bits rule [COINED, ratification
+   owed, derivation/layout OPEN] must pin range
+   (incl. <= container bits and >0/=0 semantics),
+   justification, padding bits, cbSize, GUID
+   tail, mask popcount; none decided here.
+6. write_wav empty (§2.37.6): OOB iff condition
+   exact, but empty planar / empty planar[0]
+   emits a 44-byte header with zero payload at
+   any channels (wav.cpp:99-111), not an empty
+   file / "empties silently" (contradicted
+   §2.37.7); channels=0 likewise 44 bytes and
+   ignores planar[0] length (:97,112-113); extra
+   channels beyond `channels` ignored in payload.
+7. write_wav header (§2.37.7): bits 33-39 header
+   rejection (:68-70,109) and channels=0 44-byte
+   header/rejection (:67) hold conditional on
+   write completing without OOB/UB and read
+   reaching :66-70. Header/payload disagreement
+   from u32 truncation of data_len (:97), RIFF
+   size (:100), data chunk size (:111) or
+   byte_rate (:107, omitted wave73) occurs only
+   above respective u32 thresholds; small files
+   agree -- unconditional "makes header disagree"
+   retracted. Payload is frames*channels*
+   (bits/8) bytes (:112-122), not "unbounded",
+   zero for bits<8 (:96). bits>=40 shift UB
+   (:118-120) requires an accessed sample
+   (frames>0 and channels>0); §2.37 header
+   unconditional form retracted likewise.
+8. Pointers (§2.37.8): PLAN/ROADMAP enumeration
+   advanced to §2.38 wave-74; independent check
+   OWED, scope §2.18 as amended by §2.20-§2.38
+   against §2.9-§2.38, §3, §4, code, corpus
+   manifests/competitors JSON, incl. incorporated
+   §2.11.2/§2.11.6 schemas (§2.28.6/§2.29.7) --
+   shorthand dropped comparators wave73, and
+   §2.35-§2.38 inside §3 makes "amended by" vs
+   comparator §3 circular until relocation.
+   Layout NOT discharged.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

@@ -1978,3 +1978,199 @@ OPEN; G1/G2/G6 owed, G3 enumerated not closed):
 - DP depth nominal exact: frame nominal (planned
   candidate if supplied, else len; codec.cpp:9148).
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-74 corrections (govern over wave-73 only where
+explicitly conflicting; execution gated ON recorded
+held-out 33/33 -- 22/33 at 7de9f0e, probe never
+compiled/run, owner fix-vs-freeze OPEN; G1/G2/G6
+owed, G3 enumerated not closed). All wave-72 owed
+items not restated here -- NLMS duplicate/shadow
+validator scope, plane-63 cross conditions and
+format-illegal escape, DP/sparse nominal pins, ring
+ranking hazard and owner-scoped admission, full
+dump-identity enumeration, wrap site list, probe
+warmup charging -- remain owed unchanged; wave-73
+narrower bullets do not supersede them by omission.
+Each remedy below is conditional: disclosure items
+apply under freeze-and-disclose; pin/saturate/load
+items under fix-and-re-register with owner-chosen
+scope. No remedy is adopted until the owner chooses
+fix-vs-freeze and fix-scope; wave-73 imperatives
+("disclose in verdict record", "pin overflow-safe
+gate or saturate", "sum pin needs") presupposed
+arms and are retracted as decisions.
+- Bundled asymmetry, conditional: base coded length
+  = primary >=1024, bundled-eligible in probe
+  scoring (allow_arith=true, try_bundled=true,
+  entropy_effort=5). Inherit/codebook coded length
+  = seg_len - warm_candidate. The 993..1023
+  non-eligible range and "992 unattainable" hold
+  only under the owed validator warmup relation
+  warmup == min(seg_len, max(0, order -
+  segment_offset)) for the base leaf; probe-as-coded
+  (probe:645-657,755-769) does not enforce it and
+  admits 992 on a dump violating that relation
+  (e.g. offset 0, base order 1, dump warmup 0,
+  primary=seg_len=1024, candidate order 32).
+  Gates: best-Rice any n (empty = 0), arith n>=1,
+  partitioned/bitplane/mode-3 n>=256 (codec.cpp:
+  2082), mode-3 submode 0 entropy_effort>=5,
+  submode 1 entropy_effort>=8 (codec.cpp:2183, not
+  n>=8; never runs at probe effort 5), bundled
+  n>=1024 (call-site try_bundled && allow_arith
+  :2215, callee n<1024 :1870).
+- Plane-63 first-UB is path- and mask-dependent.
+  Plain: bw=64 in indices 1..8 gives counts[64]
+  OOB in reset (codec.cpp:487-490 via :704) before
+  any shift; otherwise shift-64 UB at :674 via
+  :714 at i=0 precedes counts[64]. Masked: bw=64
+  in 1..8 counts[64] in reset via :1630; sole
+  bw=64 at pos>=9 gives counts[64] via advance
+  (:1656, adds bw[i+9]) before any shift iff all
+  indices <=pos-9 are masked (prev_mag_bucket only
+  if !mask[i], :1634,1641-1642), else shift-64 at
+  :674 via :1642 at first unmasked index -- wave-73
+  unconditional ordering false for masked path.
+  Mode-3 has no WindowMax; first plane+1 shift
+  :1276, then :1304, later cross sites :1000/
+  :1324/:1420/:1424, guarded :1486; plain/masked
+  cross bucket :475 after :714/:1642. Decode plane
+  63 unreachable via guards :737 (plain :754),
+  :1666 (masked :1700), caller :2420-2422 (mode-3
+  :1501; bundled :2306-2308) -- wave-73 citation
+  did not establish :1501. The :1486 guard
+  (submode 1, cross_known, shared encode/decode;
+  effort>=8 gates only encoder trial) zeroes the
+  cross-bit-63 feature at plane=62, not "plane 62".
+- Excess construction UB (codec.cpp:1773-1775,
+  r==INT64_MIN, threshold==0; threshold>0 safe)
+  ordering is path-specific. C4-alone: preceded by
+  main trials on residuals (best-Rice :2076,
+  partitioned :2095, arith :2129, bitplane :2158,
+  mode-3 :2188; wave-73 omitted partitioned/mode-3)
+  and by screen_thresholds(residuals) -r UB at
+  :1970 on the same vector, so excess UB is
+  unreachable behind earlier UB on that path.
+  C4+C5: main trials ran on residuals, not on
+  t=regress(alpha) (:2045, subtraction overflow
+  possible :1897-1901, can manufacture INT64_MIN
+  before screening); screen_thresholds(t) :2046
+  precedes build on t. "Same vector" true only of
+  screen_thresholds. Excess precedes only excess-
+  local best_rice/arith (:1787,:1791; arith only
+  if excess.size()>=64). write_rice (:1852)
+  requires has_c4, 1<=excess.size()<=n/4 (:1778),
+  excess_arith_bits>=excess_rice_bits (:1845, tie
+  Rice), header_bits < byte_limit*8 absent wrap
+  (:1808), non-empty payload (:1820) -- wave-73
+  dropped wave-72 conditions.
+- payload_limit (codec.cpp:1808-1809), absent
+  byte_limit*8 wrap and for byte_limit>=3:
+  underflow iff 8*byte_limit-24 <= header_bits <
+  8*byte_limit (at/above 8*byte_limit the gate
+  returns first; wave-73 iff false as stated),
+  giving payload_limit in {SIZE_MAX-2, SIZE_MAX-1,
+  SIZE_MAX}; byte_limit<3 domain unstated wave-73
+  (reachable byte_limit via bound/8+1, :1875-1877,
+  is large -- reachability argument owed).
+  Abandonment/RSS protection lost; final consider
+  (:1871-1874) arbitrates by exact writer bits
+  (:1855-1857) and may admit a genuinely smaller
+  trial (e.g. bound 1000, byte_limit 126,
+  header_bits 984, 1-byte payload: writer bits
+  999 < 1000) -- "final consider still rejects"
+  unproved/retracted; admission by exact bits is
+  not a correctness violation. Overflow-safe gate/
+  saturation is a shipped-code change under the
+  OPEN owner decision, not a decided protocol pin.
+- Ring ranking (probe:824-832 ldexp; shift==INT_MIN
+  UB in -p->shift, extreme shifts inf/NaN, format-
+  illegal top-K -- dropped wave-73) lacks exact
+  validate_spec bounds: order 1..32 (codec.cpp:
+  8563), shift 8..20 (:8565), sum_abs(coeffs)+
+  sum_abs(cross_coeffs) <= min(64<<shift, 1<<22)
+  (:8568-8572), cross_coeffs.size()==8 iff kind 5
+  (:8570-8571). Probe loads no cross_coeffs
+  (probe:273-275); shipped syntax reads it only
+  for kind 5 (:8819-8828; write :4212-4213) while
+  dump emits it every leaf (:2774-2775), so for
+  kinds 3/4/7 non-empty dump cross_coeffs is
+  syntax-impossible. Owed owner-scoped choice:
+  validator-abort on violating ring leaves (load
+  cross_coeffs all kinds, or abort non-empty for
+  3/4/7), or disclosed admission with 0..31 shift
+  safety bound. NLMS (:8575-8602) and kind-4/7
+  pitch lag/gain (:8603-8612, lag needs absent
+  section_history) validate_spec scope separately
+  owed under G2; "missing before ranking" is
+  ranking-scoped only, not the whole G2 pin.
+- Dump identity additionally: template_values/
+  x_prefix (encoder materializations, derivable
+  from PCM history + section flag, never
+  serialized :2508-2514), lpc_source (provenance,
+  never serialized, DDS search dimension
+  :2522-2525), inherit_coeffs (syntax identity;
+  dump emits inherited order/shift/coeffs
+  :2770-2773, shipped charges order-0/form-0
+  escape :4197-4202, probe charges explicit coeffs
+  probe:339-342 -- bit consequence to pin),
+  bundled has_c5/has_c4/use_cross with alpha iff
+  has_c5 and threshold iff has_c4 (:1828-1831,
+  not unconditional "alongside"), bundled actual
+  max_plane/gap_k/excess arith-Rice choice/
+  excess_k (:1824,1832,1845-1852), and mode-3
+  submode (entropy_mode=3 conflates submodes 0/1;
+  mode_out receives only bitplane_mode :2245,
+  submode separate :2139,2196). Classify each
+  identity vs provenance/cache/materialization
+  and pin accounting/search consequence; dump line
+  emits none of these (:2755-2804).
+- Wrap/overflow, scoped: gap_bits via
+  unsigned_rice_bits over position gaps from the
+  allocated transformed vector (sole shipped
+  caller codec.cpp:1800; gaps bounded, excess
+  <=n/4) is allocation-bounded and cannot wrap;
+  the generic function (:1725-1738) can.
+  BitWriter::bit_count_ bounded by bytes_
+  allocation (bit_io.hpp:36,68-73,90-114) under an
+  explicit allocation bound to pin. Probe int64
+  header/warmup/entropy sums, warm*stream_bits
+  products (probe:680,762-763), hdr-cb-3+pay
+  (:780), aggregates, size_t->int64 bit_count cast
+  (:395) are signed-overflow/conversion hazards,
+  not wrap. Candidate unsigned wraps requiring
+  per-site bound proofs: quotient_bits/best-Rice
+  and partitioned totals (:265-274,:2087), arith/
+  bitplane/incumbent ue totals (:2131,2169,2194,
+  2216-2226), excess/header_bits sums, byte_limit*8
+  -- wave-73 "reachable wraps" list both dropped
+  sites and claimed reachability without the
+  upstream near-SIZE_MAX chain. No site claimed
+  reachable or unreachable until its bound proof
+  is recorded.
+- Nominal is three distinct quantities: (a) frame
+  nominal = planned candidate/frame_samples when
+  supplied by whole-file/streaming encode
+  (codec.cpp:10746,10755,10818,11395; may exceed
+  len on partial frames), else len only as the
+  encode_frame_plain sentinel default (:9148 --
+  wave-73 citation did not support "planned
+  candidate"); (b) DP interval gate depth from
+  interval_len (:9685,9771) with record
+  depth_offset from frame nominal (:9765-9766),
+  per wave-72 formula; (c) sparse scaled nominal
+  (:10189-10193), overflow and tlen==0 pins owed.
+  "DP depth nominal" must name which quantity.
+- Consolidated carry-forward owed: single owed list
+  merging waves 54-74 (G1 wrapper/validator/dump-
+  effort reader; G2 exact validate_spec incl.
+  NLMS/pitch/section_history; G3 usable-count;
+  G6 meta/validity; NLMS duplicate/shadow; warmup
+  charging), each marked fix-arm, freeze-arm, or
+  both; warmup-relation blank, plane-63 first-UB
+  table per path/mask, excess path table,
+  payload_limit attainability proof, ring validator
+  blank, dump identity table, wrap bound proofs,
+  nominal three-way pin, owner fix-vs-freeze +
+  fix-scope blank restated before any blank-filling.
+- G1/G2/G6+G3 owed stands; owner decision open.
