@@ -2655,6 +2655,134 @@ must apply §2.18 exact keys as amended here, not
    manifestation remain unmeasured. §2.19
    blocker list superseded accordingly.
 
+### 2.21 Wave-57 correction/pin round (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined, no
+owner decision made. Corrects/pins §2.20 items 1-7
+where audit found contradiction or unpinned
+ambiguity; invented pins [COINED], owner
+ratification owed incl. §2.20 item 4 coined
+definitions. No F7 probe implements any of this
+(generic tools/*probe* files exist and are not an
+F7 probe). §2.12.3 layout freeze is NOT discharged:
+discharge requires a recorded independent check of
+§2.18 as amended by §2.20-§2.21 against
+§2.9-§2.20 and code. Screen still cannot run.
+1. Calibration (amends §2.20 item 1): selected
+   selection-order supersedes §2.11.5 file-sorted
+   header lists for calibration.selected only; ab
+   a/b and validation_tracks remain file
+   byte-sorted. Calibration rule string becomes
+   "sha256(flitzsound-f7f1-calibration-v1+0x00+
+   file) ascending;skip performer match;skip
+   replaced files;first 3" [COINED string],
+   superseding §2.18 item 5 rule. Replaced is
+   determined by preflight (open/parse + manifest
+   field check, no saving read) before the first
+   calibration probe header is frozen [COINED
+   sequencing]; unreadability discovered after
+   header freeze halts before_saving and escalates,
+   never silently replaces under a frozen header.
+   Replaced entries are unique by file, disjoint
+   from selected, performer equal to the ab-list
+   performer for that file; reason is
+   manifest_mismatch if manifest fields mismatch,
+   else unreadable [COINED precedence]. No-fallback
+   grounding is §2.12.6, not tools/corpus_splits.py
+   (which has the fallback at :26; :18 grounds
+   strip().lower() only).
+2. Owner e (clarifies §2.20 item 2): schema alone
+   does not authorise a pre-gate. Threshold unit,
+   comparison rule/denominator, effort (e8 per
+   §2.7e; "full87" population is not the e6 full87
+   stage), stage/header/results values, and
+   pass/fail consequence remain OWED pre-gate
+   mechanics, frozen before that stage (§2.12.5);
+   non-null pre_gate=true blocks gate scoring until
+   those mechanics are recorded and the pre-gate
+   stage has run. No unit/threshold is coined here.
+3. Forced/stratification/diagnostics (amends
+   §2.20 item 3): attempted variants are pre-dedupe
+   alpha attempts (arm 1: 10, arm 2: 1, arm 3: 10
+   per eligible leaf), each in exactly one §2.10.4
+   category; attempted >=1 per eligible leaf/arm,
+   else probe-bug halt [COINED]. failure_counts
+   counts sum to eligible_leaves x alphas for that
+   (arm,population). Stage-valid (arm,population)
+   pairs of §2.20 item 3 apply also to
+   failure_counts; inheritance populations are
+   stage-normal names (calibration; screen A,B;
+   full87 A,B,full87; gate frozen33) [COINED].
+   Forced/failure_counts entries exist for every
+   stage-valid pair even at eligible_leaves=0, and
+   inheritance for every stage-normal population
+   [COINED]; entry order is population stage order,
+   then arm ascending [COINED]. Stratification
+   sort is bytewise on population/dimension/value,
+   numeric on arm [COINED]. method_mode_submode
+   values obey §2.17.5 (method -1..3; mode -1
+   unless method 3, then 0..4; submode -1 unless
+   mode 3, then 0..1), decimal, no leading zeros,
+   no "-0". Cascade value "signsign" is renamed
+   "nlms+signsign" [COINED domain, supersedes
+   §2.20 item 3]; mapping: none = use_nlms=0;
+   nlms / nlms+nlms2 / nlms+signsign /
+   nlms+nlms2+signsign = use_nlms=1 with
+   (use_nlms2,use_signsign) = (0,0)/(1,0)/(0,1)/
+   (1,1). All four non-none values require
+   use_nlms=1.
+4. Halt (amends §2.20 item 5): population
+   tracks/off_bytes count completed dumps in that
+   population (full87 = A_completed+B_completed,
+   off_bytes summed likewise; calibration =
+   completed calibration dumps) [COINED]. Halt
+   before any probe header exists emits no results
+   object (exact top keys require
+   probe_header_sha256), escalation only [COINED].
+   No passing screen arm => no gate results object
+   is emitted (best undefined) [COINED]. asserts
+   failures is non-empty iff at least one assert
+   is "fail" [COINED].
+5. Cost (amends §2.20 item 6): per_arm/work_counts/
+   total-from-repetition-1 sentences scope to
+   screen/full87/gate only; calibration per_arm [],
+   total_scoring_wall_ns 0 (§2.18 stands), work
+   counts per §2.20 item 6 field split.
+   Repetitions asserted identical in result and
+   work-count integers only, never wall/cpu/RSS.
+   Lower median = sorted wall_ns[(n-1)//2]
+   [COINED formula]. rss_scope must describe the
+   actual topology uniformly: per_phase_process =
+   every phase/repetition in its own process;
+   shared_process_cumulative = all phases/
+   repetitions in one process; mixed topology must
+   not emit either label and halts/escalates until
+   a scope value is coined and ratified [COINED].
+6. Cascade/section (amends §2.20 item 7): probe
+   must not refuse inactive fields via either
+   validate_spec check -- signsig (codec.cpp:8588,
+   any use_nlms) or nlms/nlms2 (codec.cpp:8575,
+   8583-8586, kind 0/1 with captured use_nlms=1).
+   Inactive sub-stages within an active cascade
+   (use_nlms=1, use_nlms2=0 or use_signsign=0):
+   that sub-stage order/mu/step/mode stored-width
+   only, no range assert, ignored by
+   reconstruction/meta/stratification. Citation
+   corrections: write_leaf kind gate
+   codec.cpp:4168-4175 + use_nlms bit :4215;
+   decoder section codec.cpp:8883-8886; warmup
+   codec.cpp:2831-2835.
+7. Blockers: §2.7a baseline pin, §2.13.2
+   verification + any fix/re-verification,
+   D7+D4/D5 sequencing, §2.12.3 layout-freeze
+   discharge via independent check above, pre-gate
+   mechanics (item 2), A/B + calibration derivation,
+   calibration execution, probe implementation,
+   owner b/d/e/h incl. coined-domain ratification
+   (§2.20 items 1-7, §2.21 items 1,3-6). Saving,
+   dump size, DP manifestation remain unmeasured.
+   §2.20 item 8 blocker list superseded accordingly.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

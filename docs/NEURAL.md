@@ -1,6 +1,6 @@
 # Autonomous AI compression program
 
-> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE55_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf bits (111/111, whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 (22/33 verified) -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141. e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
+> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE57_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf bits (111/111, whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 (22/33 verified) -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141. e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
 
 Owner direction (2026-12-14): integrate autonomous AI into the
 software to significantly enhance compression — extensive rounds of

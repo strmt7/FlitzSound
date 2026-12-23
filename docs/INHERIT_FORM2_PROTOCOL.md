@@ -940,3 +940,98 @@ consolidated meta/validity enumeration (scattered
 waves 41-53). Owner must still choose fix-vs-
 freeze + fix-scope before blank-filling; execution
 gated recorded held-out 33/33.
+
+## Wave-57 clarifications/corrections (owner decision
+still OPEN; blanks/gate unchanged)
+
+The wave-55 paragraph and inline wave-56 correction
+above sit under the wave-54 heading; this section
+governs where they conflict. Corrections verified
+against code at 2b21c8a; no blank filled, no compile
+or run authorised, execution gated recorded
+held-out 33/33.
+
+- Swap correction (supersedes wave-55 "impossible"):
+  no explicit swap/decode-order field exists
+  (residual_dump_line core/src/codec.cpp:2755-2804;
+  decorrelation_mode is frame.mode :9318,9761), but
+  the HEAD writer appends dump records in decode
+  order (mode_records insert :9392-9394; cross
+  stored from first-decoded stream, di==0,
+  :9382-9389): plain frames list stream 0 first,
+  swapped frames stream 1 first (decode_order
+  :9285-9291), and the DP path never swaps
+  (s=0 then 1, cross to s=1 only, :9574,9589-9590).
+  First-stream-per-frame in dump order therefore
+  encodes swap in principle for stereo frames with
+  both streams present; the probe retains
+  dump_index (tools/inherit_extended_probe.cpp:250)
+  but processes sorted with stream-0 cross only
+  (:318-323,385-388). This inference must NOT be
+  used unless the filled amendment pins dump
+  generation provenance (commit/writer order
+  invariant; existing dumps predate the cascade and
+  their writer version is unverified) and the
+  validator checks per-frame record contiguity and
+  both-streams-present, aborting/declaring unknown
+  otherwise (mono frames carry no swap information
+  and no cross). Absent that pin, cross remains
+  disclose-or-re-register. Option (i) cross scope
+  is reopened accordingly: warmup fix + kind-1
+  filter + order-inferred swap (provenance-pinned)
+  vs freeze-and-disclose; owner decides.
+- Base warmup pin: base charges the dump `warmup`
+  field (probe :267,680), candidate arms recompute
+  warmup_count (probe :755-756); the probe never
+  checks their equality for the base spec. The
+  validator must abort pre-compile unless every
+  kind-3 leaf satisfies warmup ==
+  min(segment_len, max(0, order - segment_offset))
+  (kind-3 case of warmup_count, codec.cpp:2821-
+  2836; shipped writer :7381-7382), or the verdict
+  record must disclose base warmup as
+  dump-asserted, not recomputed. [COINED validator
+  relation] Warmup bias per leaf is exactly
+  (warm_form0 - warm_union) * wasted in the
+  numerator; cancellation is exact iff the two
+  min() terms share a warm count or wasted=0.
+- Kind-1 cross, precise: shipped cross store skips
+  entropy_method<0 (codec.cpp:9385,9776) and kinds
+  0/1 return -1 (:4168-4175); the probe stores
+  stream-0 kind-1 verbatim coded values unfiltered
+  (probe :318-323; kind-0 coded is empty, no-op).
+  The fix is one predictor_kind filter in the
+  probe cross store, but it does not by itself fix
+  swapped frames, whose cross source is stream 1.
+- G4 narrowed (analyzer schema enumerated from
+  tools/inherit_extended_analyze.py:104-123, not
+  112-119): top-level exactly rows, frame, track,
+  tracks_with_incr_gt0, tracks_total,
+  max_track_share_of_incr, top_tracks (<=10 of
+  {track, incr_frame_bits, denom_bits,
+  share_of_incr}), strata_by_header_frame_samples,
+  strata_by_frame_samples (string keys, values are
+  finish objects), gate_frame_pct,
+  gate_pass_ge_0.03pct; frame/track/strata values
+  exactly the finish() fields (:64-77): denom_bits,
+  form0_bits, union_bits, incremental_bits,
+  incremental_pct, form0_pct, leaves,
+  inherit_applicable, codebook_applicable,
+  codebook_admitted, codebook_wins_base, age_hist,
+  best_age_hist. Strict types per wave-53 (ints,
+  pct/share floats, gate_pass bool, hists 31 ints);
+  any extra/missing field invalidates. Remaining
+  G4 scope: stdout five-line and per-leaf row
+  schemas, still unenumerated.
+- G5 pinned: the compile-stderr pointer line in
+  any stage that did not compile names the exact
+  attempt that did, exactly
+  `(compile stderr recorded in the <stage> attempt
+  file; not repeated)` with <stage> including its
+  attempt suffix (e.g. calib3-a2); this supersedes
+  the wave-45 fixed wording for calib retries and
+  gate/topk8 alike. [COINED pointer text]
+- G1/G2/G3/G6 unchanged and still owed. Owner
+  must still choose fix-vs-freeze + fix-scope
+  (now including provenance-pinned swap inference)
+  before blank-filling.

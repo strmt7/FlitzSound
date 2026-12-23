@@ -4047,6 +4047,86 @@ in code (tools/ai449_candidate_stub.cpp:16).
    as header. Owner decisions unchanged: I2
    build flags, B2 root/mapping.
 
+### 9.35 Wave-57 amendment: §9.34 corrections,
+read/verify classes, executor failure completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. CORRECTION: §9.34 header
+overstated absence -- parity/extract/probe/export
+sources exist, only gate forms plus guard/evaluator/
+registrar are absent; INV env is pinned §9.31.2
+except threads numeric value. Still blocked:
+B1-B3, §9.18.3(a) incl. item 1 schema home, I2
+build flags (owner), threads numeric value,
+env-null smoke (§9.28.5), RAM-safe code/smokes;
+gate roles in code still 29, spec vocabulary 35.
+This section alone authorises nothing.
+
+1. Identity form/provenance [COINED]: §9.34 table
+   paths are root-relative shorthand; identity
+   `path` = `<root>/` + table path (gate root
+   `ai449`, synthetic root substituted, §9.31.1),
+   sort by that full path. Pinned identity sources:
+   bundle/candidate+incumbent model/incumbent
+   bundle/dump manifest = sentinel named fields;
+   sentinel = running marker; H hash/path =
+   sentinel `heldout_dump_sha256`, leaves hash =
+   sentinel `sealed_leaves_sha256`, bytes for both
+   measured by executor and recorded, hash must
+   match before launch; splits = dump-manifest
+   `inputs` entry (executor reads dump manifest
+   in-guard for this identity only); intermediates
+   = producing INV outputs. No other source.
+2. Read vs verify-only [COINED]: every §9.34 input
+   is class R (subprocess may open; must not open
+   outside R) or V (executor hash-verifies,
+   subprocess must not open). V = sentinel (all
+   INVs), G6 bundle and dump manifest (both arms;
+   inc387 bundle exclusion stands, stream-manifest
+   bundle field is producer-level, §9.34.2 note).
+   All other table inputs are R. Proper-subset
+   opening is permitted only for H entries whose
+   track is absent from the leaves artifact
+   (zero-non-empty-leaf), and only at G4/G5;
+   G3/G6 open every H entry. G7 gains splits as
+   R input [COINED correction]: per_track
+   enumeration (118 incl. zero-leaf, U=0) has no
+   other pinned source; §9.34 G7 "No splits"
+   withdrawn. Sentinel stays V at G7.
+3. Executor duties completed [COINED]: pre-launch,
+   snapshot each output directory listing; refuse
+   launch (killed, no invocation/intermediate/step
+   entry) on input mismatch, non-regular/symlink
+   input, or pre-existing table output. After exit
+   0: invocation `outputs` = table outputs iff
+   every output is a new regular non-symlink file
+   and the directory delta is exactly the table
+   outputs (write-once temps already renamed or
+   removed by the tool); otherwise killed,
+   invocation entry recorded with `outputs=[]`,
+   no intermediate/step entry. Inputs re-hashed
+   post-exit; mutation = killed as above.
+   Partials are never renamed in-guard; operator
+   renames `<name>.partial-<ts>` only after the
+   killed marker, recorded in the wave audit,
+   never reused (§9.33.6 extended post-killed).
+   Killed `stage` = INV step string, `reason` in
+   {prelaunch_input, preexisting_output,
+   output_invalid, input_mutated, nonzero_exit}.
+   Executor hashing writes no access entry
+   (§9.31.8 execute-none stands). Parent creates
+   `R/guard/intermediates` pre-sentinel (extends
+   §9.23.5 tree list); no in-guard mkdir.
+4. Edges/track: synthetic root uses §9.34 table
+   plus item 2 G7 splits, root substitution, own
+   H count; synthetic result never a gate result
+   (§9.31.7). AI unchanged: h48 -0.3203% exact
+   held-out leaf bits 111/111, whole-file
+   unmeasured; h64 gate FAILED, mlp48 kept;
+   corpus-449 untrained; dumps/training blocked
+   as header. Owner decisions unchanged: I2
+   build flags, B2 root/mapping.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
