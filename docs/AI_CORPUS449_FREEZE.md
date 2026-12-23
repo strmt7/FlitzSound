@@ -3755,6 +3755,148 @@ export_parity, delta_q9.
    exact held-out leaf bits 111/111, whole-file
    unmeasured; dumps/training blocked as above.
 
+### 9.33 Wave-54 amendment: §9.32 corrections, recovery,
+identity completion
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. CORRECTION: §9.32's blocked
+list implied the spec was otherwise authorable; it is
+not. Still blocked: B1-B3, §9.18.3(a) (incl. item 1
+schema home), I2 build flags (owner), threads numeric
+value, env-null smoke (§9.28.5), RAM-safe code/smokes,
+plus the per-INV sealed inputs/outputs table (item 5)
+owed before executor authoring. Gate roles in code
+still 29; spec vocabulary 35 with item 1.
+
+1. Roles [COINED crop_aggregate]: vocabulary 34->35,
+   adding `crop_aggregate/n/a` for sealed
+   `crop_aggregates:[ID]` (§9.9); its producer, path,
+   schema and sealed home remain blocked §9.18.3(a)/
+   B2, not coined here. Export manifest
+   `checkpoint` = arm-dir `weights.bin` (final raw),
+   `checkpoint_meta` its sidecar, `parity_rows/
+   parity_mismatches` copied from export_parity.json;
+   weights.pt/delta/parity are inputs only.
+2. Export chain order/grammar [COINED gen form]:
+   per arm exactly weights-to-pt (weights.bin ->
+   weights.pt), int-export (weights.pt + parity
+   stream -> model.bin + delta_q9.json), evaluator
+   export-parity (-> export_parity.json; written
+   even on mismatch, then abort pre-manifest),
+   then gen candidate / int-export
+   `--gate-export-finalize` control LAST, writing
+   the export manifest (§9.31.6 governs; §9.32.4
+   parenthetical order withdrawn). Python steps
+   `--gate-export --root R --fit-id F --arm A
+   --seed S`, gen candidate included, S = arm seed
+   (candidate7 included; §9.29.2 `--seed 42`
+   literal withdrawn); incumbent gen `--gate
+   --root R --incumbent` is the sole exception.
+   No legacy positional/--hpp/--py form gate-side.
+   Candidate TU defines exactly
+   `ai449_candidate::kMode3TablesView`: kind
+   candidate, feature_count 65, hidden 48, identity
+   = bundle.txt SHA-256 hex, bundle spans per
+   §9.14.6 (feat-delta conversion §9.15.6), MLP
+   spans empty; gen validates model.bin layer
+   shapes (65,48,9)/(48,48,12)/(48,1,18) and embeds
+   no MLP array.
+3. Templates completed [COINED order]: probe-fit
+   fit env WAVE3_EXPORT_TABLES=R/bundle/F/bundle.txt,
+   WAVE3_DUMP/LEAVES/DUMP_ALL null (§9.32.4 "dump
+   env null" read so). Emit F = sel244|final331
+   only, bundle-dump splits in train,validation
+   order, emit list exact §9.30.2. Train control =
+   64/bce, candidate = 65/softmin; --files sel244
+   R/rows_v2/sel244/train_train.bin, final331
+   R/rows_v2/final331/train_train.bin,R/rows_v2/
+   final331/validation_train.bin. Parity outputs
+   exactly manifests/parity-sel244-validation.
+   {rows,leaves,json} / parity-final331-
+   train_validation.{rows,leaves,json}; comparator
+   refuses any other fit/population pair.
+   Prepare child: interpreter tools/corpus_splits.py
+   + 11 manifest paths sorted; stdout write-once
+   inputs/splits.json, stderr launch capture only,
+   no stdout capture file created. Leaves-only
+   child: ai_diverse_extract --gate --root R
+   --leaves-only. Pin/sentinel: parent strips its
+   --gate/--mode, launches R/tools/ai449_registrar
+   --root R --mode pin|sentinel + forwarded flags
+   in operator order; forwarded --root/--mode/
+   --gate aborts. Execute child: interpreter
+   tools/ai449_guard.py --root R [--resume-
+   attestation <s>]. Grad-check child: trainer
+   binary, train argv for sel244 candidate42 minus
+   --out, plus --softmin-grad-check (no --init).
+   Operator inventory adds corpus_splits.py,
+   registrar, parent itself; encoder/crop tool
+   remain B2. Prepare refuses any pre-existing
+   root content except tools/.
+4. Parent gating/captures [COINED]: candidate7
+   train/export and selection7 refuse unless
+   selection42 manifest seed7_required=true;
+   selection42/candidate42 refuse if their
+   manifests exist; final331 steps refuse unless
+   governing selection verdict pass. Order:
+   selection42 -> [train candidate7 -> export
+   candidate7 -> selection7] -> final331 chain.
+   Launch <tool> = child basename sans extension
+   (ai_incumbent_parity-<fit> item 6); counter =
+   smallest >=2 such that neither suffix exists,
+   pair created stdout-then-stderr O_EXCL, launch
+   dir fsynced pre-launch; grad-check takes the
+   uncountered name, train takes counter 2.
+   Sentinel/execute captures: hashed after exit
+   (identity verification, §9.25.4, not
+   observation), contents opened only after the
+   completed marker; killed/refused hashes are
+   recorded in the wave audit, contents stay sealed.
+5. Sealed log [COINED]: seq from 0, prev per §9.9;
+   step strings "G0".."G9"; invocation/intermediate
+   step = producing step; resume_genesis step =
+   "G0", exit_code null; step/intermediate
+   exit_code null, invocation exit_code =
+   subprocess exit; step inputs/outputs empty
+   (G9 cycle avoidance); intermediate order within
+   an INV is §9.32.2 list order, result
+   intermediates = the 11 intermediate identities
+   in that order, equality asserted at G8/G9.
+   Failure: invocation entry written, no
+   intermediate/step entry for the failed step,
+   then killed marker. Per-INV inputs/outputs
+   table remains owed (header); intermediate
+   inputs = producing INV inputs once tabled.
+6. Identity/recovery [COINED]: I6 binaries are
+   per-fit R/tools/ai_incumbent_parity-sel244 and
+   -final331, never overwritten; G4/G5 argv[0] and
+   sentinel invocations tool identity use the
+   final331 binary and must equal the final331
+   parity manifest INV tool identity (parent
+   asserts at invocations step; likewise G3/G6/G7
+   tool identities equal final331 probe_fit/emit/
+   selection INV tool identities). Manifest
+   producers reconstruct earlier INVs from
+   templates + own env + tool-file hashes; parent
+   verifies every manifest INV against the actual
+   child launches it made and aborts the step on
+   mismatch. Recovery, pre-sentinel only: a step
+   whose manifest exists refuses rerun; an
+   incomplete step's outputs are renamed
+   <name>.partial-<ts> by the operator, recorded
+   in the wave audit (access recovery_partial if a
+   held-out artifact), never reused, then the step
+   reruns fresh. Train resume iff --init/
+   --start-epoch pair supplied and checkpoint meta
+   matches; fresh train refuses a non-empty arm
+   dir (restart = recovery rename first).
+7. Edges/track: §9.32.6 stands. AI unchanged: h48
+   -0.3203% exact held-out leaf bits 111/111,
+   whole-file unmeasured; h64 gate FAILED, mlp48
+   kept; corpus-449 untrained; dumps/training
+   blocked as header. Owner decisions unchanged:
+   I2 build flags, B2 root/mapping.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

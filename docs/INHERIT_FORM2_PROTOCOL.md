@@ -835,3 +835,55 @@ not authorised.
   RSS semantics]
 Execution gated recorded held-out 33/33; blanks
 not authorised.
+
+## Wave-54 accounting decision analysis (owner decision
+OPEN; blanks/gate unchanged)
+
+Evidence (coordinator cross-checked): probe charges
+warmup at pre-wasted width in both arms
+(tools/inherit_extended_probe.cpp base
+`warmup * lf.stream_bits`, candidate
+`warm * lf.stream_bits`); shipped write_leaf warmup
+uses effective width `frame.stream_bits[s] - wasted`
+(core/src/codec.cpp). Probe overcharges
+`warm * wasted` bits per arm, only where warmup is
+nonzero (frame-start leaves; warmup_count returns 0
+once segment_offset >= order, kind-7 section-history
+excepted). Cross non-swapped assumption, kind-1
+cross store, entropy_effort=5 never trying mlp48
+(needs >=8) verified as coded wave 53/54.
+
+Bias (derived, NOT measured; magnitude needs dumps):
+equal warmup counts cancel in the numerator but
+inflate the base denominator, diluting the gate
+ratio (conservative); candidate order above base at
+frame start is penalised extra (conservative),
+below base flattered (anti-conservative). Net sign
+unverifiable without dumps. Cross/kind-1/mlp48 have
+no signed bound from source.
+
+Option (i) fix + re-register: change both charging
+sites to `(lf.stream_bits - lf.wasted)`; dated
+re-registration amendment before blank-filling
+(probe code change = new pin), gate arithmetic
+unchanged, all bits change. Nothing measured is
+invalidated (probe never compiled/run). Fix-scope
+for cross/kind-1/mlp48 is part of the decision:
+kind-1 exclusion is one filter; swap-aware cross
+needs dump decode-order fields (presence
+unverified); mlp48 needs entropy_effort>=8 in both
+arms, changing the incumbent definition/runtime.
+Option (ii) freeze as-coded + disclose all four:
+zero churn, but the verdict gates on mis-priced
+bits; a kill in the 0.02-0.03% band could be a
+dilution/order artefact and a kill is binding,
+whereas a pass only authorises the whole-file
+trial where exact shipped accounting arbitrates.
+Asymmetry: mispricing can wrongly kill, cannot
+wrongly ship.
+RECOMMENDATION (not authorisation): (i) warmup fix
+at minimum, cross/kind-1/mlp48 disclosed rather
+than fixed unless owner directs otherwise. Owner
+must choose (i)/(ii) and fix-scope before
+blank-filling. Execution gated recorded held-out
+33/33; blanks not authorised.

@@ -226,14 +226,15 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-7, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave 52 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave 54 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
 docs/WAVE36_AUDIT.md, docs/WAVE37_AUDIT.md,
 docs/WAVE38_AUDIT.md, docs/WAVE39_AUDIT.md,
 docs/WAVE40_AUDIT.md, docs/WAVE41_AUDIT.md, docs/WAVE42_AUDIT.md, docs/WAVE43_AUDIT.md, docs/WAVE44_AUDIT.md, docs/WAVE45_AUDIT.md, docs/WAVE46_AUDIT.md, docs/WAVE47_AUDIT.md, docs/WAVE48_AUDIT.md, docs/WAVE49_AUDIT.md,
-docs/WAVE50_AUDIT.md, docs/WAVE51_AUDIT.md, docs/WAVE52_AUDIT.md);
+docs/WAVE50_AUDIT.md, docs/WAVE51_AUDIT.md, docs/WAVE52_AUDIT.md,
+docs/WAVE53_AUDIT.md, docs/WAVE54_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -284,7 +285,7 @@ head in question, never inferred from this section.
    calibration with peak-RSS. Protocol pre-registered wave 40
    (docs/INHERIT_FORM2_PROTOCOL.md, wave-41 execution,
    wave-42 reproducibility, wave-43 pre-compile
-   template, wave-44/45/46/47/48/49/50/51/52 template-clarification amendments (wave-46: five-line stdout header/counts/frame/track/gate, gate values ignored; wave-47: meta redaction/wall_s/stderr/empty-stdout; wave-48: snapshot/attempt/template-meta/wall_s-rational/dump-set/row-count/analyzer-verbatim; wave-49: analyzer naming/dumpdir/topk8/sequencing/serialisation; wave-50: failure-path/env/path/stability/serialisation-forms; wave-51: meta-env/compile-failure/env-whitelist/stability/RSS/usable/wrapper/validator; wave-52: meta-env/commit-timing/validator-equivalence/accounting/failure-matrix/wrapper/checker; wave-53: warmup/cross accounting decision owed, wrapper/meta/stability/retry/validator/schema pins): "lower bound" = frozen-
+   template, wave-44/45/46/47/48/49/50/51/52 template-clarification amendments (wave-46: five-line stdout header/counts/frame/track/gate, gate values ignored; wave-47: meta redaction/wall_s/stderr/empty-stdout; wave-48: snapshot/attempt/template-meta/wall_s-rational/dump-set/row-count/analyzer-verbatim; wave-49: analyzer naming/dumpdir/topk8/sequencing/serialisation; wave-50: failure-path/env/path/stability/serialisation-forms; wave-51: meta-env/compile-failure/env-whitelist/stability/RSS/usable/wrapper/validator; wave-52: meta-env/commit-timing/validator-equivalence/accounting/failure-matrix/wrapper/checker; wave-53: warmup/cross accounting decision owed, wrapper/meta/stability/retry/validator/schema pins; wave-54: accounting decision analysis, owner choice open): "lower bound" = frozen-
    incumbent leaf accounting only, not whole-file;
    entropy_effort=5, try_bundled=true; exact input-
    hash format, expected hashes owed before compile;
@@ -309,7 +310,7 @@ head in question, never inferred from this section.
    registrar/hardening/leaf_id pins docs-only (§9.18.2
    pin/sentinel assignment superseded by §9.20
    registrar split; wave-42 §9.21 read-surface/
-   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, wave-44 §9.23 argv/inputs/directory/synthetic pins, wave-45 §9.24 executor/invocations-form/meta_context/capture-seq pins, wave-46 §9.25 manifest/env/parent/capture pins, wave-47 §9.26 blocking-surface/env-supersession pins, wave-48 §9.27 flag/mode grammar pins, wave-49 §9.28 deferred-slot closures/corrections, wave-50 §9.29 authoring-surface pins, wave-51 §9.30 contradiction/interior pins, wave-52 §9.31 interior enumeration, wave-53 §9.32 sealed/role/parent pins; remaining B1-B3/§9.18.3(a)/I2-flags/threads); no
+   sealed-hash/ordering pins, wave-43 §9.22 parser/sealed/residual/re-pin pins, wave-44 §9.23 argv/inputs/directory/synthetic pins, wave-45 §9.24 executor/invocations-form/meta_context/capture-seq pins, wave-46 §9.25 manifest/env/parent/capture pins, wave-47 §9.26 blocking-surface/env-supersession pins, wave-48 §9.27 flag/mode grammar pins, wave-49 §9.28 deferred-slot closures/corrections, wave-50 §9.29 authoring-surface pins, wave-51 §9.30 contradiction/interior pins, wave-52 §9.31 interior enumeration, wave-53 §9.32 sealed/role/parent pins, wave-54 §9.33 corrections/recovery/identity pins; remaining B1-B3/§9.18.3(a)/I2-flags/threads); no
    link/smoke for any of these; sole includer
    tools/ai_incumbent_parity.cpp (wave 37,
    uncompiled, not in CMake),
@@ -324,7 +325,7 @@ head in question, never inferred from this section.
    §9.24 wave 45); RAM-safe slot owes
    gate+rows syntax checks, access-log routine,
    registrar, §9.18.1 hardening, leaf_id tightening,
-   §9.21 parser), dumps blocked B1-B3 + §9.32 remaining slots +
+   §9.21 parser), dumps blocked B1-B3 + §9.33 remaining slots +
    §9.18.3(a) + §9.17 blockers): before D7+D4.
 4. **D7+D4 S0-S6** (D4 stage-0 inside, at S3 exit, after
    the AI corpus-449 gate — wave-30 decision), then **D5
@@ -332,7 +333,7 @@ head in question, never inferred from this section.
 5. **F7/F1 screen** (parameter import landed wave 30,
    reconciled WAVE19 as amended by WAVE22, kinds 3+5 only):
    generic prior-art check + manifest verification done
-   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 + wave-49 §2.14 + wave-50 §2.15 + wave-51 §2.16 + wave-52 §2.17 + wave-53 §2.18 mechanics/layout pins (interiors authored §2.18 items 5-7; layout NOT discharged until independent check) (owner b/d/e/h unchanged; DP verification spec executable not run; probe does not exist); freeze remaining §2.7a + owner §2.7b/d/e/h open
+   (wave 32, not a legal FTO opinion); §2.7f closed waves 38-42 (core, forced/global-alpha, nested-arm, inheritance two-pass, wave-42 accounting scope; arm/best-arm rules are the decision surface, forced/global-alpha/nested/D_bits diagnostics report-only); §2.7g dump identity partially frozen wave 42; wave-43 item-9/header/eligibility/exact-forcing reconciliation; wave-44 §2.9 + wave-45 §2.10 + wave-46 §2.11 + wave-47 §2.12 + wave-48 §2.13 + wave-49 §2.14 + wave-50 §2.15 + wave-51 §2.16 + wave-52 §2.17 + wave-53 §2.18 mechanics/layout pins + wave-54 §2.19 independent check (layout NOT discharged; residual interiors owed §2.19) (owner b/d/e/h unchanged; DP verification spec executable not run; probe does not exist); freeze remaining §2.7a + owner §2.7b/d/e/h open
    (b/d/e/h owner items, part-frozen waves 33-34; no values invented),
    then dump calibration after D5 verdict, screen, verdict;
    E2 S7 waits for the screen verdict, not the import

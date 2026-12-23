@@ -2402,6 +2402,55 @@ numerator:I>=0} in lowest terms.
    size, DP manifestation remain unmeasured.
 
 
+### 2.19 Wave-54 independent interiors/layout check
+(owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined.
+Independent check of §2.18 items 1-7 against
+§2.9-§2.17 and code at 69bec34 recorded:
+items 1-4 re-derive from code (bundled/source/
+chunk/winning-call/effort scope, active grammar,
+exact template, capture timing/warmup refusal)
+and items 5-7 key sets/types/nullability are
+authored as stated, incl. manifest-set SHA-256
+recomputed equal to §2.12.1 and A/B rule string
+equal to tools/corpus_splits.py. Corrections:
+EntropyMeta depth assert will fail on current
+DP encoder meta by the §2.14.1 delta (intended;
+§2.13.2 still owed); warmup predicate is a
+conservative refusal, not exact divergence
+(both counts capped at segment_len are equal);
+kind-7/wrapper-1/sparse-lane-6 scope claims
+hold within stage efforts 6/8 only.
+CORRECTION: §2.12.3 layout freeze is NOT
+discharged. Residual interiors owed pre-probe:
+(1) calibration selected list order and
+performer normalisation restated in item 5;
+(2) owner e schema cannot encode pre-gate
+population (validation-B vs full-87, §2.7e);
+(3) forced-count partition semantics/sum and
+stratification value encodings per dimension;
+(4) sparse_inner_stream_samples and
+total_stream_samples definitions for sparse
+frames; (5) halt before_saving exact shape
+(calibration tracks, diagnostics inheritance,
+per_arm/work_counts/total) vs item 7 exact
+keys; (6) cost repetitions scope per phase,
+arm-0/total wall relation, calibration
+work-count fields, shared-process RSS
+declaration field; (7) cascade assert scope
+when use_nlms=0 with use_nlms2/use_signsign=1,
+and section_history=1 asserts for kind!=7 /
+wrapper 3. Screen still cannot run. Blockers:
+§2.7a baseline pin, §2.13.2 verification + any
+fix/re-verification, D7+D4/D5 sequencing,
+residual interiors above, A/B + calibration
+derivation, calibration execution, probe
+implementation, owner b/d/e/h incl. coined-
+domain ratification. Saving, dump size, DP
+manifestation remain unmeasured. §2.18 item 8
+blocker list superseded accordingly.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
