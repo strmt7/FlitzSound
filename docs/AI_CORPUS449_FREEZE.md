@@ -6157,6 +6157,77 @@ not restating an owed set does not discharge it.
     enumerations and BENCHMARKS wave74 pointer
     lagged; advanced wave75 (grep-verified).
 
+### 9.54 Wave-76 amendment: §9.53 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/, dumps,
+training or ratio claim. Governs over §9.53 and
+where named §9.49.7/§9.50.7/§9.51.7/§9.52.7;
+owed sets extend, never narrow by omission.
+1. Trace: §9.53.1 "full owed set restored" is
+   false -- it restores §9.51.1 scope only.
+   §9.50.1 per-class mmap/io_uring/sendfile/
+   copy_file_range verdict+recording and
+   faccessat2/fork/clone recording, §9.52.1
+   openat2 verdict + fork/clone pin also stand
+   OWED. Per-call fields per §9.45.7+§9.48.1
+   (§9.48.1 alone lacks path/dirfd/flags/mode).
+   Unlisted-open-flag default verdict remains
+   OWED under item 9 (orphaned by §9.53.1/9).
+2. Timestamps: §9.53.2 regresses §9.47.2. Format-
+   only scope is §9.47.2 in full: access kinds/
+   partials plus pin/manifest/sentinel/running/
+   killed/sealed-log/result/completed
+   timestamp_utc, pin.superseded-<UTC>, non-
+   snapshot writer partials; pin per field/class
+   or accept format-only explicitly, OWED.
+   Sentinel_create year/leap additionally OWED;
+   snapshot partials pinned incl. hour 00-23,
+   minute/second 00-59, year 0001-9999.
+3. Writers: depth/size explicit rejects owed in
+   all three writers (not "C++ only"); tuple/
+   key/surrogate ValueError in both Python
+   writers only; §9.50.3 bound-or-forbid list
+   stands un-restated.
+4/5/8/9. §9.52.4/5/8/9 retained lists stand in
+   full alongside §9.53.4/5/8/9 (disposition,
+   unrenamed-temp, second-PASS, audit dest.;
+   normative order, existing-dir, splits access;
+   G6/G7 duty, swap-window, NOFOLLOW, executor
+   lstat; allowed-vs-required, fopen e, syscall
+   pin, wrapper form, trainer-itself distinct
+   from trainer-launcher). WAVE75 "dropped scope
+   restored/V scope full" = partial restatement.
+   Item 4 presence rule source §9.50.4.
+6. Registrar: argv/tool equality OWED scoped
+   normal vs recovery/rebuilt (§9.45.1 rebuilt-
+   tool change preserved; unscoped §9.53.6
+   conflicts). Recorded argv form, synthetic-
+   root path form, G1 flag-reorder comparison
+   OWED; fail<->pass equality must not be
+   required. Sha/bytes-independence origin
+   §9.46.6, retracted §9.47.6, reintroduced
+   §9.51.6, retracted again §9.53.6.
+7. G3 [COINED]: bundle.txt in probe/final331 is
+   an other-name refusal by coordinator pin,
+   NOT derived from §9.29.2 (candidate-bundle
+   fixed path only; incumbent caller-supplied,
+   sel244 unaddressed) or §9.37.6 ("companions"
+   undefined); §9.9 probe bundle.txt layout
+   superseded by this pin, governing over
+   §9.49.7/§9.50.7/§9.51.7/§9.52.7. Alias/lstat-
+   timing/original-name/.partial- OWED stand.
+10. No §9.21 parser or trace harness exists and
+    no parser/trace smoke has run (hash vectors
+    excepted); inert parse helpers ai449_gate/
+    dump.hpp, ai449_canonical.py are not that
+    code -- §9.53.10/WAVE75 stronger claim
+    retracted. Chain ranges read §9.48.1-9/
+    §9.49.1-9/§9.50.1-9/§9.51.1-9/§9.52.1-9
+    (not -10, circular). AI unchanged: h48
+    -0.3203% leaf bits 111/111 whole-file
+    unmeasured; h64 FAILED mlp48 kept; corpus-
+    449 (244/87/118) untrained, caveats stand.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

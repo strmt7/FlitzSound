@@ -2258,3 +2258,48 @@ here remain owed until the consolidated list lands.
   header flag feeding pitch lag_hi (:8606), not a
   validate_spec field; consolidated list must say so.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-76 corrections (govern over wave-75 where
+named; execution still gated on recorded held-out
+33/33, probe never compiled/run, owner fix-vs-
+freeze + fix-scope OPEN, no gain claimed):
+- Bundled filler: filler after base can fill the
+  whole segment; probe:662-666 then requires base
+  primary = reconstructed x at ALL positions
+  (full primary_const equality), not pos-0 self-
+  history only; pos-0-only is filler-first case.
+  State filler order/coverage cases.
+- Plane-63 zigzag: split generic-site table from
+  reachable probe-scoring order. Masked codec:1612
+  zeroes masked residuals; bundled masking always
+  masks INT64_MIN (1765-1772), so masked zigzag UB
+  unreachable via sole bundled caller 1813. Mode-3
+  zigzag 1538 preceded by plain bitplane z-loop
+  685-688 same gate, not first UB there.
+- C5-alone ordering conditional on header gate:
+  build_bundled_trial returns codec:1808 when
+  header_bits >= byte_limit*8 before zigzag 688;
+  only if gate passes does C5 zigzag t before
+  screen_thresholds 2046, else first t hazard may
+  be screen_thresholds(t) -r at 1970.
+- Payload limit: C5-only header exactly 21 (never
+  22/23, codec:1804); byte_limit=3 underflows via
+  exactly 21. byte_limit=2 always returns empty
+  before payload trial, pre-gate (C4 empty/over-
+  large excess :1778) or at gate -- not always
+  gate-return.
+- Wrap candidates corrected: byte_limit_for
+  codec:1876 bound_bits/8+1 cannot wrap; best-Rice
+  mapped=mag*2-(r<0) :264 exact zigzag even
+  INT64_MIN. Real hazards: quotient/bits accumula-
+  tion 265-274, partitioned accumulation 2095.
+  Those two wave-75 candidates removed.
+- Nominal DP: meta.depth = gate(interval_len) -
+  gate(nominal_frame): interval depth passed
+  codec:9685, frame-nominal depth_offset added
+  7342; not frame offset alone.
+- section_history: not per-leaf syntax; header-
+  derived PredictorSpec field consumed by
+  validate_spec codec:8606, set 8883-8884 --
+  wave-75 "not a validate_spec field" retracted.
+- G1/G2/G6+G3 owed stands; owner decision open.

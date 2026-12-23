@@ -4385,6 +4385,66 @@ Layout NOT discharged; derivation 87+33 OWED
 open; excerpt verification unmeasured; screen
 cannot run; no ratio claim.
 
+### 2.40 Wave-76 amendment: §2.39 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.39/§2.25/§2.38 where conflict.
+1. Derivation != parse: §2.39.2/footer "deriva-
+   tion/parse all 87, derivation 87+33" false.
+   84 validation manifested, derivation owed
+   3 validation + 33 frozen-33 (§2.25/§2.26);
+   parse/length-assert all 87 blocks calibration
+   AND screen freeze; parse/kind/length-assert
+   all 33 blocks gate freeze. Footer corrected:
+   derivation 3+33, excerpt parse 87+33.
+2. Blockers: dump calibration is a queue
+   predecessor (not double-counted with calibra-
+   tion execution); owed-gap parenthetical is
+   non-exhaustive examples incl. receipt-
+   equivalence derivation, coined ratification,
+   expected-hash/attempt records. Independent
+   check origin §2.19/§2.38.8, not §2.35-39.
+3. Comparator shorthand NOT fully fixed wave75:
+   full scope incl. corpus manifests/competitors
+   JSON, §2.11.2/§2.11.6 schemas; PLAN/ROADMAP
+   expanded wave76 to say so. Range now §2.18
+   as amended §2.20-§2.40 against §2.9-§2.40.
+4. Receipt: "every chunk" = chunks encountered
+   with full headers (trailing partial headers
+   ignored, wav.cpp:40, benchmark.py:34);
+   fmt-length check wav.cpp:46. benchmark.py
+   validates RIFF/WAVE, fmt>=16, fmt/data
+   presence -- none only of tag/extensible/
+   overrun. Channels/bits/frame-alignment check
+   last fmt/data only, unlike per-chunk tag/
+   overrun. >=44 = RIFF 12 + fmt hdr/body 24 +
+   data hdr 8, sequential non-overlapping,
+   fmt body >=16 present (not "fmt-16+data=44").
+5. Valid-bits pin list add by name: stale
+   channel_mask retention/reset (extensible sets
+   wav.cpp:53, later plain fmt does not reset)
+   and zero-mask = unset indistinguishable from
+   extensible mask 0 (codec.hpp:22-23).
+6. write_wav: data_len (wav.cpp:97) is u32-
+   truncated payload; truncation at payload
+   >=2^32 (:97,:111 data chunk size too); RIFF
+   (:100) wraps iff truncated data_len >
+   2^32-37; payload exactly 2^32 gives data_len
+   0, RIFF 36, no wrap yet header disagrees.
+   Excess parse loop :40-64 incl. pad skip :64;
+   excess <8 ignored; excess may replace fmt/
+   data or throw overrun/bad-tag. bits>=40:
+   whichever first in iteration order, shift UB
+   at first in-bounds sample or OOB at first
+   short access (counterexample channels=2
+   planar sizes 2/1 reaches shift first) --
+   "short planar OOB first" retracted. bits
+   33-39 rejection conditional on §2.38.7 scope
+   (no OOB/UB, chunk loop completes, have_fmt/
+   data, channels 1..8 before bits check).
+Layout, derivation 3+33, owner §2.7a/b/d/e/h,
+independent check, stage table OWED; no claim.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
