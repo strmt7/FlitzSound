@@ -887,3 +887,56 @@ than fixed unless owner directs otherwise. Owner
 must choose (i)/(ii) and fix-scope before
 blank-filling. Execution gated recorded held-out
 33/33; blanks not authorised.
+
+Wave-55 verification/refinements (owner decision
+still OPEN; blanks not filled): warmup overcharge
+is warm*wasted per arm, zero when wasted=0;
+nonzero warmup requires segment_offset < order
+(core/src/codec.cpp:2821-2836), i.e. leaves near
+frame start, not only offset 0; shipped effective
+width is passed by callers (frame.stream_bits[s]
+- wasted, codec.cpp:9373,9684,9770), write_leaf
+writes its parameter verbatim (:4251-4252);
+kind-7 section-history exception inapplicable to
+scored arms (base/candidate kind=3,
+section_history=false, tools/
+inherit_extended_probe.cpp:740-752). Gate
+numerator min(base,inherit) -
+min(base,inherit,codebook) (probe:888-900) makes
+codebook-vs-min(base,inherit) the operative warmup
+comparison (wave56 correction: when base<inherit
+it is codebook-vs-base, not codebook-vs-inherit);
+differing warm counts can switch the
+min() arm; cancellation is exact only when the two
+min() terms share the same warm count; net sign
+unverifiable without dumps (wave-54 conclusion
+stands, pairwise framing understated mechanism).
+Swap-aware cross fix is impossible from existing
+dumps: residual_dump_line emits no swap/decode-
+order field (codec.cpp:2755-2805) and
+decorrelation_mode is frame.mode, not swap flag
+(:9318,9761; swap is frame mode 7 :9262-9289);
+fixing cross properly needs a new dump field +
+regenerated dumps, which this protocol forbids
+(regeneration voids it; staging byte-identical
+copies only) — option (i) cross scope is
+disclose-or-re-register-from-scratch, not a probe
+patch. Kind-1 exclusion remains one filter from
+already-loaded predictor_kind. Remaining gaps
+pinned, not filled: G1 wrapper/validator/dump-
+effort reader do not exist in tools/ (owed inside
+filled amendment); G2 validator "exactly
+validate_spec" not literally implementable
+(kind-7 lag bound needs spec.section_history,
+absent from dumps; legality/format ranges and
+NLMS tables code-only, unenumerated); G3
+validator usable-count scope undefined (probe
+hole/guard/primary-replay logic); G4 strict-schema
+field sets unenumerated (analyzer strata_by_*/
+top_tracks[] unenumerated in this protocol --
+named in tools/inherit_extended_analyze.py:112-119); G5 calib-retry compile-
+stderr pointer ambiguous for calib3-a2; G6 no
+consolidated meta/validity enumeration (scattered
+waves 41-53). Owner must still choose fix-vs-
+freeze + fix-scope before blank-filling; execution
+gated recorded held-out 33/33.

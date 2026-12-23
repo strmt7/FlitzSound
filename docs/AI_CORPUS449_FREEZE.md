@@ -3897,6 +3897,156 @@ still 29; spec vocabulary 35 with item 1.
    blocked as header. Owner decisions unchanged:
    I2 build flags, B2 root/mapping.
 
+### 9.34 Wave-55 amendment: per-INV sealed
+inputs/outputs table
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This discharges only the
+per-INV table owed by §9.33 header/item 5
+(docs/AI_CORPUS449_FREEZE.md:3767-3768,3867-3869).
+Still blocked: B1-B3, §9.18.3(a) incl. item 1
+schema home, I2 build flags (owner), threads
+numeric value, env-null smoke (§9.28.5), RAM-safe
+code/smokes (:3763-3769); gate roles in code still
+29, spec vocabulary 35. Executor code, I1/I3/I4
+bodies and INV env contents remain owed/blocked
+as before; this table alone authorises nothing.
+Verified vs code wave-55: gen gate form
+(--gate-export, (65,48,9)/(48,48,12)/(48,1,18)),
+export chain and gate tools are spec-only/absent
+(tools/gen_mode3_tables.py still legacy
+(64,48,9) positional --hpp/--py emitting MLP
+arrays); §9.33.2 namespace shorthand
+ai449_candidate::kMode3TablesView is
+flitzsound::ai449_candidate::kMode3TablesView
+in code (tools/ai449_candidate_stub.cpp:16).
+
+1. Form [COINED where flagged]: the seven INVs are
+   §9.24.2 order G3, G4x2, G5, G6x2, G7
+   (:2678-2682) with §9.31.2 argv/env
+   (:3446-3474). `inputs`/`outputs` are the pinned
+   identity sets below, sorted by (path, role,
+   fit_id), duplicates abort (:2803-2806); the
+   INV's own `tool` identity and the sealed
+   captures are excluded (tool is in the INV,
+   captures are entry b64, §9.9). Inputs are the
+   executor-verified pinned read set, not an
+   open() trace [COINED]: a subprocess must not
+   open outside its set, but may open a proper
+   subset only where a zero-non-empty-leaf track
+   contributes no leaf row. `H` = every held-out
+   residual dump identity, `R/dumps/<stem>.jsonl`,
+   `residual_dump/n/a`, exactly the sealed
+   manifest `heldout_dump_sha256` set (118 gate;
+   synthetic: that root's held-out set, §9.31.7).
+   Abbreviations, all `R/`-relative: splits =
+   `inputs/splits.json` `splits/n/a`; leaves =
+   `leaves_v2.heldout.csv` `leaves/n/a`; bundle =
+   `bundle/final331/bundle.txt`
+   `bundle_tables/final331`; sentinel =
+   `guard/sentinel.json` `sentinel/n/a`
+   (:884-895,2533-2537). Sentinel, where listed,
+   is existence-only for the subprocess (I6
+   precedent tools/ai_incumbent_parity.cpp:189-190);
+   content hash is executor-verified, subprocess
+   must not open it [COINED for G6/G7].
+2. Table (inputs -> outputs) [COINED where an
+   inclusion/exclusion lacks a cited anchor --
+   wave56 audit: e.g. G3 splits inferred from
+   --root/--split, G6 shipped0.leaves not-read,
+   G7 full input set; unflagged entries are spec
+   pins, not verified code behaviour]:
+   - G3 probe: [splits, bundle, leaves, H] ->
+     [`probe/final331/dump-heldout.bin` +
+     `.leaves.csv` companion, both
+     `probe_dump/oneshot`] (:3446-3451,3639-3641).
+     No sentinel (no such flag), no governing
+     selection: final331 chain gating is
+     pre-sentinel parent duty, §9.33.4 [COINED].
+   - G4 shipped0: [sentinel, leaves, H] ->
+     [`guard/intermediates/i6-shipped0.rows`
+     `i6_rows/oneshot`, `.leaves`
+     `i6_leaves/oneshot`] (:3452-3461,1142-1145).
+   - G4 shipped1: same inputs -> i6-shipped1
+     rows+leaves, same roles; rows empty
+     (0 bytes) by construction (:3657-3658).
+   - G5 candidate0: same inputs -> i6-candidate0
+     rows+leaves, same roles. Bundle/model files
+     are NOT inputs: tables are compiled into the
+     final331 I6 tool identity, checked against
+     the `--expect-tables-sha256` argv value only
+     (:3454-3456; §9.33.6). Same exclusion G4.
+   - G6 cand331: [splits, leaves,
+     `dump_manifest.json` `dump_manifest/n/a`, H,
+     bundle, G3 dump+companion, sentinel] ->
+     [`rows_v2/oneshot/heldout_eval_full.
+     cand331.bin` `row_stream/oneshot`]
+     (:3462-3471). Bundle/dump-manifest are
+     hash-verified inputs per stream-manifest
+     precedent (:3519-3522) [COINED in-guard].
+   - G6 inc387: [splits, leaves, dump manifest,
+     H, i6-shipped0.rows, sentinel] ->
+     [`rows_v2/oneshot/heldout_eval_full.
+     inc387.bin` `row_stream/oneshot`]
+     (:3465-3471). No bundle, probe dump or
+     companion; shipped0.leaves is not read.
+   - G7 evaluator: [sentinel, leaves,
+     `models/final331/candidate-s42/model.bin`
+     `int_model/final331`, bundle,
+     `inputs/incumbent_model.bin`
+     `int_model/inc387`,
+     `inputs/incumbent_bundle.bin`
+     `bundle_tables/inc387`, both G6 streams,
+     G3 dump+companion, shipped0/1 and
+     candidate0 rows+leaves] ->
+     [`guard/intermediates/evaluator-oneshot.json`
+     `evaluator_intermediate/oneshot`]
+     (:2922-2926,3220-3222,3438-3440). G3/G4/G5
+     intermediates are inputs because mismatch
+     counts/crosschecks are evaluator-computed
+     (:3359-3360,3601-3607). No H, splits, pin,
+     dump/sealed manifest, candidate header or
+     invocations file: those are executor
+     G1/G2/G8 or I6-compiled, never evaluator
+     reads [COINED]; no oneshot stream manifest
+     exists (:2795-2799).
+   Residual dumps are listed for G3/G4/G5/G6
+   even though stream/parity manifest inputs
+   omit them (:3519-3535): INV inputs are the
+   subprocess read set (§9.31.7, :3594-3595),
+   manifest inputs are producer-level; that
+   manifest divergence vs §9.25.1 remains owed
+   its own correction, not absorbed here.
+3. Executor duties [COINED]: before launching an
+   INV, hash-verify every table input (regular
+   non-symlink file, bytes+SHA-256); mismatch =
+   killed, no invocation entry (never launched),
+   no intermediate/step entry. After exit 0,
+   hash every table output; missing, extra file
+   in the output directory, or non-regular
+   output = killed. On nonzero exit the
+   invocation entry records table inputs and
+   `outputs=[]` even if a partial file exists;
+   partials are renamed/never reused and their
+   identities are not recorded (§9.9, §9.33.5).
+   Intermediate entries: inputs = producing INV
+   table inputs, outputs = [the intermediate],
+   §9.32.2 order (:3656-3663); result
+   intermediates = the 11 in that order
+   (:3861-3863). Step entries stay empty
+   (:3860-3861). If authoring finds a subprocess
+   needs an identity outside its set, amend here
+   pre-sentinel; never open ad hoc.
+4. Edges/track: synthetic root uses this table
+   with root substitution and its own H count;
+   synthetic result is never a gate result
+   (§9.31.7). AI unchanged: h48 -0.3203% exact
+   held-out leaf bits 111/111, whole-file
+   unmeasured; h64 gate FAILED, mlp48 kept;
+   corpus-449 untrained; dumps/training blocked
+   as header. Owner decisions unchanged: I2
+   build flags, B2 root/mapping.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

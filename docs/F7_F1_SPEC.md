@@ -2451,6 +2451,210 @@ domain ratification. Saving, dump size, DP
 manifestation remain unmeasured. §2.18 item 8
 blocker list superseded accordingly.
 
+### 2.20 Wave-55 residual interiors (owner b/d/e/h unchanged)
+
+Docs-only, no saving read, no threshold coined, no
+owner decision made. Closes §2.19 residuals (1)-(7)
+as spec pins; invented pins [COINED], owner
+ratification owed. No probe implements any of this
+(no F7D1/f7f1/probe code in tree at 6bede85);
+shipped-code citations ground semantics only.
+§2.12.3 layout freeze is NOT discharged by this
+section: discharge requires a recorded independent
+check of items 1-7 against §2.9-§2.19 and code.
+Screen still cannot run. Wave56 correction: §2.20
+AMENDS §2.18 exact key sets where it adds keys --
+item 1 calibration.replaced, item 2 e.pre_gate_
+population, item 3 stratification.arm, item 5
+halt shape, item 6 cost.rss_scope; a validator
+must apply §2.18 exact keys as amended here, not
+§2.18 alone.
+1. Calibration/A-B order+normalisation (restates
+   §2.9.3/§2.9.6/§2.11.5 in §2.18 item 5): every
+   performer string in ab/calibration is the
+   resolved performer normalised by CPython
+   strip().lower() (tools/corpus_splits.py:18;
+   performer present/non-empty asserted, no
+   artist/file fallback), non-empty and equal to
+   its own strip().lower(). ab a/b file byte-sorted.
+   calibration.selected is in SELECTION order
+   (digest bytes ascending, tie file byte order;
+   §2.9.6), not file-sorted; validation_tracks
+   file byte-sorted. calibration gains
+   replaced:[{file:S,performer:S,reason:S in
+   unreadable|manifest_mismatch}] [COINED keys/
+   domain], in selection-hash order, [] normally;
+   selected recomputes as first 3 skipping
+   normalised-performer matches and replaced
+   files (§2.9.6 replacement rule). Selected/
+   replaced files ASCII, subset of validation-87,
+   selected performer-disjoint.
+2. Owner e population: e schema becomes
+   e null|{date,decided_by,pre_gate:B,
+   pre_gate_population:null|"validation_b"|
+   "full87",pre_gate_threshold:D|null} [COINED
+   key/domain]; pre_gate=false => population and
+   threshold null; true => both non-null
+   (threshold §2.17.8). Population choice and
+   threshold remain owner's (§2.7e options:
+   none/validation-B/full-87); this pin decides
+   neither. Pre-gate stage/header/results
+   mechanics remain OWED (§2.12.5: frozen in
+   probe header before that stage); no existing
+   stage value encodes an e8 validation pre-gate.
+   Null e blocks gate scoring (§2.17.8).
+3. Forced partition + stratification values.
+   Forced counts are leaf-level, per arm (1..3,
+   gate best) x population (name = results
+   populations[].name: A|B|full87|frozen33
+   [COINED]), restricted to stage-valid
+   (arm,population) pairs only (screen arms 1..3
+   x A|B, full87 arms 1..3 x A|B|full87, gate best
+   x frozen33; wave56 correction -- impossible
+   pairs such as screen/full87 or gate/A must not
+   be emitted), mutually exclusive, summing to
+   eligible leaves in that population
+   (inheritance eligible_leaves): applied = >=1
+   surviving distinct variant (admitted or
+   evaluated_not_admitted, §2.10.4 taxonomy);
+   else incumbent_all_identical = every attempted
+   variant identical_to_incumbent; else
+   incumbent_all_failed = no identical_to_
+   incumbent variant and every variant in
+   {mad_zero_or_nonfinite_scale,nonfinite_
+   iterate,pivot,quantisation_reject,exact_
+   evaluation_failure}; else incumbent_no_
+   surviving_variant (residual, incl. mixed
+   failed+identical and identical_to_earlier_
+   alpha with failed retained variant) [COINED
+   partition]. Sum of applied leaves' forced
+   leaf delta_bits = population forced_leaf_
+   delta_bits (non-applied contribute 0).
+   Stratification gains arm:I [COINED key,
+   §2.18 item 7 amended]: arms 1..3 screen/
+   full87, best gate, populations as forced;
+   eligible leaves only; per (arm,population,
+   dimension) leaves sum to eligible leaves and
+   leaf_delta_bits sums to exact_leaf_delta_bits.
+   Value encodings [COINED], decimal no leading
+   zeros: bits_per_sample "8"|"16"|"24"|"32";
+   channels "1".."8"; decorr_mode "0".."4"
+   (inner mode); swapped "0"|"1"; wrapper
+   "0".."3"; kind "3"|"5"; method_mode_submode
+   "<method>,<mode>,<submode>" e.g. "0,-1,-1",
+   "3,3,1"; cascade "none" (use_nlms=0, inactive
+   nlms2/signsign ignored, item 7) | "nlms" |
+   "nlms+nlms2" | "signsign" | "nlms+nlms2+signsign"
+   (wave56 rename: stage-1 nlms is also active in
+   the latter two; bare "nlms2" was misreadable)
+   (latter three only use_nlms=1). Entries sorted
+   by (population,arm,dimension,value) [COINED];
+   zero-leaf values omitted.
+4. Sparse coverage: total_stream_samples =
+   channels*samples_per_channel (= sum over
+   frames channels*sample_len, OUTER length);
+   sparse_inner_stream_samples = sum over
+   wrapper=3 frames channels*inner_len, 0 if
+   none [COINED definitions]. inner_len =
+   sample_len except lane 3: sample_len/factor
+   +(decim_mode=3), factor 4 iff decim_mode=1
+   else 2 (codec.cpp:10244,10261-10266). Hence
+   sum leaf segment_len = total_stream_samples
+   - sum wrapper=3 channels*(sample_len-
+   inner_len); eligible_len/fit_rows/residual_
+   count are inner-coordinate sums (§2.11.5).
+5. Halt before_saving exact shape (supersedes
+   §2.18 item 7 halt sentence): top keys/arms as
+   stage-normal (gate arms [0,best], best known
+   from screen). populations: stage-normal names
+   in order, arm_results [], tracks/off_bytes
+   over COMPLETED dumps only (0/0 if none)
+   [COINED]. tracks: completed dumps only,
+   file-sorted, stage-normal keys; screen/
+   full87/gate arm_results []; calibration
+   tracks keep coverage/dump_bytes/off_bytes
+   and gain NO arm_results key. diagnostics:
+   all seven arrays [], including inheritance
+   (supersedes all-stages inheritance for
+   before_saving halts only). cost: phases =
+   completed phases only (item 6 repetition
+   lengths), per_arm_wall_ns [], total_scoring_
+   wall_ns 0, work_counts all zero incl.
+   exact_evaluations subkeys [COINED zeroing;
+   partial work not reported]. asserts as
+   actually run (pass|fail|not_run, failures
+   list); halt does not force a fail. After_
+   saving halt: §2.18 item 7 stands (values
+   present, invalid).
+6. Cost ambiguities: repetitions repeat SCORING
+   only (§2.11.7): scoring phase repetitions
+   length = probe cost repetitions; dump_off/
+   reconstruction length 1 always (wave56: this
+   SUPERSEDES §2.18 item 7 "repetitions length=
+   probe cost repetitions" for dump_off/
+   reconstruction phases; scoring keeps it;
+   calibration
+   has no scoring phase, both phases length 1);
+   median/range over that phase's repetitions
+   (§2.18 lower median stands). per_arm_wall_ns
+   and work_counts are from scoring repetition 1
+   (repetitions asserted identical integers);
+   total_scoring_wall_ns = scoring repetition-1
+   wall; sum(per_arm) <= total, difference =
+   arm-0/shared/unattributed, equality NOT
+   asserted (per_arm excludes arm 0, §2.18).
+   Calibration work_counts: g0_builds/gram_
+   multiply_adds/irls_iterations/median_sorts/
+   residual_evaluations/solves/weighted_gram_*
+   = 0, exact_evaluations.arm_admission = 0,
+   incumbent_recompute/reconstruction = actual
+   counts [COINED field split]. Probe cost gains
+   rss_scope:"per_phase_process"|
+   "shared_process_cumulative" [COINED key/
+   domain]: peak_rss_kib is VmHWM at phase/
+   repetition end; under shared scope values are
+   cumulative non-decreasing within the process
+   and must not be read as per-phase peaks
+   (§2.9.5 declaration duty).
+7. Cascade/section asserts: active cascade iff
+   kind 2..7 AND use_nlms=1 (write_leaf
+   codec.cpp:4215-4222; apply_nlms_* early-return
+   :3893-3894,3912-3913; meta stage2/signsign
+   gated :4260-4261): then §2.18 item 2 ranges
+   for nlms, plus nlms2 iff use_nlms2=1, signsig
+   iff use_signsign=1. If use_nlms=0 or kind 0/1:
+   use_nlms2/use_signsign stored-as-captured
+   {0,1}, order/mu/step/mode inactive stored-
+   width only, NO range assert, ignored by
+   reconstruction/meta/stratification; probe must
+   not refuse via validate_spec signsig check
+   (codec.cpp:8588, which fires regardless of
+   use_nlms, unlike nlms2 :8575) on inactive
+   fields [COINED assert scope]. Section:
+   section_history=1 => kind 7, wrapper 0|2,
+   segment_abs = frame sample_offset+
+   segment_offset, pitch_lag 4097..2^23;
+   kind!=7 => section_history=0 and
+   uses_section_history=0; wrapper 1|3 => every
+   leaf section_history=0, uses=0, frame
+   section_history_used=0 (sparse codec.cpp:
+   10215; encoder sets section only kind 7
+   :8183,8228; decoder :8884-8887; warmup
+   :2831-2838). uses=1 => kind 7, section=1,
+   wrapper 0|2, frame used=1, template bit0=1;
+   section=1 does not imply uses/frame/template.
+   segment_abs unasserted when section=0.
+8. Blockers: §2.7a baseline pin, §2.13.2
+   verification + any fix/re-verification,
+   D7+D4/D5 sequencing, independent check of
+   items 1-7, pre-gate stage mechanics (item 2),
+   A/B + calibration derivation, calibration
+   execution, probe implementation, owner
+   b/d/e/h incl. coined-domain ratification
+   (items 1-3,5-7). Saving, dump size, DP
+   manifestation remain unmeasured. §2.19
+   blocker list superseded accordingly.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs
