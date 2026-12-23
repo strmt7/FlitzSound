@@ -7196,6 +7196,63 @@ sourced; authorises nothing alone.
    kept); corpus-449 (244/87/118) untrained.
    B1-B3+I1/I3-I6+env/threads/RAM-safe+I2 open.
 
+### 9.66 Wave-88 amendment: §9.65 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.66 governs over §9.65
+where named; prior governs-lists stand as corrected;
+citations elsewhere standing unless expressly
+corrected; owed sets extend, never narrow by omission.
+[COINED]=coordinator pin, not sourced; authorises
+nothing alone.
+1. Enumerations/banner: wave87 advanced NEURAL
+   §9.9-§9.65, §9.42-§9.65 still-blocked (was
+   §9.42-§9.64), and §9.37-§9.65 waves 59-87.
+   Banner: leaf-admission bits, e5 hybrid crops.
+   Same qualifier owed in README/COMPETITORS/
+   BENCHMARKS/PLAN/EXTREME h48 lines (wave88
+   sweep fixes current lines). Within-recovery
+   nine-input deep-equal only for a pre-crash PASS
+   remaining at head, re-verified, immediately
+   before recovered sentinel_create; FAIL excepted,
+   no-PASS recovery OWED/refused (§9.42.1).
+   Argv/tool equality and sha/bytes exemption
+   remain OWED, alongside recorded/synthetic-root,
+   G1 and fail/pass items; §9.65 owed-narrowing
+   retracted. Sha-at-equal-bytes §9.53.6 via
+   §9.57.6/§9.62.6.
+2. Citations: encoding-time RAM chain §9.43.6/
+   §9.45.6/§9.47.3/§9.48.3/§9.50.3/§9.57.3, not
+   §9.50.3 alone (writers tools/ai449_gate.hpp:
+   107,476,658-661 unbounded, inert/uncompiled).
+   Registrar path/role/fit source §9.46.6 as
+   qualified §9.47.6/§9.48.6, restated §9.59.6/
+   §9.60.6; §9.58.6/§9.45.1 citation retracted
+   (relocation retracted §9.48.6). Prepare order
+   §9.46.5 is reconcile-or-retract, extended
+   §9.47.5; not a settled full order.
+3. Retained §9.50/§9.51 stand only as corrected/
+   scoped (§9.52.3/§9.52.4/§9.53.6/§9.53.7/
+   §9.54.7); §9.65.3 examples non-exhaustive.
+   §9.54 presence-rule source §9.50.4 does not
+   reduce item 4 to presence only.
+4. Item-10s also §9.49.10/§9.51.10/§9.52.10.
+   §9.64/§9.65 have items 1-5 only; no .10 exists.
+5. §5 disclosures frozen into every report of
+   this round (not every report generally); §5
+   preconditions/gate/tie/sentinel/crash/
+   denominator rules bind the one-shot; kill
+   conditions are §7. AI: union min(bundle,mlp48)
+   -0.3203% exact held-out leaf-admission bits
+   790/797 leaves, 111/111 tracks, e5 hybrid
+   crops, whole-file unmeasured; mlp48 alone
+   -0.2644%; h64 union -0.3219% but gate FAILED
+   (0.010pp margin missed), mlp48 kept;
+   corpus-449 (244/87/118) untrained. Blocker
+   abbreviations non-exhaustive: B1-B3+I1/I3-I6+
+   env/threads/RAM-safe+I2, plus §9.59.10/
+   §9.63.10 remainder, remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

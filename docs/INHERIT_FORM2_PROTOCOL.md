@@ -3072,3 +3072,49 @@ codec.cpp lines unless probe:):
   owed under G1 (no wrapper/validator/reader);
   not closed. G1/G2/G6 owed, G3 enumerated.
   ROADMAP enumerations lagged 85 corrected 87.
+
+Wave-88 corrections (govern over wave-87 where
+named; gate NOT met: held-out 22/33 verified at
+wave-88 audit, pin 2c671d4 pre-h48, partial not
+a total, runner untouched; blanks/owner/G
+closure also required, probe never compiled/run,
+owner fix-vs-freeze+scope OPEN, no gain claimed;
+codec.cpp lines unless probe:):
+- Bundled incumbent trial !bundled_done &&
+  try_c45 && kind>=2 && len>=1024 (7458-7463),
+  split-close-DDS (8466, not leaf-return) and
+  terminal (8501) only; inherit variant also
+  trials bundled+mode-3 try_exact(variant,true,
+  true) (7500) under inherit gates (7478-7500),
+  incl. after bundled_done; order gain->mode3->
+  bundled->inherit (8464-8467/8499-8502).
+  Wave-87 universal bundled gate retracted.
+- Depth/mode-3 gate encoder-trial only; decoder
+  consumes depth/F35 (8905/1418) and accepts
+  submode1/bundled at any count/effort
+  (2420-2443/2305-2320), no allow_arith gate.
+- Selection exact only for bundled admission;
+  arith/bitplane/mode-3 charged 19/27/28+8B
+  (2131/2169/2192-2194) overstate actual ue
+  header (2238-2250); ties arith>bitplane,
+  bitplane/arith>partitioned, Rice>partitioned
+  (2236-2252). Actual-smaller/tied can lose.
+- Decoder bounds wider than encoder: Rice/
+  excess/gap k=31 accepted (2278/2293/2366/
+  2335, u5 unchecked; encoder k<=30, gap<=24),
+  partitioned order 0 and 7 accepted (2285-2288;
+  encoder 1..6). G2 must classify decoder-
+  accepted/encoder-unemitted, not invalid.
+- DP inherit asymmetry: encoder try_inherit=
+  false (9559), per-interval prev_lpc=nullptr
+  (9682-9685/9771-9772); decoder prev_lpc
+  persists across DP intervals (9858/9898),
+  form-0 inherit accepted (8792-8798); crafted
+  cross-interval inherit decodes, never emitted.
+- Frame order swapped (9498-9510, byte-strict)
+  -> DP (9540-9541, admission byte-strict vs
+  possibly-swapped best 9795-9800, inner plain
+  best_mode 9561) -> sparse wrapper byte-strict
+  (10195-10222, wrapped modes disabled inside).
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; owner decision open.

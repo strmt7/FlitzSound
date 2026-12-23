@@ -1,6 +1,6 @@
 # Autonomous AI compression program
 
-> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE87_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf-admission bits 111/111 e5 hybrid crops (whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 (22/33 verified, pin 2c671d4, pre-h48, runner active) -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141; carrier/same-album-full-track revisit only (excerpt same-album charged-negative). Component/pattern negative except bar-template/B12 (B12 full-track unmeasured). e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
+> Historical framing below (2026-12-14) superseded by dated rounds and docs/WAVE88_AUDIT.md. Current: Mode 3 h48 -0.3203% exact held-out leaf-admission bits 111/111 e5 hybrid crops (whole-file unmeasured); h64 gate FAILED 2026-12-22, mlp48 kept; corpus 449, no corpus-449 model trained yet. Queue: held-out 33/33 (22/33 verified, pin 2c671d4, pre-h48, runner active) -> form-2 -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2. Pool closed negative to N=141; carrier/same-album-full-track revisit only (excerpt same-album charged-negative). Component/pattern negative except bar-template/B12 (B12 full-track unmeasured). e8 beats Monkey's -c5000 overall, behind OptimFROG max/Sac --high 16-bit: not SOTA.
 
 Owner direction (2026-12-14): integrate autonomous AI into the
 software to significantly enhance compression — extensive rounds of
@@ -1923,7 +1923,7 @@ revisit set. Seed variance at h64 was not measured
 ~3x the h32 seed range (~0.004-0.005 pp), but the held-out
 gate result stands as measured.
 Corpus-449 follow-up frozen as protocol in
-`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.65 wave-30/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.28 deferred-slot closures/corrections, §9.31 interior enumeration, §9.32 sealed/role/parent pins, §9.33 corrections/recovery/identity pins, §9.34 per-INV table, §9.35 corrections/read-verify classes, §9.36 identity/R-V/executor corrections, still-blocked list remains);
+`docs/AI_CORPUS449_FREEZE.md` (§9 wave-25/26/27 pins, §9.8 sealing/guard, §9.9-§9.66 wave-30/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88 pins; §9.20 registrar split supersedes §9.18.2 pin/sentinel assignment; §9.28 deferred-slot closures/corrections, §9.31 interior enumeration, §9.32 sealed/role/parent pins, §9.33 corrections/recovery/identity pins, §9.34 per-INV table, §9.35 corrections/read-verify classes, §9.36 identity/R-V/executor corrections, still-blocked list remains);
 I1-I6 completion owed (R7/helpers/I6 authored inert
 uncompiled wave 37; ai449_rows.hpp inert (syntax-checked
 wave 38; wave-39 edits deferred/uncompiled); ai449_gate.hpp
@@ -1932,7 +1932,7 @@ UNCOMPILED; §9.19 access-log spec docs-only; no link/smoke
 for any; sole includer of ai449_gate/dump.hpp tools/ai_incumbent_parity.cpp; ai449_rows.hpp has no includer
 uncompiled), dumps/training blocked
 (B1-B3 incl. inheritance verdict+pin/audio mapping,
-§9.42-§9.65 still-blocked list + §9.18.3(a) + I2 flags/threads + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46; §9.26 wave 47; §9.27 wave 48; §9.28 wave 49, §9.29 wave 50, §9.30 wave 51, §9.31 wave 52, §9.32 wave 53, §9.33 wave 54, §9.34 wave 55, §9.35 wave 57, §9.36 wave 58, §9.37-§9.65 waves 59-87),
+§9.42-§9.66 still-blocked list + §9.18.3(a) + I2 flags/threads + §9.17 blockers (§9.18.3(c)/(d) resolved wave 45; §9.25 landed wave 46; §9.26 wave 47; §9.27 wave 48; §9.28 wave 49, §9.29 wave 50, §9.30 wave 51, §9.31 wave 52, §9.32 wave 53, §9.33 wave 54, §9.34 wave 55, §9.35 wave 57, §9.36 wave 58, §9.37-§9.66 waves 59-88),
 heavy slot/RAM) — no
 corpus-449 model trained/integrated yet; corpus-387 Mode 3
 claims above unchanged.

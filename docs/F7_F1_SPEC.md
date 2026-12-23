@@ -5320,6 +5320,87 @@ discharged, coined ratification owed.
    calibration/coined + owner §2.7b/d/e/h open.
    Screen cannot run; no discharge claimed.
 
+### 2.52 Wave-88 amendment: §2.51 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.51 where they conflict,
+prior governs-lists stand, incl. pre-amendment
+§3/§4; §2.35-§2.52 inside §3, relocation/
+scope-restatement OWED. §2.47 items neither
+amended by §2.48 nor restated in §2.49 stand;
+for amended items only the amended form stands
+-- the original must not be resurrected (§2.51
+header inverted). Calibration rule §2.9.6/
+§2.11.5/§2.18 item 5/§2.20.1; selected+replaced
+derivation, calibration execution, dump-
+calibration identity owed/unpinned, queue-vs-
+blocker status unresolved (§2.42.2); dump fields
+pinned §2.9.4/§2.11.2/§2.15-§2.20 as amended,
+layout NOT discharged, coined ratification owed.
+1. A/B hash §2.11.5 verbatim: SHA-256 UTF-8
+   "A\n" + each A file + "\n" + "B\n" + each B
+   file + "\n" (per-file newline; §2.51 shorthand
+   retracted). Lists/counts/hash value + partition/
+   disjointness asserts execution owed; calibration/
+   frozen-33 derivation separately owed. Performer
+   present/non-empty + normalised-non-empty,
+   validation-track scope (§2.11.5/§2.12.6/
+   §2.20.1); tools/corpus_splits.py fallback :27
+   and bucket rule :18-19 must not resurrect.
+   Layout discharge §2.12.3/§2.18 header as
+   expanded §2.19/§2.20 + PLAN/ROADMAP amended-by
+   range; NOT discharged.
+2. Comparator union adds code, §3/§4, competitors
+   JSON, benchmark/corpus_splits by name
+   (§2.32.10); §2.19/§2.11.2/§2.11.6 are sections,
+   not non-section comparators. PLAN/ROADMAP at
+   bc5ceda §2.20-§2.51/§2.9-§2.51 self-include
+   §2.51 both ranges; §2.19/§2.18 excluded from
+   amended-by only; circularity threefold §2.43.1.
+   Union restatement OWED.
+3. Gate-header: b/d equality/change rules, e/h
+   filled-at-screen must-not-change (value-
+   conditional), pinned classifications incl. arm
+   definition outside markers (§2.34.3); pre-gate
+   recording/consequence/owner values + e-null
+   timing + effort conflict (§2.34.8/§2.49.3);
+   encoder-pin subset/source/timing (§2.30.3/
+   §2.31.3/§2.47.3). §2.32.3 equality replaced
+   stands.
+4. wav.cpp §2.51.4 stands plus: data branch
+   cannot throw; overrunning unknown chunk
+   prevents return; trailing <8-byte header
+   ignored; throwing fmt partially mutates before
+   throw (unobservable); bits<8 => 0 bytes/sample
+   with planar access still running; bits>=40
+   shift UB only after in-bounds accessed sample,
+   else OOB first.
+5. benchmark.py §2.51.5 stands plus: over-long
+   unknown chunk => both fmt/data must pre-exist;
+   pcm=b"" also from declared-0 data; supplied
+   fmt fields unchecked (:45-47). §2.49.6 remainder
+   (trailing partial, samples>0, validation
+   domain) stands as narrowed §2.50.5.
+6. Timing restores §2.28.3 in full: best PASSING
+   arm, owner e/h non-null, derivation/kind/
+   length/expected-hash frozen, ANY RECORDED
+   pre-gate passed (conditional), encoder-pin
+   unchanged (§2.29.1), attempt/halt/repair
+   disclosure + expected-hash slot unrecordable,
+   preflight cost owed; §2.26.2 format-vs-manifest/
+   halt/no-replaced[]; kind/length assert owed.
+7. §2.50.6 eligibility + §2.50.8 Sequencing/§4
+   omissions stand uncorrected by §2.51; Arms
+   omissions also derivation/layout/probe/
+   calibration/table/§2.13.2. ~637MB also §3
+   Denominators raw bound, stale 3-track
+   attachment (§2.31.9). Subset footer
+   (non-exhaustive): §2.7a/derivation/layout/
+   check/table/probe/calibration/coined/excerpt-
+   asserts/expected-hash/queue + owner
+   §2.7b/d/e/h open. Screen cannot run; no
+   discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
