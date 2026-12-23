@@ -4744,6 +4744,101 @@ freeze) §2.40.1; §2.7a/c/g + owner
 OWED; screen cannot run; no claim. Footers
 are subsets (§2.39.2).
 
+### 2.45 Wave-81 amendment: §2.44 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.44 in addition to prior
+governs-lists, incl. §3/§4 where conflict;
+§2.35-§2.45 sit inside §3, relocation/scope-
+restatement OWED; §2.7a baseline re-pin,
+§2.7c remainder, §2.7g, owner §2.7b/d/e/h,
+layout, derivation undecided here. Layout NOT
+discharged; independent check OWED.
+1. Pointers/comparators (§2.44.1): ranges at
+   61c9bdc are §2.20-§2.44/§2.9-§2.44 (PLAN.md:
+   338/ROADMAP.md:46); wave-75 §2.39 omission
+   persists. §2.44 itself is inside comparator
+   §3 and both ranges -- self-inclusion is not
+   discharged by §2.18 subject inclusion.
+   PLAN/ROADMAP "remaining §2.7a + owner b/d/e/h"
+   omits §2.7c remainder/§2.7g; comparator union
+   incl. §2.33.9, full restatement OWED.
+2. Gate/calibration/layout (§2.44.2): encoder-
+   pin omission is §2.28.3-only; §2.29.1 adds
+   pin-unchanged + pre_gate=true consequence,
+   §2.30.3 field-set/source/timing OWED, §2.32.3
+   gate-header equality. Pre-gate undefined
+   narrowed §2.32.8/§2.33.8 (false mostly pinned;
+   true consequence/false-proceed/timing OWED).
+   Calibration list non-exhaustive: add §2.37.2
+   and carry-forwards §2.22.7/§2.25.6/§2.26.5/
+   §2.28.6 to §2.17.9/§2.19/§2.20.8/§2.21.7/
+   §2.38.2. Layout: §2.16 only partly retracted
+   §2.15 and re-claimed discharge; §2.17
+   retracted that; §2.19 did record an indepen-
+   dent check (§2.18.1-7 vs §2.9-§2.17+code) NOT
+   discharged + residuals -- OWED check is the
+   expanded-scope re-check, not a first check.
+   No valid discharge stands.
+3. Receipt/rate (§2.44.3): validate_audio scope
+   wider than canonical/encode: also measure_
+   section_history (codec.cpp:10930-10932) and
+   streaming-encoder ctor (:11420-11426); rate
+   check :10629-10630 correct. <=768000 +
+   ordering citation add §2.34.9 (§2.29.3 pins
+   <=768000 only). Over-long data return
+   benchmark.py:45-47; missing-fmt is combined
+   missing fmt/data ValueError (:43-44).
+4. Excess (§2.44.4): precedence chunk-overrun
+   throw (wav.cpp:43-44) before fmt-too-small
+   (:46) before overwrites (:48-50) before
+   extensible/plain validation (:52,55-57).
+   Unobservability is throw propagation/local
+   destruction, not have_fmt timing. Stale mask
+   set :53 before sub-format validation :54-55.
+   Excess-data last-wins authority §2.29.3/
+   §2.40.6, not §2.38.3 (benchmark duplicate).
+   In-bounds: header pos+8<=size (:40), chunk_
+   data+chunk_len<=size (:43-44), pad may miss.
+5. Valid-bits (§2.44.5): write_wav (wav.cpp:
+   95-125) also drops GUID tail, fmt extra bytes,
+   non-fmt/data chunks, recomputes byte_rate/
+   block_align/RIFF size; container bits_per_
+   sample (codec.hpp:21) valid-bits-adjacent,
+   written :109. Benchmark no-mask / mask-unread
+   are in §2.42.5, not uncited; unread evidence
+   is absence in wav.cpp:95-125.
+6. Truncation (§2.44.6): also >=44/RIFF/WAVE
+   (wav.cpp:32-34), every chunk in-bounds, loop
+   completion, fmt+data present (:66), frame
+   alignment (:71-73), other stored fields
+   valid (:67-70), plain format==1 (:56-57) or
+   extensible branch. Aliased fmt must be last
+   successful fmt. Benchmark declared-u16 return
+   :39,45-47, last fmt >=16 wins, earlier over-
+   long chunk can jump past it. Pin citations
+   add §2.35.2/§2.37.4/§2.38.4.
+7. Trailing §3/§4 stale, governed but
+   uncorrected: blocker lines omit §2.7c/§2.7g/
+   layout/derivation/probe/stage-table; §4
+   next-steps superseded. 637MB raw bound
+   superseded §2.32.4/§2.34.4/§2.35.1 (inherited
+   approx. 87-track scale, neither verified nor
+   dump bound, recompute OWED). Inheritance
+   two-pass wave-41, accounting scope wave-42.
+   Kinds-3+5 omits len>=8192 + inheritance-
+   source exclusion. D7 form-1/D5 form-3 are
+   F7-ineligible, not parity (E2_DESIGN.md:
+   671-681); S7 deferral omits DP phase-4/F7-in-
+   DP open-at-S7 and pre-S8 deferrals.
+   run_f7f1_final does not exist in code;
+   conditional placement only.
+8. Footer: excerpt scope parse/length-assert 87
+   (calibration/screen freeze) + parse/kind/
+   length-assert 33 (gate freeze) §2.40.1;
+   derivation 3+33, stage table OWED, footers
+   subsets stand. Screen cannot run; no claim.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

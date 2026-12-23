@@ -2552,3 +2552,110 @@ vs-freeze + fix-scope OPEN, no gain claimed):
   (1970); c5_prediction/partner bounds
   (1586-1597) unenforced by cross_residual.
 - G1/G2/G6+G3 owed stands; owner decision open.
+
+Wave-81 corrections (govern over wave-80 where
+named; execution gated on recorded held-out
+33/33, 22/33 verified at 61c9bdc partial not
+a total, probe never compiled/run, owner fix-
+vs-freeze + fix-scope OPEN, no gain claimed):
+- Nominal/DP: split-return iff needs explore_
+  split firing + both children encoded, then
+  split_bits<best_bits after run_mode3_final
+  (codec:8337-8414,8470; mode3 lowers only
+  entropy_effort>=5 && have_best_spec, strict
+  try_exact 7395-7397,7349-7350). Depth-set
+  proof needs interval lengths/final partial
+  (9635-9654), refinement (9715-9724), exact
+  calls, e>=8 min_segment=1024 (4408), split
+  gate (8338). depth_offset absent from split
+  gate but not inert: inherited via dp_params
+  (9149,9542-9560), affects mode-3 meta.depth
+  (7342,1418) and accelerator gates (5010,
+  7216); decoder DP depth 0 (9892-9895,8904-
+  8905) -- encoder/decoder DP mode-3 depth
+  agreement pin OWED, no decode failure claimed
+  unexecuted. "Only three ungate sites" scoped
+  to explore_split; resets narrow wider
+  portfolio, joint_flags left warm-start
+  (8399-8403), dds_extreme=false terminal/
+  parent DDS (8450-8485).
+- Filler/probe: kind-3 seeding iff kind 3,
+  primary non-empty, pos=seg_off+warmup>=order,
+  known window at that point in single sorted
+  pass (later leaves do not retro-seed);
+  lpc_predict shift/coeff/history and primary+
+  prediction can UB (probe:561-585, codec:
+  2873-2890). Known != consistent: later
+  warmup/seeded kind-3 overwrite prior x.
+  Non-kind-3 self-cover iff needs seg_len>0
+  (zero vacuous); hist window permits lf.x
+  assignment only, usable needs probe:644-673.
+- Payload: uncalled also has_c5=false,alpha!=0;
+  called only has_c5=true alpha in [-128,127]
+  \{0} or has_c5=false alpha=0, plus use_cross
+  ==(cross!=nullptr), n>=1024, threshold -1 or
+  screened (1870,1929-1936,2028,2030-2049).
+  alpha+128 UB iff additionally no excess early
+  return (1778-1779), path completes without
+  earlier UB/exception (1786-1819), payload
+  non-empty, write reached (1828); INT64_MIN
+  example hits bitplane -r (687-688) first.
+  byte_limit*8 wrap generic (1808-1809), called
+  limits from incumbent bits need separate bound.
+- Mode-3/arith: modes{2,1,0} only allow_arith
+  && size>=256 (2140-2167); union inside plus
+  entropy_effort>=5, submode1 >=8 (2175-2208);
+  bundled outside/after, try_bundled &&
+  allow_arith, internal n<1024 return (2215-
+  2228,1870). Mode-0 position assumes earlier
+  trials return. Arith -r UB at first INT64_MIN
+  iff allow_arith, non-empty, no 1024-check at/
+  before it abandons (362-364,373,2123-2129).
+- Section/same_spec: decoder assignment needs
+  section!=nullptr + declared (8883-8885);
+  never sets uses_section_history. Warmup
+  segment_abs base iff kind7+section_history,
+  count may coincide (2831-2835); pitch_lag+
+  order overflow caveat (2825-2826). same_spec
+  ignores ten fields, not six: add constant_
+  value/cached_residuals/cached_offset/cached_
+  len (2517-2554 vs 6265-6280); kind-0 specs
+  differing only constant_value compare equal.
+  Inherit variant also retains lpc_source/
+  constant_value/cached_offset/cached_len
+  (7483-7498); stale segment_abs can propagate
+  via incumbent/warm state.
+- Rice wrap: thresholds assume 64-bit size_t
+  (32-bit wraps 2^32); k=30 not equated to true
+  mean>=2^30 until double sum/conversion/log2
+  rounding bounded; count*30 wraps generically.
+  Shipped bound: per-element quotient + segment/
+  frame count cap may suffice without k<30 split
+  on 64-bit; per-caller count proof still OWED
+  (frame cap :50). Probe coded count seg_len-
+  warm_candidate (probe:755-769); guards after
+  warmup_count, coeff/shift, primary_cand/lpc_
+  predict, NLMS, prior usable/base must be UB-
+  free/allocation-feasible; near-max alone
+  insufficient.
+- C5: sequence n>=1024, partner build if cross,
+  have_partner=known>=n/2, alpha screen only
+  have_partner && den>0, sort, top-2, C5, C4,
+  C4+C5 if candidates (1870,1882-2050).
+  INT64_MIN reaches C5 bitplane only if pred==0
+  at that position, not pred<=0: pred<0 lifts
+  above INT64_MIN, pred>0 overflows screen/
+  regress subtraction (1943-1947,1895-1901);
+  candidate/header gates must pass; payload
+  non-empty not required for z-loop UB. C4-alone
+  screen ordering trial-internal/direct-call
+  hypothetical unless earlier arith/bitplane
+  hazards avoided. cross_residual_value partner
+  in [-(2^63-1),2^63-1], never INT64_MIN (odd
+  z=2^64-1 wraps z+1 to 0), exceeding |partner|
+  <=2^62 comment; screened |alpha|<=128 fits,
+  danger is residual-minus-pred; generic
+  c5_prediction alpha=INT_MIN UB at -alpha,
+  large alpha overflow/wrap; cross store UBs on
+  INT64_MIN residual (456-461).
+- G1/G2/G6+G3 owed stands; owner decision open.
