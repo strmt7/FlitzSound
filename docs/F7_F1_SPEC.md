@@ -4083,6 +4083,77 @@ Layout NOT discharged; derivation 3+33 OWED;
 owner §2.7b/d/e/h open; excerpt verification
 unmeasured; screen cannot run.
 
+### 2.37 Wave-73 amendment: §2.36 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.36/§2.35/§2.22.7/§2.25.6/§2.26.5/
+§3/§4 where they conflict, in addition to prior
+governs-lists. Verified no correction: §2.7c
+deletion, FORMAT refs, block_align retraction,
+no f7f1/F7D1 code, bits>=40 shift UB, RIFF wrap.
+1. Placement (§2.36.1): §2.35/§2.36 sit inside
+   §3 after the Inputs subsection (sibling
+   headings), out of sequence. Relocation before
+   §3 is a document-layout debt only; it neither
+   discharges nor is discharged by the §2.12.3
+   layout freeze / independent check.
+2. Blockers (§2.36.2): "Full set" retracted.
+   Screen blockers are §2.22.7 as carried by
+   §2.25.6/§2.26.5 (§2.7a pin; §2.13.2
+   verification; D7+D4/D5; layout discharge via
+   independent check; A/B+calibration derivation;
+   calibration execution; probe implementation;
+   owner §2.7b/d/e/h incl. coined ratification;
+   pre-gate mechanics iff pre_gate=true), plus
+   derivation 3+33, excerpt verification, and §3
+   sequencing (held-out runner, inheritance
+   verdict, AI gate, dump calibration).
+   Expected-hash/attempt records block the gate
+   preflight (§2.28.3-4), stage-scoped. §2.36
+   footer is a subset, not the blocker list.
+3. Receipt (§2.36.3): truncated fmt raises at
+   benchmark.py:39 only if fewer than 16 body
+   bytes are present; truncation beyond 16 bytes
+   (incl. extensible tail) is silent. Duplicate-
+   chunk last-wins requires the later chunk
+   header fully present; a trailing partial
+   duplicate header is ignored, earlier stands.
+4. Receipt frames (§2.36.3): equivalence with
+   read_wav additionally requires format tag
+   PCM/extensible-PCM, channels 1..8 with no
+   u16->u8 truncation (wav.cpp:48,67), bits in
+   {8,16,24,32} with no truncation (wav.cpp:50,
+   68-70), pcm_bytes frame-aligned; channels>0
+   alone is insufficient.
+5. Valid-bits (§2.36.3): read_wav ignores valid-
+   bits, cbSize, GUID tail, plain-fmt extra bytes
+   (absence across wav.cpp:31-93; :51-55 reads
+   mask/sub-format only), sign-extends from
+   container bits (:86-87). Any valid-bits rule
+   must also pin valid-bits <= container bits.
+6. write_wav OOB (§2.36.4): OOB iff frames()>0
+   and some accessed channel c<channels has
+   c>=planar.size() or planar[c].size()<
+   planar[0].size() (codec.hpp:26, wav.cpp:
+   112-114). Empty planar / empty planar[0]
+   empties silently at any channels; extra
+   channels beyond channels are ignored.
+7. write_wav (§2.36.4): bits 33-39 emits a
+   header read_wav rejects (wav.cpp:68-70,109);
+   u32 truncation of data_len (:97)/RIFF size
+   (:100) makes header disagree with unbounded
+   payload actually written (:112-122);
+   channels=0 emits a 44-byte header
+   (channels=0), rejected by read_wav (:67),
+   not an empty file.
+8. Pointers (§2.36.5): PLAN/ROADMAP enumeration
+   advanced to §2.37 wave-73; independent check
+   of §2.18 as amended by §2.20-§2.37 remains
+   OWED and layout is NOT discharged.
+Layout NOT discharged; derivation 3+33 OWED;
+owner §2.7b/d/e/h open; excerpt verification
+unmeasured; screen cannot run.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

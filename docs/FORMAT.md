@@ -18,8 +18,8 @@ codec source, and it is kept in parity since: it decodes all 17
 valid conformance vectors bit-exactly (including the sparse-PCM
 mode-5 lanes, the kind-6 synth program added 2026-12-17, the
 section-history vector added 2026-12-19, the method-3 mode-3
-vectors added 2026-12-19, and the bundled C4/C5 escape vector
-added 2026-12-20),
+vectors added 2026-12-19, and the bundled C4/C5 escape and swap-inherit
+vectors added 2026-12-20),
 rejects all invalid ones, and matches the reference CLI's PCM
 byte-for-byte on real-music effort-6 encodes (pop, Komiku, Haydn).
 Ambiguities that exercise exposed (signed-value encoding, stream

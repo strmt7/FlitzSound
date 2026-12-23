@@ -17,7 +17,7 @@ deeply integrated for classification, components and compression;
 a pattern library; original ideas plus extensive training/refinement
 rather than copying.
 
-> Status wave72: pool closed negative through N=141
+> Status wave73: pool closed negative through N=141
 > (carrier/same-album-full-track revisit only);
 > component/pattern negative (bar-template+B12
 > exceptions, B12 full-track unmeasured). Direction
@@ -47,7 +47,7 @@ Frozen held-out 33, e8 re-run 2026-12-19 (BENCHMARKS.md):
 90,763,381 B, -4.99% vs FLAC-8 (33/33), -0.61% vs Monkey's
 -c5000, +1.54% vs OptimFROG max, Sac --high -13.33% vs FLAC-8
 on the 16-bit slice - not SOTA. Cumulative-stack e8 re-measure
-(pin 2c671d4, pre-h48) partial, 22/33 verified at wave-72 audit; Mode 3 h48
+(pin 2c671d4, pre-h48) partial, 22/33 verified at wave-73 audit; Mode 3 h48
 -0.3203% exact held-out leaf bits (111/111, whole-file unmeasured); h64
 guarded gate FAILED 2026-12-22, mlp48 kept. The 2026-12-16
 figures originally here (e8 -4.50%, behind OptimFROG ~0.94%)
@@ -2396,7 +2396,7 @@ niches are named above and none justifies standalone syntax.
 Exact-trial order: D7 sparse taps first (largest, subsumes
 E3, syntax shared with E2 geometry), D4 4-phase on dumps,
 D5 neighbour taps, E2 hybrid geometry (order superseded
-2026-12-22 queue (WAVE30/32, reaffirmed through wave72): held-out e8 -> inheritance form-2 -> AI-449 -> D7+D4
+2026-12-22 queue (WAVE30/32, reaffirmed through wave73): held-out e8 -> inheritance form-2 -> AI-449 -> D7+D4
 (D4 stage-0 at S3 exit) -> D5 -> F7/F1 screen verdict -> E2 S7); all admitted against
 the final incumbent, all killed below 0.02% whole-file
 exact. Unprototyped D-ideas, ranked for the next round: D13

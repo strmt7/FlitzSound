@@ -1913,3 +1913,68 @@ codec.cpp:4252, callers :9373,9684,9770):
   int64 header+warmup+entropy and aggregates;
   screen_thresholds sorted -r (:1970) separate site.
 - G1/G2/G6+G3 owed stands; owner decision still open.
+
+Wave-73 corrections (govern over wave-72 where conflict;
+execution gated ON recorded held-out 33/33 -- 22/33 at
+56679d0, probe never compiled/run, owner fix-vs-freeze
+OPEN; G1/G2/G6 owed, G3 enumerated not closed):
+- Bundled asymmetry range corrected: base coded
+  length = primary >=1024, always bundled-eligible;
+  inherit/codebook coded length can be 993..1023
+  (not 992..1023; 992 unattainable) and then is not
+  bundled-eligible -- disclose in verdict record.
+  Gates in probe scoring (allow_arith=true,
+  entropy_effort=5): arith n>=1, bitplane/mode-3
+  submode 0 n>=256 (mode-3 also entropy_effort>=5,
+  submode 1 >=8, codec.cpp:2175,2183), bundled
+  n>=1024.
+- Plane-63 ordering is position-dependent:
+  counts[64] written before first plane+1 shift
+  only if a bw=64 element lies in indices 1..8
+  (reset window); bw=64 solely at index 0 or >=9
+  gives shift-64 UB (codec.cpp:674 via :714 plain
+  / :1642 masked) before counts[64]. Mode-3
+  plane+1 shifts (:1276,:1304) have no WindowMax.
+  Decode plane 63 unreachable at :754,:1501,:1700
+  (max_plane<=62 at :737,:1666). :1486 guard
+  (submode 1, effort>=8 only) also zeroes plane 62.
+- Excess construction UB (codec.cpp:1773-1775,
+  r==INT64_MIN, threshold==0) is preceded in probe
+  scoring by main best_rice/arith/bitplane and by
+  screen_thresholds -r (:1970) on same vector; it
+  precedes only excess-local best_rice/arith
+  (:1787,:1791). write_rice (:1852) additionally
+  requires header_bits < byte_limit*8 (:1808) and
+  non-empty payload (:1820).
+- payload_limit underflow exact (codec.cpp:
+  1808-1809): absent byte_limit*8 wrap, underflow
+  iff header_bits >= 8*byte_limit-24, giving
+  payload_limit in {SIZE_MAX-2, SIZE_MAX-1,
+  SIZE_MAX}; final consider still rejects on
+  writer bits, abandonment protection lost. Pin
+  overflow-safe gate or saturate payload_limit 0.
+- ring_pushable (probe:696-701) already pins kind
+  3/4/5/7, order>=1, coeffs.size()==order, stream
+  0/1; missing before ranking are order<=32 and
+  shift/sum bounds. validate_spec sum_abs includes
+  cross_coeffs for kinds 3/4/5/7 (codec.cpp:
+  8568-8569) with cross_coeffs.size()==8 for kind
+  5 (:8570-8571); probe loads none (:273-275), so
+  sum pin needs cross_coeffs for every ring kind,
+  not kind 5 only.
+- Dump identity additionally: template_values/
+  x_prefix (encoder materializations), lpc_source
+  (provenance), inherit_coeffs (syntax identity),
+  bundled has_c5/has_c4/use_cross flags alongside
+  alpha/threshold; classify each identity vs
+  provenance/cache/materialization.
+- Wrap/overflow classification: gap_bits
+  (unsigned_rice_bits over position gaps) is
+  allocation-bounded and cannot wrap; BitWriter::
+  bit_count_ allocation-bounded via bytes_; probe
+  int64 header+warmup+entropy and aggregates are
+  signed-overflow UB, not wrap. Reachable wraps:
+  excess/header_bits sums and byte_limit*8.
+- DP depth nominal exact: frame nominal (planned
+  candidate if supplied, else len; codec.cpp:9148).
+- G1/G2/G6+G3 owed stands; owner decision open.

@@ -5887,6 +5887,86 @@ owed sets extend, never narrow by omission.
     sole includer of ai449_gate/dump.hpp is
     tools/ai_incumbent_parity.cpp (uncompiled).
 
+### 9.51 Wave-73 amendment: §9.50 corrections
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. Governs over §9.50 where
+named; owed sets extend, never narrow by omission.
+No false code citation found in §9.50; items below
+restore owed scope its restatements dropped.
+1. Trace (§9.50.1): clone3/vfork/posix_spawn
+   verdict+recording+CLONE_THREAD-following OWED,
+   not recording only; fork/clone verdict pinned
+   process-creating-only (§9.41.4). Also OWED:
+   rmdir/fchmodat/utimensat verdict+recording,
+   O_LARGEFILE/O_NOFOLLOW/O_NOATIME verdicts;
+   per-call fields incl. fd-provenance, faccessat2
+   flags, mmap prot/flags (§9.48.1).
+2. Timestamps (§9.50.2): also stand §9.48.2
+   producer-scope/absent-producer pins, sealed-log
+   and guard/manifest/meta_context/invocations
+   partial enumeration, §9.49.2 writer-partial-only
+   producer scope and absent access routine, and
+   sentinel-vs-sentinel_create validity difference
+   (§9.47.2).
+3. Writers (§9.50.3): explicit depth/size +
+   tuple/key/surrogate rejects owed in shipped
+   ai449_canonical.py and C++ alike, not guard-
+   Python only (§9.48.3); guard Python remains
+   absent/authoring-spec.
+4. Sentinel (§9.50.4): unrenamed-temp state,
+   second-PASS crash exception, recovery_partial
+   capture-specificity, full-entry fields (role/
+   inputs/captures/attestation), disposition
+   actor/form and PASS-adjacency kill stand OWED;
+   sentinel-committed/no-sentinel_create recovery
+   is pinned, only partial/temp coexistence is
+   OWED (§9.48.4). Actual audit destination
+   remains OWED, not merely 'not the pin'.
+5. Prepare (§9.50.5): §9.47.5 recovery states
+   (splits-written/no-entries, genesis-only, fail
+   form, verify-failure, child failure/partial
+   stdout, mid-tree crash) and §9.45.5 write-vs-
+   verify/splits-validation order stand OWED
+   alongside §9.50.5's list; 'launch-stderr OWED'
+   means recovery of the stderr launch capture,
+   whose form is resolved.
+6. Registrar (§9.50.6): launched argv form
+   (§9.49.6) stands; synthetic-root is substitution
+   only; rebuilt registrar may change sha256/bytes
+   independently and argv by hash values/flag
+   order; hash_verify equality is normal-mode
+   (recovery appends no new hash_verify),
+   sentinel_create equality normal vs recovery/
+   rebuilt OWED separately.
+7. G3 (§9.50.7): reconciliation also covers
+   bundle/{sel244,final331}/bundle.txt vs
+   probe/.../bundle.txt (§9.9); only
+   probe/final331 is the G3 snapshot directory
+   (§9.37.6).
+8. Sentinel stat (§9.50.8): V stat is allowed
+   (§9.37.4); OWED is G6/G7 duty-vs-allowed-
+   unused-vs-forbidden, with no shipped G6/G7
+   stat site (authoring spec only); executor
+   input non-symlink remains lstat.
+9. O_CLOEXEC (§9.50.9): mkdir/create_directories
+   removal cites §9.48.9 (extractor) as well as
+   §9.37.4 (in-guard); pre-sentinel enumeration,
+   Python PEP 446 scope, absent-G7/executor/
+   parent/registrar/comparator/trainer-launcher
+   process classes and per-class trainer rationale
+   stand OWED.
+10. Blockers (§9.50.10): B1 inheritance verdict/
+    pin and B3 RAM-safe slot stand by name with
+    B2; I2 remains [COINED] open owner-ratification
+    including whether recipe-affecting, conditional
+    not removed; chain read §9.48.1-9/§9.49.1-9/
+    items 1-9 above. AI status unchanged: h48
+    -0.3203% leaf bits 111/111 whole-file
+    unmeasured; h64 gate FAILED mlp48 kept;
+    corpus-449 untrained; no parser/trace smoke
+    has run (hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

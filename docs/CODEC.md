@@ -1775,7 +1775,11 @@ CPU-seconds unfinished at a ~10%-of-a-core share under the
 1.5-core cell quota, so the 699-frame slice is ~100 core-hours
 at this rate and no full-track percentage is claimed yet; the
 runner continues checkpointing exact per-frame bytes as they
-land. Effort 6 needs no measurement: the section graph is
+land. Superseded as queue item by PLAN item 7: the
+13+6 slice/e8 shape above is historical, not a
+pre-registered population/effort/gate; B12 full-track
+measurement is owed with no queue position until
+pre-registered, and no full-track ratio is claimed. Effort 6 needs no measurement: the section graph is
 built only at effort >= 8 (`encode()` gate), so
 `--no-section-history` is a no-op at e6 and the delta is
 exactly 0 bytes with no flag on every track by construction.
@@ -2007,9 +2011,13 @@ leaf's order/shift/coefficients in the same stream and frame,
 cascade and entropy stack unchanged, coefficient syntax
 replaced by the 8-bit escape. Held-out exact replay:
 -0.2927% on leaves with a same-frame predecessor (35/45
-wins). Forms 1-3 (codebook index / delta / trajectory) are
-reserved and refused; codebook measured stronger (-0.3379%
-same-frame subset) and is the next revisit. Disabled inside
+wins). Forms 1-3 are reserved and refused (form 1 allocated
+to D7, form 2 to the inheritance codebook, form 3 to
+D5 pitch-neighbour; docs/D7D4_CHECKLIST.md syntax
+freeze); codebook measured stronger (-0.3379%
+same-frame subset) and is queued as inheritance
+form-2 (PLAN item 2, gated on recorded held-out
+33/33), with D7 in PLAN item 4. Disabled inside
 DP intervals (interval cache is predecessor-independent); runs
 under the section-measure instrument, whose memo key carries
 the predecessor coefficients.
