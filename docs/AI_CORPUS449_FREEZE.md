@@ -5082,6 +5082,132 @@ section governs over §9.40 where they conflict.
    mlp48 kept; corpus-449 untrained.
    Parser/trace specified, not measured.
 
+### 9.42 Wave-64 amendment: §9.41 corrections,
+partial-completion scope, full blocker restatement
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing. [COINED] = coordinator pin, not
+sourced. This section governs over §9.41 and, where
+named, §9.9/§9.22.3/§9.25.4/§9.29.8/§9.37.6/
+§9.38.6/§9.40.4/§9.40.5.
+§9.41 "completion" is retitled partial completion:
+undecided verdicts below block harness authoring.
+
+1. hash_verify count/position restated (coined
+   §9.41.2; supersedes
+   §9.22.3 exactly-one and §9.29.8 no-other-entry):
+   exactly one PASS hash_verify, last at access_head
+   immediately before sentinel_create; zero or more
+   preceding FAIL entries permitted [COINED retry].
+   Only the pass entry's nine inputs deep-equal
+   sentinel_create's; fail entries record actual
+   computed identities (§9.25.5; a fail for a missing
+   file has no computed identity: that form OWED),
+   other pinned fields as pass except outcome=fail
+   (seq/prev/timestamp necessarily differ). Recovery
+   appends no new hash_verify (§9.41.1); IF a pass
+   entry was appended pre-crash it remains at the
+   future access_head seq and is
+   re-verified (§9.25.5); recovery with no pass
+   entry at head is OWED/refused, not coined here.
+   Duplicate-seq example reads
+   `<seq:06d>.json.partial-...`; who may rename and
+   whether recovery_partial recording is required
+   for access partials is OWED.
+2. Snapshot disjointness corrected: entries
+   identity-equal to (a) that INV's R inputs or
+   (b) earlier table outputs permitted by
+   §9.37.6/§9.38.6 in that directory are excepted
+   (G4/G5 guard/intermediates, G6 cand331 stream);
+   any other R/V/output/snapshot dev/ino-alias
+   overlap refuses preexisting_output (.partial-
+   renames and G3 companions per §9.37.6/§9.38.6
+   are not alias overlap and survive). §9.41.1 "sole exception"
+   (G7 i6 only) is retracted. Symlink partials:
+   resolution timing (pre- and post-INV), alias
+   check on RESOLVED target dev/ino, and the alias
+   set as explicit superset list are OWED (lstat of
+   the link alone detects no target swap).
+   Partial timestamp: calendar validity already
+   pinned (§9.40.6 valid UTC calendar; §9.41.6
+   hour/min/sec, year 0001-9999, fixing month/day/
+   leap); only explicit enumeration is OWED. Year
+   0000 exclusion is new vs [0-9]{8} grammar.
+3. sentinel_create: schema "ai449.access/1", tool
+   tool_binary/n/a, inputs sorted (path,role,fit_id),
+   TS UTC YYYYMMDDTHHMMSSZ are already pinned
+   (§9.19.3/§9.25.5/§9.40.2); only argv form (full
+   launched argv incl. argv[0]/--root/--mode vs
+   forwarded suffix only) is OWED, one form to be
+   pinned [COINED when pinned]. Corpus-manifest
+   equality: three sets, sort key, role/fit, outcome
+   vocabulary already pinned (§9.8/§9.9/§9.41.2);
+   only actor/timing of the exactly-one
+   splits_identity check is OWED; "abort" vs "kills
+   G1" must not both stand for the same check.
+   Capture-partial: full regex already given by
+   §9.25.4 + §9.40.2/§9.41.2 suffix (-[1-9][0-9]*)?;
+   -0 and leading-zero suffixes already excluded;
+   nothing new here.
+4. Writer bounds: shipped tools/ai449_canonical.py
+   enforces neither depth<=32 nor size<=16MiB;
+   explicit rejection is owed RAM-safe code, depth/
+   size counted as §9.39.3 incl. final LF. Lone
+   surrogates already raise UnicodeEncodeError (a
+   ValueError subclass); owed is an explicit stable
+   ValueError for tuple/key/surrogate alike, not a
+   type change. Strip set: enumerate codepoints
+   remaining after §9.38.3 control rejection
+   (rejection-vs-strip order itself OWED: §9.38.3
+   does not pin it), one vector each;
+   CPython-version dependence stands until then.
+5. Trace verdicts still OWED (blocking): R-input
+   mmap allowed-or-banned; O_LARGEFILE/O_NOFOLLOW/
+   O_NOATIME; rmdir/fchmodat/utimensat/openat2 verdict
+   (recording pinned §9.37.4) + general path_exists
+   verdict (partial-candidate stat already allowed
+   §9.39.1); clone3/vfork/posix_spawn and
+   whether trace follows CLONE_THREAD threads (a
+   thread can open/exec). O_CLOEXEC: allowed OR
+   required, choose one; unsourced libstdc++ claim
+   dropped (Python PEP 446 only). Citation order:
+   fsync-dir ai449_gate.hpp:257, temp :294.
+   link/linkat only temp -> table target
+   (§9.39.4); linkat flags=0 (§9.41.4; link has
+   no flags argument), restated here.
+6. Killed marker: `running:ID|null` amends §9.9;
+   null iff no running marker exists at detection;
+   presently only planted-result is pinned, any
+   other no-running case OWED, not assumed
+   impossible. Failure: §9.25.3 pre-sentinel
+   invocations correction (rename TO partial +
+   recovery_partial log) is unaffected; it permits
+   renaming no existing partial.
+7. Full still-blocked list (restates §9.35 header;
+   §9.41.7 omission corrected): B1 inheritance
+   verdict/pin; B2 audio root/mapping + §9.18.3(a);
+   B3 RAM-safe slot; env-null smoke; threads value;
+   RAM-safe code/smokes (five absent gate tools,
+   access routine, parser x3 + splits x2, trace
+   harness, writer partial-rename + explicit
+   rejects, gate roles 29 in code -> 35 spec,
+   §9.18.1 hardening, leaf_id/cross_r, access-chain
+   verification, snapshot lstat form: §9.40.7);
+   OWED pins above and in §9.41. I2 build flags:
+   [COINED escalation] OPEN OWNER-RATIFICATION,
+   including whether recipe-affecting; prior text
+   (§9.40.7) made owner ratification conditional on
+   recipe-affecting, and no owner instruction in
+   repo removes that conditional. Role/fit citations
+   §9.32.1/§9.33.1 are vocabulary sources, not
+   combination rules (§9.34 as amended governs). AI unchanged:
+   h48 -0.3203% exact held-out leaf bits 111/111,
+   whole-file unmeasured; h64 gate FAILED, mlp48
+   kept; corpus-449 untrained. Parser/trace
+   specified, not measured; no parser/trace smoke
+   has run (canonical hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

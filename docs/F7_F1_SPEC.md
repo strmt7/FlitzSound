@@ -3339,6 +3339,104 @@ ratification owed §2.23-§2.27.
    run; owner §2.7b/d/e/h open; lengths
    unmeasured; no f7f1/F7D1 code at HEAD.
 
+### 2.28 Wave-64 amendment: §2.27 corrections,
+preflight/dump-assert scope, blocker carry-forward
+
+Docs-only; no code, no screen, no ratio claim.
+[COINED] = coordinator pin, not sourced. This
+section governs over §2.17.7/§2.17.8/§2.20.5/
+§2.22.1/§2.22.2/§2.25.2/§2.25.3/§2.25.5/§2.26/§2.27
+where they conflict; coined ratification owed
+§2.17-§2.28 plus earlier coined pins carried by
+§2.21.7/§2.22.7 (range not exhaustive). Layout
+NOT discharged.
+
+1. Halt shape corrected: §2.26.4 totals/diagnostics
+   apply in a non-halt full87 object only.
+   Before_saving shape is §2.20.5 (arm_results [],
+   diagnostics all []). After_saving values are
+   present but invalid (§2.20.5/§2.25.5); whether
+   §2.26.4 equalities are asserted there is OWED.
+   §2.27.1 parenthetical is retracted.
+2. Null rule scoped [COINED empty-string part]:
+   in a FROZEN header (draft-vs-frozen marker OWED
+   §2.27.2), in every non-null calibration object
+   and the non-null gate frozen33 object (§2.17.7
+   stage matrix preserved: calibration null at
+   gate, frozen33 null at calibration/screen, gate
+   headers have no validation excerpt fields),
+   every validation_tracks[]/frozen33.excerpts[]
+   excerpt_path/excerpt_kind present is non-null
+   and non-empty; null/empty invalidates. Draft representation of unspecified
+   excerpts is OWED and must not be emitted as a
+   frozen header. excerpt_kind domain for
+   frozen-33 remains OWED.
+3. Gate excerpt preflight (not the §2.7e pre-gate;
+   does not satisfy it) must not start until best
+   passing arm is recorded, owner e/h are non-null,
+   any recorded pre-gate has passed, and
+   derivation/kind/length/expected-hash records
+   are frozen [COINED preconditions]. Attempt
+   count, halt reason, every repair/re-parse must
+   be disclosed in a record OWED [COINED]; repeated
+   undisclosed preflight is prohibited [COINED]. Preflight
+   cost phase/RSS attribution OWED (§2.7b metric).
+4. Dump-assert: gate path-equality alone does not
+   establish excerpt identity (no preflight
+   bits/channels/rate/samples/hash slot in
+   frozen33.excerpts[]; same-path content swap
+   undetectable; validation same-format/same-length
+   swap likewise). Recording slot, expected-hash
+   definition/comparison, path canonical equality
+   (string vs canonicalised, symlink/../case/
+   Unicode, corpus-root), and dump-assert failure
+   consequence are OWED; until pinned gate cannot
+   freeze [COINED]. Competitors JSON frozen-33
+   info.{frames,rate,bits,channels} + pcm_sha256 is
+   a candidate expected-identity source, not coined
+   here; pcm_sha256 hashes canonical PCM, not
+   excerpt file bytes, so it cannot fill a
+   file-bytes expected-hash slot without a decode/
+   canonicalisation definition.
+5. Recording gaps extended OWED: manifest stem
+   domain/lookup (§2.25.2 entry vs §2.26.2 stem,
+   neither retracted until pinned);
+   excerpts[i].file == tracks[i]; validation/ab
+   set equality; duplicate excerpt_path; traversal/
+   symlink/absolute-path validator predicate;
+   parse and hash over same in-memory bytes; max
+   excerpt bytes/allocation bound before whole-file
+   read_wav; derivation-record provenance.
+   manifest_mismatch: ANY validation mismatch (in
+   or outside replaced[]) blocks screen freeze
+   (core rule already §2.26.3; new [COINED] part is
+   the condition) until repair path incl. dump/
+   header invalidation scope exists; calibration dumps
+   for a screen that cannot freeze are possible
+   sequencing waste, owner-d consequence undecided.
+6. Blockers carry forward §2.26.5/§2.22.7/§2.25.6
+   as corrected, plus §2.27.2/§2.28 gaps and
+   FORMAT corrections owed; §2.27.4 list alone
+   overstates readiness. Layout check (NOT
+   discharged): independent check OWED, scope
+   §2.18 as amended §2.20-§2.28 against
+   §2.9-§2.28, §3, code, corpus manifests/
+   competitors JSON for excerpt fields; no
+   consolidated exact-key schema exists yet.
+   §3/§4 amended sentences not enumerated: OWED;
+   §2.3 item-9 inline text superseded elsewhere
+   (item-9 closed, not an owner decision).
+   Derivation 3+33 OWED; screen cannot run; owner
+   §2.7b/d/e/h open; excerpt-file verification/
+   preflight unmeasured (frozen-33 frames recorded
+   in competitors JSON); no f7f1/F7D1 code at
+   5f3642e. [COINED restatement] Screen header's
+   calibration object equals final calibration
+   header's calibration object exactly (canonical
+   JSON §2.18.5; §2.22.1/§2.27.3), not whole-header
+   equality; which parent-chain amendment is
+   "final" (§2.17.7) remains OWED.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

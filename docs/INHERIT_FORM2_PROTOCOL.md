@@ -1263,7 +1263,7 @@ inference, mlp48) still OPEN before blank-filling.
   admitted/age_hist; codebook_wins_base counts iff
   codebook < base (so a form0-tie below base wins).
   Codebook age null iff codebook bits null, each
-  scope; non-null age in [2,32].
+  scope; non-null age in [2,32]. [aggregates excluded, wave-62]
 - Row order: validator requires per-leaf rows
   non-decreasing in (track,frame,stream,seg_off)
   and rejects duplicate keys [COINED]; only then is
@@ -1273,7 +1273,7 @@ inference, mlp48) still OPEN before blank-filling.
   (probe prepare/prepare_frame): a leaf is usable
   iff it passes, in this exact sequential order:
   (1) preliminary, silently skipped/uncounted:
-  kind==3, coeffs non-empty, primary>=1024,
+  kind==3, coeffs non-empty, primary>=1024 [superseded wave-62/63: len(primary)>=1024],
   len(warmup_values)==warmup,
   len(coded)==len(primary) (probe:645-649);
   (2) guard, counted excluded_guard: 1<=order<=32,
@@ -1347,7 +1347,7 @@ provenance-pinned swap inference, mlp48) OPEN.
   (primary_const would read before x start,
   probe:398-406); disclosure does not cover it.
   Validator replication of reconstruction/primary
-  values additionally requires owed G2 shift/
+  values additionally requires owed G2 shift/ [G2 scope corrected wave-63]
   coefficient/value bounds (unchecked lpc_predict
   magnitudes probe:572-585); G3 is not validator-
   implementable standalone until G2 is pinned.
@@ -1406,3 +1406,68 @@ fix-vs-freeze + scope OPEN.
   bounds/overflow/order pins above; G3 remains
   enumerated, not closed, and not validator-
   implementable standalone until bounds are pinned.
+
+## Wave-64 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run authorised, execution gated
+recorded held-out 33/33, no ratio claim. This section
+governs over wave-61/62/63 where they conflict.
+G1/G2/G6 and G3 residuals owed; owner fix-vs-freeze
++ scope OPEN (analysis only, text does not decide).
+- hist+warmup<order abort corrected: [COINED] and
+  operative under BOTH wave-58 warmup-relation
+  branches for every stage-(1)-(3) survivor (scored
+  or not, usable or not), because primary_const
+  (probe:662-666) executes before usability is
+  known; unreachable only where the relation is
+  enforced pre-compile for that leaf. Wave-63
+  subsumption claim is retracted (circular: wave-58
+  abort branch covers scored usable leaves only).
+- Bounds enumeration extended (not completed):
+  wave-52 already pins coeffs/cross_coeffs int32,
+  frame/stream/order/shift/stream_bits/wasted/
+  depth int32, segment_offset/len/warmup >=0
+  (protocol wave-52); wave-53 validator
+  pin (conditional legality exactly validate_spec
+  kinds 3/4/5/7, segment_offset+len overflow-free)
+  already applies to every kind-3 contributor
+  subject to G2 implementability (kind-3 order/
+  shift/sum-abs part is implementable). Pin-owed
+  vs implementation-owed (G1) must not be
+  conflated: wave-52 pins above are implementation
+  obligations, not new pins. Still OWED explicitly:
+  kind int truncation (probe:255; frame cast
+  probe:252, coeffs cast probe:268-269, decorr/
+  NLMS-field truncation probe:254-256/287-307);
+  get_int stoll exceptions / get_int_after overflow
+  (probe:155-174), get_array strtoll clamping
+  (probe:186-193); extent magnitude (overflow-free
+  is not bounded; resize(need) probe:557-558 can
+  OOM); primary+prediction addition overflow
+  (probe:583) and primary_const subtraction
+  overflow x[pos]-prediction (probe:405), distinct
+  from accumulation; cross-store seg_off+warmup+i
+  overflow (probe:321), entropy offset (probe:384).
+  Rounding: wave-53 pin enforces shift 8-20 for
+  kind-3, closing the conditional; acc+rounding
+  overflow depends on acc magnitude at any shift;
+  UB boundary shift<0 or >=64 already wave-63.
+- Position precondition exacted: abort unless
+  seg_off+warmup+max(0,len(primary)-1) is
+  overflow-free [COINED]; extent relies on wave-53
+  segment_offset+len overflow pin (validator bullet
+  above). Bucket isolation scoped: stream not in
+  {0,1} contributor is isolated from usable leaves'
+  reconstruction, ring and cross context; it still
+  affects frame_samples/strata via frame_len
+  (probe:311-317, emitted per scored usable row),
+  enlarges cross0 allocation (probe:317, OOM
+  surface), and participates in dump-order/
+  frame-revisit counting (probe:613-634).
+- Inline tags added in place this wave: wave-61
+  primary>=1024 line, age-null line, and "requires
+  owed G2 shift/coefficient/value bounds" line.
+  Governing clause stands where tags are absent.
+- G3 remains enumerated, not closed, not validator-
+  implementable standalone until bounds pinned.
