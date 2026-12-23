@@ -1398,7 +1398,7 @@ fix-vs-freeze + scope OPEN.
   lpc_predict, so the bounds above still apply.
   Extent is over all leaves in that (frame,stream)
   bucket.
-- hist+warmup<order abort is [COINED], subsumed by
+- [SUPERSEDED wave-64/65] hist+warmup<order abort is [COINED], subsumed by
   the wave-57 warmup-relation abort branch
   (unreachable for stage-(1)-(3) survivors there),
   operative only under its disclose branch.
@@ -1471,3 +1471,76 @@ G1/G2/G6 and G3 residuals owed; owner fix-vs-freeze
   Governing clause stands where tags are absent.
 - G3 remains enumerated, not closed, not validator-
   implementable standalone until bounds pinned.
+
+## Wave-65 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run authorised, execution gated
+recorded held-out 33/33, no ratio claim. This section
+governs over wave-58/61/62/63/64 where they conflict.
+G1/G2/G6 and G3 residuals owed; owner fix-vs-freeze
++ scope OPEN (analysis only, text does not decide).
+- hist+warmup scope corrected: wave-64 "unreachable
+  only where the relation is enforced pre-compile"
+  is retracted. Stage-(2) caps order <=32
+  (probe:653-657) and hist=min(64,seg_off)
+  (probe:591), so seg_off>=32 alone gives
+  hist>=order regardless of the warmup relation;
+  only a too-small warmup can trigger the abort.
+  Governing clause extended: wave-64 also conflicts
+  with wave-58 "unscored/non-usable violations are
+  counted in the reporting audit only", and the
+  retracted wave-63 subsumption line now carries an
+  inline superseded tag (added this wave).
+- Pin-owed vs implementation-owed conflated again
+  in wave-64, corrected: frame/coeffs casts listed
+  "still OWED" are already wave-52 int32 pins;
+  kind/decorr/enabled-NLMS/signsign truncation is
+  already pinned by wave-53 via validate_spec kind
+  0-7 and NLMS/signsign tables (core codec.cpp).
+  Residual pin-owed is narrower: DISABLED NLMS/
+  signsign fields, cast unconditionally
+  (probe:287-307) but ignored when disabled
+  (probe header-bits/meta paths). Citation slip
+  corrected: kind cast is probe:256, not :255
+  (decorr probe:254-255).
+- Entropy-offset overflow is already closed, not
+  owed: both call sites only -- base
+  warmup+len(primary)==seg_len with len(primary)
+  >=1024 (probe:645-657) and candidate warm<seg_len
+  (probe:755-769) -- so seg_off+warm <
+  seg_off+seg_len, overflow-free under the wave-53
+  segment_offset+len pin. Same logic closes
+  shift-UB: wave-53 shift 8-20 for kind-3 makes it
+  implementation-owed only, as for rounding; wave-64
+  listing both as owed pins is retracted.
+- Bounds enumeration still incomplete (extended,
+  not completed): candidate subtraction
+  x[pos]-prediction (probe:422, distinct from
+  probe:405); bits arithmetic warmup*stream_bits,
+  payload, hdr-cb-3+pay, incr subtraction
+  (probe:680,762-763,780,891); cross-store zigzag
+  -residual UB at INT64_MIN (codec.cpp CrossResiduals
+  ::store; coded residuals only int64-pinned) -- a
+  wrapped index aliases an in-bounds slot rather
+  than going OOB, consequence stated; frame_samples
+  size_t->int64 cast (probe:315-316) and x.assign
+  size_t->long casts (probe:601-603), distinct from
+  extent-OOM. Residuals OWED.
+- Position precondition not exact: for empty
+  primary no pos is computed, yet the wave-64
+  formula still demands seg_off+warmup overflow-free
+  -- conservative, not "exacted". Scope to
+  len(primary)>0 or drop "exacted": OWED choice,
+  text does not decide.
+- Bucket isolation conditioned on channels:
+  wave-53 pins stream<channels, so stream not in
+  {0,1} is only reachable pre-validator or with
+  channels >=3; also such a leaf shifts scored-
+  stride counting (probe:640-641, no effect at
+  pinned stride 1). Both scopings added; wave-64
+  unconditioned statement corrected.
+- G3 remains enumerated, not closed, not validator-
+  implementable standalone until bounds pinned.
+  Probe never compiled/run; execution gated
+  recorded held-out 33/33.

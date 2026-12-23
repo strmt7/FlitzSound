@@ -3437,6 +3437,136 @@ NOT discharged.
    equality; which parent-chain amendment is
    "final" (§2.17.7) remains OWED.
 
+### 2.29 Wave-65 amendment: §2.28 corrections,
+preflight recordability, identity scope
+
+Docs-only; no code, no screen, no ratio claim.
+[COINED] = coordinator pin, not sourced. This
+section governs over §2.27.3/§2.28 where they
+conflict; coined ratification owed §2.17-§2.29
+plus earlier coined pins (range not exhaustive).
+Layout NOT discharged. Verified no correction:
+validation excerpt arithmetic (79 ss30-20s + 4
+full-track + 1 full-utterance + 3 unspecified = 87)
+and frozen-33 competitors join (33 entries, 13
+extra3 + 20 extra4; frames prove length only, not
+ss30 offset) re-derived; no f7f1/F7D1 code at
+b6acbd6 (§2.28.6 pin 5f3642e merely stale).
+
+1. Gate preflight (§2.28.3) is unsatisfiable/
+   unrecordable as written, not just OWED: it
+   requires expected-hash records frozen before
+   preflight and disclosure of attempt count/halt
+   reason/repairs, but the only exact-key slots are
+   frozen33 {count,list_sha256,tracks} plus
+   excerpts:[{excerpt_kind,excerpt_path,file,
+   manifest}] -- no hash, no attempt record; a
+   preflight halt emits no results object and results
+   exact keys have no preflight field. A successful
+   preflight's attempts are undisclosed by
+   construction and a halted one's disclosure has no
+   home. Until the expected-hash slot and the
+   attempt-disclosure record (location, schema, carry
+   into gate header/results or halt escalation) are
+   pinned, §2.28.3 preconditions are not executable.
+   Also: "any recorded pre-gate has passed" is
+   undefined for pre_gate=false vs true-but-mechanics-
+   owed, and preconditions omit encoder-pin identity
+   although any encoder change after screen voids
+   transfer; preflight additionally requires the
+   screen encoder pin unchanged and, if pre_gate=true,
+   a recorded pass consequence permitting the gate.
+2. Null/empty rule (§2.28.2) covers only two of
+   the four identity strings: manifest and frozen33
+   file/manifest can be "" in a frozen header and
+   pass §2.28.2, since file-equality and manifest
+   domain are still OWED (§2.28.5). Validation
+   excerpt_kind is already enum-bound, so non-empty
+   is redundant there and insufficient for frozen-33
+   (any non-empty string passes). The preserved stage
+   matrix also does not state full87's inherited
+   nullability (it reuses the screen header:
+   calibration non-null, frozen33 null) or the
+   pre-gate header's (stage value/mechanics OWED).
+   Extend the non-empty rule [COINED] to manifest/
+   file in both objects or mark OWED; add full87
+   inheritance and pre-gate nullability to the owed
+   list.
+3. Competitors candidate source (§2.28.4) omits
+   its join key and canonicalisation hazards: the
+   JSON is keyed files.<stem>.wav with .info/
+   .pcm_sha256 while manifest/tracks[] names are
+   .flac; the stem join is verified in §2.8 but not
+   named in §2.28.4, and "stem" collides
+   (manifest-stem vs file-stem). Candidate identity
+   is files[<file-stem>.wav].{info,pcm_sha256} joined
+   by file-stem. canonical_pcm_bytes hashes
+   interleaved PCM bytes only -- no rate/channels/
+   bits in the preimage -- so pcm_sha256 alone does
+   not bind rate/channels/bits; info must be compared
+   separately. If canonicalisation is via read_wav,
+   its behaviours must be pinned or refused: u16
+   channels/bits truncated to uint8_t before domain
+   checks (257ch->1, 272bits->16 pass), duplicate
+   fmt/data chunks last-wins, RIFF size ignored,
+   trailing <8 bytes ignored, zero-frame data
+   accepted, channel_mask default 0 unless
+   extensible, and no sample-rate bound (validate_
+   audio requires 1..768000; §2.26.1 asserts only
+   >0). Canonicalisation definition must pin/refuse
+   these and assert sample_rate<=768000: OWED.
+4. Dump-assert predicate (§2.27.3) is not
+   superseded by §2.28.4: §2.28.4 shows path
+   equality (gate) / path+format+length (validation)
+   cannot detect same-format/same-length content
+   swap, but only marks failure consequence OWED;
+   the §2.27.3 predicate still stands unscoped and
+   §2.28's governs-list omits §2.27.3, §2.18.5
+   exact keys, and §2.11.6 touch/halt-recovery.
+   Those are added to the governs-list here; the
+   §2.27.3 predicate is necessary-not-sufficient
+   for excerpt identity until an expected-hash
+   comparison is pinned.
+5. Halt-shape owed list (§2.28.1) is narrower
+   than the identities at stake: after_saving
+   assertion is marked OWED only for §2.26.4
+   population totals; track-level sums, diagnostics
+   full87 sums, and pass recomputation in an
+   after_saving full87 object are equally undecided.
+   The before_saving parenthetical also omits
+   completed-dump tracks/off_bytes, cost-phase, and
+   work-count zeroing. Extend the OWED assertion
+   question to all A+B identities (populations,
+   tracks, diagnostics, pass) and restate
+   before_saving shape by reference to §2.20.5 as
+   amended, not the two-field parenthetical.
+6. Recording gaps (§2.28.5) scoped tighter:
+   duplicate excerpt_path among the 84 manifested
+   validation tracks is already impossible if the
+   §2.25.1 pattern is enforced (449 unique manifest
+   file values); the risk is only the 3 unspecified
+   + 33 frozen-33 derivations and canonicalisation
+   aliases. The max-excerpt-bytes bound must be
+   enforced by the caller before reading the file,
+   since read_wav takes an already-read byte vector
+   and then allocates planar channels x frames int32;
+   a PCM-derived bound alone does not bound WAV extra
+   chunks. The byte bound is a pre-read caller bound
+   covering file bytes + planar allocation: OWED.
+7. FORMAT correction list omits FORMAT.md:1151
+   ("second stream" cross wording at 740, 761, 1151;
+   the owed list accumulated 761/1067, 740, 561 --
+   1151, mode-3 section, is in none). Add 1151 to
+   the owed list. Layout scope (§2.28.6) omits §4
+   and incorporated schemas: the same item marks
+   §3/§4 sentences OWED, and "§2.18 as amended"
+   incorporates §2.11.2 dump/sidecar and §2.11.6
+   results top-keys by reference without naming them.
+   Extend layout scope to §4 and to §2.11.2/§2.11.6
+   as incorporated. Layout NOT discharged; derivation
+   3+33 OWED; screen cannot run; owner §2.7b/d/e/h
+   open; excerpt-file verification unmeasured.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

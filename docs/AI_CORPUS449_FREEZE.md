@@ -5208,6 +5208,148 @@ undecided verdicts below block harness authoring.
    specified, not measured; no parser/trace smoke
    has run (canonical hash vectors excepted).
 
+### 9.43 Wave-65 amendment: §9.42 corrections,
+crash/intervening-entry and writer/trace scope
+
+Docs-only; B1-B3 unchanged, no `ai449/`, no dumps/
+training, no ratio claim. This section alone
+authorises nothing. [COINED] = coordinator pin, not
+sourced. This section governs over §9.42 where they
+conflict. Undecided verdicts below still block
+harness authoring; §9.42.7 blocker list stands
+except as corrected/extended here.
+
+1. Fail hash_verify fields corrected: §9.42.1
+   "other pinned fields as pass except outcome=fail
+   (seq/prev/timestamp necessarily differ)" is
+   retracted. Expected hashes ride in argv
+   (registrar --<name>-sha256 pairs), so a corrected
+   retry's argv may necessarily differ, and a rebuilt
+   registrar changes tool; fail entries record
+   tool/argv as actually launched and G1 must not
+   require equality with the pass entry. Timestamps
+   are second-resolution (ai449_gate.hpp
+   utc_timestamp_now), so fail and pass in the same
+   second legitimately share timestamp_utc; only seq
+   necessarily differs, prev is the predecessor hash.
+   Outputs/captures empty and exit null (in-process)
+   stand; missing-file fail form still OWED.
+2. Crash/intervening cases unstated in §9.42.1,
+   OWED: pass appended but crash or sentinel-write
+   failure before the sentinel exists (no access_head
+   yet) -- reuse-pass-and-write-sentinel vs refuse is
+   undecided, and a naive rerun appends a second pass
+   or a fail-after-pass, both of which kill. Order
+   hash_verify -> access_head snapshot -> sentinel
+   write -> sentinel_create stands. Also unpinned:
+   whether non-hash_verify entries (e.g.
+   recovery_partial) may intervene between a FAIL and
+   the PASS; pin contiguity or enumerate allowed
+   intervening kinds. Recovery with no pass entry
+   remains OWED/refused.
+3. Snapshot exception attribution corrected:
+   §9.42.2 parenthetical "(G4/G5 guard/
+   intermediates, G6 cand331 stream)" omits G7, the
+   only case exercising exception (a) (its R inputs
+   include shipped/candidate rows+leaves in its own
+   output directory guard/intermediates/); G4/G5 R
+   inputs and G6 inc387 exercise only exception (b).
+   "Identity-equal" is undefined for snapshot entries
+   (name, lstat type/dev/ino/nlink, ...): same
+   canonical path excepted vs distinct-name hardlink
+   alias refusing is OWED. A .partial- rename of an
+   earlier table output carries that output's dev/ino,
+   so "not alias overlap" requires the alias set to
+   exclude renamed-away identities; state it or OWED.
+4. Timestamp calendar-validity scope narrowed:
+   validity is pinned only for snapshot partials and
+   sentinel_create. Access recovered partials, capture
+   partials, and other access kinds' timestamp_utc
+   are regex/format-only (e.g. 20261340T256060Z and
+   year 0000 pass name grammar). §9.42.3 "nothing
+   new here" (capture-partial) and §9.42.2 "only
+   explicit enumeration is OWED" hold only in snapshot
+   scope. Pin validity per class or explicitly accept
+   regex-only for access/capture partials: OWED.
+5. splits_identity fail/retry asymmetry: §9.42.3
+   "only actor/timing OWED" understates it.
+   Exactly-one splits_identity, duplicate kills G1,
+   yet in-process kinds require an outcome and a fail
+   form exists, and prepare appends genesis+
+   splits_identity. Unlike hash_verify there is no
+   fail-then-retry rule: a fail entry, or a crash
+   after append before prepare completes, makes any
+   rerun a duplicate. Pin whether fail is ever
+   appended vs abort-before-append, and the recovery
+   path: OWED. "Abort" vs "kills G1" still must not
+   both stand for the same check.
+6. Writer bounds apply to the C++ writer too:
+   §9.42.4 names only tools/ai449_canonical.py.
+   The shipped C++ gate writer likewise enforces
+   neither bound: recursive canonical_json,
+   canonical_json_bytes and write_canonical_json_once
+   (ai449_gate.hpp) can emit depth>32 / >16MiB output
+   its own parser must reject. Explicit rejects owed
+   in BOTH writers, before temp creation, depth/size
+   as §9.39.3 incl. final LF; whether the size cap
+   is enforced during encoding (RAM bound) or only
+   post-build (correctness only) is OWED.
+7. Splits "control" undefined: §9.42.4 presupposes
+   "codepoints remaining after §9.38.3 control
+   rejection", but the splits control range is never
+   defined (§9.38.3/§9.39.3 say "control
+   characters" without a range; canonical controls
+   <0x20 are a different context). DEL (0x7F) and C1
+   (0x80-0x9F, incl. U+0085 whose strip vector is
+   required) accept/reject is unpinned and interacts
+   with rejection-vs-strip order (also OWED). Pin the
+   control range for stem/performer first; strip
+   enumeration follows, one vector each.
+8. Trace citations corrected: §9.42.5 "(recording
+   pinned §9.37.4)" holds only for openat2.
+   §9.37.4 records open/openat/openat2, getdents64,
+   mkdir(at), rename(at), link(at), unlink(at) and
+   §9.38.4 adds stat/access/readlink/execve/
+   renameat2/symlink/mknod/truncate/creat --
+   rmdir/fchmodat/utimensat are recorded nowhere, so
+   recording itself is OWED for those three, not only
+   their verdicts. Conversely general path_exists
+   verdict is NOT owed: stat/existence is already
+   allowed only for R/V/output/parent/tool, and the
+   shipped uses (partial-candidate in ai449_gate.hpp,
+   table outputs in ai_incumbent_parity.cpp) are both
+   allowed classes; §9.42.5 general-path_exists
+   item is retracted.
+9. O_CLOEXEC "choose one" is not free: a required-
+   O_CLOEXEC branch contradicts exact-flag pins the
+   §9.42 governs-list does not name (fsync-dir
+   flags exactly O_RDONLY or O_RDONLY|O_DIRECTORY,
+   no other flag; R=O_RDONLY only, temp exact), and
+   shipped opens lack it (ai449_gate.hpp fsync_dir,
+   WriteOnceWriter temp). Required branch needs those
+   pins amended plus a code change absent from
+   §9.42.7's owed list. Also OWED: the fsync-dir
+   O_DIRECTORY either/or itself, and the default
+   verdict for unlisted flags (O_APPEND/O_NONBLOCK/
+   O_DIRECT/O_SYNC/O_PATH/O_TMPFILE, O_DIRECTORY off
+   fsync-dir) -- the mask names only access mode plus
+   four flags. Pin default-deny or enumerate.
+10. Blockers: §9.42.7 stands, extended by items
+    2-9 above (crash/intervening pins, snapshot
+    identity definition, per-class timestamp
+    validity, splits_identity fail/recovery, C++
+    writer rejects, control range, trace recording
+    for rmdir/fchmodat/utimensat, O_CLOEXEC branch
+    cost + flag default). I2 owner ratification
+    remains [COINED] escalation, conditional not
+    removed by any owner record. AI unchanged: h48
+    -0.3203% exact held-out leaf bits 111/111,
+    whole-file unmeasured; h64 gate FAILED, mlp48
+    kept; corpus-449 untrained, B1-B3 blocked.
+    Parser/trace specified, not measured; no
+    parser/trace smoke has run (canonical hash
+    vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
