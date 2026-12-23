@@ -3118,3 +3118,97 @@ codec.cpp lines unless probe:):
   (10195-10222, wrapped modes disabled inside).
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed; owner decision open.
+
+Wave-89 corrections (govern over wave-88 where
+named; gate NOT met: held-out 22/33 verified at
+wave-89 audit, pin 2c671d4 pre-h48, partial not
+a total, runner untouched; blanks/owner/G
+closure also required, probe never compiled/run,
+owner fix-vs-freeze+scope OPEN, no gain claimed;
+codec.cpp lines unless probe:):
+- Bundled: !bundled_done && try_c45 &&
+  have_best_spec && best_spec.kind>=2 &&
+  len>=1024 (7458-7463); inherit separate
+  !inherit_done/try_inherit/prev_lpc/
+  have_best_spec/kind/len/same_spec gates
+  (7478-7500), can run after bundled_done.
+  Sites: winning-split close-DDS gate
+  (8413-8414/8450-8467; gate fail => split
+  returns 8470, parent trials never run) or
+  non-split-winning fallthrough (8476-8503);
+  mode-3 also pre-split (8413); order local
+  to 8464-8467/8499-8502. Leaf len>=1024
+  does not guarantee search: trial_bundled
+  returns n<1024 (1869-1870), residuals
+  len-warm (4251-4264).
+- Decoder no effort/allow_arith gate for
+  submode-1/bundled, subject to syntax/
+  cross/payload/outlier bounds (2305-2418,
+  2420-2453; C4 count 0 rejected, wave-88
+  any-count retracted); depth consumed only
+  as submode-1 F35 (1312-1321/1418), meta.
+  depth set 8904-8913, negative clamped
+  max(meta.depth,0); submode-0/bundled
+  ignore depth.
+- Selection charged headers 19/27/28 vs
+  actual ue header (ue_bits 1719-1721):
+  overstates payload <=254B, equals
+  255-510B, understates >=511B (wave-88
+  overstate-only retracted); arith actual
+  2+ue_bits, bitplane 10/11+ue_bits
+  (2217-2226/2238-2250); Rice/partitioned
+  exact for chosen params (2076/2087-2102);
+  bundled admission exact only for screened
+  trial found (1855-1857/2227-2232); ties
+  are charged-bit ties (2236-2252).
+- Decoder k u5 unchecked plain 2278,
+  partitioned 2293, excess 2366, gap 2335;
+  acceptance subject to Rice caps
+  (309-322/2475-2480), gap position bounds
+  (2337-2354); partitioned order 7 needs
+  count>=128, order 0 count>=1 (2285-2288);
+  encoder partitioned residuals>=256,
+  part_len>=32 (2082-2086), plain/part/
+  excess k capped neighbour search
+  (254-285), gap k 0..24 (1725-1735).
+- DP: no inherit emitted at all inside DP
+  (try_inherit=false 9559; prev_lpc nullptr
+  default 7177, calls 9682-9686/9768-9772);
+  decoder prev_lpc once per stream (9858),
+  every DP interval (9892-9898); crafted
+  cross-interval form-0 inherit decodes if
+  predecessor coeffs non-empty (8792-8798).
+- Frame gates: swapped effort>=5/stereo/
+  len>=8192/wrapped/non-empty (9498-9504);
+  DP try_c8_dp effort>=8 (4432), len>=
+  131072 (9540-9541), plain best_mode
+  (9561-9562), admission 9791-9798
+  (wave-88 9795-9800 citation corrected);
+  sparse admission 10195-10217.
+- Ties: bitplane mode2>1>0 (2151-2166);
+  mode-3 submode0>1, must beat incumbent
+  payload >=1B (2181-2194); Rice k
+  neighbour k-1>k>k+1 capped 0..30, not
+  global optimum (254-285); partitioned
+  lowest order, gap smallest k win ties
+  (2083-2102/1728-1735); sparse sequential
+  byte-strict candidate order, ties retain
+  incumbent (10017-10161/10187-10217).
+- Decoder-accepted/encoder-unemitted:
+  bundled outlier_count n/4<count<=count
+  (2331-2335 vs encoder <=n/4 1778-1779),
+  arith-excess small counts (2356-2364 vs
+  encoder >=64 + strict, tie Rice
+  1787-1794/1845-1852); short DP frames/
+  intervals (decoder any count<=len,
+  lengths>=1 tiling 9882-9903 vs encoder
+  len>=131072, intervals>=4096
+  9635-9654/9715-9739).
+- Prev-LPC resets per stream (9856-9858),
+  updated only kinds 3/4/5/7 (8888-8890),
+  persists across kinds 0/1/2/6; inherited
+  spec becomes predecessor, chains
+  (8796-8799).
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed (protocol status,
+  not codec-derived); owner decision open.

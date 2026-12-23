@@ -453,7 +453,7 @@ with the new mlp48 submode 1. Exact held-out (111 tracks,
 797 leaves, 28-bit header): bundle alone -0.1805%
 (238,156,751 vs 238,587,464 admission bits, 622/797 leaves,
 111/111 tracks; the train-only fit measured -0.1832%),
-mlp48 alone -0.2644%, union **-0.3203%** leaf bits (790/797 leaves,
+mlp48 alone -0.2644%, union **-0.3203%** leaf-admission bits e5 hybrid crops (790/797 leaves,
 111/111 tracks, whole-file unmeasured), beating the previous union (-0.2792%) by
 0.0411 pp. Normative definition and table blob SHA-256:
 docs/FORMAT.md "Method 3 mode 3".

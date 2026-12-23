@@ -1176,8 +1176,8 @@ both from the fitted tables. Layout, in order:
 within 2e-4; float64 reproduces it). The tables were fitted /
 trained on the corpus-387 train+validation splits
 (docs/ADAPTATION.md, docs/NEURAL.md wave-6 round 2026-12-20;
-supersedes the 2026-12-19 train-only mlp32 tables, exact
-held-out leaf-bits union -0.3203% 111/111,
+supersedes the 2026-12-19 train-only mlp32 tables, exact held-out
+leaf-admission-bits union -0.3203% 111/111 e5 hybrid crops,
 whole-file unmeasured, vs -0.2792%).
 
 Common helpers:

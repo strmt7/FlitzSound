@@ -7253,6 +7253,78 @@ nothing alone.
    env/threads/RAM-safe+I2, plus §9.59.10/
    §9.63.10 remainder, remain open.
 
+### 9.67 Wave-89 amendment: §9.66 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.67 items 1-5 govern as
+§9.66.1-§9.66.5 corrections where in conflict
+(§9.66 items 2/4/5 corrected §9.65.2/.4/.5
+unnamed); no new [COINED] pin coined here; owed
+sets extend, never narrow by omission.
+1. Enumerations: wave88 advanced NEURAL to
+   §9.66/wave88 (§9.9-§9.66, §9.42-§9.66
+   still-blocked, §9.37-§9.66 waves 59-88);
+   wave36 = §9.14+§9.15, wave list non-1:1
+   (57 labels, 58 sections). h48 qualifier
+   sweep fixed named status lines only;
+   qualifier still absent EXTREME:1963/
+   ADAPTATION:456/FORMAT:1180/ROADMAP:114
+   (wave89 sweep fixes these). Within-
+   recovery owed list non-exhaustive: add
+   crash-before-sentinel reuse-vs-refuse
+   (incl. sentinel-partial-only, §9.43.2/
+   §9.45.2) and missing-file FAIL form
+   (§9.42.1). Sha-at-equal-bytes §9.53.6,
+   restated §9.55.6/§9.57.6/§9.59.6/§9.62.6;
+   chain non-exhaustive.
+2. Citations: encoding-time RAM chain add
+   §9.49.3/§9.53.3; writer sites
+   tools/ai449_gate.hpp:53,107,428,476,
+   658-672 + Python canonical_bytes/
+   _encode_str, guard-Python absent/
+   authoring-spec; list non-exhaustive.
+   Registrar: path/role/fit §9.46.6; launched
+   argv[0] §9.46.6 as superseded/qualified
+   §9.48.6/§9.49.6 (§9.47.6 unfixed
+   superseded, §9.61.6); restated §9.58.6/
+   §9.59.6-as-corrected/§9.60.6; §9.45.1
+   relocation retracted §9.48.6. Prepare
+   order §9.46.5 reconcile-or-retract,
+   extended §9.47.5-§9.53.5 + §9.61.5/
+   §9.62.5/§9.63.5-buffering/§9.64.3; no
+   settled full order.
+3. Retained items 4/5/8/9 stand only as
+   corrected/scoped (§9.52.4/5/8/9,
+   §9.53.4/5/8/9, §9.54.4/5/8/9 + later
+   amendments); §9.66.3 .3/.6/.7 examples are
+   general §9.50/§9.51 scope, non-exhaustive.
+4. Blocker item-10s §9.43-§9.63 complete as
+   §9.64.5+§9.65.4+§9.49.10/§9.51.10/
+   §9.52.10 (§9.30.10 is probe, not blocker
+   chain); §9.64/§9.65/§9.66 items 1-5 only,
+   no .10.
+5. §5 preconditions/gate incl. invariants/
+   tie+regression-naming/sentinel/crash/
+   denominator bind the one-shot; §5 second-
+   non-win/invariant failures kill, §7
+   restates kill conditions. AI: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797 leaves,
+   111/111 tracks, e5 hybrid crops,
+   whole-file unmeasured; mlp48 alone
+   -0.2644% (784/797); h64 union -0.3219%
+   gate FAILED (required >=0.010pp over
+   mlp48 union; actual +0.0016pp, missed by
+   19,988 bits), mlp48 kept; h64 alone
+   -0.2790% 790/797; corpus-449 (244/87/118)
+   untrained. Blockers non-exhaustive: B1,
+   B2+§9.18.3(a), B3, I1/I3-I6 bodies,
+   env-null smoke, threads value, RAM-safe
+   code/smokes, I2 [COINED] ratification
+   incl. whether recipe-affecting, §9.17/
+   §9.59.10/§9.60-§9.66 remainder, no
+   parser/trace harness/smoke; remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
