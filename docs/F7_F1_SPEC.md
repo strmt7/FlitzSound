@@ -3567,6 +3567,81 @@ b6acbd6 (§2.28.6 pin 5f3642e merely stale).
    3+33 OWED; screen cannot run; owner §2.7b/d/e/h
    open; excerpt-file verification unmeasured.
 
+### 2.30 Wave-66 amendment: §2.29 corrections
+
+Docs-only; screen cannot run, no ratio claim.
+Governs over §2.29 and named §2.7a/§2.11.6/§2.18.5/
+§2.20.5/§2.22.2/§2.26.2/§2.26.4/§2.27.3/§2.28.
+1. FORMAT list false/incomplete: §2.23.8 already owed
+   747-751,779-781,809-811,995-998,1150-1154,
+   1405-1406 (1151 was not in none); later lists omit
+   747,780-781,809-810,995-998,1405,1282. One owed
+   set: 561,740,747,761,780-781,809-810,995-998,
+   1067,1151-1152,1282,1405 (check 779/997 starts),
+   all to first/second-decoded wording.
+2. "Unsatisfiable" overstates: unrecordable in current
+   header/results exact keys only; derivation/attempt
+   record location+schema OWED (§2.27.2/§2.28.3)
+   before executable, not permanent by construction.
+3. Encoder pin: field set (commit only vs binary
+   SHA/build flags/compiler/spec commit), comparison
+   source (screen/best-arm record) and timing vs
+   gate-header freeze OWED; wording per §2.7a
+   (encoder-affecting change invalidates, docs-only
+   does not), not any-change-voids-transfer.
+4. Identity strings: four per object (file, manifest,
+   excerpt_path, excerpt_kind) in validation and
+   frozen; uncovered slots are file+manifest in both
+   (4, incl. validation file). Manifest "" conflicts
+   §2.26.2 stem domain vs §2.28.5 neither-retracted;
+   state conflict, do not merely mark OWED.
+5. Competitors provenance: manifest names not
+   universally .flac (14 .wav; frozen-33 all .flac).
+   pcm_sha256 is SHA-256 of raw WAV data-chunk body
+   (tools/benchmark.py), not canonical_pcm_bytes
+   (read_wav); equivalence only single-data/
+   frame-aligned 16/24-bit, fails 8-bit unsigned.
+   info has no channel_mask: mask pin/refuse OWED;
+   pin frames/rate <-> samples_per_channel/
+   sample_rate mapping.
+6. read_wav hazards extended: data-before-fmt,
+   duplicate fmt after data reinterprets, byte_rate/
+   block_align ignored, extensible GUID tail ignored,
+   unknown chunks/trailing garbage ignored, missing
+   pad at EOF accepted. canonical_pcm_bytes already
+   validate_audio, so rate assert OWED only on
+   non-canonical paths.
+7. Governs-list completed above; dump-assert path
+   equality is compliance-necessary only if string
+   equality pinned (aliases/symlink/./case can fail
+   for same file; canonical equality OWED §2.28.4),
+   not necessary-not-sufficient for identity.
+8. Halt identities scoped: full87 track is A or B,
+   identity vs screen/population recomputation, not
+   A+B sum; diagnostics full87 sums only forced/
+   failure/inheritance/stratification (global_alpha/
+   nested/decomposition A/B-only §2.26.4).
+   before_saving amendments (§2.22.3/4,§2.24.6,
+   §2.28.1) enumerated, not "as amended".
+9. Duplicate proof: 449 unique file stems (per-
+   manifest stem uniqueness), not file values alone,
+   proves excerpt-path uniqueness. Byte bound: pre-
+   read stat does not bound bytes read (growth/
+   special files); bounded read <=bound+1 and peak
+   formula incl. file+planar+canonical copy+overhead
+   OWED.
+10. Layout scope §2.18 as amended §2.20-§2.30 vs
+    §2.9-§2.30, §3, §4, code, manifests, competitors
+    JSON+hash provenance. §3/§4 stale lines owed
+    enumeration: probe-header manifest-verification
+    superseded/omits fields; "touched once" vs
+    preflight parse of 33; blocker/next-step lists
+    omit derivation 3+33/layout/preflight/coined;
+    dump size vs 637MB conflates raw int32 bound
+    with dump-file size.
+Layout NOT discharged; derivation 3+33 OWED; owner
+§2.7b/d/e/h open; excerpt verification unmeasured.
+
 ## 3. Screen protocol (reconciled)
 
 ### Inputs

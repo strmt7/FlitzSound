@@ -5350,6 +5350,70 @@ except as corrected/extended here.
     parser/trace smoke has run (canonical hash
     vectors excepted).
 
+### 9.44 Wave-66 amendment: §9.43 corrections
+
+Docs-only; no ratio claim. Governs over §9.43 and,
+where named, §9.38.3/§9.39.1/§9.40.4/§9.41.3/
+§9.41.4 (§9.43's governs clause named only §9.42).
+1. Fail/pass fields: seq, outcome and
+   prev_entry_sha256 necessarily differ (prev equality
+   would require a SHA-256 collision); timestamp_utc,
+   tool and argv may each be equal or differ. A rebuilt
+   registrar only may change tool identity.
+2. Intervening-entry gap wider: OWED any intervening
+   entry between PASS and sentinel_create (incl.
+   recovery_partial logging a sentinel partial), not
+   only FAIL->PASS; sentinel-exists recovery
+   (§9.20.3/§9.25.5) appends sentinel_create only and
+   is not the naive-rerun crash-before-sentinel case.
+3. Snapshot exceptions: G7 rows+leaves are R inputs and
+   earlier table outputs, so G7 exercises (a)+(b);
+   G3 train/validation probe companions (§9.37.6) are
+   a further (b) case. Renamed-away alias exemption
+   needs its criterion vs hardlink alias: .partial-
+   rename exempt only if original absent by lstat;
+   original+partial same dev/ino refuses -- or OWED.
+4. Timestamp validity: TS format-only also covers
+   pin/manifest/sentinel/running/killed/sealed-log/
+   result/completed/checkpoint_meta timestamp_utc and
+   UTC names (pin.superseded-<UTC>.json,
+   guard/launch/<tool>-<UTC>.*, writer partials).
+   sentinel_create valid-calendar pins no year range /
+   leap-second rule unlike snapshot partials
+   (second 00-59, year 0001-9999). Pin per TS field
+   and UTC-name class or explicitly accept format-only.
+5. splits_identity partials before append OWED:
+   splits.json written/no entries, and genesis-only
+   (second genesis refused §9.19.2), have no recovery
+   rule; fail-entry inputs/outputs form unpinned;
+   prepare pre-validation is only duplicate-key/
+   empty-performer, so prepare can write a splits.json
+   the full parser later kills at G1. Full splits
+   validation in prepare before writing/appending OWED.
+6. Writers: three canonical implementations, not
+   BOTH (C++, guard Python absent, ai449_canonical.py
+   mirror); explicit rejects owed in all three.
+   canonical_json_string_array (ai449_gate.hpp) emits
+   unbounded form: enforce size bound or forbid for
+   file output.
+7. Trace recording OWED also faccessat2, mmap/
+   io_uring/sendfile/copy_file_range, fork/clone, and
+   flags/mode/dirfd on every recorded call (verdicts
+   require them; lists pin only paths/dirfd).
+   path_exists allowed stat set also includes
+   partial-candidate and output-temp classes.
+8. O_CLOEXEC required branch owes fsync-dir, temp and
+   every ifstream/open site (ai449_gate.hpp,
+   ai449_dump.hpp; CLOEXEC status unpinned), amends
+   §9.39.1/§9.40.4 exact-flag text to masked form
+   (§9.41.4); default verdict OWED also O_DSYNC/
+   O_RSYNC/O_ASYNC and O_CREAT/O_EXCL/O_TRUNC off-temp.
+9. Blockers extended by 1-8; I2 [COINED] stands.
+   AI unchanged: h48 -0.3203% leaf bits 111/111,
+   whole-file unmeasured; h64 FAILED, mlp48 kept;
+   corpus-449 untrained, B1-B3 blocked; no
+   parser/trace smoke has run (hash vectors excepted).
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

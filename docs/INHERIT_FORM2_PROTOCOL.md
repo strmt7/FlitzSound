@@ -1544,3 +1544,57 @@ G1/G2/G6 and G3 residuals owed; owner fix-vs-freeze
   implementable standalone until bounds pinned.
   Probe never compiled/run; execution gated
   recorded held-out 33/33.
+
+## Wave-66 clarifications/corrections (owner decision
+still open; blanks/gate unchanged)
+
+Docs-only; no compile/run, execution gated recorded
+held-out 33/33, no ratio claim. Governs over
+wave-58/61/62/63/64/65 where they conflict.
+- hist exact boundary: seg_off>=32 sufficient, not
+  exact. Stage-(1)-(3) survivor hist=min(64,seg_off),
+  order<=32: abort iff seg_off<order and
+  warmup<order-seg_off; seg_off>=order safe. Scope:
+  every stage-(1)-(3) survivor, scored or not
+  (unscored reach primary_const probe:644-666).
+  Candidate analogue: no hist abort owed;
+  primary_cand safe, warm recomputed (probe:755-759).
+- Disabled-field residual corrected: validate_spec
+  checks signsign whenever use_signsign, even if
+  !use_nlms; stage2 only inside use_nlms&&use_nlms2.
+  Pin-owed exactly: !use_nlms: nlms_order/mu_q14,
+  stage2_order/mu_q14 even if stage2_enabled, plus
+  signsign only if !use_signsign; use_nlms&&!use_nlms2:
+  stage2; use_nlms&&!use_signsign: signsign.
+- decorr/format ranges not pinned by validate_spec
+  (no decorr check; wave-53 ranges unenumerated G2).
+  stream=-1, negative frame/wasted pass literal
+  checks. Enumerate owed: 0<=frame<=INT32_MAX,
+  0<=stream<channels, depth 0..32, inner
+  decorrelation_mode 0..4, 0<=wasted<=31,
+  wasted<stream_bits, stream_bits derivation.
+  Until then decorr/bucket claims G2-owed, not pinned.
+- Zigzag split: CrossResiduals::store bounds-checks
+  index; INT64_MIN is signed UB in -residual at
+  correct index, not aliasing. Aliasing is separate
+  seg_off+warmup+i size_t wrap (probe:321). Same -r
+  UB in entropy sites codec.cpp:297,688,1614,2201.
+- Position precondition exact: kind-3 contributor,
+  len(primary)>0: seg_off+warmup overflow-free only
+  (break at pos>=extent bounds later positions).
+  Drop +max(0,len(primary)-1); empty and huge-warmup
+  conservative cases both resolved by this form.
+- Bits/cast enumeration extended: base three-term
+  addition, payload product+entropy addition,
+  bits+=ue_bits, entropy_bits/warmup/warm size_t->
+  int64 casts, denom/form0/uni aggregates,
+  incremental=form0-uni, denom-form0, mode-3 cross
+  size_t->long cast codec.cpp:1373. Extent bound
+  closes only if it caps extent/bits/aggregates.
+- Value bound must cover primary_const/primary_cand
+  and every cascade stage input/output: NLMS
+  residual-prediction subtractions and entropy
+  zigzag/Rice quotient accumulation, or abort
+  outside a stated safe magnitude.
+- G1/G2/G6+G3 residuals owed; G3 enumerated not
+  closed; probe never compiled/run.
