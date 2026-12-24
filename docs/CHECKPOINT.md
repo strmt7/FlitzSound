@@ -117,10 +117,10 @@ sequencing gate open.
 
 ## Sub-frame (trial-level) checkpoint: pre-registered design (wave 122, 2026-12-24)
 
-Implemented on main wave 123 (2026-12-24), gates 1-2 verified below;
-gate 3 (pinned port) and runner relaunch not yet done, so no
+Implemented on main wave 123 (2026-12-24), gates 1-3 verified below;
+runner relaunch not yet done (in-flight frame left untouched), so no
 held-out row uses it yet and no durability claim is made for the
-held-out run until gates 3-5 pass.
+held-out run until gates 4-5 pass.
 
 ### Why frame-boundary checkpointing may not finish 33/33
 
@@ -265,11 +265,22 @@ frame were not touched.
   `80c16ea5...eedd` (matches wave-115 receipt); trial-limit-1
   stepping, 16 calls (15x exit 3 + final exit 0), `cmp`
   byte-identical, same SHA-256.
-- Gates 3-5 pending: pinned `2c671d4` port (no swap site; DP gate
-  differs; sparse inner can run DP at the pin; backport fsync +
-  manifest-invalidation), byte-identical vs original pinned binary
-  on the slice, per-trial timing, exact-head CI. Runner relaunch
-  only after gate 3 and only if durable frames cannot be lost.
+- Gate 3: ported to a copy of the pinned `2c671d4` tree (no swap
+  site; pin DP gate/body kept, sparse inner DP nested under its
+  lane prefix; wave-120 fsync + manifest-invalidation backported).
+  Same Kimiko slice: original pinned binary uninterrupted 181,710 B
+  SHA-256 `333db0f0...d8d2`; pinned trial binary trial-limit-1
+  stepping, 12 calls (11x exit 3 + final exit 0), `cmp`
+  byte-identical, same SHA-256. Pin not mixed with main.
+- Gates 4-5 pending: per-trial timing on the first resumed real
+  frame; exact-head CI conclusion. Runner was NOT relaunched this
+  wave: file 55 frame 2 was in flight on the old pinned binary
+  (started 18:45Z) and killing it would lose that frame's work.
+  Safe switch point is a frame boundary: after frame 2 is durable,
+  stop runner+encode before frame 3 accumulates significant work,
+  swap in the pinned trial binary (same command/checkpoint dir;
+  manifest format unchanged, durable frames 0-2 adopted under the
+  pre-existing manifest), relaunch.
 
 
 ## Track status (unchanged this wave, negatives included)
