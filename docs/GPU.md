@@ -1,6 +1,6 @@
 # GPU acceleration
 
-> Status (2026-12-24, wave106): optional encoder search only.
+> Status (2026-12-24, wave107): optional encoder search only.
 > Kernels (a) candidate-energy and (b) autocorrelation are wired
 > behind `FLITZSOUND_BUILD_GPU` (default OFF); pitch search,
 > batch decode, Gram-matrix OLS and player GPU use are not
