@@ -3430,3 +3430,88 @@ unless stated):
   9818-9822).
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed; owner decision open.
+
+Wave-93 corrections (govern over wave-92 where
+named; gate NOT met: held-out 23/33 verified
+at wave-93 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched; probe never
+compiled/run, owner fix-vs-freeze+scope OPEN,
+no gain claimed; core/src/codec.cpp lines
+unless stated):
+- Done-flag gates named in full: bundled
+  !try_c45 || !have_best_spec || kind<2 ||
+  len<1024 (7458-7460), inherit additionally
+  !try_inherit || !prev_lpc (7478-7481), set
+  7461/7482. bundled_done does not bound
+  bundled trials per node: inherit
+  try_exact(variant,true,true) (7500) re-offers
+  bundled in write_residuals (2215) after
+  run_bundled ran; only the lambda is
+  once-only. run_mode3_final (7395-7397) never
+  offers bundled. bundled_done consumed even
+  when trial_bundled returns empty at once
+  (len>=1024 gate vs residuals len-warm
+  4251-4264, n<1024 early return 1870;
+  screening/admission empty 1871-1873).
+- payload_limit window sharpened: pass needs
+  header_bits < 8*byte_limit (1808), wrap iff
+  header_bits/8 in {byte_limit-3,-2,-1},
+  payload_limit in {SIZE_MAX-2..SIZE_MAX}
+  (1809 size_t underflow, real code bug,
+  abandonment/perf only: masked/plain checks
+  1628/702 never fire, full payload encoded;
+  admission strict-exact 1872/2229, no
+  correctness/ratio impact; production
+  reachability unproven; owner fix-vs-freeze
+  OPEN, fix shape saturate or return trial
+  when header_bits/8+4 >= byte_limit).
+  byte_limit=0 unreachable (callers
+  incumbent_bits/8+1 or best.bits/8+1,
+  1875-1877/2022-2026; byte_limit_for
+  bound/8+1 1875-1877).
+- Limit checks are bytes_emitted() >
+  byte_limit on complete bytes only
+  (range_coder.hpp:72; partial byte + pending
+  uncounted): byte_limit=0 abandons nothing
+  before first plane (702/1628/1268, 0>0
+  false), single plane overshoots arbitrarily
+  before next plane-start check, mode-3 final
+  1523 pre-finish only, finish flushes
+  pending_+1 bits (range_coder.hpp:57-67,
+  cite corrected from :55-63) unbounded in
+  principle; exact admission absorbs all.
+  Intra-plane 1297 every 1024 samples incl.
+  i=0, encode+submode-1 only (1296).
+- Governing limits are abandonment heuristics:
+  arith charges fixed 19 header bits vs actual
+  2+ue(size) (2124-2131), excess-arith
+  (excess_rice_bits-18)/8 vs actual
+  1+ue(size)+8*size (1793-1794), gated
+  excess.size()>=64 (1788); selection exact
+  (min 1797-1798; charged 2130/2169/2192).
+  win_limit 2147-2150, win28 2176-2180, arith
+  2127-2128, excess-arith 1789-1790 stand.
+- Sparse-inner cites: inner encode_frame_plain
+  same effort, allow_wrapped_modes=false
+  (10195-10199); entropy_effort=effort (4371),
+  try_c45/try_inherit effort>=5 (4431/4433),
+  mode-3 entropy_effort>=5 (2175), submode-1
+  skip <8 (2183); emission also needs
+  residuals>=256 (2140), kind>=2, len>=1024,
+  incumbent, inherit prev_lpc (7458-7481);
+  sparse candidates no effort floor except
+  grid lane 6 effort>=9 (10122). Decoder
+  nested refusal stands (10276-10277, 9822).
+- Prev-LPC encoder mirror: last_lpc_spec set
+  only kinds 3/4/5/7, else has_last_lpc=false
+  (7360-7366), split fallback left/prev
+  (8409-8410, 8421-8426), consistent with
+  decoder no-clear (8888-8890; kind 2 and
+  0/1/6 no update, predecessor survives);
+  frame-local both sides (9372, 9858).
+  allow_arith vacuous conjunct, mode-3 check
+  placement, citations (gate_depth 9322,
+  alpha 2318-2320, threshold 2326-2330,
+  validate 8561-8574) stand wave92.
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; owner decision open.

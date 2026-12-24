@@ -5745,6 +5745,135 @@ queue-vs-blocker-vs-distinct-object unresolved
    canonicalisation + owner §2.7b/d/e/h open.
    Screen cannot run; no discharge claimed.
 
+### 2.57 Wave-93 amendment: §2.56 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.56 and WAVE92/PLAN/
+ROADMAP F7 summaries where they conflict;
+§2.35-§2.57 inside §3, relocation/scope-
+restatement OWED. Header list §2.56 corrected:
+pinned vs owed split named (§2.12.3 freeze
+requirement, §2.33.4/§2.34.5 identity slots
+OWED, not pinned; §2.25.2 header slots, not
+identity only; §2.31.4 frozen-five identity
+slots omitted §2.56); §2.13/§2.14 separation
+is by topic, not section (§2.13.3/§2.14.3/
+§2.14.6 owed, capture inside §2.15-§2.22);
+§2.12.1/2/4/5/6 relevance still unaddressed;
+queue/blocker origins §2.38.2/§2.40.2 (via
+§2.42.2 "not double-counted"; §2.50.2 re-adds
+risk, both positions stand); enumeration/
+restatement OWED. Calibration selected/
+replaced derivation, execution and dump-
+calibration identity owed/unpinned; queue-vs-
+blocker-vs-distinct-object unresolved
+(§2.41.1/§2.42.2/§2.50.2 double-count risk).
+1. Bucket also: tracks dict/str iterates
+   keys/chars, crash tools/corpus_splits.py:27
+   track.get; track non-dict/null crash :27;
+   tracks int crash :26; only truthy selected
+   performer/artist/file strip-crashes :18,27
+   (falsy non-string falls through; non-string
+   file with performer present becomes JSON
+   key :28, list file unhashable crash :28);
+   unreadable/invalid-JSON manifest crash :25;
+   lone-surrogate performer encode() crash
+   :18; duplicate manifest argv reprocessed
+   last-wins. §2.56.1 remainder stands;
+   PLAN/ROADMAP self-include §2.57 after
+   wave-93 sweep; union restatement OWED.
+2. Comparator union non-exhaustive: schemas
+   cite §2.41.3 itself cites §2.38.8/§2.39.1
+   origins; PLAN:339/ROADMAP:46 already name
+   schemas, union-addition is vs §2.56.2, not
+   PLAN/ROADMAP omission. Omission claims are
+   neither whole-document nor whole-summary
+   (summaries PLAN:336-343/ROADMAP:46-50).
+   Circularity present-tense: §2.56 governed
+   PLAN/ROADMAP ranges self-including §2.56
+   and sits inside §3 comparator; §2.57 same.
+   WAVE audits plural non-exhaustive, unnamed
+   set stands. "FORMAT owed only" misleading
+   stands.
+3. Gate partition §2.56.3 stands plus
+   §2.32.3/§2.33.2 partition-owed fields
+   (§2.49.3; §2.56.3 named §2.34.3 only);
+   pre-gate also §2.34.8 recording location,
+   explicit fail consequence, owner threshold/
+   population values, e-null timing, effort
+   conflict; gate excerpt preflight §2.28.3
+   (explicitly not §2.7e pre-gate) split from
+   pre-gate mechanics §2.21.2/§2.22.2/§2.23.5/
+   §2.24.5 (§2.49.3); narrowed/widened
+   §2.31.2/§2.32.8/§2.33.7/§2.34.8 ("widened"
+   restored). Encoder-pin sources §2.10.6/
+   §2.15.6/§2.18.5/§2.11.2 (§2.31.3); subset/
+   source/timing OWED (§2.30.3/§2.31.3/
+   §2.42.2/§2.47.3/§2.49.3).
+4. wav.cpp §2.56.4 alias sets corrected to
+   mod classes: uint8 truncation
+   core/src/wav.cpp:48,50, declared bits
+   congruent {8,16,24,32} mod 256 (to 65312),
+   channels congruent 1-8 mod 256 (to 65288),
+   pass :67-70 (wave92 {264,272,280,288}/
+   257-264 was k=1 only; WAVE92_AUDIT same).
+   Throws :52/55/57 and later-chunk overrun
+   :43-44/fmt-too-small :46 after partial
+   mutation; local audio unobservable (:35),
+   exception message/timing observable.
+   Trailing<8 return also needs RIFF/WAVE
+   tags, have_fmt/data :66, channels/bits
+   :67-70, no chunk overrun :43-44. Read
+   rejects stored bits outside {8,16,24,32}
+   :68-70. Duplicate fmt/data last-wins
+   :45-62 (stale channel_mask §2.31.6).
+5. benchmark.py §2.56.5 stands plus: partial
+   fmt throw only if fmt reached, later
+   partial fmt throws despite earlier valid
+   fmt (§2.41.4); pcm_bytes also truncated
+   :47; duplicate last-wins order-independent
+   (data-before-fmt accepted); zero-frame
+   downstream division-by-zero
+   tools/benchmark.py:114; fmt tag/channels/
+   bits unvalidated :38-47 (bits KeyError :62
+   downstream), RIFF size ignored, <12B file
+   raises :29-30.
+6. Timing §2.56.6 stands; §2.34.8 recording/
+   consequence/owner values are owed
+   mechanics, not timing, separated. Timing
+   specifics: §2.21.2 frozen-before-stage,
+   §2.22.2 vs full87, §2.23.5/§2.24.5 before
+   recording pre_gate=true, §2.32.8 after
+   final best incl. full87 branch; §2.41.1
+   un-narrowed warning stands.
+7. 637MB neither verified nor dump bound,
+   recompute OWED; cite section only (line
+   numbers shift on insertion). Referents
+   split: §2.5.18 637MB is 87-track raw upper
+   bound, 3-track calibration separately
+   unmeasured same sentence (co-location is
+   not same referent, §2.56.7 overcorrection
+   corrected); intro:31/§1:87/§2.6.23:276
+   "(~637 MB raw bound)" attaches to 3-track;
+   §2.7 raw only, §3 Sequencing 3-track
+   without 637MB. §4 probe omission + broader
+   §3/§4 omissions §2.50.8/§2.51.7 stand.
+   PLAN/ROADMAP divergences stand: PLAN omits
+   DP-delta-exact, §2.7f closed waves 38-42
+   vs §4 38-41, §2.7g partially-frozen stale,
+   ROADMAP omits kinds 3+5/queue sequencing.
+   Subset footer non-exhaustive: §2.7a/
+   derivation/layout/check/table/probe/
+   calibration/coined/excerpt-asserts/parse-
+   87+33/expected-hash/queue/stage-table/
+   §2.13.2 verification/D7+D4/D5 predecessors/
+   attempt record/gate+pre-gate partition/
+   identity slots/encoder-pin subset-source-
+   timing/pre-gate mechanics/comparator/
+   FORMAT corrections/relocation/union/
+   canonicalisation + owner §2.7b/d/e/h open.
+   Screen cannot run; no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

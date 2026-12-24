@@ -7578,6 +7578,102 @@ owed sets extend, never narrow by omission.
    corrected), no parser/trace harness/smoke
    (hash vectors excepted); remain open.
 
+### 9.71 Wave-93 amendment: §9.70 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.71 items 1-5 govern as
+§9.70.1-§9.70.5 corrections where in conflict;
+owed sets extend, never narrow by omission.
+1. Enumerations: wave92 advanced NEURAL to
+   §9.70/wave92 (§9.9-§9.70, §9.42-§9.70
+   still-blocked, §9.37-§9.70 waves 59-92);
+   PLAN/ROADMAP also advanced, NEURAL-only
+   account incomplete. §9.70.1 cites corrected:
+   PLAN enumerations :316,323,331 (not :315
+   registrar line; §9.70.1 named :316 only),
+   ROADMAP ranges :38,45, interior
+   enumeration :43 ends §9.68 docs-only
+   (§9.69/§9.70 never appended waves 91-92;
+   sole includer is :44, not §9.70.1's :43);
+   wave93 appends §9.69+§9.70+§9.71 docs-only
+   at :43. §9.9-§9.71 is 63 sections, 62 wave
+   labels (30,32-55,57-93; wave36 = §9.14+
+   §9.15; no wave31/56 AI section), non-1:1
+   qualifier restored. h48 qualifier sites
+   EXTREME:1963/ADAPTATION:458/FORMAT:1180/
+   ROADMAP:114 re-verified wave93; sweep list
+   non-exhaustive, also NEURAL:3/PLAN:252/
+   ROADMAP:23/EXTREME:50/BENCHMARKS:350,478/
+   README:17 re-verified (leaf-admission+e5+
+   111/111+whole-file-unmeasured); sweep
+   current status lines only; E_TRACK_REVIEW
+   :129 leaf-admission, :272 exact-leaf only,
+   both omit e5-crop/111/111/whole-file
+   qualifiers, exempt-or-fix OWED, append-only
+   status for that review still unsourced (only
+   historical enumerations append-only);
+   COMPETITORS:20 count pointer was stale
+   wave-91 under wave92 reaffirmation (§9.70.1
+   "wave-92 qualifier in this sweep" corrected;
+   only current-state site not advanced
+   wave92), wave93: 23/33 at wave-93 audit,
+   reaffirmed wave93. Recovery/sha owed sets
+   §9.70.1 stand non-exhaustive; "completed"
+   remains retracted.
+2. Citations re-verified wave93: writer sites
+   WriteOnceWriter write/commit
+   tools/ai449_gate.hpp:319,334,345, JsonValue
+   :395, Python nested enc
+   tools/ai449_canonical.py:40, sole includer
+   tools/ai_incumbent_parity.cpp:51-52
+   uncompiled; serialiser starts
+   ai449_gate.hpp:559,586,599,617,646
+   (ratio_json body :646-652;
+   write_canonical_json_once :658-672
+   separate; §9.70.2 ":559-646" span corrected)
+   and RAM/registrar/prepare chains §9.70.2
+   not re-derived this wave, carried as
+   recorded, non-exhaustive; §9.64.3 full-order
+   still unreconciled; no settled order. Bare
+   .5 pin §9.63 header stands.
+3. Retained 4/5/8/9 scope §9.70.3 stands
+   (standalone §9.54.4/5/8/9 not inside
+   §9.54.3; "§9.56.3-§9.63.3" retraction
+   stands); restate-or-incorporate OWED.
+   §9.66.3 exact cite set §9.70.3 carried,
+   not re-derived wave93.
+4. Item-10 set §9.70.4 stands (§9.43,46-63
+   .10 each, §9.46.10 label conflict
+   §9.64.5 vs §9.65.4 unresolved, base
+   §9.42.7, §9.44/§9.45 item 9 terminal,
+   §9.30.10 probe); extended: §9.69, §9.70
+   and §9.71 are items 1-5 only, no .10.
+5. §5 binds as §9.70.5; §7 broader list
+   non-exhaustive stands. AI unchanged: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797, 111/111, e5
+   hybrid crops, whole-file unmeasured; mlp48
+   alone -0.2644% 784/797; h64 union -0.3219%
+   790/797 gate FAILED (required >=0.010pp,
+   actual +0.0016pp, missed 19,988 bits),
+   mlp48 kept; h64 alone -0.2790% 786/797;
+   corpus-449 (244/87/118) untrained. Blockers
+   non-exhaustive: B1 inheritance verdict/pin,
+   B2 corpus root+mapping+§9.18.3(a), B3 heavy
+   slot/runner-finished+RAM (held-out 23/33
+   verified at wave-93 audit, pin 2c671d4
+   pre-h48, partial not a total, runner
+   active; newest 82_cullah_microphone_city.wav
+   2,350,287 B verified), I1/I3-I6 bodies/
+   completion + I2 body (inert parts excepted
+   as recorded), env-null smoke, threads,
+   RAM-safe code/smokes, I2 [COINED]
+   ratification, §9.17 as corrected,
+   §9.59.10/§9.60-§9.71 remainder (§9.70.5
+   ended §9.70, self-omission corrected), no
+   parser/trace harness/smoke (hash vectors
+   excepted); remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,
