@@ -1,6 +1,6 @@
 # E-track review (brainstorm round 4, E1–E15)
 
-> Status (wave-101 audit): historical wave-8 review. Queue
+> Status (wave-102 audit): historical wave-8 review. Queue
 > positions, rankings and sequencing below are superseded by
 > docs/PLAN.md "Ranked queue from here" (held-out e8 -> form-2
 > -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2 as item 6;

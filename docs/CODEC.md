@@ -1,11 +1,11 @@
 # Codec design: beating FLAC honestly
 
-> Status (2026-12-24, wave101, docs/WAVE101_AUDIT.md): measured
+> Status (2026-12-24, wave102, docs/WAVE102_AUDIT.md): measured
 > standing is in docs/BENCHMARKS.md. Frozen held-out 33 e8 pin
 > `5ae8512` is -4.99% vs FLAC-8, beats Monkey's -c5000 by 0.61%,
 > behind OptimFROG max by 1.54% and Sac --high on 16-bit: not
 > SOTA. Cumulative-stack e8 re-measure pin `2c671d4` (pre-h48) is
-> partial, 26/33 verified at wave-101 audit, not a total. Mode 3
+> partial, 26/33 verified at wave-102 audit, not a total. Mode 3
 > h48 is -0.3203% exact held-out leaf-admission bits, e5 hybrid
 > crops, 111/111, whole-file unmeasured; h64 gate FAILED, mlp48
 > kept; corpus 449 (244/87/118), no corpus-449 model trained.

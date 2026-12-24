@@ -4,7 +4,7 @@ Development is main-only. No release, tag or publication without the
 owner's explicit permission. Each milestone is done when its evidence
 exists, not when its code exists.
 
-State as of 2026-12-24 (wave 99) (all numbers bit-exact, complete file bytes,
+State as of 2026-12-24 (wave 102) (all numbers bit-exact, complete file bytes,
 20 s excerpts; methodology and receipts in BENCHMARKS.md):
 
 - 9-excerpt real-music set, effort 6: 23,000,178 bytes, **-4.19% vs
@@ -19,7 +19,7 @@ State as of 2026-12-24 (wave 99) (all numbers bit-exact, complete file bytes,
 - Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
   -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
   -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial, 26/33 verified at wave-101 audit, runner active; Mode 3 h48
+  e8 re-measure pin `2c671d4` (pre-h48) partial, 26/33 verified at wave-102 audit, runner active; Mode 3 h48
   -0.3203% exact held-out leaf-admission bits 111/111 e5 hybrid crops (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -34,7 +34,7 @@ State as of 2026-12-24 (wave 99) (all numbers bit-exact, complete file bytes,
 ## Live queue
 
 Ranked queue and sequencing: `docs/PLAN.md` "Ranked queue from here" (held-out e8 -> inheritance form-2 -> AI corpus-449 -> D7+D4 ->
-D5 -> F7/F1 -> E2), latest audit `docs/WAVE101_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44/45/46/47/48/49/50/51/52/53/54/55/56/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5 status per PLAN item 4, F7/F1 item 5, E2 item 6; form-2 accounting decision owed (owner, wave-54 analysis, wave-55 verification, wave-56 inline correction, wave-57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97 corrections); component decomposition negative; bar-template (kind 7) + B12 lanes shipped e>=8 exact-admission, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43, reaffirmed WAVE44/45/46/47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97). Light
+D5 -> F7/F1 -> E2), latest audit `docs/WAVE102_AUDIT.md`. Form-2 protocol pre-registered wave 40 + wave-41/42/43/44/45/46/47/48/49/50/51/52/53/54/55/56/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97 amendments (docs/INHERIT_FORM2_PROTOCOL.md, execution gated on recorded held-out 33/33, probe never compiled, expected hashes owed before compile); D7+D4/D5 status per PLAN item 4, F7/F1 item 5, E2 item 6; form-2 accounting decision owed (owner, wave-54 analysis, wave-55 verification, wave-56 inline correction, wave-57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97 corrections); component decomposition negative; bar-template (kind 7) + B12 lanes shipped e>=8 exact-admission, B12 full-track measurement owed, population/effort/gate not pre-registered, no ratio claimed (WAVE42/43, reaffirmed WAVE44/45/46/47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97). Light
 docs work (AI §9.14-9.75 landed (docs-only), corpus-449 untrained; B1-B3 blocked; no parser/trace smoke has run (canonical hash vectors excepted); §9.42-§9.75 still-blocked list +
 §9.18.3(a) + I2 flags/threads + §9.17 blockers owed (§9.18.3(c)/(d) resolved §9.24 wave 45); class-(A) R7/helpers/I6 inert
 uncompiled wave 37, ai449_rows.hpp inert (syntax-checked
@@ -59,7 +59,8 @@ exact-head workflow run for that head; nothing here claims it.
       cascaded NLMS to order 256, sign-sign third stage, Rice /
       partitioned Rice / context arithmetic / bitplane+SSE+second-
       context mixer entropy coding, segment splitting), integer
-      decoder, CRC-32C + PCM SHA-256, tags, seek table,
+      decoder, CRC-32C per frame, tags, PCM SHA-256 + seek table
+      (whole-file encodes; streaming carries neither),
       verify-by-readback on every encode
 - [x] CLI encode/decode/info/test; WAV integer PCM I/O
 - [x] Test suite + ASan/UBSan + fuzz smoke in CI
@@ -100,11 +101,13 @@ exact-head workflow run for that head; nothing here claims it.
 - [x] Parallel frame decode
 - [x] Beat FLAC-8 on held-out music (33 tracks, e8 -4.99%, 33/33);
       receipts in BENCHMARKS.md
-- [x] Matched comparison head-to-head: beats Monkey's `-c5000` by
-      0.61%, behind OptimFROG max by 1.54%, Sac `--high` -13.33%
-      on 16-bit; TAK/ALS still unmeasured (licence terms)
+- [x] Matched comparison head-to-head (e8, binary pin
+      `5ae8512`, 2026-12-19; cumulative re-measure partial):
+      beats Monkey's `-c5000` by 0.61%, behind OptimFROG max
+      by 1.54%, Sac `--high` -13.33% on 16-bit; TAK/ALS still
+      unmeasured (licence terms)
 - [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      26/33 verified partial at wave-101 audit) and full-excerpt e9 (crops 11/11
+      26/33 verified partial at wave-102 audit) and full-excerpt e9 (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix
@@ -136,6 +139,10 @@ exact-head workflow run for that head; nothing here claims it.
 
 ## M3 — Windows 11 player (basic end-to-end)
 
+Compile/CI-verified only; no hardware verification.
+Common-format playback is OS-decoder-dependent; FFmpeg
+not bundled.
+
 - [x] WinUI 3 shell: open single/multiple files, queue with
       previous/next/auto-advance, library view, play/pause
 - [x] `.fls` playback via native core (P/Invoke decode), common
@@ -164,6 +171,10 @@ exact-head workflow run for that head; nothing here claims it.
       docs/PLAYER_OUTPUT.md — none of it run yet)
 
 ## M4 — Android player (basic end-to-end)
+
+Compile/CI-verified only; no hardware verification.
+Common-format playback is OS-decoder-dependent; FFmpeg
+not bundled.
 
 - [x] Kotlin/Compose Material 3 shell: library list (MediaStore),
       tap queues the library, now-playing screen, play/pause
@@ -243,8 +254,7 @@ Remaining freeze blockers:
 - [ ] Decide decoder leniencies: minor version and may-ignore flags
       ignored; payload padding/unconsumed bits ignored; zero-length
       arithmetic/bitplane payloads accepted; tag UTF-8 and channel
-      mask unvalidated; picture dimensions unchecked (ARCHITECTURE.md
-      claims dimension limits the code does not enforce).
+      mask unvalidated; picture dimensions unchecked.
 - [x] Decide total_samples=0 semantics and length caps. Done
       2026-12-18: total 0 stays unknown-length-or-empty,
       indistinguishable by design (full/streaming decode reads to

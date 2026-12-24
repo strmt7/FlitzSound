@@ -1,6 +1,6 @@
 # Pooled archive: many songs, one shared model
 
-Status (2026-12-23, wave-45 banner, reaffirmed wave 47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97/98/99/100 incl. condition (c) closure): closed negative at
+Status (2026-12-23, wave-45 banner, reaffirmed wave 47/48/49/50/51/52/53/54/55/57/58/59/60/61/62/63/64/65/66/67/68/69/70/71/72/73/74/75/76/77/78/79/80/81/82/83/84/85/86/87/88/89/90/91/92/93/94/95/96/97/98/99/100/101/102 incl. condition (c) closure): closed negative at
 excerpt scale, charged negative through N=141 (see the
 N=50-141 scaling verdict below); revisit only as carrier
 for a passing asset or on same-album/full-track
@@ -496,7 +496,7 @@ by +0.0015 pp — but every number is one to two orders of
 magnitude below the 0.1% continue gate, generic training on
 all other tracks matches or beats pool training in the cross
 and album slices, and charged saving at excerpt scale is
-negative at every pool size up to the whole 141-track corpus.
+negative at every pool size up to the whole 141-track population measured.
 The scaling curve answers Greg's question directly for this
 asset: pooling more songs does not make the shared delta table
 win, because gross memorization dilutes as fast as the table

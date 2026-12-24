@@ -1,5 +1,17 @@
 # Adaptation-rate, warm-start and quantization audit (2026-12-17)
 
+> Status (wave-102 audit): historical rounds 2026-12-17-20
+> below. Current shipped Mode 3 is the corpus-387
+> train+validation bundle + mlp48 union, -0.3203% exact
+> held-out leaf-admission bits e5 hybrid crops, 111/111,
+> whole-file unmeasured; encoder trials bundle effort >=5,
+> mlp48 effort >=8. h64 guarded gate FAILED 2026-12-22,
+> mlp48 kept; corpus-449 (244/87/118) untrained, B1-B3
+> blocked, tables remain corpus-387-fitted. Held-out e8
+> re-measure 26/33 verified at wave-102 audit, pin
+> `2c671d4` pre-h48 — partial, not a total, and does not
+> measure current main/h48.
+
 Offline audit of every online-adaptive state in the codec: per-class
 adaptation rates, warm-start priors, and probability/weight
 quantization. Probes: `tools/adapt_probe.cpp` (entropy models) and
@@ -8,7 +20,7 @@ change unless a bundle clears the 0.25% held-out integration gate
 (docs/EXTREME.md) robustly; the then-unused bitplane mode 3 was the
 integration vehicle if one did (per-leaf exact trial against
 modes 0/1/2, old files unaffected; superseded: mode 3
-integrated wave-6, see "Bundle refit train+validation,
+integrated 2026-12-19, wave-6 mlp48 refit, see "Bundle refit train+validation,
 wave-6 union" below).
 
 ## Method
@@ -29,7 +41,7 @@ wave-6 union" below).
 - Admission views: `extra` = min(baseline, variant) (new mode-3
   slot, can never lose), `replace` = variant takes over its mode.
 
-## Adaptive-state inventory (shipped values)
+## Adaptive-state inventory (shipped values at 2026-12-17 audit, pre-mode-3; mode-3 bundle states are in core/src/codec.cpp / FORMAT.md)
 
 | state | rate / rule | init |
 |---|---|---|
@@ -41,8 +53,8 @@ wave-6 union" below).
 | ISSE logit weights iw0/iw1 | lr 0.005, truncating division, clamp +-262144 | (65536, 0) |
 | method-1 zero/sign/length/suffix | shift 5 | 0.5 |
 | method-1 scale EMA | shift 5 | 1.0 (ema_q8=256) |
-| NLMS mu / sign-sign step | per-segment exact portfolio search (3-bit codes) | zero weights |
-| NLMS weight update | factor Q12, truncating delta, e clamp +-65536, energy reg 4096, weight clamp 2^17*32/order | — |
+| NLMS mu / sign-sign step | per-segment exact portfolio search (classic 3-bit codes; fine-mu u4 escape for non-classic mus, see follow-up below) | zero weights |
+| NLMS weight update | factor Q12, truncating delta, e clamp +-65536, energy reg 4096, weight clamp min(2^17, 2^17*32/order) | — |
 
 Quantization notes: `AdaptiveProb::update` has a dead zone —
 p1 <= 31 (rate 5) never moves on a 0 bit, p1 >= 32737 never moves
@@ -193,7 +205,7 @@ core/format change outside this track's disjoint scope
 so it is handed off here with exact numbers rather than
 integrated in this track.
 
-### Verdict
+### Verdict (2026-12-17; superseded — bundle integrated 2026-12-19, see below)
 
 Entropy-model bundle is about **-0.01% held-out** (mode-2 bundle
 extra; mode-1 warm alone -0.0097%), roughly 25x below the 0.25%
@@ -305,9 +317,9 @@ classical. Replace is only -0.1013% (wins 17/46): as an added mode-3
 slot it never regresses a leaf, but it is not a replacement for
 modes 1/2.
 
-### Verdict
+### Verdict (wave-3; superseded — bundle integrated 2026-12-19, see below)
 
-**Not integrated.** Best held-out gain -0.1329% misses the 0.15%
+**Not integrated then.** Best held-out gain -0.1329% misses the 0.15%
 robust integration gate for this track, despite -0.5109% validation.
 A mode-3 implementation (soft contexts, fractional Q8 count states,
 key-7 cross contexts, confidence mixing, integer 1/512-logit odds

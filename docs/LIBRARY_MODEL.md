@@ -1,6 +1,6 @@
 # Library-level compression: shared model, dictionary and history
 
-> Status (2026-12-24, reaffirmed wave101 (prev. wave100), docs/WAVE101_AUDIT.md): library/pool/component mechanisms below are measured negative at excerpt scale (pool charged negative through N=141, docs/POOL.md; component templates/VQ/NMF negative). Revisit only as carrier for a passing asset or on same-album/full-track evidence (excerpt same-album already charged-negative; full-track same-album unmeasured). Bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission; B12 is the exception: Komiku crop -9.159% only, full-track measurement owed, population/effort/gate not pre-registered, no full-track ratio claimed, no queue position until pre-registered (docs/PLAN.md item 7). Owner-direction framing below is historical.
+> Status (2026-12-24, reaffirmed wave102 (prev. wave101), docs/WAVE102_AUDIT.md): library/pool/component mechanisms below are measured negative at excerpt scale (pool charged negative through N=141, docs/POOL.md; component templates/VQ/NMF negative). Revisit only as carrier for a passing asset or on same-album/full-track evidence (excerpt same-album already charged-negative; full-track same-album unmeasured). Bar-template (kind 7) + B12 section-copy lanes shipped e>=8 exact-admission; B12 is the exception: Komiku crop -9.159% only, full-track measurement owed, population/effort/gate not pre-registered, no full-track ratio claimed, no queue position until pre-registered (docs/PLAN.md item 7). Owner-direction framing below is historical; library pack/profile/player UI below is design retained as carrier contract, not implemented; M1.5 closed negative.
 
 Owner direction (2026-12-14): do not stop at per-track compression.
 Compress the whole music library with a small local AI model, in the
@@ -394,7 +394,7 @@ already covered by the bitplane/correction-table line), and any
 sibling format bytes. Next experiments in rank order: packed-group
 pool prototype with group-local delete/repack measurement;
 fuzzy history + correction on electronic/pop; coherence-sketch
-candidate recall vs brute force on the corpus.
+candidate recall vs brute force on the corpus. (Superseded; not in live queue — see banner/PLAN item 7.)
 
 ## Prototype 4a: transform-domain pattern reuse (2026-12-16, negative)
 

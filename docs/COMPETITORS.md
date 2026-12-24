@@ -17,21 +17,21 @@ candidate 9.0~repack-4build3) but not installed; on 2026-12-16
 the VM's apt lists were empty, so that candidate was not
 re-verified locally and Wine remains uninstalled.
 
-> Status update (reaffirmed wave101, docs/WAVE101_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-101 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
+> Status update (reaffirmed wave102, docs/WAVE102_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-102 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
 
 ## Summary
 
 | Codec | Latest known | Linux encoder route | Licence for benchmark use | Blocker |
 | --- | --- | --- | --- | --- |
 | Monkey's Audio | 13.61 SDK | Build `mac` from official SDK source | 3-Clause BSD (official page) | Build effort only |
-| Sac | v0.7.18 release; master active | Build from GitHub source | MIT | 1–16-bit mono/stereo only; fp64 platform sensitivity |
+| Sac | v0.7.18 release; matched run used v0.7.28 master `efca0f2` | Build from GitHub source | MIT | 1–16-bit mono/stereo only; fp64 platform sensitivity |
 | OptimFROG | 5.100 (2016-09-02) | Official Linux x64 static binary | Free for personal/non-commercial/commercial use; redistribution restricted | Closed binary; do not redistribute/commit it |
 | TAK | 2.3.3 (2022-07-22) | Windows binary under Wine only | Freeware, closed source; official page publishes **no licence terms at all** (verified 2026-12-16) | No Wine installed; terms, if any, are inside the download — do not download until terms confirmed outside it |
 | MPEG-4 ALS | RM23 (2009) | Reference source (Win/Linux/Mac) or Win32 binary under Wine | ISO reference-module copyright licence (conforming products only, patent warning); TU Berlin distribution terms unverified | Copyright scope + patent status unclear for benchmark use — do not download until confirmed |
 
 ## Per codec
 
-### Monkey's Audio — runnable, clearest path
+### Monkey's Audio — ran 2026-12-15 (research-time plan below)
 
 - Official developers page: SDK includes source for compression,
   decompression and tagging; latest SDK 13.61; projects for Visual
@@ -48,7 +48,7 @@ re-verified locally and Wine remains uninstalled.
 - Verification: decode with `mac -d` and/or FFmpeg APE decoder,
   SHA-256 of canonical PCM must match source.
 
-### Sac — runnable, strongest ratio, narrow scope
+### Sac — ran 2026-12-15 (research-time plan below)
 
 - github.com/slmdev/sac, MIT, author Sebastian Lehmann, actively
   pushed (checked 2026-12-15). Release assets are Windows builds;
@@ -67,7 +67,7 @@ re-verified locally and Wine remains uninstalled.
   throttled VM, `--normal`/`--high` on 20 s excerpts is the
   realistic matched point; `--best` only on a small subset.
 
-### OptimFROG — runnable binary, redistribution restricted
+### OptimFROG — ran 2026-12-15 (research-time plan below)
 
 - Official site losslessaudio.org: 5.100 (2016-09-02), Linux x64
   package `OptimFROG_Linux_x64_5100.zip`, command-line binaries
