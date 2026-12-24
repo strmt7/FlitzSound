@@ -1,5 +1,25 @@
 # D7 + D4 exact whole-file trial: implementable design note
 
+> Status (2026-12-24, wave104, docs/WAVE104_AUDIT.md; not a
+> protocol amendment): design/screening only, still pre-S0,
+> nothing integrated, no exact-admission win measured, no
+> number in this note is a codec claim. D7 form 1 and the D4
+> `has_c5=0,has_c4=0` bundled combination remain refused by
+> current decoders (forms allocated 1=D7, 2=inheritance
+> codebook, 3=D5; docs/D7D4_CHECKLIST.md governs S0-S6,
+> incl. S0 baseline recapture at the actual S0 HEAD). Kill
+> gate unchanged: >=0.02% paired whole-file on primary
+> heldout-12, no per-track regression, confirmation-20 not
+> negative, else revert unshipped. Current queue
+> (docs/PLAN.md item 4): held-out e8 re-measure to 33/33
+> (26/33 verified at wave-104 audit, pin `2c671d4` pre-h48,
+> partial, not a total, runner active) -> form-2
+> inheritance -> AI corpus-449 -> D7+D4 (D4 stage-0 at S3
+> exit) -> D5 -> F7/F1 screen -> E2, gated on
+> RAM/heavy-work slot. The wave-26-30 supersession banner
+> and 2026-12-21 `b56528d` status below are scoped
+> historical.
+
 Supersession banner (wave-26): where this note conflicts with
 `docs/D7D4_CHECKLIST.md` / `docs/D5_DESIGN.md` §12, those win:
 stage 2 = confirmation-20 (not 21; 33-12-1, the 1 = track

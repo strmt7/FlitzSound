@@ -1,6 +1,15 @@
 # Competitor head-to-head: availability, licences, plan
 
-Researched 2026-12-15; TAK/ALS licence follow-up 2026-12-16.
+Researched 2026-12-15; TAK/ALS licence follow-up 2026-12-16;
+version re-check 2026-12-24 (wave104, docs/WAVE104_AUDIT.md):
+Monkey's Audio latest SDK 13.73 (official developers page,
+monkeysaudio.com/developers.html, fetched 2026-12-24;
+matched-run numbers remain 13.61 measurements, not re-run);
+FLAC 1.5.0 (2025-02-11, xiph.org/flac/changelog.html) and
+OptimFROG 5.100 (2016-09-02, losslessaudio.org/Changes.php)
+still latest per official changelogs fetched 2026-12-24;
+Sac master / TAK latest not re-verified against official
+sources in this check (claims below unchanged).
 Purpose: a matched comparison against TAK,
 Monkey's Audio, OptimFROG, Sac and MPEG-4 ALS under the rules in
 docs/BENCHMARKS.md (identical PCM, complete bytes, verified decode,
@@ -17,13 +26,13 @@ candidate 9.0~repack-4build3) but not installed; on 2026-12-16
 the VM's apt lists were empty, so that candidate was not
 re-verified locally and Wine remains uninstalled.
 
-> Status update (reaffirmed wave103, docs/WAVE103_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-103 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
+> Status update (reaffirmed wave104, docs/WAVE104_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-104 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
 
 ## Summary
 
 | Codec | Latest known | Linux encoder route | Licence for benchmark use | Blocker |
 | --- | --- | --- | --- | --- |
-| Monkey's Audio | 13.61 SDK | Build `mac` from official SDK source | 3-Clause BSD (official page) | Build effort only |
+| Monkey's Audio | 13.73 SDK (2026-12-24 check; matched run used 13.61) | Build `mac` from official SDK source | 3-Clause BSD (official page) | Build effort only |
 | Sac | v0.7.18 release; matched run used v0.7.28 master `efca0f2` | Build from GitHub source | MIT | 1–16-bit mono/stereo only; fp64 platform sensitivity |
 | OptimFROG | 5.100 (2016-09-02) | Official Linux x64 static binary | Free for personal/non-commercial/commercial use; redistribution restricted | Closed binary; do not redistribute/commit it |
 | TAK | 2.3.3 (2022-07-22) | Windows binary under Wine only | Freeware, closed source; official page publishes **no licence terms at all** (verified 2026-12-16) | No Wine installed; terms, if any, are inside the download — do not download until terms confirmed outside it |
@@ -34,7 +43,9 @@ re-verified locally and Wine remains uninstalled.
 ### Monkey's Audio — ran 2026-12-15 (research-time plan below)
 
 - Official developers page: SDK includes source for compression,
-  decompression and tagging; latest SDK 13.61; projects for Visual
+  decompression and tagging; latest SDK 13.61 at research
+  time, 13.73 at 2026-12-24 re-check (matched numbers are
+  13.61, docs/BENCHMARKS.md); projects for Visual
   Studio/Xcode, other OSes compilable "with a little work by hand"
   (distros such as Arch/Homebrew package it as `mac`, BSD-3-Clause).
 - Official licence page is plain 3-Clause BSD (since 10.18,

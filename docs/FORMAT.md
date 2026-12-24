@@ -1,5 +1,30 @@
 # The .fls format, version 0.1
 
+> Status (2026-12-24, wave104, docs/WAVE104_AUDIT.md; live
+> status only, normative text below governs): format 0.1
+> pre-release, may still change, 1.0 freeze not done
+> (blockers: docs/ROADMAP.md M5, incl. decoder-leniency
+> decisions and conformance regeneration at freeze).
+> Implemented in 0.1 incl. section history, sparse-PCM,
+> synth, bundled C4/C5, swap-order, coefficient-inheritance
+> form 0 only, and method-3 mode-3 bundle/mlp48 union
+> (whole-file effect unmeasured; scoped leaf-bits
+> measurement in docs/NEURAL.md). Forms 1-3 (allocated D7 /
+> inheritance codebook / D5) and the D4 bundled-flag
+> combination are refused by current decoders.
+> tools/pydecoder.py parity is CI-checked on 17 valid / 6
+> invalid conformance vectors; the 2026-12-15 cross-check
+> and 2026-12-16 independent-decoder proof in the intro are
+> scoped historical (format additions since are specified
+> in their sections). PCM SHA-256 is absent (all-zero) in
+> streaming encodes and unverified by range decoding.
+> Current queue (docs/PLAN.md items 1-6): held-out e8
+> re-measure to 33/33 (26/33 verified at wave-104 audit, pin
+> `2c671d4` pre-h48, partial, not a total, runner active;
+> measures that pin only, not current main/h48) -> form-2
+> inheritance -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1
+> screen -> E2, gated on RAM/heavy-work slot.
+
 Normative specification of the FlitzSound lossless audio format as
 implemented by the reference codec in `core/`. Version 0.x is pre-release:
 the format may still change, and files written by 0.x encoders are not
@@ -39,8 +64,11 @@ Matroska (RFC 9559):
   frame; the seek table is an optimization, never the sole key to
   the audio.
 - Integer-only, fully specified decoding: bit-exact PCM on every platform.
-- Fail closed: corruption is detected (CRC-32C per frame, SHA-256 of the
-  canonical PCM) and reported, never silently decoded into wrong samples.
+- Fail closed: corruption is detected (CRC-32C per frame; SHA-256 of
+  the canonical PCM on whole-file encodes -- streaming encodes
+  carry an all-zero/unknown hash and range decoding does not
+  verify the whole-file hash) and reported, never silently
+  decoded into wrong samples.
 - Bounded everything: a decoder can cap allocations before trusting any
   length field.
 

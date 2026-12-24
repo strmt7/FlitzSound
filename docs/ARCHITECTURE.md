@@ -1,5 +1,25 @@
 # Architecture
 
+> Status (2026-12-24, wave104, docs/WAVE104_AUDIT.md; queued
+> in docs/WAVE103_AUDIT.md): shared C++20 core + CLI and basic
+> native .fls end-to-end shells implemented, compile/CI-
+> verified only, no real-device/Windows hardware
+> verification. Not built: WASAPI exclusive (probe/design
+> only), bundled FFmpeg fallback (planned), unified core
+> metadata/queue/DSP, GPU batch decompression; platform
+> common-format support unverified per install/device; ABI
+> version declared in both shells, not checked at startup.
+> GPU is optional encoder search, off by default, CPU
+> exact-verified, Lavapipe CI correctness only, no
+> physical-GPU speed claim. Current queue (docs/PLAN.md
+> items 1-6): held-out e8 re-measure to 33/33 (26/33 verified
+> at wave-104 audit, pin `2c671d4` pre-h48, partial, not a
+> total, runner active; at 33/33 it measures that pin only,
+> not current main/h48) -> form-2 inheritance -> AI
+> corpus-449 -> D7+D4 -> D5 -> F7/F1 screen -> E2, gated on
+> RAM/heavy-work slot. Target-design sections below are
+> marked as such.
+
 One shared C++20 core, two genuinely native shells, plus a CLI
 (cli/) and an optional Vulkan encoder-search backend (gpu/,
 encoder-only, off by default, CPU-verified candidates). A cross-platform UI
