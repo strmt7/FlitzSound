@@ -286,8 +286,8 @@ re-measure. Each is a named follow-up only if the gate passes
 - **Sequencing:** S7–S9 only **after D7+D4 verdicts** are recorded
   (S6 exit; checklist, WAVE13/20/21/22). Queue wording here is
   wave-23 historical; current queue (docs/PLAN.md item 6,
-  docs/WAVE114_AUDIT.md) places held-out e8 to 33/33 (26/33
-  verified at wave-114 audit), form-2 inheritance, AI
+  docs/WAVE115_AUDIT.md) places held-out e8 to 33/33 (26/33
+  verified at wave-115 audit), form-2 inheritance, AI
   corpus-449, D7+D4/D5 and the F7/F1 screen ahead of E2,
   gated on RAM/heavy-work slot;
   E2 does not displace them. One heavy job at a time, behind live

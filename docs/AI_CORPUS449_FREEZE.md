@@ -1,6 +1,6 @@
 # AI corpus-449 pre-registration freeze addendum (wave 23, light track)
 
-> Status (2026-12-24, wave114, docs/WAVE114_AUDIT.md; not a
+> Status (2026-12-24, wave115, docs/WAVE115_AUDIT.md; not a
 > protocol amendment): pre-registration freeze plus §9-§9.75
 > amendments (latest §9.75, wave-97); corpus-449
 > (244/87/118) untrained, no dumps/training authorised,
@@ -10,7 +10,7 @@
 > leaf-admission bits e5 hybrid crops, 111/111, whole-file
 > unmeasured; h64 gate FAILED, mlp48 kept. Current queue
 > (docs/PLAN.md item 3): held-out e8 re-measure to 33/33
-> (26/33 verified at wave-114 audit, pin `2c671d4` pre-h48,
+> (26/33 verified at wave-115 audit, pin `2c671d4` pre-h48,
 > partial, not a total, runner stopped, remaining 7
 > blocked (BENCHMARKS)) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4, gated on

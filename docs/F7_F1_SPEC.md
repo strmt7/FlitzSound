@@ -1,13 +1,13 @@
 # F7+F1 screen spec (prose-design only; nothing measured)
 
-> Status (2026-12-24, wave114, docs/WAVE114_AUDIT.md; not a
+> Status (2026-12-24, wave115, docs/WAVE115_AUDIT.md; not a
 > protocol amendment): design/spec only, nothing measured,
 > no probe exists, screen/gate cannot run. Latest amendment
 > is §2.61 (wave-97), governing over pre-amendment §3/§4
 > where they conflict; §2.7a baseline re-pin and owner
 > §2.7b/d/e/h items remain open. Current queue
 > (docs/PLAN.md item 5): held-out e8 re-measure to 33/33
-> (26/33 verified at wave-114 audit, pin `2c671d4` pre-h48,
+> (26/33 verified at wave-115 audit, pin `2c671d4` pre-h48,
 > partial, not a total, runner stopped, remaining 7
 > blocked (BENCHMARKS)) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1
