@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +122,36 @@ struct EncodeOptions {
     // exact CPU-coded size, so files stay decodable everywhere and
     // verify-by-readback still applies.
     std::shared_ptr<const SearchAccelerator> accelerator;
+    // Frame-boundary checkpoint/resume (whole-file encode only).
+    // When non-empty, each planned frame's exact payload is persisted
+    // under this directory (atomic rename, SHA-256 in per-frame meta)
+    // as soon as it is encoded, under a manifest fingerprinting the
+    // canonical PCM, resolved frame geometry and every option that
+    // can change output bytes. A later encode() with identical audio
+    // and options loads verified frame payloads and encodes only the
+    // missing frames, assembling byte-identical output to an
+    // uninterrupted encode (frame payloads depend only on the input
+    // PCM, including section-history references into earlier PCM).
+    // A manifest mismatch throws; a corrupt/torn frame checkpoint is
+    // discarded and that frame re-encoded. Incompatible with
+    // residual_dump_path and accelerator (their per-run state is not
+    // checkpointed), which throw if combined. The .fls format and
+    // the produced bytes are unchanged; checkpoint files are encoder
+    // scratch, never part of the output.
+    std::string checkpoint_dir;
+    // With checkpoint_dir: encode at most this many *new* frames in
+    // this call, then throw CheckpointIncomplete if frames remain
+    // (0 = no limit). Lets callers bound one run to a time window
+    // and resume later; already-checkpointed frames do not count.
+    uint32_t checkpoint_frame_limit = 0;
+};
+
+// Thrown by encode() when checkpoint_frame_limit stopped the encode
+// with frames still missing. All frames encoded so far are durable
+// in checkpoint_dir; call encode() again with the same audio/options
+// to resume. Not an error in the input or the encoder.
+struct CheckpointIncomplete : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };
 
 struct StreamInfo {

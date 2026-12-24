@@ -525,6 +525,69 @@ void test_residual_dump() {
     CHECK_THROWS(flitzsound::encode(audio, options));
 }
 
+void test_checkpoint() {
+    // Frame-boundary checkpoint/resume: interrupted + resumed encode
+    // must be byte-identical to uninterrupted, at archival effort
+    // (section history reads earlier PCM) with several frames.
+    const AudioBuffer audio = sine_stereo(quick() ? 16384 : 44100);
+    flitzsound::EncodeOptions plain;
+    plain.effort = 8;
+    plain.frame_samples = 4096; // Several planned frames.
+    const std::vector<uint8_t> expected = flitzsound::encode(audio, plain);
+
+    const std::string dir = "checkpoint_test_dir";
+    flitzsound::EncodeOptions options = plain;
+    options.checkpoint_dir = dir;
+    options.checkpoint_frame_limit = 2;
+    bool incomplete = false;
+    try {
+        flitzsound::encode(audio, options);
+    } catch (const flitzsound::CheckpointIncomplete&) {
+        incomplete = true;
+    }
+    CHECK(incomplete);
+    // Resume in bounded steps until complete.
+    std::vector<uint8_t> resumed;
+    for (int step = 0; step < 10 && resumed.empty(); ++step) {
+        try {
+            resumed = flitzsound::encode(audio, options);
+        } catch (const flitzsound::CheckpointIncomplete&) {
+        }
+    }
+    CHECK(resumed == expected);
+    // Fully checkpointed: a further identical run loads every frame
+    // and still returns identical bytes.
+    options.checkpoint_frame_limit = 0;
+    CHECK(flitzsound::encode(audio, options) == expected);
+    // Manifest mismatch (different effort) fails closed.
+    flitzsound::EncodeOptions mismatched = options;
+    mismatched.effort = 6;
+    CHECK_THROWS(flitzsound::encode(audio, mismatched));
+    // Corrupt one frame payload: hash mismatch discards and
+    // re-encodes that frame, output still byte-identical.
+    {
+        std::fstream frame(dir + "/frame-000001.bin",
+                           std::ios::binary | std::ios::in | std::ios::out);
+        CHECK(frame.good());
+        frame.put('\x5a');
+    }
+    CHECK(flitzsound::encode(audio, options) == expected);
+    // Incompatible combinations fail closed.
+    flitzsound::EncodeOptions bad = options;
+    bad.residual_dump_path = "checkpoint_test_dump.jsonl";
+    CHECK_THROWS(flitzsound::encode(audio, bad));
+    // Clean up scratch (best effort; test dir is disposable).
+    for (int i = 0; i < 16; ++i) {
+        char path[128];
+        std::snprintf(path, sizeof(path), "%s/frame-%06d.bin", dir.c_str(), i);
+        std::remove(path);
+        std::snprintf(path, sizeof(path), "%s/frame-%06d.meta", dir.c_str(), i);
+        std::remove(path);
+    }
+    std::remove((dir + "/manifest.txt").c_str());
+    std::remove(dir.c_str());
+}
+
 void test_format_strictness() {
     // Silent and heavily padded 32-bit stereo: decorrelated streams
     // are 33/34 bits wide, so the wasted-bits count would exceed the
@@ -2093,6 +2156,7 @@ int main(int argc, char** argv) {
         {"long_frame", test_long_frame_gate_depth},
         {"epoch", [] { test_epoch_trial(0); }}, {"picture", test_picture},
         {"residual_dump", test_residual_dump},
+        {"checkpoint", test_checkpoint},
         {"strictness", test_format_strictness},
         {"hardening", test_format_hardening},
         {"crafted", test_crafted_frames}, {"sparse", test_sparse_pcm},

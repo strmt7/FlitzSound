@@ -15,7 +15,9 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -10641,6 +10643,95 @@ void validate_audio(const AudioBuffer& audio) {
     }
 }
 
+// --- Frame-boundary encoder checkpoint/resume (EncodeOptions) ---
+// Scratch state only; never part of the .fls output. A frame payload
+// depends only on the input PCM and the encode options (section
+// history reads earlier input PCM, not decoded frames), so persisting
+// exact payloads per planned frame and reassembling in fixed order
+// reproduces an uninterrupted encode byte for byte.
+std::string checkpoint_hex(const std::array<uint8_t, 32>& digest) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (uint8_t b : digest) {
+        out.push_back(kHex[b >> 4]);
+        out.push_back(kHex[b & 15]);
+    }
+    return out;
+}
+
+void checkpoint_write_atomic(const std::filesystem::path& path,
+                             const uint8_t* data, size_t size) {
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("checkpoint: cannot write " + tmp.string());
+        out.write(reinterpret_cast<const char*>(data),
+                  static_cast<std::streamsize>(size));
+        out.flush();
+        if (!out) throw std::runtime_error("checkpoint: write failed " + tmp.string());
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) { // Windows rename does not replace; remove then retry.
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) throw std::runtime_error("checkpoint: rename failed " + path.string());
+    }
+}
+
+std::optional<std::vector<uint8_t>> checkpoint_read_file(
+    const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
+                                std::istreambuf_iterator<char>());
+}
+
+std::filesystem::path checkpoint_frame_path(const std::string& dir, size_t index,
+                                            const char* ext) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "frame-%06zu.%s", index, ext);
+    return std::filesystem::path(dir) / name;
+}
+
+// Persist one frame: payload first, then meta (size, SHA-256,
+// used_section). Meta presence + hash match is the commit point; a
+// crash between the two leaves an orphan payload that resume ignores.
+void checkpoint_store_frame(const std::string& dir, size_t index,
+                            const std::vector<uint8_t>& payload,
+                            bool used_section) {
+    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "bin"),
+                            payload.data(), payload.size());
+    const std::string meta = std::to_string(payload.size()) + " " +
+                             checkpoint_hex(sha256(payload.data(), payload.size())) +
+                             (used_section ? " 1\n" : " 0\n");
+    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "meta"),
+                            reinterpret_cast<const uint8_t*>(meta.data()),
+                            meta.size());
+}
+
+// Load a checkpointed frame; nullopt (re-encode) on any inconsistency.
+std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
+    const std::string& dir, size_t index) {
+    const auto meta = checkpoint_read_file(checkpoint_frame_path(dir, index, "meta"));
+    const auto payload = checkpoint_read_file(checkpoint_frame_path(dir, index, "bin"));
+    if (!meta || !payload) return std::nullopt;
+    const std::string text(meta->begin(), meta->end());
+    size_t size = 0;
+    char hash[65] = {};
+    int used_section = -1;
+    if (std::sscanf(text.c_str(), "%zu %64s %d", &size, hash, &used_section) != 3)
+        return std::nullopt;
+    if (size != payload->size() || (used_section != 0 && used_section != 1))
+        return std::nullopt;
+    if (checkpoint_hex(sha256(payload->data(), payload->size())) != hash)
+        return std::nullopt;
+    return std::pair{*payload, used_section == 1};
+}
+
 } // namespace
 
 std::vector<uint8_t> canonical_pcm_bytes(const AudioBuffer& audio) {
@@ -10782,6 +10873,77 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         section_graph = build_section_graph(audio);
     const bool dump_residuals = !options.residual_dump_path.empty();
     std::vector<std::vector<uint8_t>> payloads(planned.size());
+    // Checkpoint/resume: fingerprint everything that can change output
+    // bytes, verify or create the manifest, preload verified frames.
+    const bool checkpoint = !options.checkpoint_dir.empty();
+    std::vector<char> frame_done(planned.size(), 0);
+    std::atomic<uint32_t> checkpoint_budget{options.checkpoint_frame_limit};
+    if (checkpoint) {
+        if (dump_residuals)
+            throw std::invalid_argument(
+                "checkpoint_dir is incompatible with residual_dump_path");
+        if (options.accelerator)
+            throw std::invalid_argument(
+                "checkpoint_dir is incompatible with accelerator");
+        std::error_code ec;
+        std::filesystem::create_directories(options.checkpoint_dir, ec);
+        if (ec)
+            throw std::runtime_error("checkpoint: cannot create " +
+                                     options.checkpoint_dir);
+        const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
+        std::string fingerprint = "flitzsound-checkpoint-v1\n";
+        fingerprint += "effort=" + std::to_string(effort) + "\n";
+        fingerprint += "frame_samples=" + std::to_string(frame_samples) + "\n";
+        fingerprint += "epoch_trial=" + std::to_string(epoch_trial ? 1 : 0) + "\n";
+        fingerprint += "total=" + std::to_string(total) + "\n";
+        fingerprint += "rate=" + std::to_string(audio.sample_rate) + "\n";
+        fingerprint += "channels=" + std::to_string(audio.channels) + "\n";
+        fingerprint += "bits=" + std::to_string(audio.bits_per_sample) + "\n";
+        fingerprint += "mask=" + std::to_string(audio.channel_mask) + "\n";
+        fingerprint +=
+            "section_history=" + std::to_string(options.section_history ? 1 : 0) + "\n";
+        fingerprint += "pcm_sha256=" +
+                       checkpoint_hex(sha256(pcm.data(), pcm.size())) + "\n";
+        std::string tags_blob;
+        for (const auto& [name, value] : options.tags)
+            tags_blob += name + "=" + value + "\n";
+        fingerprint += "tags_sha256=" + checkpoint_hex(sha256(
+            reinterpret_cast<const uint8_t*>(tags_blob.data()), tags_blob.size())) + "\n";
+        fingerprint += "picture_sha256=";
+        if (options.picture) {
+            fingerprint += checkpoint_hex(sha256(options.picture->bytes.data(),
+                                                 options.picture->bytes.size()));
+            fingerprint += " " + options.picture->mime;
+        } else {
+            fingerprint += "none";
+        }
+        fingerprint += "\nplanned=" + std::to_string(planned.size()) + "\n";
+        for (const PlannedFrame& frame : planned)
+            fingerprint += std::to_string(frame.offset) + "," +
+                           std::to_string(frame.len) + "," +
+                           std::to_string(frame.nominal) + "," +
+                           std::to_string(frame.candidate) + "\n";
+        const std::filesystem::path manifest =
+            std::filesystem::path(options.checkpoint_dir) / "manifest.txt";
+        if (const auto existing = checkpoint_read_file(manifest)) {
+            if (std::string(existing->begin(), existing->end()) != fingerprint)
+                throw std::invalid_argument(
+                    "checkpoint manifest mismatch (different audio or options): " +
+                    options.checkpoint_dir);
+        } else {
+            checkpoint_write_atomic(
+                manifest,
+                reinterpret_cast<const uint8_t*>(fingerprint.data()),
+                fingerprint.size());
+        }
+        for (size_t i = 0; i < planned.size(); ++i) {
+            if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i)) {
+                payloads[i] = std::move(loaded->first);
+                frame_used_section[i] = loaded->second ? 1 : 0;
+                frame_done[i] = 1;
+            }
+        }
+    }
     std::vector<std::vector<ResidualDumpRecord>> dump_by_planned(planned.size());
     const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     // Trial payloads are discarded per epoch after selection, so
@@ -10807,6 +10969,18 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             for (;;) {
                 const size_t index = next_frame.fetch_add(1);
                 if (index >= wave_end) break;
+                if (frame_done[index]) continue;
+                if (checkpoint && options.checkpoint_frame_limit != 0) {
+                    // Claim one new-frame slot; none left = leave the
+                    // frame for a later resume (checked after join).
+                    uint32_t budget = checkpoint_budget.load();
+                    for (;;) {
+                        if (budget == 0) break;
+                        if (checkpoint_budget.compare_exchange_weak(budget, budget - 1))
+                            break;
+                    }
+                    if (budget == 0) continue;
+                }
                 const PlannedFrame& frame = planned[index];
                 bool used_section = false;
                 const bool e9_candidate_without_graph =
@@ -10821,6 +10995,10 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                         : &section_graph,
                     &used_section);
                 frame_used_section[index] = used_section ? 1 : 0;
+                frame_done[index] = 1;
+                if (checkpoint)
+                    checkpoint_store_frame(options.checkpoint_dir, index,
+                                           payloads[index], used_section);
             }
         };
         if (threads > 1 && wave_end - wave_begin > 1) {
@@ -10833,6 +11011,16 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             for (auto& thread : pool) thread.join();
         } else {
             worker();
+        }
+        if (checkpoint) {
+            size_t missing = 0;
+            for (size_t i = wave_begin; i < wave_end; ++i)
+                if (!frame_done[i]) ++missing;
+            if (missing != 0)
+                throw CheckpointIncomplete(
+                    "checkpoint incomplete: " + std::to_string(missing) +
+                    " planned frame(s) remain in " + options.checkpoint_dir +
+                    "; resume with identical audio and options");
         }
         // Select this wave's frames: per epoch the smallest charged
         // partition (ties keep the smaller frame size, the finer seek

@@ -282,7 +282,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (stopped at 26/33 verified at wave-115 audit; remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts blocked without encoder checkpointing or a longer-lived runner, docs/BENCHMARKS.md). CI green is
+1. **Held-out e8 runner to 33/33** (26/33 verified; owner decision 2026-12-24: frame-boundary encoder checkpoint/resume implemented and verified byte-identical, docs/CHECKPOINT.md; checkpoint runner finishing remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts under the same pin `2c671d4`, form-2 gate unchanged). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe source present, never compiled; wrapper/validator/dump-effort reader owed in filled amendment.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf

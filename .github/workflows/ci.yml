@@ -75,7 +75,7 @@ jobs:
           - name: epoch-4
             groups: "epoch:4"
           - name: format
-            groups: "picture residual_dump strictness"
+            groups: "picture residual_dump checkpoint strictness"
           - name: hardening
             groups: "hardening crafted wav"
           - name: sparse
@@ -144,7 +144,7 @@ jobs:
           - name: epoch
             groups: "epoch"
           - name: format
-            groups: "picture residual_dump strictness hardening crafted wav"
+            groups: "picture residual_dump checkpoint strictness hardening crafted wav"
           - name: sparse
             groups: "sparse"
           - name: synth
@@ -210,7 +210,7 @@ jobs:
           - name: epoch
             groups: "epoch"
           - name: format
-            groups: "picture residual_dump strictness hardening crafted wav"
+            groups: "picture residual_dump checkpoint strictness hardening crafted wav"
           - name: sparse
             groups: "sparse"
           - name: synth
