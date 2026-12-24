@@ -3633,3 +3633,38 @@ unless stated):
   G4/G5 enforcement owed; gated ON held-out
   33/33 (24/33 now); probe never compiled/run;
   owner fix-vs-freeze+scope OPEN.
+
+Wave-95 corrections (govern over wave-94 where
+named; gate NOT met: held-out 24/33 verified
+at wave-95 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched; probe never
+compiled/run, owner fix-vs-freeze+scope OPEN,
+no gain claimed; core/src/codec.cpp lines
+unless stated):
+- Prev-LPC default cite corrected: default
+  prev_lpc=nullptr at 7177 (forward declaration;
+  search-function default 7189), not 8517
+  (definition parameter, no default).
+- Saturate-to-0 qualifier: preserves only the
+  non-underflow payload_limit=0 band vs
+  early-return; vs current wrap it removes
+  candidates in the underflow band when a
+  later plane-start check fires. Wave-94
+  "preserves candidate set" unqualified wrong.
+- Decoder header cite completed: 2 method bits
+  read at 2276 (2301-2311,2319-2320 alone
+  account 15/23 of written 17/25).
+- allow_dp=false nested refusal also refuses
+  inner mode 5, not only 6/7 (mode>4 throws
+  9822; nested 5/6/7 refused).
+- Kind 6 with coeffs: decoder prev survives
+  (8888-8890), but winning encoder kind-6 leaf
+  clears has_last_lpc (7364-7365); predecessor
+  preservation only via parent fallback
+  (8409,8424-8426). Flag-clearing distinguished
+  from state update; "updates neither side"
+  unqualified wrong for encoder flag.
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; gated ON held-out
+  33/33 (24/33 now); probe never compiled/run;
+  owner fix-vs-freeze+scope OPEN.

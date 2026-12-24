@@ -6011,6 +6011,83 @@ distinct-object unresolved, double-count risk.
    canonicalisation + owner §2.7b/d/e/h open.
    Screen cannot run; no discharge claimed.
 
+### 2.59 Wave-95 amendment: §2.58 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.58 and WAVE94/PLAN/
+ROADMAP F7 summaries where they conflict;
+§2.35-§2.59 inside §3, relocation/scope-
+restatement OWED. Header corrections: §2.58
+"§2.12.6 in §2.54.1" wrong (§2.54.1 cites
+§2.11.5/§2.20.1; §2.12.6 in §2.55.1/§2.52.1/
+§2.21.1); §2.12.1 addressed §2.18/§2.19,
+§2.12.2 via §2.13.2, §2.12.5 via §2.21.2,
+§2.12.4 relevance still unaddressed (only its
+definition cites it), header-list
+classification owed. Pinned/owed binary in
+§2.58 header itself oversimplified: §2.14.4
+leaves entropy-offset encoding owed, §2.13.2
+pinned spec execution owed/not run, §2.13.3
+inventory partly pinned §2.14.3/§2.14.5,
+§2.14.6 claimed closed §2.15 with layout NOT
+discharged — pinned-fields + owed-remainder.
+Queue origin not §2.41.1 (restates §2.38.2+§3;
+quote inexact); calibration selection-rule
+pinning §2.52 header, not §2.50 header, which
+also leaves calibration execution owed.
+1. Bucket: unhashable/coerced-key cases need
+   valid string performer/artist selected
+   (RHS split_for evaluates before subscript;
+   falsy performer strip-crashes :18 first);
+   NaN/Infinity file keys coerce
+   "NaN"/"Infinity" at dump; True/1/1.0 file
+   keys collide/overwrite in out before dump.
+2. Gate partition: §2.52.3 adds b/d equality/
+   change rules, e/h filled-at-screen
+   must-not-change, arm definition outside
+   markers pinned; remainder wider than
+   §2.58 item 3 stated.
+3. wav write-side unreadable-output set wider:
+   bits 0-7 (0 B/sample) and 33-39 (4 B) also
+   under read-rejected headers, bits >=40
+   shift-UB; channels 0/9-255 written, rejected
+   on read. Duplicate-chunk: any later chunk
+   overrun throws; later fmt chunk_len<16 /
+   extensible <40 throw.
+4. benchmark unvalidated list adds audio_format
+   (discarded :45 with byte_rate/block_align;
+   channels/bits returned unvalidated);
+   zero-frame division / bits KeyError
+   conditional on encode (KeyError: ffmpeg
+   encode) succeeding; partial-fmt throw also
+   declared >=16 truncated by EOF;
+   wav_pcm_info(decoded) inside try (raises
+   recorded), unlike wav_pcm_info(original).
+5. Timing: §2.23.5 before-recording is
+   [COINED], ratification owed (§2.24.5), not
+   plain pinned; §2.24.5 owed list in full
+   (recording location, stage value, arm
+   selection, timing vs full87, parent chain,
+   owner-d applicability, blocked/failed
+   emission), not only two items; §2.21.2
+   frozen-before-stage stands; §2.34.8 effort
+   conflict (e8 pinned vs effort owed)
+   restored.
+6. Omissions: ROADMAP kinds 3+5 absence is
+   whole-document, PLAN DP-delta/meta.depth
+   naming whole-document (grep), not
+   summary-only; queue omission summary-only.
+   637MB referents add §2.7 anchors "~159M
+   channel-samples / ~637 MB int32 (§2.5 item
+   18)"; §2.57.7 "§2.7 raw only" was wrong.
+   Screen cannot run; §2.7a/derivation/layout/
+   check/table/probe/calibration/coined/
+   excerpt-asserts/parse-87+33/expected-hash/
+   queue/stage-table/identity-slots/encoder-
+   pin/pre-gate/comparator/FORMAT/relocation/
+   union/canonicalisation + owner §2.7b/d/e/h
+   open (non-exhaustive); no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
