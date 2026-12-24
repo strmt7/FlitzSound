@@ -115,6 +115,121 @@ are never redone. At 33/33, docs/BENCHMARKS.md gets the exact
 total/slices (pin-scoped, pre-h48) and only then does the form-2
 sequencing gate open.
 
+## Sub-frame (trial-level) checkpoint: pre-registered design (wave 122, 2026-12-24)
+
+Not yet implemented. This section is the measured evidence and the
+exact build spec for the next wave; no gain or durability claim is
+made for it until the verification gates below pass.
+
+### Why frame-boundary checkpointing may not finish 33/33
+
+Measured (supervision log + checkpoint dir, 2026-12-24): file 55
+frame 0 (524,288 samples, effort 8) started 15:50Z and became
+durable 16:44:39Z, ~54 min for one full frame. VM boots that day
+were inferred at ~05:46Z, ~07:46Z, ~14:20Z, ~15:49Z, ~17:15Z and
+directly measured 17:50:04Z (`uptime -s`); only the last is direct,
+the rest are log inferences at minute precision, and gaps with the
+runner stopped cannot prove no restart happened. The two most
+recent complete windows were ~86-90 min; the last interval was
+~35 min, which killed frame 1 of file 55 twice (losses ~31 min and
+>=19 min of work; frame 0 remains durable, held-out still 26/33).
+
+Scaling the remaining files by their rerun3 proxy encode seconds
+(single-frame sample, per-sample cost assumed constant within a
+file -- an estimate, not a measurement) gives full-frame times of
+~54 min (55) rising to ~83 min (56) and ~111 min (53, proxy
+7,908.97 s/file, 2.05x file 55). At an 86-90 min window even
+zero-delay relaunch cannot finish file 53's three full frames:
+frame-boundary checkpointing caps at 32/33 while windows stay
+<=~110 min, and supervision-only relaunch (delay up to ~30 min)
+makes even 62-68 min frames fail. Remaining work is 27 frames
+(20 full + 7 short), ~30 h pure encode at this scaling. A
+>=1.34x byte-identical speedup would also close the gap; the
+measured native-build gain is only 1.17x, so that route is closed
+unless a larger measured speedup appears. Smaller frames are
+rejected: they change header geometry, gate depths and trial
+gates, hence output bytes and the pinned held-out semantics.
+
+### Design: persist each exact-admission trial (effort <= 8)
+
+Inside a frame, effort-8 stereo work is a short deterministic
+sequence of independent exact-admission trials, each admitted only
+when strictly smaller: the pre-ranked top-3 decorrelation modes
+(`encode_frame_plain`), the swapped-order trial (effort >= 5,
+main only; absent at pin `2c671d4`), the C8 DP-segmentation trial
+(effort >= 8, len >= 131072), and any sparse-lane inner encodes in
+`encode_frame`. Persist each finished trial so a kill loses at
+most one trial (~1/4 frame; worst trial plausibly ~40% of a frame,
+~22 min at file-55 scale -- unmeasured, see gates).
+
+- A small trial-checkpoint context (dir, frame index, key prefix,
+  adopt-allowed flag, optional trial budget) is threaded
+  `encode()` -> `encode_frame()` -> `encode_frame_plain()`;
+  sparse-lane inner encodes use a distinct prefix so ordinals
+  cannot collide with the plain trials.
+- Files `frame-%06zu.trial-%02zu.{bin,meta}` beside the frame
+  files, reusing the atomic tmp+fsync+rename+dir-fsync write. Meta
+  carries a descriptor (`mode=4 k=... swap=0`, `dp mode=...`,
+  `sparse lane=...`), size, used-section flag, and a SHA-256
+  covering descriptor + flag + payload (closing the wave-120
+  unchecksummed-flag hole for trials). Payload-then-meta remains
+  the commit point.
+- Resume replays trials in the same deterministic order (pre-rank
+  is a pure function of PCM; swap/DP descriptors derive from the
+  replayed winner). A persisted trial is adopted only under a
+  pre-existing matching manifest (wave-120 rule) and only when its
+  descriptor matches the trial about to run; corrupt, torn or
+  mismatched trials are discarded and recomputed, never adopted.
+  Admission replay is identical logic: strictly smaller wins,
+  ties keep the earlier trial.
+- Scope gate: active only with `checkpoint_dir` set and
+  effort <= 8. At effort <= 8 the only cross-trial state is the
+  incumbent payload/mode and tried-mode list, replayable from
+  trial sizes: warm-start specs are consumed only under
+  `joint_flags & 8 && dds_extreme` (effort >= 9), and residual
+  records are needed only for the dump, already incompatible with
+  checkpointing. Effort >= 9 keeps frame-boundary behaviour
+  unchanged; winning-spec serialization is explicitly out of
+  scope. Manifest format is unchanged, so existing frame
+  checkpoints remain resumable; trial files are additive scratch.
+- Test knob `checkpoint_trial_limit` (new trials per call, then
+  `CheckpointIncomplete`), mirroring `checkpoint_frame_limit`, so
+  interruption is deterministic in tests. The held-out runner
+  needs no change: same command, kill/restart now loses <=1 trial.
+
+### Verification gates (all required before any held-out row uses it)
+
+1. Unit tests extend the `checkpoint` group: effort-8 multi-trial
+   frame stepped with trial-limit 1 is byte-identical to
+   uninterrupted; corrupt trial payload recomputed, output
+   identical; descriptor mismatch recomputed; manifest deleted =>
+   trials not adopted; effort 9 + checkpoint stays frame-boundary
+   and identical.
+2. Real data, current main: Kimiko slice, trial-limit stepping vs
+   uninterrupted, `cmp` byte-identical (wave-115 protocol).
+3. Pinned tree: port the same patch to `2c671d4` (swap site absent
+   there; DP gate differs), prove byte-identical vs the original
+   pinned binary on the slice before any remaining held-out row
+   counts toward the pinned total. The pin is never mixed with
+   current main.
+4. Per-trial timing from meta mtimes on the first resumed real
+   frame; if any single trial exceeds ~25 min, phase 2 splits
+   mode trials per stream (persisting writer prefix + cross
+   residuals) before relying on the margin. Segment-node
+   checkpointing is the finer fallback only if trial timing
+   fails; its serialization/key complexity is multi-wave.
+5. Exact-head CI conclusion success on the pushed head; shard
+   success is not green.
+
+Wave 122 did not implement this: the frame-1 encode was running
+with ~0.2 GiB RAM available, and building/testing locally would
+have competed with (and risked OOM-killing) the very frame this
+design exists to protect. Next wave: implement on main, verify
+gates 1-2 with staggered single-threaded build, port to the pin
+and verify gate 3, then relaunch the runner on the trial-level
+pinned binary; keep prompt relaunch after every VM restart
+regardless (no on-boot watchdog exists).
+
 ## Track status (unchanged this wave, negatives included)
 
 - AI/neural: Mode 3 h48 -0.3203% exact held-out leaf-admission
