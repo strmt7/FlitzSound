@@ -3721,3 +3721,45 @@ core/src/codec.cpp lines unless stated):
   G4/G5 enforcement owed; gated ON held-out
   33/33 (25/33 now); probe never compiled/run;
   owner fix-vs-freeze+scope OPEN.
+
+Wave-97 corrections (govern over wave-96 where
+named; gate NOT met: held-out 25/33 verified
+at wave-97 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched encoding
+75_komiku_level_10_finally_together.wav, newest
+77_komiku_boss_6_swoop_attack.wav 2,003,828 B;
+probe never compiled/run, owner
+fix-vs-freeze+scope OPEN, no gain claimed;
+core/src/codec.cpp lines unless stated):
+- allow_dp (c) corrected: top-level mode 5 is
+  NOT refused; decode_frame intercepts it as
+  the sparse-PCM wrapper (10232-10238) and
+  routes only modes <5,6,7 to decode_frame_plain
+  (10234-10235, allow_dp default true 9808).
+  Mode-5 refusal inside decode_frame_plain with
+  allow_dp=true is unreachable from current
+  callers; reachable refusals are (a) sparse-
+  inner 5/6/7 (10276-10277,9818-9822) and
+  (b) inner 5/6/7 after outer 6/7 reread
+  (9820-9822). Wave-96 (c) was wrong.
+- Prev-LPC 7177 default reliance is not root-
+  only: DP interval calls also omit prev_lpc
+  (9682-9686,9768-9772), same default as root
+  9372-9376.
+- Saturate-to-0 no-fire condition sharpened:
+  bytes_emitted()==0 at every plane-start check
+  (702,1628); emission during the final plane
+  does not fire (wave-96 "emitted stays 0
+  through all planes" too strong). Admission
+  decided at 1872-1873 and rechecked 2227-2229.
+- Header 17 never standalone: no-C5 17 is the
+  C4-alone base before C4 extras (trials
+  2030-2050; decoder throws if neither C4 nor
+  C5, 2312-2314); only 25 (C5-alone) is a
+  complete no-C4 header. Kind-6 leaf false is
+  explicit clear 7365; default 5200 governs the
+  fresh split result 8415.
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; gated ON held-out
+  33/33 (25/33 now); probe never compiled/run;
+  owner fix-vs-freeze+scope OPEN.

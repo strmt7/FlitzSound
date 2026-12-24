@@ -7916,3 +7916,81 @@ owed sets extend, never narrow by omission.
    vs full-population gate accounting: subset overstates bundle
    gains (`docs/NEURAL.md`); this registration gates on full
    populations only (§4/§5).
+
+### 9.75 Wave-97 amendment: §9.74 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.75 items 1-5 govern as
+§9.74.1-§9.74.5 corrections where in conflict;
+owed sets extend, never narrow by omission.
+1. Enumerations advanced wave97 (NEURAL:3 wave97/
+   25/33, :1926 §9.9-§9.75 + wave list to /97,
+   :1935 §9.42-§9.75 + §9.37-§9.75 waves 59-97;
+   PLAN:39,221,229/240,272,283,291,316,323,331,339;
+   ROADMAP:7,22,37,38 both ranges,43 interior
+   appends §9.75 docs-only,45,46,107;
+   COMPETITORS:20, README:15, EXTREME:20,50,226,
+   419,2399, BENCHMARKS:350,476-479,
+   LIBRARY_MODEL:3, POOL:3, PLAYER_OUTPUT:3 +
+   CI :52-54 wave95 / :55-58 wave96 / wave97
+   append + apps-range line).
+   §9.74.1 "full set above" was wrong again: scope
+   stated as banner/list/CI sites plus the wave
+   sections, but the set omitted the wave96
+   sections themselves (F7 §2.60, INHERIT wave-96
+   corrections, WAVE96_AUDIT); full set is the
+   §9.74.1 parenthetical at §9.75 values plus F7
+   §2.61, INHERIT wave-97 corrections and
+   WAVE97_AUDIT, h48 sweep non-exhaustive stands.
+   BENCHMARKS cite corrected :350,476-479;
+   PLAYER_OUTPUT cite corrected as above (§9.74.1
+   ":52-58" misattributed wave95 :52-54 and
+   omitted apps-range line). PLAN:229-240
+   interior :230-239 unchanged wave96, only :229
+   and :240 advanced. §9.9-§9.75 is 67 sections,
+   66 wave labels (30,32-55,57-97; wave36 =
+   §9.14+§9.15; no wave31/56 AI section), non-1:1.
+   E_TRACK_REVIEW:129,272 qualifier omissions and
+   exempt-or-fix OWED stand.
+2. Citations §9.74.2 re-verified (canonical_json
+   tools/ai449_gate.hpp:428, canonical_json_bytes
+   :476, helpers :53,:107, object builders
+   :559,586,599,617,646, identity_of_file :572,
+   write_canonical_json_once :658); no correction.
+   RAM/registrar/prepare chains carried as
+   recorded, non-exhaustive; §9.64.3 full-order
+   still unreconciled; no settled order.
+3. Retained 4/5/8/9 scope §9.74.3 stands;
+   restate-or-incorporate OWED.
+4. Item-10 set §9.74.4 stands; extended:
+   §9.69-§9.75 are items 1-5 only, no .10.
+5. §5 binds as §9.74.5; §7 broader list
+   non-exhaustive stands. AI unchanged: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797, 111/111, e5
+   hybrid crops, whole-file unmeasured; mlp48
+   alone -0.2644% 784/797; h64 union -0.3219%
+   790/797 gate FAILED (required >=0.010pp,
+   actual +0.0016pp, missed 19,988 bits),
+   mlp48 kept; h64 alone -0.2790% 786/797;
+   corpus-449 (244/87/118) untrained. Blockers
+   non-exhaustive: B1 inheritance verdict/pin,
+   B2 corpus root+mapping+§9.18.3(a), B3 heavy
+   slot/runner-finished+RAM (held-out 25/33
+   verified at wave-97 audit, pin 2c671d4
+   pre-h48, partial not a total, runner active
+   encoding 75_komiku_level_10_finally_together.wav;
+   newest 77_komiku_boss_6_swoop_attack.wav
+   2,003,828 B verified), I1/I3-I6 bodies/
+   completion + I2 body (inert parts excepted
+   as recorded), env-null smoke, threads,
+   RAM-safe code/smokes, I2 [COINED]
+   ratification incl. whether recipe-affecting
+   (§9.64.5/§9.67.5/§9.68.5), §9.17 as corrected,
+   §9.59.10/§9.60-§9.75 remainder, no
+   parser/trace harness/smoke (hash vectors
+   excepted); remain open. CI: 66b7428 run
+   51483383215 in_progress at wave-97 audit, NOT
+   green; cd5d2f1 run 51478324711 cancelled
+   (superseded); last exact-head success 7b6ca9c
+   run 51463466174 (that head only).

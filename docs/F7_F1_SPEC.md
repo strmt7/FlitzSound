@@ -6192,6 +6192,58 @@ alike, does not distinguish §2.50.
    (non-exhaustive; §2.59 footer dropped several,
    restored); no discharge claimed.
 
+### 2.61 Wave-97 amendment: §2.60 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.60 and WAVE96/PLAN/
+ROADMAP F7 summaries and pre-amendment §3/§4
+where they conflict; prior governs-lists stand;
+§2.35-§2.61 inside §3, relocation/scope-
+restatement OWED; PLAN/ROADMAP self-include
+§2.61 after sweep, circularity present-tense.
+Audit-point only, not a pin: held-out 25/33
+verified partial, pin 2c671d4 pre-h48, not a
+total; CI 66b7428 run 51483383215 in_progress
+NOT green, cd5d2f1 run 51478324711 cancelled
+(superseded), last exact-head success 7b6ca9c
+run 51463466174 (that head only).
+Corrections (rest of §2.60 verified stands):
+4. benchmark §2.60.4 qualified: partial-fmt
+   throw iff an encountered fmt chunk's sliced
+   body <16 (tools/benchmark.py:37-39; earlier
+   over-long chunk jump :42 can skip it,
+   §2.42.3). Zero-frame division :114 is
+   per-codec-branch: flitz branch after
+   encode+decode+decoded-hash, ffmpeg branches
+   after ffmpeg encode+decode+hash if reached;
+   inside per-codec try, recorded {"error":...}
+   :96,118-119, not fatal (§2.58.5 restored);
+   not conditioned on flitz success. §2.60.4
+   universal flitz-only sequencing was wrong.
+6. 637MB referents §2.60.6 corrected:
+   intro/§1/§2.6.23 "(~637 MB raw bound)"
+   attaches to 3-track; §2.5.18 is 87-track
+   raw upper bound, 3-track calibration
+   separately unmeasured same sentence (§2.57.7
+   split restored; §2.60 lumping §2.5.18 as
+   3-track-attached retracted); §2.7 anchor raw
+   only, §3 Denominators neither explicit;
+   neither verified nor dump bound, recompute
+   OWED. ROADMAP pointer is to PLAN ranked
+   queue generally (ROADMAP:36), not item 5
+   specifically; kinds 3+5 in PLAN item 5,
+   literal absence in ROADMAP whole-document
+   stands. Screen cannot run; §2.7a/derivation/
+   layout/check/table/probe/calibration/coined/
+   excerpt-asserts/parse-87+33/expected-hash/
+   queue/stage-table/§2.13.2 verification/
+   D7+D4/D5 predecessors/attempt record/
+   gate+pre-gate partition/identity slots/
+   encoder-pin subset-source-timing/pre-gate
+   mechanics/comparator/FORMAT/relocation/
+   union/canonicalisation + owner §2.7b/d/e/h
+   open (non-exhaustive); no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
