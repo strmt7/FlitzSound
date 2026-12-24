@@ -7,8 +7,8 @@
 > (those files lose independent-frame decodability;
 > docs/FORMAT.md). Held-out quantification remains gated
 > behind the held-out e8 re-measure (26/33 verified at
-> wave-110 audit, pin `2c671d4` pre-h48, partial) and RAM;
-> see docs/WAVE110_AUDIT.md and docs/PLAN.md.
+> wave-111 audit, pin `2c671d4` pre-h48, partial) and RAM;
+> see docs/WAVE111_AUDIT.md and docs/PLAN.md.
 
 Probe: `tools/beat_grid_probe.py`. Hypothesis (EXTREME.md B4):
 repeated bars are time-warped, not sample-identical; aligning
