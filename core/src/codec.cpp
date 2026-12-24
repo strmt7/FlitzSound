@@ -31,6 +31,13 @@
 #include <stdexcept>
 #include <unordered_map>
 
+#if defined(_WIN32)
+#include <io.h> // _commit/_fileno: fsync equivalent for checkpoint files
+#else
+#include <fcntl.h>  // open() for parent-directory fsync
+#include <unistd.h> // fsync()
+#endif
+
 #include "flitzsound/bit_io.hpp"
 #include "flitzsound/correction_table.hpp"
 #include "flitzsound/cross_localmax_table.hpp"
@@ -10660,17 +10667,40 @@ std::string checkpoint_hex(const std::array<uint8_t, 32>& digest) {
     return out;
 }
 
+// Write tmp, fsync it, rename over the final name, then fsync the
+// parent directory (POSIX). Rename alone is not durability: without
+// the fsyncs a crash/VM restart can lose the payload, the meta, or
+// the rename itself, silently discarding a checkpoint that exit 3
+// reported as durable. (The meta hash check keeps that fail-closed
+// -- a torn frame is re-encoded, never trusted -- but the finished
+// frame's work is lost.) On Windows _commit flushes the file data;
+// directory-entry durability relies on NTFS metadata journaling.
 void checkpoint_write_atomic(const std::filesystem::path& path,
                              const uint8_t* data, size_t size) {
     std::filesystem::path tmp = path;
     tmp += ".tmp";
     {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+#if defined(_WIN32)
+        std::FILE* out = _wfopen(tmp.wstring().c_str(), L"wb");
+#else
+        std::FILE* out = std::fopen(tmp.string().c_str(), "wb");
+#endif
         if (!out) throw std::runtime_error("checkpoint: cannot write " + tmp.string());
-        out.write(reinterpret_cast<const char*>(data),
-                  static_cast<std::streamsize>(size));
-        out.flush();
-        if (!out) throw std::runtime_error("checkpoint: write failed " + tmp.string());
+        bool ok = size == 0 || std::fwrite(data, 1, size, out) == size;
+        if (ok && std::fflush(out) != 0) ok = false;
+        if (ok) {
+#if defined(_WIN32)
+            if (_commit(_fileno(out)) != 0) ok = false;
+#else
+            if (::fsync(::fileno(out)) != 0) ok = false;
+#endif
+        }
+        if (std::fclose(out) != 0) ok = false;
+        if (!ok) {
+            std::error_code ec;
+            std::filesystem::remove(tmp, ec);
+            throw std::runtime_error("checkpoint: write failed " + tmp.string());
+        }
     }
     std::error_code ec;
     std::filesystem::rename(tmp, path, ec);
@@ -10680,6 +10710,17 @@ void checkpoint_write_atomic(const std::filesystem::path& path,
         std::filesystem::rename(tmp, path, ec);
         if (ec) throw std::runtime_error("checkpoint: rename failed " + path.string());
     }
+#if !defined(_WIN32)
+    std::filesystem::path parent = path.parent_path();
+    if (parent.empty()) parent = ".";
+    const int dfd = ::open(parent.string().c_str(), O_RDONLY);
+    if (dfd < 0)
+        throw std::runtime_error("checkpoint: cannot sync dir " + parent.string());
+    const bool synced = ::fsync(dfd) == 0;
+    ::close(dfd);
+    if (!synced)
+        throw std::runtime_error("checkpoint: dir sync failed " + parent.string());
+#endif
 }
 
 std::optional<std::vector<uint8_t>> checkpoint_read_file(
@@ -10951,7 +10992,9 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                            std::to_string(frame.candidate) + "\n";
         const std::filesystem::path manifest =
             std::filesystem::path(options.checkpoint_dir) / "manifest.txt";
+        bool manifest_existed = false;
         if (const auto existing = checkpoint_read_file(manifest)) {
+            manifest_existed = true;
             if (std::string(existing->begin(), existing->end()) != fingerprint)
                 throw std::invalid_argument(
                     "checkpoint manifest mismatch (different audio or options): " +
@@ -10962,7 +11005,14 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 reinterpret_cast<const uint8_t*>(fingerprint.data()),
                 fingerprint.size());
         }
-        for (size_t i = 0; i < planned.size(); ++i) {
+        // Frames are adopted only under a pre-existing manifest that
+        // matched the fingerprint. A meta binds a payload only to
+        // itself (size + SHA-256), not to this audio/options, so
+        // frame files found without a manifest (crash lost the
+        // manifest rename, or the dir was reused) must never be
+        // adopted silently; they are ignored and overwritten as
+        // their frames are re-encoded.
+        for (size_t i = 0; manifest_existed && i < planned.size(); ++i) {
             if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i)) {
                 payloads[i] = std::move(loaded->first);
                 frame_used_section[i] = loaded->second ? 1 : 0;

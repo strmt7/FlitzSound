@@ -43,6 +43,31 @@ command to resume).
   is the commit point; a crash between payload and meta leaves an
   orphan payload that resume ignores, and a corrupt/torn frame is
   discarded and re-encoded.
+- Durability (wave 120 audit): rename alone does not survive a
+  crash/VM restart, so `checkpoint_write_atomic` fsyncs the tmp
+  file before rename and the parent directory after it (POSIX;
+  Windows `_commit` for file data, NTFS journaling for the entry).
+  Before this fix exit 3 could report a durable checkpoint that a
+  restart silently discarded -- fail-closed via the meta hash, but
+  the finished frame's work was lost. Checkpoint file format is
+  unchanged; existing checkpoints remain resumable. The held-out
+  runner additionally fsyncs the checkpoint dir after every chunk,
+  covering the pinned pre-fix binary.
+- Frames are adopted only under a pre-existing manifest matching
+  the fingerprint (wave 120): a meta binds a payload only to itself,
+  so frame files found without a manifest (crash lost the manifest
+  rename, dir reused for other audio) are ignored and overwritten
+  as their frames re-encode, never silently adopted.
+- Known limitations (wave 120 audit, not yet fixed): the meta
+  `used_section` flag is not checksummed (a 0/1 flip parses; size
+  and payload hash flips are caught); Windows rename is
+  remove-then-rename, not `MoveFileEx(WRITE_THROUGH)`; no
+  inter-process lock on a checkpoint dir (one encoder per dir);
+  the fingerprint has no encoder-version field, so resuming across
+  an encoder-search change can mix frame payloads (still lossless,
+  byte-identical to neither version -- pin the binary, as the
+  held-out runner does); the CLI's final `.fls` write is not yet
+  tmp+rename+fsync.
 - `checkpoint_frame_limit` bounds new frames per call (already
   checkpointed frames do not count), so one run fits a time
   window; `CheckpointIncomplete` is thrown while frames remain.
@@ -81,7 +106,8 @@ Runner (scratch, not in repo):
 `~/workspace/flitzsound-work/wave6-heldout/checkpoint_runner.py`,
 launched idempotently by `run_checkpoint.sh` (flock, nice 10;
 safe to rerun after a VM restart). Per remaining file it loops
-`--checkpoint-limit-frames 2` until complete (4 frames/file),
+`--checkpoint-limit-frames 1` until complete (4 frames/file;
+limit 2 never became durable inside the ~90 min restart window),
 then decode-verifies SHA-256 against the frozen receipt before
 appending a fsynced row to `results.jsonl` (rows labelled
 `checkpoint_resume: true`, head `2c671d4`). The 26 verified rows

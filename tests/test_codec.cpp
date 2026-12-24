@@ -572,6 +572,11 @@ void test_checkpoint() {
         frame.put('\x5a');
     }
     CHECK(flitzsound::encode(audio, options) == expected);
+    // Manifest deleted but frames remain: frames bind only to
+    // themselves, not to this audio/options, so they must not be
+    // adopted; they are ignored, re-encoded, output identical.
+    std::remove((dir + "/manifest.txt").c_str());
+    CHECK(flitzsound::encode(audio, options) == expected);
     // Incompatible combinations fail closed.
     flitzsound::EncodeOptions bad = options;
     bad.residual_dump_path = "checkpoint_test_dump.jsonl";
