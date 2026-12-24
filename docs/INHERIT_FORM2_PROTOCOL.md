@@ -1,11 +1,11 @@
 # Inheritance form-2 codebook probe protocol (pre-registered wave 40)
 
-> Status (wave-102 audit, not a protocol amendment): held-out
+> Status (wave-103 audit, not a protocol amendment): held-out
 > e8 re-measure 26/33 verified (pin 2c671d4 pre-h48, partial,
 > runner active). Still blocked after 33/33 by the owner
 > fix-vs-freeze+scope decision, a filled pre-registered
 > amendment, G1-G6 enforcement and RAM floors (PLAN.md queue
-> item 2; docs/WAVE102_AUDIT.md).
+> item 2; docs/WAVE103_AUDIT.md).
 
 Coordinator methodological pin. This document authorises
 nothing by itself: no compile, calibration, or gate run

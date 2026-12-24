@@ -525,7 +525,7 @@ effort >= 8). If 0, a leaf:
   errors. Order codes 0-5 are the classic orders 8/16/32/64/128/256
   with step codes for steps 2/4/8/16/32/64/128/256. Order codes 6
   and 7 are the archival long sign-sign stage (orders 512 and 1024;
-  encoders emit it only at the archival effort, admitted per leaf by
+  encoders emit it only at effort >= 9, admitted per leaf by
   exact coded size): there the step code is reinterpreted — codes
   0-3 are dense steps 1/2/4/8 for a single 512/1024-tap filter, and
   codes 4-6 are combiner base steps 2/4/8 for a sign-sign combiner

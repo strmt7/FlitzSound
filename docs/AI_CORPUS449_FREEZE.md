@@ -1,5 +1,21 @@
 # AI corpus-449 pre-registration freeze addendum (wave 23, light track)
 
+> Status (2026-12-24, wave103, docs/WAVE103_AUDIT.md; not a
+> protocol amendment): pre-registration freeze plus §9-§9.75
+> amendments (latest §9.75, wave-97); corpus-449
+> (244/87/118) untrained, no dumps/training authorised,
+> B1-B3 blocked and I1-I6 incomplete (inert parts only, as
+> recorded in §9/PLAN.md). Shipped Mode 3 remains the
+> corpus-387 bundle + mlp48 union, -0.3203% exact held-out
+> leaf-admission bits e5 hybrid crops, 111/111, whole-file
+> unmeasured; h64 gate FAILED, mlp48 kept. Current queue
+> (docs/PLAN.md item 3): held-out e8 re-measure to 33/33
+> (26/33 verified at wave-103 audit, pin `2c671d4` pre-h48,
+> partial, not a total, runner active) -> form-2
+> inheritance -> AI corpus-449 -> D7+D4, gated on
+> RAM/heavy-work slot. The wave-97 25/33 audit-point
+> blocks below are scoped historical.
+
 Status: **freeze addendum to the WAVE21 pre-registration**
 (`docs/WAVE21_AUDIT.md`, AI section), closing the six ranked gaps in
 `docs/WAVE22_AUDIT.md`. Written at HEAD `ac9e812` before any
@@ -513,10 +529,12 @@ BLOCKED (missing input / decision outside this document):
 - [ ] B3. Heavy slot: held-out e8 runner finished; RAM no longer
   critical. Queue order: head of this doc / `docs/PLAN.md` ranked queue.
 
-Must implement + smoke (light work, before dumps/training; none of
-this code exists today — verified by grep at `ac9e812`: no
-soft-min/65-feature trainer, no row-v2 extractor, no fit-split-set
-probe parameter, no full-population union evaluator):
+Must implement + smoke (light work, before dumps/training; at
+`ac9e812` none of this code existed — verified by grep at
+`ac9e812`: no soft-min/65-feature trainer, no row-v2 extractor,
+no fit-split-set probe parameter, no full-population union
+evaluator; inert ai449 parts authored since are recorded in
+§9/PLAN.md item 3 and do not check any I-item):
 
 - [ ] I1. Row-v2 extractor (§2) incl. aligned `p_bundle` join with
   abort-on-mismatch; control-equivalence: features 0–63 and
@@ -535,7 +553,8 @@ probe parameter, no full-population union evaluator):
 - [ ] I5. Exporter/gen updates for 65-feature layer 0 (§1) with
   NumPy-reference parity on synthetic + validation rows.
 
-Only when B1–B3 and I1–I6 are all checked, with smokes recorded,
+Only when B1–B3 and I1–I6 are all checked (I6 is defined in
+§9.4, extending this checklist), with smokes recorded,
 may dumps start; training follows the §2→§3→§4 order. Any change
 to §§1–7 after that point is a re-freeze before the affected
 measurement, never after seeing its result.

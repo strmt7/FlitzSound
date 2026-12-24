@@ -1,11 +1,11 @@
 # Codec design: beating FLAC honestly
 
-> Status (2026-12-24, wave102, docs/WAVE102_AUDIT.md): measured
+> Status (2026-12-24, wave103, docs/WAVE103_AUDIT.md): measured
 > standing is in docs/BENCHMARKS.md. Frozen held-out 33 e8 pin
 > `5ae8512` is -4.99% vs FLAC-8, beats Monkey's -c5000 by 0.61%,
 > behind OptimFROG max by 1.54% and Sac --high on 16-bit: not
 > SOTA. Cumulative-stack e8 re-measure pin `2c671d4` (pre-h48) is
-> partial, 26/33 verified at wave-102 audit, not a total. Mode 3
+> partial, 26/33 verified at wave-103 audit, not a total. Mode 3
 > h48 is -0.3203% exact held-out leaf-admission bits, e5 hybrid
 > crops, 111/111, whole-file unmeasured; h64 gate FAILED, mlp48
 > kept; corpus 449 (244/87/118), no corpus-449 model trained.
@@ -98,7 +98,8 @@ candidates for exact CPU selection; it is never required.
 ## Non-negotiables
 
 - Completely lossless: bit-exact PCM, CRC-32C per frame, SHA-256 of
-  canonical PCM per file, verify-by-readback on every encode.
+  canonical PCM in whole-file encodes (streaming encodes carry
+  no PCM hash or seek table), verify-by-readback on every encode.
 - Integer-only deterministic decoding on Windows x64/ARM64 and Android
   ARM; no floating point in the normative decode path.
 - Independent frames (except section-history-flagged files,
@@ -1941,7 +1942,9 @@ positions and Rice/arithmetic excesses; C5 predicts
 `round(alpha * partner / 128)` from stream 0's retained coded
 residuals.
 
-C8 DP segmentation (effort >= 8, frames >= 131072 samples):
+C8 DP segmentation (effort >= 8, frames >= 131072 samples;
+lattice refined to 4096 later on 2026-12-20 — see "DP lattice
+refinement" below, which governs over the 8192 figures here):
 dynamic programming over boundaries on an 8192-sample lattice
 with candidate interval lengths {8192, 16384, 24576, 32768,
 49152} plus a final partial interval. Interval costs in the DP

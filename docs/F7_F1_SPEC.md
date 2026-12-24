@@ -1,5 +1,18 @@
 # F7+F1 screen spec (prose-design only; nothing measured)
 
+> Status (2026-12-24, wave103, docs/WAVE103_AUDIT.md; not a
+> protocol amendment): design/spec only, nothing measured,
+> no probe exists, screen/gate cannot run. Latest amendment
+> is §2.61 (wave-97), governing over pre-amendment §3/§4
+> where they conflict; §2.7a baseline re-pin and owner
+> §2.7b/d/e/h items remain open. Current queue
+> (docs/PLAN.md item 5): held-out e8 re-measure to 33/33
+> (26/33 verified at wave-103 audit, pin `2c671d4` pre-h48,
+> partial, not a total, runner active) -> form-2
+> inheritance -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1
+> screen -> E2, gated on RAM/heavy-work slot. The wave-97
+> 25/33 audit-point blocks below are scoped historical.
+
 Status: standalone spec requested by WAVE15_AUDIT ("least ready: designed
 in prose only, no standalone spec/probe"). Sources are the prior committed
 `docs/WAVE11_AUDIT.md`, `WAVE13_AUDIT.md`, `WAVE14_AUDIT.md`,

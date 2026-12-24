@@ -2,8 +2,8 @@
 
 > Status (2026-12-24, wave100): still pre-S0, screening/design
 > only, no shipped gain. Current entry queue (docs/PLAN.md,
-> docs/WAVE102_AUDIT.md): held-out e8 re-measure to 33/33
-> (26/33 verified at wave-102 audit, pin `2c671d4` pre-h48,
+> docs/WAVE103_AUDIT.md): held-out e8 re-measure to 33/33
+> (26/33 verified at wave-103 audit, pin `2c671d4` pre-h48,
 > partial), form-2 inheritance and AI corpus-449 ahead of
 > D7+D4, gated on RAM/heavy-work slot. S0 must recapture its
 > baseline at the actual S0 HEAD (the `816bfcc` wording below

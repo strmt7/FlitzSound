@@ -32,7 +32,8 @@ shells are what make the interface feel elegant instead of imitated.
   decode, tag read and picture read (no picture write in the
   ABI; embedding is C++-core/CLI only), plus version/error/free
   functions.
-- Conformance files, one fuzz target and golden files under tests/.
+- Conformance vectors with a hash manifest (tests/conformance/)
+  and one fuzz-smoke target (tests/fuzz_decode.cpp) under tests/.
 - NOT in the shared core today (target design only): a unified
   metadata model (.fls tag/picture structs exist in core),
   abstract byte source, common-format decoder abstraction with
@@ -52,7 +53,8 @@ not yet checked at shell startup.
 CI builds x64 MSIX; ARM64 declared in csproj, not CI-verified)
 
 - WinUI 3 (Microsoft's recommended framework for new desktop apps):
-  Fluent controls, Mica, system theme/accent, NavigationView.
+  Fluent controls, Mica, NavigationView, WinUI default theming
+  (ThemeResource brushes; no explicit accent handling).
 - Target design: one PCM pipeline (decoder backends → gapless
   queue with trim → DSP/ReplayGain/resampler → WASAPI shared/
   exclusive). Current state: shared-mode MediaPlayer playback of
@@ -62,13 +64,20 @@ CI builds x64 MSIX; ARM64 declared in csproj, not CI-verified)
   PCM/DSP stage, exclusive capability
   probe only; exclusive renderer designed in PLAYER_OUTPUT.md,
   not built.
-- Media Foundation covers MP3, AAC/M4A, FLAC, ALAC, WMA, WAV. It does
-  not cover Opus/Vorbis reliably; a trimmed FFmpeg fallback is
-  planned for those formats but is not bundled today, so they
-  are not reliably playable on Windows yet.
+- Common formats are handed to MediaPlayer/MediaSource with no
+  app-level codec check or fallback. The picker/folder scan
+  offer .flac/.mp3/.wav/.m4a/.aac/.ogg/.opus/.wma (plus
+  .fls/.flsound; .alac is not offered, so ALAC is reachable at
+  most inside .m4a); whether a given file plays depends
+  entirely on the decoders present on that Windows install and
+  is unverified in this repo — .ogg/.opus in particular are
+  attempted but may fail with a generic "playback failed to
+  open" status. A trimmed FFmpeg fallback is planned but is
+  not bundled today.
 - Manual SMTC integration (media keys, volume-flyout controls;
   tags/artwork currently from `.fls` only, common formats show
-  filename title)
+  filename title; the library list does read shell music
+  properties for common formats, SMTC does not reuse them)
   and file activation. Drag-and-drop and jump list are planned,
   not in code.
 - Unsigned MSIX built in CI (file associations); Store signing
@@ -79,17 +88,29 @@ CI builds x64 MSIX; ARM64 declared in csproj, not CI-verified)
 
 - Kotlin + Jetpack Compose Material 3 (plain MaterialTheme today;
   dynamic color / adaptive layouts planned).
-- Media3 ExoPlayer + MediaSessionService: background playback, media
-  notification, Bluetooth/headset controls. Android Auto/Wear
+- Media3 ExoPlayer + MediaSessionService: background playback and
+  media notification (Bluetooth/headset behaviour is
+  platform/Media3-provided, device-unverified). Android Auto/Wear
   discovery is planned, not in the manifest.
 - FlitzSound as a custom Media3 extractor over the C++ core (JNI)
-  emitting native-depth PCM, plus a custom direct AudioTrack
-  sink (NativeAudioSink); there is no custom Media3 Decoder.
-- MediaCodec covers AAC, MP3, FLAC, Opus, Vorbis, PCM. Hi-res FLAC
-  and long-tail formats (ALAC, WMA, APE, WavPack, DSD) have no
-  bundled software decoder / FFmpeg yet (planned; platform FLAC
-  guarantees are conservative, ≤48 kHz, so hi-res must not rely
-  on it once that fallback exists).
+  emitting native-depth PCM, plus NativeAudioSink, which writes
+  PCM16/24/32 mono/stereo directly to an AudioTrack and
+  delegates everything else (incl. 8-bit/multichannel .fls) to
+  DefaultAudioSink; there is no custom Media3 Decoder.
+- Common formats go through Media3's default extractors and the
+  device's platform decoders; no software-decoder/FFmpeg
+  fallback is bundled, and per-format/per-device support
+  (incl. AAC/MP3/FLAC/Opus/Vorbis/WAV) is unverified in this
+  repo. The picker (audio/*), VIEW intent, MediaStore and SAF
+  scan (which also admits .alac/.ape/.wv/.tta/.mpc/.wma/
+  .aif/.aiff) will attempt formats with no bundled decoder;
+  such files currently fail silently (no playback-error UI).
+  Platform FLAC support above 48 kHz is likewise unverified
+  (no platform-doc citation or device test); hi-res FLAC is
+  currently attempted via the same Media3/platform path and
+  may fail silently. A bundled software decoder is planned so
+  hi-res and long-tail formats do not depend on platform
+  support.
 - MediaStore for library discovery (READ_MEDIA_AUDIO) + Storage
   Access Framework for user-chosen folders; no all-files/broad
   storage access.
@@ -98,14 +119,19 @@ CI builds x64 MSIX; ARM64 declared in csproj, not CI-verified)
   mixer + direct native-depth sink, PCM16/24/32 mono/stereo
   only); other USB states report mixed output.
   Hardware-unverified; claim rules and checklist in PLAYER_OUTPUT.md.
-- Unsigned release AAB + debug APK built in CI (arm64-v8a,
+- Release AAB + debug APK built in CI (no signing config in
+  repo; arm64-v8a,
   x86_64); Play signing not configured;
   16 KB page-size alignment of native libraries is a target, not
   verified in CI.
 
 ## Common-format strategy
 
-Decoder preference order, both platforms:
+Target decoder preference order, both platforms (not
+implemented as fallback logic today — each shell makes a
+single attempt: .fls via the core, everything else via the
+OS/Media3 stack; the patent/power parenthetical in step 2 is
+design rationale):
 
 1. FlitzSound core for `.fls`.
 2. OS decoder for MP3/AAC and other well-supported formats (patent
@@ -122,11 +148,13 @@ Decoder preference order, both platforms:
 
 Super intuitive, super elegant, simple — restraint is the design.
 The bullets below are the target; current shells are basic but do
-implement Library/Albums/Artists/Playlists views and gapless
+implement Library (Android: Tracks)/Albums/Artists/Playlists
+views and gapless
 queue advance (Windows MediaPlaybackList rolling window;
 Android setMediaItems). Still missing: Windows seek bar/
-in-window artwork/queue view/inspector, Android artwork/
-waveform/queue UI (plain slider), explicit becoming-noisy
+in-window artwork/queue view/inspector, Android in-app
+artwork/waveform/queue UI (plain slider; .fls artwork is
+surfaced to the media session only), explicit becoming-noisy
 handling beyond audio-focus attributes:
 
 - Library / Albums / Artists / Playlists / Now Playing. No Winamp-style
