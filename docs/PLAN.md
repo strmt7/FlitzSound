@@ -36,7 +36,7 @@ conditions have actually been run.
 ## Where we stand (measured, 2026-12-16) — HISTORICAL, superseded
 
 > Superseded by "Planning synthesis update" and "Ranked queue
-> from here" below (wave105 pointers). Historical top-10 items
+> from here" below (wave106 pointers). Historical top-10 items
 > (e.g. pooled archive, classifier/federation) are closed where
 > the update says so; do not read them as the live queue.
 
@@ -218,7 +218,7 @@ OptimFROG max on frozen held-out and closes most of the Sac
 standalone by a charged margin growing with pool size on at least
 one real slice. Anything less is reported plainly as lagging.
 
-## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave105 on 2026-12-24)
+## Planning synthesis update (2026-12-22, brainstorm round 4; wave19, updated through wave106 on 2026-12-24)
 
 This section supersedes the 2026-12-16 standing/sequencing above
 where they conflict; the owner direction and kill/continue
@@ -226,7 +226,7 @@ discipline are unchanged. Inputs: EXTREME.md rounds B/C/D and the
 new round 4 (E1-E15), NEURAL.md through wave-7, CODEC.md,
 BENCHMARKS.md, and commits through `9f708bd` (exact-head CI run
 50967301657 SUCCESS, historical). Queue/standing below updated
-through wave105 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
+through wave106 (docs/WAVE27_AUDIT.md, docs/WAVE29_AUDIT.md,
 docs/WAVE30_AUDIT.md queue decisions binding,
 docs/WAVE32_AUDIT.md, docs/WAVE33_AUDIT.md,
 docs/WAVE34_AUDIT.md, docs/WAVE35_AUDIT.md,
@@ -239,7 +239,7 @@ docs/WAVE55_AUDIT.md, docs/WAVE57_AUDIT.md, docs/WAVE58_AUDIT.md, docs/WAVE59_AU
 docs/WAVE68_AUDIT.md, docs/WAVE69_AUDIT.md, docs/WAVE70_AUDIT.md, docs/WAVE71_AUDIT.md, docs/WAVE72_AUDIT.md, docs/WAVE73_AUDIT.md, docs/WAVE74_AUDIT.md, docs/WAVE75_AUDIT.md, docs/WAVE76_AUDIT.md, docs/WAVE77_AUDIT.md, docs/WAVE78_AUDIT.md, docs/WAVE79_AUDIT.md, docs/WAVE80_AUDIT.md, docs/WAVE81_AUDIT.md, docs/WAVE82_AUDIT.md, docs/WAVE83_AUDIT.md, docs/WAVE84_AUDIT.md, docs/WAVE85_AUDIT.md, docs/WAVE86_AUDIT.md, docs/WAVE87_AUDIT.md, docs/WAVE88_AUDIT.md, docs/WAVE89_AUDIT.md, docs/WAVE90_AUDIT.md,
 docs/WAVE91_AUDIT.md, docs/WAVE92_AUDIT.md, docs/WAVE93_AUDIT.md, docs/WAVE94_AUDIT.md, docs/WAVE95_AUDIT.md, docs/WAVE96_AUDIT.md, docs/WAVE97_AUDIT.md, docs/WAVE98_AUDIT.md, docs/WAVE99_AUDIT.md, docs/WAVE100_AUDIT.md, docs/WAVE101_AUDIT.md, docs/WAVE102_AUDIT.md,
 docs/WAVE103_AUDIT.md,
-docs/WAVE104_AUDIT.md, docs/WAVE105_AUDIT.md);
+docs/WAVE104_AUDIT.md, docs/WAVE105_AUDIT.md, docs/WAVE106_AUDIT.md);
 CI status is always the exact-head workflow conclusion for the
 head in question, never inferred from this section.
 
@@ -271,7 +271,7 @@ head in question, never inferred from this section.
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
 - In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) 26/33 verified at wave-105 audit, runner stopped, remaining 7 blocked (BENCHMARKS) (not a claim;
+  (pre-h48, pre-C-deeper) 26/33 verified at wave-106 audit, runner stopped, remaining 7 blocked (BENCHMARKS) (not a claim;
   at 33/33 it measures that pin only, not current main/h48); e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
@@ -282,7 +282,7 @@ head in question, never inferred from this section.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (stopped at 26/33 verified at wave-105 audit; remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts blocked without encoder checkpointing or a longer-lived runner, docs/BENCHMARKS.md). CI green is
+1. **Held-out e8 runner to 33/33** (stopped at 26/33 verified at wave-106 audit; remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts blocked without encoder checkpointing or a longer-lived runner, docs/BENCHMARKS.md). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe source present, never compiled; wrapper/validator/dump-effort reader owed in filled amendment.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf

@@ -22,6 +22,24 @@ measurements, not re-run). TAK latest NOT
 re-verified: official thbeck.de page fetch failed
 2026-12-24 (no HTTP status), no binary downloaded,
 2.3.3 claim below unchanged and unverified.
+TAK/ALS re-check retry 2026-12-24 (wave106,
+docs/WAVE106_AUDIT.md): TAK official page
+(thbeck.de/Tak/Tak.html) fetched successfully
+this retry and states the current version is
+TAK 2.3.3 Final -- version re-verified; the
+page states no release date (2022-07-22 below
+remains unverified from that source) and still
+publishes no licence terms; no binary
+downloaded, blocker unchanged. ALS: TU Berlin
+pages again HTTP 403 (2026-12-24), so TU Berlin
+distribution terms and RM23-as-latest remain
+not re-verified; ISO official pages confirm
+ISO/IEC 14496-3:2019 (Edition 5, 2019-12) and
+ALS reference-software corrigenda through
+ISO/IEC 14496-5:2001/Amd 10:2007/Cor 6:2012,
+but state no RM version and no reference-
+software licence terms; no download, blocker
+unchanged.
 Purpose: a matched comparison against TAK,
 Monkey's Audio, OptimFROG, Sac and MPEG-4 ALS under the rules in
 docs/BENCHMARKS.md (identical PCM, complete bytes, verified decode,
@@ -38,7 +56,7 @@ candidate 9.0~repack-4build3) but not installed; on 2026-12-16
 the VM's apt lists were empty, so that candidate was not
 re-verified locally and Wine remains uninstalled.
 
-> Status update (reaffirmed wave105, docs/WAVE105_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-105 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
+> Status update (reaffirmed wave106, docs/WAVE106_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-106 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
 
 ## Summary
 
@@ -47,7 +65,7 @@ re-verified locally and Wine remains uninstalled.
 | Monkey's Audio | 13.73 SDK (2026-12-24 check; matched run used 13.61) | Build `mac` from official SDK source | 3-Clause BSD (official page) | Build effort only |
 | Sac | v0.7.18 latest release (2025-04-13, 2026-12-24 check); master c333c66 (2026-12-23); matched run used v0.7.28 master `efca0f2` | Build from GitHub source | MIT | 1–16-bit mono/stereo only; fp64 platform sensitivity |
 | OptimFROG | 5.100 (2016-09-02) | Official Linux x64 static binary | Free for personal/non-commercial/commercial use; redistribution restricted | Closed binary; do not redistribute/commit it |
-| TAK | 2.3.3 (2022-07-22) | Windows binary under Wine only | Freeware, closed source; official page publishes **no licence terms at all** (verified 2026-12-16) | No Wine installed; terms, if any, are inside the download — do not download until terms confirmed outside it |
+| TAK | 2.3.3 current per official page (re-verified 2026-12-24; 2022-07-22 date not stated there) | Windows binary under Wine only | Freeware, closed source; official page publishes **no licence terms at all** (verified 2026-12-16, re-checked 2026-12-24) | No Wine installed; terms, if any, are inside the download — do not download until terms confirmed outside it |
 | MPEG-4 ALS | RM23 (2009) | Reference source (Win/Linux/Mac) or Win32 binary under Wine | ISO reference-module copyright licence (conforming products only, patent warning); TU Berlin distribution terms unverified | Copyright scope + patent status unclear for benchmark use — do not download until confirmed |
 
 ## Per codec
