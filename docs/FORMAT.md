@@ -1,6 +1,6 @@
 # The .fls format, version 0.1
 
-> Status (2026-12-24, wave104, docs/WAVE104_AUDIT.md; live
+> Status (2026-12-24, wave105, docs/WAVE105_AUDIT.md; live
 > status only, normative text below governs): format 0.1
 > pre-release, may still change, 1.0 freeze not done
 > (blockers: docs/ROADMAP.md M5, incl. decoder-leniency
@@ -19,8 +19,8 @@
 > in their sections). PCM SHA-256 is absent (all-zero) in
 > streaming encodes and unverified by range decoding.
 > Current queue (docs/PLAN.md items 1-6): held-out e8
-> re-measure to 33/33 (26/33 verified at wave-104 audit, pin
-> `2c671d4` pre-h48, partial, not a total, runner active;
+> re-measure to 33/33 (26/33 verified at wave-105 audit, pin
+> `2c671d4` pre-h48, partial, not a total, runner stopped, remaining 7 blocked (BENCHMARKS);
 > measures that pin only, not current main/h48) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1
 > screen -> E2, gated on RAM/heavy-work slot.
@@ -35,7 +35,9 @@ This document was cross-checked field by field against
 `core/src/codec.cpp` / `core/src/flitzsound_c.cpp` on 2026-12-15 for
 freeze readiness, and the entropy context models, binary range coder
 and adaptive cascade are specified below by self-contained normative
-pseudocode (including the learned correction table in the appendix),
+pseudocode (including the normative appendix tables:
+bitplane correction, and the bitplane local-max and
+cross local-max tables added 2026-12-16/17),
 sufficient to write an independent decoder from this document alone.
 That was proven on 2026-12-16 by `tools/pydecoder.py`, a pure-Python
 decoder written from this document without consulting the reference

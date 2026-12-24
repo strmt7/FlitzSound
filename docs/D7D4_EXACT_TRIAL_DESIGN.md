@@ -1,6 +1,6 @@
 # D7 + D4 exact whole-file trial: implementable design note
 
-> Status (2026-12-24, wave104, docs/WAVE104_AUDIT.md; not a
+> Status (2026-12-24, wave105, docs/WAVE105_AUDIT.md; not a
 > protocol amendment): design/screening only, still pre-S0,
 > nothing integrated, no exact-admission win measured, no
 > number in this note is a codec claim. D7 form 1 and the D4
@@ -12,8 +12,8 @@
 > heldout-12, no per-track regression, confirmation-20 not
 > negative, else revert unshipped. Current queue
 > (docs/PLAN.md item 4): held-out e8 re-measure to 33/33
-> (26/33 verified at wave-104 audit, pin `2c671d4` pre-h48,
-> partial, not a total, runner active) -> form-2
+> (26/33 verified at wave-105 audit, pin `2c671d4` pre-h48,
+> partial, not a total, runner stopped, remaining 7 blocked (BENCHMARKS)) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4 (D4 stage-0 at S3
 > exit) -> D5 -> F7/F1 screen -> E2, gated on
 > RAM/heavy-work slot. The wave-26-30 supersession banner
