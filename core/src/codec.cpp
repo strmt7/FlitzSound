@@ -9133,6 +9133,289 @@ void recorrelate(const FrameStreams& in, std::vector<std::vector<int32_t>>& plan
     }
 }
 
+// --- Frame-boundary encoder checkpoint/resume (EncodeOptions) ---
+// Scratch state only; never part of the .fls output. A frame payload
+// depends only on the input PCM and the encode options (section
+// history reads earlier input PCM, not decoded frames), so persisting
+// exact payloads per planned frame and reassembling in fixed order
+// reproduces an uninterrupted encode byte for byte.
+std::string checkpoint_hex(const std::array<uint8_t, 32>& digest) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (uint8_t b : digest) {
+        out.push_back(kHex[b >> 4]);
+        out.push_back(kHex[b & 15]);
+    }
+    return out;
+}
+
+// Write tmp, fsync it, rename over the final name, then fsync the
+// parent directory (POSIX). Rename alone is not durability: without
+// the fsyncs a crash/VM restart can lose the payload, the meta, or
+// the rename itself, silently discarding a checkpoint that exit 3
+// reported as durable. (The meta hash check keeps that fail-closed
+// -- a torn frame is re-encoded, never trusted -- but the finished
+// frame's work is lost.) On Windows _commit flushes the file data;
+// directory-entry durability relies on NTFS metadata journaling.
+void checkpoint_write_atomic(const std::filesystem::path& path,
+                             const uint8_t* data, size_t size) {
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    {
+#if defined(_WIN32)
+        std::FILE* out = nullptr;
+        if (_wfopen_s(&out, tmp.wstring().c_str(), L"wb") != 0) out = nullptr;
+#else
+        std::FILE* out = std::fopen(tmp.string().c_str(), "wb");
+#endif
+        if (!out) throw std::runtime_error("checkpoint: cannot write " + tmp.string());
+        bool ok = size == 0 || std::fwrite(data, 1, size, out) == size;
+        if (ok && std::fflush(out) != 0) ok = false;
+        if (ok) {
+#if defined(_WIN32)
+            if (_commit(_fileno(out)) != 0) ok = false;
+#else
+            if (::fsync(::fileno(out)) != 0) ok = false;
+#endif
+        }
+        if (std::fclose(out) != 0) ok = false;
+        if (!ok) {
+            std::error_code ec;
+            std::filesystem::remove(tmp, ec);
+            throw std::runtime_error("checkpoint: write failed " + tmp.string());
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) { // Windows rename does not replace; remove then retry.
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) throw std::runtime_error("checkpoint: rename failed " + path.string());
+    }
+#if !defined(_WIN32)
+    std::filesystem::path parent = path.parent_path();
+    if (parent.empty()) parent = ".";
+    const int dfd = ::open(parent.string().c_str(), O_RDONLY);
+    if (dfd < 0)
+        throw std::runtime_error("checkpoint: cannot sync dir " + parent.string());
+    const bool synced = ::fsync(dfd) == 0;
+    ::close(dfd);
+    if (!synced)
+        throw std::runtime_error("checkpoint: dir sync failed " + parent.string());
+#endif
+}
+
+std::optional<std::vector<uint8_t>> checkpoint_read_file(
+    const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
+                                std::istreambuf_iterator<char>());
+}
+
+std::filesystem::path checkpoint_frame_path(const std::string& dir, size_t index,
+                                            const char* ext) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "frame-%06zu.%s", index, ext);
+    return std::filesystem::path(dir) / name;
+}
+
+// Persist one frame: payload first, then meta (size, SHA-256,
+// used_section). Meta presence + hash match is the commit point; a
+// crash between the two leaves an orphan payload that resume ignores.
+void checkpoint_store_frame(const std::string& dir, size_t index,
+                            const std::vector<uint8_t>& payload,
+                            bool used_section) {
+    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "bin"),
+                            payload.data(), payload.size());
+    const std::string meta = std::to_string(payload.size()) + " " +
+                             checkpoint_hex(sha256(payload.data(), payload.size())) +
+                             (used_section ? " 1\n" : " 0\n");
+    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "meta"),
+                            reinterpret_cast<const uint8_t*>(meta.data()),
+                            meta.size());
+}
+
+// Load a checkpointed frame; nullopt (re-encode) on any inconsistency.
+std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
+    const std::string& dir, size_t index) {
+    const auto meta = checkpoint_read_file(checkpoint_frame_path(dir, index, "meta"));
+    const auto payload = checkpoint_read_file(checkpoint_frame_path(dir, index, "bin"));
+    if (!meta || !payload) return std::nullopt;
+    const std::string text(meta->begin(), meta->end());
+    // Manual parse of "<size> <64-hex> <0|1>" (std::sscanf is a
+    // deprecated-CRT warning-as-error under MSVC /WX). Strict: any
+    // deviation from the written format is an inconsistency.
+    size_t pos = 0;
+    size_t size = 0;
+    if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
+        return std::nullopt;
+    while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+        const size_t digit = static_cast<size_t>(text[pos] - '0');
+        if (size > (SIZE_MAX - digit) / 10) return std::nullopt;
+        size = size * 10 + digit;
+        ++pos;
+    }
+    if (pos >= text.size() || text[pos] != ' ') return std::nullopt;
+    ++pos;
+    if (pos + 64 > text.size()) return std::nullopt;
+    const std::string hash = text.substr(pos, 64);
+    for (char c : hash) {
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!hex) return std::nullopt;
+    }
+    pos += 64;
+    if (pos + 2 > text.size() || text[pos] != ' ' ||
+        (text[pos + 1] != '0' && text[pos + 1] != '1'))
+        return std::nullopt;
+    const int used_section = text[pos + 1] - '0';
+    pos += 2;
+    while (pos < text.size() &&
+           (text[pos] == '\n' || text[pos] == '\r' || text[pos] == ' ' ||
+            text[pos] == '\t'))
+        ++pos;
+    if (pos != text.size()) return std::nullopt;
+    if (size != payload->size()) return std::nullopt;
+    if (checkpoint_hex(sha256(payload->data(), payload->size())) != hash)
+        return std::nullopt;
+    return std::pair{*payload, used_section == 1};
+}
+
+
+// --- Trial-level (sub-frame) checkpoint, effort <= 8 (wave 123) ---
+// Inside a frame the exact-admission trials (decorrelation modes,
+// swapped order, C8 DP, sparse-lane inner modes) are a short
+// deterministic sequence; persisting each finished trial bounds a
+// kill's loss to one trial instead of a whole frame. At effort <= 8
+// the only cross-trial state is the incumbent payload/mode and the
+// tried-mode list, both replayable from persisted trial payloads:
+// warm-start specs are consumed only under joint_flags & 8 &&
+// dds_extreme (effort >= 9), and residual records exist only for the
+// dump, already incompatible with checkpointing. Effort >= 9 keeps
+// frame-boundary behaviour. Trial files are additive scratch beside
+// the frame files; the manifest format is unchanged, so existing
+// frame checkpoints remain resumable and trial files found without a
+// pre-existing matching manifest are never adopted (wave-120 rule).
+struct TrialCheckpoint {
+    std::string dir;
+    size_t frame_index = 0;
+    // File-name prefix distinguishing trial sequences within a frame
+    // ("plain", "sparse<i>-lane<lane>") so ordinals cannot collide.
+    std::string prefix;
+    // Descriptor prefix binding the sequence identity (sparse lane
+    // parameters) into every trial descriptor/hash.
+    std::string descriptor_prefix;
+    bool adopt = false; // Pre-existing matching manifest only.
+    // Shared new-trial budget (checkpoint_trial_limit); null = no
+    // limit. Claimed before computing a non-adopted trial.
+    std::atomic<uint32_t>* budget = nullptr;
+};
+
+std::filesystem::path checkpoint_trial_path(const TrialCheckpoint& ctx,
+                                            size_t ordinal,
+                                            const char* ext) {
+    char frame[32];
+    std::snprintf(frame, sizeof(frame), "frame-%06zu", ctx.frame_index);
+    char trial[32];
+    std::snprintf(trial, sizeof(trial), ".trial-%02zu.", ordinal);
+    return std::filesystem::path(ctx.dir) /
+           (std::string(frame) + "." + ctx.prefix + trial + ext);
+}
+
+// SHA-256 over descriptor + used-section flag + payload, closing the
+// wave-120 unchecksummed-flag hole for trials.
+std::string checkpoint_trial_hash(const std::string& descriptor,
+                                  bool used_section,
+                                  const std::vector<uint8_t>& payload) {
+    Sha256 h;
+    h.update(reinterpret_cast<const uint8_t*>(descriptor.data()),
+             descriptor.size());
+    const uint8_t sep_flag[3] = {'\n',
+                                 static_cast<uint8_t>(used_section ? '1' : '0'),
+                                 '\n'};
+    h.update(sep_flag, sizeof(sep_flag));
+    if (!payload.empty()) h.update(payload.data(), payload.size());
+    return checkpoint_hex(h.finish());
+}
+
+void checkpoint_store_trial(const TrialCheckpoint& ctx, size_t ordinal,
+                            const std::string& descriptor,
+                            const std::vector<uint8_t>& payload,
+                            bool used_section) {
+    checkpoint_write_atomic(checkpoint_trial_path(ctx, ordinal, "bin"),
+                            payload.data(), payload.size());
+    const std::string meta = descriptor + "\n" +
+                             std::to_string(payload.size()) + " " +
+                             checkpoint_trial_hash(descriptor, used_section,
+                                                   payload) +
+                             (used_section ? " 1\n" : " 0\n");
+    checkpoint_write_atomic(checkpoint_trial_path(ctx, ordinal, "meta"),
+                            reinterpret_cast<const uint8_t*>(meta.data()),
+                            meta.size());
+}
+
+// Load a persisted trial; nullopt (recompute) on any inconsistency,
+// including a descriptor that does not match the trial about to run.
+std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_trial(
+    const TrialCheckpoint& ctx, size_t ordinal,
+    const std::string& descriptor) {
+    if (!ctx.adopt) return std::nullopt;
+    const auto meta =
+        checkpoint_read_file(checkpoint_trial_path(ctx, ordinal, "meta"));
+    const auto payload =
+        checkpoint_read_file(checkpoint_trial_path(ctx, ordinal, "bin"));
+    if (!meta || !payload) return std::nullopt;
+    const std::string text(meta->begin(), meta->end());
+    const size_t nl = text.find('\n');
+    if (nl == std::string::npos || text.substr(0, nl) != descriptor)
+        return std::nullopt;
+    size_t pos = nl + 1;
+    size_t size = 0;
+    if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
+        return std::nullopt;
+    while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+        const size_t digit = static_cast<size_t>(text[pos] - '0');
+        if (size > (SIZE_MAX - digit) / 10) return std::nullopt;
+        size = size * 10 + digit;
+        ++pos;
+    }
+    if (pos >= text.size() || text[pos] != ' ') return std::nullopt;
+    ++pos;
+    if (pos + 64 > text.size()) return std::nullopt;
+    const std::string hash = text.substr(pos, 64);
+    pos += 64;
+    if (pos + 2 > text.size() || text[pos] != ' ' ||
+        (text[pos + 1] != '0' && text[pos + 1] != '1'))
+        return std::nullopt;
+    const bool used_section = text[pos + 1] == '1';
+    pos += 2;
+    while (pos < text.size() &&
+           (text[pos] == '\n' || text[pos] == '\r' || text[pos] == ' ' ||
+            text[pos] == '\t'))
+        ++pos;
+    if (pos != text.size() || size != payload->size()) return std::nullopt;
+    if (checkpoint_trial_hash(descriptor, used_section, *payload) != hash)
+        return std::nullopt;
+    return std::pair{*payload, used_section};
+}
+
+// Claim one new-trial slot; throws CheckpointIncomplete when the
+// per-call trial budget is spent (caught in encode()'s worker, never
+// allowed to escape a thread).
+void checkpoint_claim_trial(const TrialCheckpoint& ctx) {
+    if (!ctx.budget) return;
+    uint32_t budget = ctx.budget->load();
+    for (;;) {
+        if (budget == 0)
+            throw CheckpointIncomplete(
+                "checkpoint trial limit reached in " + ctx.dir +
+                "; resume with identical audio and options");
+        if (ctx.budget->compare_exchange_weak(budget, budget - 1)) return;
+    }
+}
+
 // Encodes one frame payload, trying decorrelation modes as a portfolio and
 // keeping the smallest complete payload. Candidate trials are independent,
 // which is what makes this stage GPU-parallelizable (docs/GPU.md); the CPU
@@ -9149,7 +9432,8 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                                   const SectionGraph* section_graph = nullptr,
                                   bool* used_section_history = nullptr,
                                   SegmentMeasureCache* measure_cache = nullptr,
-                                  bool allow_wrapped_modes = true) {
+                                  bool allow_wrapped_modes = true,
+                                  TrialCheckpoint* trial_ckpt = nullptr) {
     EffortParams params = effort_params(effort);
     params.measure_cache = measure_cache;
     params.sample_rate = audio.sample_rate;
@@ -9413,13 +9697,46 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     std::pair<int, int32_t> best_mode{0, 0};
     std::vector<PredictorSpec> best_winning;
     std::vector<std::pair<int, int32_t>> tried_modes;
+    // Trial-level checkpoint (effort <= 8 only; see TrialCheckpoint).
+    // Adopted trials carry payload + used-section only: winning specs
+    // and records are inert at effort <= 8 (warm-start consumption is
+    // gated on joint_flags & 8 && dds_extreme; records feed only the
+    // dump, incompatible with checkpointing).
+    const bool trial_active =
+        trial_ckpt != nullptr && effort <= 8 && dump_records == nullptr;
+    size_t trial_ordinal = 0;
+    auto checkpointed_trial = [&](const std::string& descriptor,
+                                  auto&& compute) -> ModeResult {
+        if (!trial_active) return compute();
+        const std::string full = trial_ckpt->descriptor_prefix + descriptor;
+        const size_t ordinal = trial_ordinal++;
+        if (auto loaded =
+                checkpoint_load_trial(*trial_ckpt, ordinal, full)) {
+            ModeResult result;
+            result.payload = std::move(loaded->first);
+            result.used_section_history = loaded->second;
+            result.winning_specs.assign(audio.channels, PredictorSpec{});
+            return result;
+        }
+        checkpoint_claim_trial(*trial_ckpt);
+        ModeResult result = compute();
+        checkpoint_store_trial(*trial_ckpt, ordinal, full, result.payload,
+                               result.used_section_history);
+        return result;
+    };
     auto try_mode = [&](int mode, int32_t k, bool warm_start) {
         for (const auto& tried : tried_modes)
             if (tried == std::pair<int, int32_t>{mode, k}) return false;
         tried_modes.emplace_back(mode, k);
-        ModeResult result = encode_mode(
-            mode, k, warm_start && !best_winning.empty() ? &best_winning
-                                                         : nullptr);
+        ModeResult result = checkpointed_trial(
+            "mode=" + std::to_string(mode) + " k=" + std::to_string(k) +
+                " swap=0",
+            [&] {
+                return encode_mode(
+                    mode, k,
+                    warm_start && !best_winning.empty() ? &best_winning
+                                                        : nullptr);
+            });
         if (best.empty() || result.payload.size() < best.size()) {
             best_used_section = result.used_section_history;
             best = std::move(result.payload);
@@ -9506,10 +9823,15 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // results never alias plain-order ones.
     if (effort >= 5 && audio.channels == 2 && len >= 8192 &&
         allow_wrapped_modes && !best.empty()) {
-        ModeResult result = encode_mode(
-            best_mode.first, best_mode.second,
-            best_winning.empty() ? nullptr : &best_winning,
-            /*swap=*/true);
+        ModeResult result = checkpointed_trial(
+            "mode=" + std::to_string(best_mode.first) +
+                " k=" + std::to_string(best_mode.second) + " swap=1",
+            [&] {
+                return encode_mode(
+                    best_mode.first, best_mode.second,
+                    best_winning.empty() ? nullptr : &best_winning,
+                    /*swap=*/true);
+            });
         if (result.payload.size() < best.size()) {
             best_used_section = result.used_section_history;
             best = std::move(result.payload);
@@ -9546,8 +9868,34 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
     // themselves stay cache-free and section-free in both), and
     // is skipped below 131072 samples where boundary syntax
     // cannot amortize.
-    if (params.try_c8_dp && len >= 131072 && allow_wrapped_modes &&
-        !best.empty()) {
+    bool dp_trial_done = false;
+    bool dp_trial_pending = false;
+    size_t dp_trial_ordinal = 0;
+    std::string dp_trial_descriptor;
+    if (trial_active && params.try_c8_dp && len >= 131072 &&
+        allow_wrapped_modes && !best.empty()) {
+        dp_trial_descriptor = trial_ckpt->descriptor_prefix +
+                              "dp mode=" + std::to_string(best_mode.first) +
+                              " k=" + std::to_string(best_mode.second);
+        dp_trial_ordinal = trial_ordinal++;
+        if (auto loaded = checkpoint_load_trial(
+                *trial_ckpt, dp_trial_ordinal, dp_trial_descriptor)) {
+            // An empty persisted payload marks a finished DP trial
+            // that produced nothing (dp_ok false); never admitted.
+            if (!loaded->first.empty() &&
+                loaded->first.size() < best.size()) {
+                best = std::move(loaded->first);
+                best_records.clear();
+                best_used_section = false;
+            }
+            dp_trial_done = true;
+        } else {
+            checkpoint_claim_trial(*trial_ckpt);
+            dp_trial_pending = true;
+        }
+    }
+    if (!dp_trial_done && params.try_c8_dp && len >= 131072 &&
+        allow_wrapped_modes && !best.empty()) {
         EffortParams dp_params = params;
         dp_params.section = nullptr;
         dp_params.measure_cache = nullptr;
@@ -9799,11 +10147,17 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         }
         if (dp_ok) {
             std::vector<uint8_t> payload = w.finish();
+            if (dp_trial_pending)
+                checkpoint_store_trial(*trial_ckpt, dp_trial_ordinal,
+                                       dp_trial_descriptor, payload, false);
             if (payload.size() < best.size()) {
                 best = std::move(payload);
                 best_records = std::move(dp_records);
                 best_used_section = false;
             }
+        } else if (dp_trial_pending) {
+            checkpoint_store_trial(*trial_ckpt, dp_trial_ordinal,
+                                   dp_trial_descriptor, {}, false);
         }
     }
     if (used_section_history) *used_section_history = best_used_section;
@@ -10179,13 +10533,15 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                                   size_t nominal_frame_samples = 0,
                                   const SectionGraph* section_graph = nullptr,
                                   bool* used_section_history = nullptr,
-                                  SegmentMeasureCache* measure_cache = nullptr) {
+                                  SegmentMeasureCache* measure_cache = nullptr,
+                                  TrialCheckpoint* trial_ckpt = nullptr) {
     std::vector<ResidualDumpRecord> best_records;
     bool best_used_section = false;
     std::vector<uint8_t> best = encode_frame_plain(
         audio, offset, len, effort, dump_records ? &best_records : nullptr,
         frame_index, dump_frame_offset, accelerator, nominal_frame_samples,
-        section_graph, &best_used_section, measure_cache);
+        section_graph, &best_used_section, measure_cache, true,
+        trial_ckpt);
     // Exact admission: each applicable lane's transformed PCM is
     // encoded with the same plain frame codec at the same effort and
     // wrapped (mode 5 + lane + parameters, byte-aligned, then the
@@ -10193,7 +10549,10 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
     // when the complete wrapped payload is strictly smaller. The
     // residual dump, when requested, describes the winning payload's
     // coded residuals (transformed domain for a lane win).
-    for (SparseCandidate& cand : sparse_candidates(audio, offset, len, effort)) {
+    std::vector<SparseCandidate> sparse = sparse_candidates(audio, offset, len, effort);
+    for (size_t sparse_index = 0; sparse_index < sparse.size();
+         ++sparse_index) {
+        SparseCandidate& cand = sparse[sparse_index];
         const size_t tlen = cand.transformed.frames();
         const size_t nominal =
             nominal_frame_samples == 0
@@ -10201,11 +10560,32 @@ std::vector<uint8_t> encode_frame(const AudioBuffer& audio, size_t offset, size_
                 : std::max<size_t>(1, nominal_frame_samples * tlen /
                                           std::max<size_t>(len, 1));
         std::vector<ResidualDumpRecord> lane_records;
+        // Sparse inner trials persist under a distinct prefix with the
+        // lane identity bound into the descriptor, so ordinals cannot
+        // collide with the plain trials or another lane.
+        TrialCheckpoint sparse_ckpt;
+        TrialCheckpoint* sparse_ckpt_ptr = nullptr;
+        if (trial_ckpt != nullptr && effort <= 8) {
+            sparse_ckpt = *trial_ckpt;
+            sparse_ckpt.prefix = "sparse" + std::to_string(sparse_index) +
+                                 "-lane" + std::to_string(cand.lane);
+            std::vector<uint8_t> grid_bytes;
+            for (int wb : cand.grid_w)
+                grid_bytes.push_back(static_cast<uint8_t>(wb));
+            sparse_ckpt.descriptor_prefix =
+                "sparse lane=" + std::to_string(cand.lane) +
+                " decim=" + std::to_string(cand.decim_mode) +
+                " tlen=" + std::to_string(tlen) + " grid_sha256=" +
+                checkpoint_hex(sha256(grid_bytes.data(),
+                                      grid_bytes.size())) +
+                " ";
+            sparse_ckpt_ptr = &sparse_ckpt;
+        }
         const std::vector<uint8_t> inner = encode_frame_plain(
             cand.transformed, 0, tlen, effort,
             dump_records ? &lane_records : nullptr, frame_index,
             dump_frame_offset, accelerator, nominal, nullptr, nullptr,
-            nullptr, /*allow_wrapped_modes=*/false);
+            nullptr, /*allow_wrapped_modes=*/false, sparse_ckpt_ptr);
         BitWriter w;
         w.write_bits(5, 3); // Sparse-PCM pre-transform wrapper.
         w.write_bits(static_cast<uint64_t>(cand.lane), 3);
@@ -10650,156 +11030,6 @@ void validate_audio(const AudioBuffer& audio) {
     }
 }
 
-// --- Frame-boundary encoder checkpoint/resume (EncodeOptions) ---
-// Scratch state only; never part of the .fls output. A frame payload
-// depends only on the input PCM and the encode options (section
-// history reads earlier input PCM, not decoded frames), so persisting
-// exact payloads per planned frame and reassembling in fixed order
-// reproduces an uninterrupted encode byte for byte.
-std::string checkpoint_hex(const std::array<uint8_t, 32>& digest) {
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(64);
-    for (uint8_t b : digest) {
-        out.push_back(kHex[b >> 4]);
-        out.push_back(kHex[b & 15]);
-    }
-    return out;
-}
-
-// Write tmp, fsync it, rename over the final name, then fsync the
-// parent directory (POSIX). Rename alone is not durability: without
-// the fsyncs a crash/VM restart can lose the payload, the meta, or
-// the rename itself, silently discarding a checkpoint that exit 3
-// reported as durable. (The meta hash check keeps that fail-closed
-// -- a torn frame is re-encoded, never trusted -- but the finished
-// frame's work is lost.) On Windows _commit flushes the file data;
-// directory-entry durability relies on NTFS metadata journaling.
-void checkpoint_write_atomic(const std::filesystem::path& path,
-                             const uint8_t* data, size_t size) {
-    std::filesystem::path tmp = path;
-    tmp += ".tmp";
-    {
-#if defined(_WIN32)
-        std::FILE* out = nullptr;
-        if (_wfopen_s(&out, tmp.wstring().c_str(), L"wb") != 0) out = nullptr;
-#else
-        std::FILE* out = std::fopen(tmp.string().c_str(), "wb");
-#endif
-        if (!out) throw std::runtime_error("checkpoint: cannot write " + tmp.string());
-        bool ok = size == 0 || std::fwrite(data, 1, size, out) == size;
-        if (ok && std::fflush(out) != 0) ok = false;
-        if (ok) {
-#if defined(_WIN32)
-            if (_commit(_fileno(out)) != 0) ok = false;
-#else
-            if (::fsync(::fileno(out)) != 0) ok = false;
-#endif
-        }
-        if (std::fclose(out) != 0) ok = false;
-        if (!ok) {
-            std::error_code ec;
-            std::filesystem::remove(tmp, ec);
-            throw std::runtime_error("checkpoint: write failed " + tmp.string());
-        }
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) { // Windows rename does not replace; remove then retry.
-        std::filesystem::remove(path, ec);
-        ec.clear();
-        std::filesystem::rename(tmp, path, ec);
-        if (ec) throw std::runtime_error("checkpoint: rename failed " + path.string());
-    }
-#if !defined(_WIN32)
-    std::filesystem::path parent = path.parent_path();
-    if (parent.empty()) parent = ".";
-    const int dfd = ::open(parent.string().c_str(), O_RDONLY);
-    if (dfd < 0)
-        throw std::runtime_error("checkpoint: cannot sync dir " + parent.string());
-    const bool synced = ::fsync(dfd) == 0;
-    ::close(dfd);
-    if (!synced)
-        throw std::runtime_error("checkpoint: dir sync failed " + parent.string());
-#endif
-}
-
-std::optional<std::vector<uint8_t>> checkpoint_read_file(
-    const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return std::nullopt;
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
-                                std::istreambuf_iterator<char>());
-}
-
-std::filesystem::path checkpoint_frame_path(const std::string& dir, size_t index,
-                                            const char* ext) {
-    char name[64];
-    std::snprintf(name, sizeof(name), "frame-%06zu.%s", index, ext);
-    return std::filesystem::path(dir) / name;
-}
-
-// Persist one frame: payload first, then meta (size, SHA-256,
-// used_section). Meta presence + hash match is the commit point; a
-// crash between the two leaves an orphan payload that resume ignores.
-void checkpoint_store_frame(const std::string& dir, size_t index,
-                            const std::vector<uint8_t>& payload,
-                            bool used_section) {
-    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "bin"),
-                            payload.data(), payload.size());
-    const std::string meta = std::to_string(payload.size()) + " " +
-                             checkpoint_hex(sha256(payload.data(), payload.size())) +
-                             (used_section ? " 1\n" : " 0\n");
-    checkpoint_write_atomic(checkpoint_frame_path(dir, index, "meta"),
-                            reinterpret_cast<const uint8_t*>(meta.data()),
-                            meta.size());
-}
-
-// Load a checkpointed frame; nullopt (re-encode) on any inconsistency.
-std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
-    const std::string& dir, size_t index) {
-    const auto meta = checkpoint_read_file(checkpoint_frame_path(dir, index, "meta"));
-    const auto payload = checkpoint_read_file(checkpoint_frame_path(dir, index, "bin"));
-    if (!meta || !payload) return std::nullopt;
-    const std::string text(meta->begin(), meta->end());
-    // Manual parse of "<size> <64-hex> <0|1>" (std::sscanf is a
-    // deprecated-CRT warning-as-error under MSVC /WX). Strict: any
-    // deviation from the written format is an inconsistency.
-    size_t pos = 0;
-    size_t size = 0;
-    if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
-        return std::nullopt;
-    while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
-        const size_t digit = static_cast<size_t>(text[pos] - '0');
-        if (size > (SIZE_MAX - digit) / 10) return std::nullopt;
-        size = size * 10 + digit;
-        ++pos;
-    }
-    if (pos >= text.size() || text[pos] != ' ') return std::nullopt;
-    ++pos;
-    if (pos + 64 > text.size()) return std::nullopt;
-    const std::string hash = text.substr(pos, 64);
-    for (char c : hash) {
-        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-        if (!hex) return std::nullopt;
-    }
-    pos += 64;
-    if (pos + 2 > text.size() || text[pos] != ' ' ||
-        (text[pos + 1] != '0' && text[pos + 1] != '1'))
-        return std::nullopt;
-    const int used_section = text[pos + 1] - '0';
-    pos += 2;
-    while (pos < text.size() &&
-           (text[pos] == '\n' || text[pos] == '\r' || text[pos] == ' ' ||
-            text[pos] == '\t'))
-        ++pos;
-    if (pos != text.size()) return std::nullopt;
-    if (size != payload->size()) return std::nullopt;
-    if (checkpoint_hex(sha256(payload->data(), payload->size())) != hash)
-        return std::nullopt;
-    return std::pair{*payload, used_section == 1};
-}
-
 } // namespace
 
 std::vector<uint8_t> canonical_pcm_bytes(const AudioBuffer& audio) {
@@ -10946,6 +11176,9 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     const bool checkpoint = !options.checkpoint_dir.empty();
     std::vector<char> frame_done(planned.size(), 0);
     std::atomic<uint32_t> checkpoint_budget{options.checkpoint_frame_limit};
+    std::atomic<uint32_t> checkpoint_trial_budget{
+        options.checkpoint_trial_limit};
+    bool checkpoint_manifest_existed = false;
     if (checkpoint) {
         if (dump_residuals)
             throw std::invalid_argument(
@@ -10993,9 +11226,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                            std::to_string(frame.candidate) + "\n";
         const std::filesystem::path manifest =
             std::filesystem::path(options.checkpoint_dir) / "manifest.txt";
-        bool manifest_existed = false;
         if (const auto existing = checkpoint_read_file(manifest)) {
-            manifest_existed = true;
+            checkpoint_manifest_existed = true;
             if (std::string(existing->begin(), existing->end()) != fingerprint)
                 throw std::invalid_argument(
                     "checkpoint manifest mismatch (different audio or options): " +
@@ -11005,6 +11237,22 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 manifest,
                 reinterpret_cast<const uint8_t*>(fingerprint.data()),
                 fingerprint.size());
+            // A newly created manifest must not retroactively bind
+            // pre-existing frame/trial files: ignoring them only on
+            // this call is not enough, because a bounded call (frame
+            // or trial limit) overwrites some and the next call --
+            // now under a pre-existing manifest -- would adopt the
+            // stale remainder, possibly from different audio if the
+            // dir was reused. Delete them so adoption can only ever
+            // see files written under this manifest.
+            std::error_code iter_ec;
+            for (const auto& entry : std::filesystem::directory_iterator(
+                     options.checkpoint_dir, iter_ec)) {
+                const std::string name =
+                    entry.path().filename().string();
+                if (name.rfind("frame-", 0) == 0)
+                    std::filesystem::remove(entry.path(), iter_ec);
+            }
         }
         // Frames are adopted only under a pre-existing manifest that
         // matched the fingerprint. A meta binds a payload only to
@@ -11013,7 +11261,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         // manifest rename, or the dir was reused) must never be
         // adopted silently; they are ignored and overwritten as
         // their frames are re-encoded.
-        for (size_t i = 0; manifest_existed && i < planned.size(); ++i) {
+        for (size_t i = 0; checkpoint_manifest_existed && i < planned.size(); ++i) {
             if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i)) {
                 payloads[i] = std::move(loaded->first);
                 frame_used_section[i] = loaded->second ? 1 : 0;
@@ -11042,6 +11290,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     std::vector<ParsedHeader::SeekEntry> seek_table;
     for (const auto& [wave_begin, wave_end] : waves) {
         std::atomic<size_t> next_frame{wave_begin};
+        std::atomic<bool> checkpoint_incomplete{false};
         auto worker = [&] {
             for (;;) {
                 const size_t index = next_frame.fetch_add(1);
@@ -11063,14 +11312,33 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 const bool e9_candidate_without_graph =
                     epoch_trial && total <= epoch_base &&
                     frame.candidate == epoch_base_candidate;
-                payloads[index] = encode_frame(
-                    audio, static_cast<size_t>(frame.offset), frame.len, effort,
-                    dump_residuals ? &dump_by_planned[index] : nullptr, index,
-                    frame.offset, options.accelerator.get(), frame.nominal,
-                    section_graph.empty() || e9_candidate_without_graph
-                        ? nullptr
-                        : &section_graph,
-                    &used_section);
+                TrialCheckpoint trial_ckpt;
+                trial_ckpt.dir = options.checkpoint_dir;
+                trial_ckpt.frame_index = index;
+                trial_ckpt.prefix = "plain";
+                trial_ckpt.adopt = checkpoint_manifest_existed;
+                trial_ckpt.budget = options.checkpoint_trial_limit != 0
+                                        ? &checkpoint_trial_budget
+                                        : nullptr;
+                try {
+                    payloads[index] = encode_frame(
+                        audio, static_cast<size_t>(frame.offset), frame.len,
+                        effort,
+                        dump_residuals ? &dump_by_planned[index] : nullptr,
+                        index, frame.offset, options.accelerator.get(),
+                        frame.nominal,
+                        section_graph.empty() || e9_candidate_without_graph
+                            ? nullptr
+                            : &section_graph,
+                        &used_section, nullptr,
+                        checkpoint && effort <= 8 ? &trial_ckpt : nullptr);
+                } catch (const CheckpointIncomplete&) {
+                    // Trial budget spent mid-frame: finished trials are
+                    // durable; the frame resumes on the next call. Never
+                    // let this escape the worker thread.
+                    checkpoint_incomplete = true;
+                    continue;
+                }
                 frame_used_section[index] = used_section ? 1 : 0;
                 frame_done[index] = 1;
                 if (checkpoint)
@@ -11093,7 +11361,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             size_t missing = 0;
             for (size_t i = wave_begin; i < wave_end; ++i)
                 if (!frame_done[i]) ++missing;
-            if (missing != 0)
+            if (missing != 0 || checkpoint_incomplete)
                 throw CheckpointIncomplete(
                     "checkpoint incomplete: " + std::to_string(missing) +
                     " planned frame(s) remain in " + options.checkpoint_dir +

@@ -42,11 +42,13 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] [--checkpoint-dir <dir> [--checkpoint-limit-frames N]] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] [--checkpoint-dir <dir> [--checkpoint-limit-frames N] [--checkpoint-limit-trials N]] <in.wav> <out.fls>\n"
         << "    --checkpoint-dir: persist per-frame payloads under <dir> and resume\n"
         << "    missing frames on a later identical run (byte-identical output);\n"
         << "    --checkpoint-limit-frames N encodes at most N new frames, then\n"
-        << "    exits 3 with the checkpoint durable for resume.\n"
+        << "    exits 3 with the checkpoint durable for resume;\n"
+        << "    --checkpoint-limit-trials N (effort <= 8) encodes at most N new\n"
+        << "    exact-admission trials, then exits 3 likewise.\n"
         << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
         << "  flitzsound section-measure [--effort 8|9] [--candidate-only] [--trust-noncandidate] [--graph-only] [--threads N] [--frames i,j,...] <in.wav>   (exact per-frame section-history A/B, JSON lines)\n"
         << "  flitzsound decode <in.fls> <out.wav>\n"
@@ -88,6 +90,9 @@ int main(int argc, char** argv) {
                     options.checkpoint_dir = argv[++i];
                 } else if (arg == "--checkpoint-limit-frames" && i + 1 < argc) {
                     options.checkpoint_frame_limit =
+                        static_cast<uint32_t>(std::stoul(argv[++i]));
+                } else if (arg == "--checkpoint-limit-trials" && i + 1 < argc) {
+                    options.checkpoint_trial_limit =
                         static_cast<uint32_t>(std::stoul(argv[++i]));
                 } else if (arg == "--no-section-history") {
                     options.section_history = false;

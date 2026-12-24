@@ -581,6 +581,133 @@ void test_checkpoint() {
     flitzsound::EncodeOptions bad = options;
     bad.residual_dump_path = "checkpoint_test_dump.jsonl";
     CHECK_THROWS(flitzsound::encode(audio, bad));
+    // Trial-level checkpoint (effort <= 8): one 16384-sample stereo
+    // frame runs 3 decorrelation-mode trials + the swapped-order
+    // trial; stepping with trial-limit 1 must be byte-identical to
+    // uninterrupted, with no frame payload durable after one trial.
+    {
+        const AudioBuffer one = sine_stereo(16384);
+        flitzsound::EncodeOptions plain_one;
+        plain_one.effort = 8;
+        plain_one.frame_samples = 16384;
+        const std::vector<uint8_t> expected_one =
+            flitzsound::encode(one, plain_one);
+        const std::string tdir = "checkpoint_trial_test_dir";
+        auto clean_trial_dir = [&] {
+            std::remove((tdir + "/manifest.txt").c_str());
+            std::remove((tdir + "/frame-000000.bin").c_str());
+            std::remove((tdir + "/frame-000000.meta").c_str());
+            for (int i = 0; i < 16; ++i) {
+                char path[160];
+                std::snprintf(path, sizeof(path),
+                              "%s/frame-000000.plain.trial-%02d.bin",
+                              tdir.c_str(), i);
+                std::remove(path);
+                std::snprintf(path, sizeof(path),
+                              "%s/frame-000000.plain.trial-%02d.meta",
+                              tdir.c_str(), i);
+                std::remove(path);
+            }
+            std::remove(tdir.c_str());
+        };
+        auto step_once = [&](flitzsound::EncodeOptions& opts,
+                             std::vector<uint8_t>& out) {
+            try {
+                out = flitzsound::encode(one, opts);
+                return true;
+            } catch (const flitzsound::CheckpointIncomplete&) {
+                return false;
+            }
+        };
+        clean_trial_dir();
+        flitzsound::EncodeOptions topts = plain_one;
+        topts.checkpoint_dir = tdir;
+        topts.checkpoint_trial_limit = 1;
+        std::vector<uint8_t> stepped;
+        int calls = 0;
+        while (!step_once(topts, stepped) && calls < 32) {
+            ++calls;
+            if (calls == 1) {
+                // Sub-frame proof: one trial durable, no frame yet.
+                std::FILE* trial = std::fopen(
+                    (tdir + "/frame-000000.plain.trial-00.meta").c_str(),
+                    "rb");
+                CHECK(trial != nullptr);
+                if (trial) std::fclose(trial);
+                std::FILE* frame = std::fopen(
+                    (tdir + "/frame-000000.bin").c_str(), "rb");
+                CHECK(frame == nullptr);
+                if (frame) std::fclose(frame);
+            }
+        }
+        ++calls;
+        CHECK(stepped == expected_one);
+        CHECK(calls >= 4); // 3 mode trials + swap, one per call.
+        const int total_calls = calls;
+        // Corrupt a trial payload: hash mismatch recomputes it.
+        clean_trial_dir();
+        stepped.clear();
+        CHECK(!step_once(topts, stepped));
+        CHECK(!step_once(topts, stepped));
+        {
+            std::fstream trial(tdir + "/frame-000000.plain.trial-00.bin",
+                               std::ios::binary | std::ios::in |
+                                   std::ios::out);
+            CHECK(trial.good());
+            trial.put('\x5a');
+        }
+        topts.checkpoint_trial_limit = 0;
+        CHECK(flitzsound::encode(one, topts) == expected_one);
+        // Descriptor mismatch (swap two valid trial files): neither
+        // descriptor matches the trial about to run, both recompute.
+        clean_trial_dir();
+        topts.checkpoint_trial_limit = 1;
+        stepped.clear();
+        CHECK(!step_once(topts, stepped));
+        CHECK(!step_once(topts, stepped));
+        for (const char* ext : {"bin", "meta"}) {
+            const std::string a =
+                tdir + "/frame-000000.plain.trial-00." + ext;
+            const std::string b =
+                tdir + "/frame-000000.plain.trial-01." + ext;
+            const std::string tmp = tdir + "/swap-tmp." + ext;
+            CHECK(std::rename(a.c_str(), tmp.c_str()) == 0);
+            CHECK(std::rename(b.c_str(), a.c_str()) == 0);
+            CHECK(std::rename(tmp.c_str(), b.c_str()) == 0);
+        }
+        topts.checkpoint_trial_limit = 0;
+        CHECK(flitzsound::encode(one, topts) == expected_one);
+        // Manifest deleted: trials must not be adopted, so stepping
+        // takes the full trial count again, not total_calls - 1.
+        clean_trial_dir();
+        topts.checkpoint_trial_limit = 1;
+        stepped.clear();
+        CHECK(!step_once(topts, stepped));
+        std::remove((tdir + "/manifest.txt").c_str());
+        calls = 0;
+        while (!step_once(topts, stepped) && calls < 32) ++calls;
+        ++calls;
+        CHECK(stepped == expected_one);
+        CHECK(calls == total_calls);
+        clean_trial_dir();
+        // Effort 9 stays frame-boundary: trial limit ignored, no
+        // trial files, output identical to uninterrupted.
+        const AudioBuffer nine = sine_stereo(4096);
+        flitzsound::EncodeOptions plain_nine;
+        plain_nine.effort = 9;
+        plain_nine.frame_samples = 4096;
+        const std::vector<uint8_t> expected_nine =
+            flitzsound::encode(nine, plain_nine);
+        flitzsound::EncodeOptions nopts = plain_nine;
+        nopts.checkpoint_dir = tdir;
+        nopts.checkpoint_trial_limit = 1;
+        CHECK(flitzsound::encode(nine, nopts) == expected_nine);
+        std::FILE* trial = std::fopen(
+            (tdir + "/frame-000000.plain.trial-00.meta").c_str(), "rb");
+        CHECK(trial == nullptr);
+        if (trial) std::fclose(trial);
+        clean_trial_dir();
+    }
     // Clean up scratch (best effort; test dir is disposable).
     for (int i = 0; i < 16; ++i) {
         char path[128];

@@ -144,6 +144,17 @@ struct EncodeOptions {
     // (0 = no limit). Lets callers bound one run to a time window
     // and resume later; already-checkpointed frames do not count.
     uint32_t checkpoint_frame_limit = 0;
+    // With checkpoint_dir and effort <= 8: encode at most this many
+    // *new* exact-admission trials (decorrelation-mode, swapped-order,
+    // DP-segmentation and sparse-lane inner trials) in this call, then
+    // throw CheckpointIncomplete if work remains (0 = no limit).
+    // Finished trials are persisted beside the frame checkpoints, so
+    // a kill loses at most one trial instead of a whole frame;
+    // already-checkpointed trials do not count. Effort >= 9 keeps
+    // frame-boundary behaviour (its warm-start state is not
+    // checkpointed) and ignores this limit. Test/resume knob; the
+    // produced bytes are unchanged either way.
+    uint32_t checkpoint_trial_limit = 0;
 };
 
 // Thrown by encode() when checkpoint_frame_limit stopped the encode

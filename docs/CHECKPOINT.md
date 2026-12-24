@@ -117,9 +117,10 @@ sequencing gate open.
 
 ## Sub-frame (trial-level) checkpoint: pre-registered design (wave 122, 2026-12-24)
 
-Not yet implemented. This section is the measured evidence and the
-exact build spec for the next wave; no gain or durability claim is
-made for it until the verification gates below pass.
+Implemented on main wave 123 (2026-12-24), gates 1-2 verified below;
+gate 3 (pinned port) and runner relaunch not yet done, so no
+held-out row uses it yet and no durability claim is made for the
+held-out run until gates 3-5 pass.
 
 ### Why frame-boundary checkpointing may not finish 33/33
 
@@ -229,6 +230,47 @@ gates 1-2 with staggered single-threaded build, port to the pin
 and verify gate 3, then relaunch the runner on the trial-level
 pinned binary; keep prompt relaunch after every VM restart
 regardless (no on-boot watchdog exists).
+
+### Wave 123 implementation + gates 1-2 (2026-12-24)
+
+Implemented as specified, with three design fixes found by audit:
+(1) `checkpoint_trial_limit` throwing inside `encode()`'s frame
+worker threads would `std::terminate`; workers now catch
+`CheckpointIncomplete`, mark the wave incomplete, and `encode()`
+rethrows after join. (2) Stale-adoption hole in the wave-120 rule:
+ignoring frame/trial files only on the call that creates a fresh
+manifest is insufficient -- a bounded call overwrites some, and the
+next call (manifest now pre-existing) would adopt the stale
+remainder, possibly from different audio if the dir was reused. A
+newly created manifest now deletes pre-existing `frame-*` files, so
+adoption only ever sees files written under that manifest. (3) A DP
+trial producing no payload (`dp_ok` false) persists an empty-payload
+marker, so resume does not recompute it; sparse inner trials bind
+lane/decim/tlen/grid-hash into the descriptor and use a distinct
+`sparse<i>-lane<lane>` file prefix. Files are
+`frame-%06zu.<prefix>.trial-%02zu.{bin,meta}`; CLI knob
+`--checkpoint-limit-trials N`. The held-out runner and its in-flight
+frame were not touched.
+
+- Gate 1: `checkpoint` unit group, 30 checks passed (-O0 local
+  build, -Wall -Wextra -Wpedantic -Wshadow -Werror; 555 s under
+  contention with the held-out encode). Covers trial-limit-1
+  stepping byte-identical (sub-frame proof: trial meta durable, no
+  frame payload after one trial), corrupt trial recomputed,
+  descriptor mismatch (swapped valid trial files) recomputed,
+  manifest deleted => full trial count recomputed, effort 9 stays
+  frame-boundary with no trial files.
+- Gate 2: Kimiko 55 first 65,536 samples, effort 8, frame 16,384,
+  current main (-O3): uninterrupted 181,627 B SHA-256
+  `80c16ea5...eedd` (matches wave-115 receipt); trial-limit-1
+  stepping, 16 calls (15x exit 3 + final exit 0), `cmp`
+  byte-identical, same SHA-256.
+- Gates 3-5 pending: pinned `2c671d4` port (no swap site; DP gate
+  differs; sparse inner can run DP at the pin; backport fsync +
+  manifest-invalidation), byte-identical vs original pinned binary
+  on the slice, per-trial timing, exact-head CI. Runner relaunch
+  only after gate 3 and only if durable frames cannot be lost.
+
 
 ## Track status (unchanged this wave, negatives included)
 
