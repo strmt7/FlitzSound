@@ -1,11 +1,21 @@
 # B4: beat-grid time-warped bar template (2026-12-17)
 
+> Status (2026-12-24, wave100): the probe and "Revisit / next
+> steps" below are historical. Kind 7 shipped 2026-12-17
+> (in-codec section below) and was later extended with
+> section-history lags to 2^23 under a must-understand flag
+> (those files lose independent-frame decodability;
+> docs/FORMAT.md). Held-out quantification remains gated
+> behind the held-out e8 re-measure (26/33 verified at
+> wave-100 audit, pin `2c671d4` pre-h48, partial) and RAM;
+> see docs/WAVE100_AUDIT.md and docs/PLAN.md.
+
 Probe: `tools/beat_grid_probe.py`. Hypothesis (EXTREME.md B4):
 repeated bars are time-warped, not sample-identical; aligning
 repeats on a beat grid with per-repeat warp + gain makes the
 template residual small where fixed-lag pitch fails. Codec pitch
-lag caps at 4096 samples (~93 ms); a bar lag is 1.2-4 s, entirely
-uncovered by the current stack.
+lag caps at 4096 samples (~93 ms); a bar lag is 1.2-4 s, at
+probe time entirely uncovered by the then-current stack.
 
 ## Method (exact charged admission, real data only)
 
@@ -126,7 +136,8 @@ parallelize, then `--aggregate rows_*.json`).
 ## In-codec exact trial (2026-12-17): kind 7 shipped, exact-flagged
 
 Implemented as predictor kind 7 (docs/FORMAT.md): long-lag template
-(lag 4097..2^20, Q10 gain) + LPC-16 on the correction, optional
+(initial form lag 4097..2^20, Q10 gain; section-history form
+later extended lags to 2^23, see status banner) + LPC-16 on the correction, optional
 inherited NLMS/sign-sign cascade, offered at effort >= 8 on segments
 of >= 32768 samples whose offset admits the lag inside the same
 frame (frames stay independently decodable; no warm-up stored).

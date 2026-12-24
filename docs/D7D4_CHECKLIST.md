@@ -1,5 +1,14 @@
 # D7+D4 exact trial — S0–S6 checklist (wave16, light doc only)
 
+> Status (2026-12-24, wave100): still pre-S0, screening/design
+> only, no shipped gain. Current entry queue (docs/PLAN.md,
+> docs/WAVE100_AUDIT.md): held-out e8 re-measure to 33/33
+> (26/33 verified at wave-100 audit, pin `2c671d4` pre-h48,
+> partial), form-2 inheritance and AI corpus-449 ahead of
+> D7+D4, gated on RAM/heavy-work slot. S0 must recapture its
+> baseline at the actual S0 HEAD (the `816bfcc` wording below
+> is scoped historical).
+
 Sources: `docs/D7D4_EXACT_TRIAL_DESIGN.md` (822 lines at `74b2b04`, vs `b56528d`),
 `docs/WAVE11_AUDIT.md`, `WAVE13_AUDIT.md`, `WAVE14_AUDIT.md`,
 `WAVE15_AUDIT.md`. No code written, no gate run, no ratio claim.
@@ -417,7 +426,7 @@ their own denominators, never subtracted).
   decoder experimental, FORMAT/pydecoder/conformance silent
   until S10; killed lane removed in one revert restoring refusal.
 - **G5 partial, not discharged:** `docs/E2_DESIGN.md` §8
-  wave-25/26/27 freezes mapping/switch/matrix/finals/
+  wave-25/26/27/30 freezes (item 12, wave-30) mapping/switch/matrix/finals/
   eligibility/warm-up/regressions/slice/parity/construction;
   S7 is plumbing + pin/state + done-flag/DP recording
   (not pin/state only; F7/F1 parity frozen wave-26, no S7

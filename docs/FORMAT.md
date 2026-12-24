@@ -167,7 +167,7 @@ request, accepts only the empty range at sample 0 for such files),
 `u32 frame_samples` (1..2^20; the encoder's nominal frame size —
 individual frame records may differ from it, e.g. the final frame or
 an effort-10 archival epoch trial partition, and decoders accept any
-record size in 1..2^20; the seek table, when present, declares every
+record size in 1..2^20; a non-empty seek table declares every
 record's exact size), 32-byte SHA-256 of the
 canonical PCM (all zero = unknown, for streaming encodes; a present
 hash is verified after full decoding, and by streaming decoders at
@@ -197,7 +197,9 @@ payload bytes only. Decoders must verify it before decoding the
 frame. A payload length that overruns the file is refused; a
 zero-length payload cannot decode and is refused. Payload length is
 also capped, normatively, at
-`channels * frame_samples * ((bits_per_sample + 8) / 8) + 65536`
+`channels * record_samples * ((bits_per_sample + 8) / 8) + 65536`
+where `record_samples` is the samples per channel in this frame
+record (not StreamInfo's nominal `frame_samples`)
 bytes (PCM bytes plus one byte per sample per channel of expansion
 headroom plus 64 KiB of header slack; the reference encoder's
 exact-size portfolio includes verbatim leaves and never approaches
@@ -226,7 +228,9 @@ and ~6 s at effort 8-9, scaled with sample rate (65536 / 131072 /
 whole-file encodes exact-trial frame partitions per ~24 s archival
 epoch (nominal 1048576 at 44.1-48 kHz, records varying within the
 file) and effort 10 streaming uses ~12 s frames. The nominal size is
-declared in StreamInfo and per-frame offsets in the seek table.
+declared in StreamInfo; whole-file encodes also write a seek
+table with per-frame offsets (empty for zero samples), while
+streaming encodes write no SeekTable block.
 
 ### Frame payload bitstream
 
@@ -605,7 +609,7 @@ must-understand bit 0 is set:
 - Seeking/range decoding decodes forward from the first frame
   through the end of the requested range (every earlier frame is a
   potential dependency and is CRC-verified and decoded); streaming
-  decoders retain the same bounded history. The seek table still
+  decoders retain the same bounded history. A non-empty seek table still
   describes the record chain exactly, but it no longer makes
   frames independently decodable.
 - Sparse-PCM (mode 5) inner frames are frame-local even in
@@ -660,7 +664,13 @@ sub-blocks have model 0. Reconstruction: `e` history for the
 model is defined as 0 before the segment); each coded sample
 reconstructs `e[n]` as LPC prediction (0 when order = 0) plus
 primary residual, then `x[n] = e[n] + model[n]`, checked against
-the effective width. Decoders must refuse any `e` value (history
+the effective width. Let `begin = offset + warm` (segment offset
+plus warm-up length): the history check covers frame positions
+`max(0, begin-order) .. begin-1` whether or not any coded
+residuals remain; in particular, if warm-up covers the whole
+segment, refuse if any `m` in `[0, offset+len)` has
+`|x[m] - (model[m-offset] if m >= offset else 0)|` above the
+bound below. Decoders must refuse any `e` value (history
 or reconstructed) with magnitude above `2^min(eff_width+1, 40)`:
 the model magnitude is attacker-controlled via the coefficient
 shift, and the bound keeps LPC accumulation inside int64 for
@@ -1676,7 +1686,8 @@ reconstructing its pitch-residual sequence first.)
   the stream-width or SHA-256 check. Encoders apply the identical
   clamp, keeping adaptation in lockstep.
 - Verify frame CRC-32C before decoding the frame; verify the PCM SHA-256
-  after decoding when present.
+  after full decoding and at streaming end-of-stream when present.
+  Range decoding does not verify the whole-file SHA-256.
 - Reject decoded samples outside the declared bit depth, and stream
   values outside their effective (post-wasted-bits) width.
 - Refuse trailing bytes after the final frame record.

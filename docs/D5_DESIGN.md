@@ -1,5 +1,13 @@
 # D5 pitch-neighbour taps: light design freeze (wave 23)
 
+> Status (2026-12-24, wave100): design only, not implemented.
+> The binding amendments are §12 (wave-25/26/27) below; the
+> wave-23 queue wording in the next paragraph is historical.
+> Current queue (docs/PLAN.md, docs/WAVE100_AUDIT.md): held-out
+> e8 re-measure to 33/33 (26/33 verified at wave-100 audit,
+> pin `2c671d4` pre-h48, partial) -> form-2 inheritance ->
+> AI corpus-449 -> D7+D4 -> D5, gated on RAM/heavy-work slot.
+
 Status: design only, written 2026-12-22 against FlitzSound `main`
 `ac9e812`. Nothing below is implemented, no exact-admission win has
 been measured for D5, and no number below is a codec claim. This doc

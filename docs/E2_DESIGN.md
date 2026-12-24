@@ -1,7 +1,9 @@
 # E2 hybrid sparse geometry — consolidated design (G5 partial freeze; S7 re-freeze required)
 
 Wave-23 light consolidation, 2026-12-22, at HEAD `ac9e812`,
-amended wave-25/26/27 (§8 items 1-11, binding). This is the **single reference**
+amended wave-25/26/27/30 (§8 items 1-12, binding; item 12 is
+the wave-30 order-validation amendment, whose C++ half is in
+`core/src/codec.cpp`). This is the **single reference**
 for E2 and a **partial** freeze of checklist gap G5
 (`docs/D7D4_CHECKLIST.md` G5; `docs/WAVE24_AUDIT.md` §E2). It
 does **not** discharge G5: discharge requires the mandatory S7
@@ -282,9 +284,12 @@ re-measure. Each is a named follow-up only if the gate passes
 ## 5. S7–S9 plan, sequencing, cap, control arm, kill/revert
 
 - **Sequencing:** S7–S9 only **after D7+D4 verdicts** are recorded
-  (S6 exit; checklist, WAVE13/20/21/22). Current queue further
-  places D5 (after D7+D4 S6, before E2 S7) and the F7/F1 screen
-  ahead of E2 (WAVE22 queue items 4–6; `docs/PLAN.md` item 6);
+  (S6 exit; checklist, WAVE13/20/21/22). Queue wording here is
+  wave-23 historical; current queue (docs/PLAN.md item 6,
+  docs/WAVE100_AUDIT.md) places held-out e8 to 33/33 (26/33
+  verified at wave-100 audit), form-2 inheritance, AI
+  corpus-449, D7+D4/D5 and the F7/F1 screen ahead of E2,
+  gated on RAM/heavy-work slot;
   E2 does not displace them. One heavy job at a time, behind live
   runners/RAM. The exact baseline stack at S7 (which of
   D7/D4/D5/F7/F1/inheritance/AI survivors are integrated) is

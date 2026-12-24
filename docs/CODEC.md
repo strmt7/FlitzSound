@@ -1,5 +1,17 @@
 # Codec design: beating FLAC honestly
 
+> Status (2026-12-24, wave100, docs/WAVE100_AUDIT.md): measured
+> standing is in docs/BENCHMARKS.md. Frozen held-out 33 e8 pin
+> `5ae8512` is -4.99% vs FLAC-8, beats Monkey's -c5000 by 0.61%,
+> behind OptimFROG max by 1.54% and Sac --high on 16-bit: not
+> SOTA. Cumulative-stack e8 re-measure pin `2c671d4` (pre-h48) is
+> partial, 26/33 verified at wave-100 audit, not a total. Mode 3
+> h48 is -0.3203% exact held-out leaf-admission bits, e5 hybrid
+> crops, 111/111, whole-file unmeasured; h64 gate FAILED, mlp48
+> kept; corpus 449 (244/87/118), no corpus-449 model trained.
+> The design estimates/targets in the opening sections below are
+> historical (2026-12-14) unless a dated section says otherwise.
+
 ## The honest starting point
 
 FLAC is already close to the practical entropy limit for 16-bit stereo
@@ -41,40 +53,47 @@ not add):
 2. **Backward-adaptive NLMS cascade** after the forward predictor: the
    decoder repeats the adaptation, so no side information is spent.
    (~0.5-2%)
-3. **Generalized joint stereo**: optimal rational mixing coefficient,
-   cross-channel prediction, interchannel delay — beyond FLAC's
-   mid/side-only decorrelation. (~0.5-2%)
+3. **Generalized joint stereo**: optimal rational mixing coefficient
+   and cross-channel prediction — beyond FLAC's mid/side-only
+   decorrelation. (Interchannel delay was measured negative and
+   is not shipped; see below. ~0.5-2% design estimate.)
 4. **Adaptive segmentation**: variable segment sizes chosen by exact
    coded size, long for stationary passages, short at transients.
    (~0.5-2%)
-5. **Context-adaptive arithmetic coding** of residuals with local-scale
-   contexts, replacing Rice coding where it wins. (~0.5-2%)
+5. **Context-adaptive entropy coding** of residuals: arithmetic,
+   partitioned Rice and bitplane modes 0-3 (incl. mode-3
+   probability bundle / mlp48 union, bundled C4/C5 escape),
+   exact-trialled against Rice where they win. (~0.5-2% design
+   estimate; shipped scopes are in the dated sections.)
 6. **Pitch/long-term prediction** where exact bit accounting proves it
    pays. (0-2%, material-dependent)
 7. **Higher LPC orders** at hi-res sample rates, carefully regularized.
 8. **Wasted-bits / sparse-LSB detection** for processed audio (reported
    separately; can be large, must not distort music claims).
-9. **Portfolio selection** (the FlitzZip inheritance): every frame trials
-   multiple complete encodings — decorrelation modes, predictors,
-   entropy coders, segment splits — and keeps the strictly smallest
-   complete payload, header bits included. The incumbent fallback
-   guarantees never-worse-than-baseline per frame.
-10. Later research profiles: bitplane context modeling (SAC-style),
-    compact learned residual-context models, dictionary/repeat matching
-    for loop-based material. A large neural profile, if ever shipped,
-    is explicitly optional and never required for normal playback.
+9. **Portfolio selection** (the FlitzZip inheritance): frames trial
+   multiple encodings — decorrelation modes, predictors, entropy
+   coders, segment splits — by exact coded size, header bits
+   included. This is not an exhaustive guarantee: some candidate
+   sets are pre-ranked to a top-N exact-trial set, so crowding
+   regressions are possible and are recorded where measured.
+   The never-worse-than-incumbent guarantee holds for the
+   additive exact-admission lanes against their incumbent.
+10. Bitplane context modelling, the compact learned mode-3
+    bundle/mlp48 model and dictionary/repeat matching
+    (bar-template kind 7, section-history/B12) have since shipped
+    as exact-admission lanes (dated sections below). A large
+    neural profile, if ever shipped, is explicitly optional and
+    never required for normal playback.
 
-## Profiles
+## Profiles (historical design targets, not shipped)
 
-- **Fast** (default): TAK-class decode speed, target 2-4% better than
-  FLAC-8.
-- **Balanced**: stronger context modeling, target 4-6%.
-- **Archival**: expensive encoder search (GPU-accelerated), slower decode
-  accepted and declared in the file, target 5-8%.
-
-Effort levels 0-10 in the encoder map onto these profiles; effort changes
-only encoder search, never what a conforming decoder must implement,
-except where a profile flag in the file declares otherwise.
+The original Fast / Balanced / Archival profile targets (2-4% /
+4-6% / 5-8% vs FLAC-8) were never shipped as profiles: there is
+no profile flag in the file. What shipped is encoder effort
+0-10 (default 6); effort changes only encoder search, and every
+effort produces files any conforming decoder can read. The GPU
+accelerator is optional (null by default) and only nominates
+candidates for exact CPU selection; it is never required.
 
 ## Non-negotiables
 
@@ -82,7 +101,9 @@ except where a profile flag in the file declares otherwise.
   canonical PCM per file, verify-by-readback on every encode.
 - Integer-only deterministic decoding on Windows x64/ARM64 and Android
   ARM; no floating point in the normative decode path.
-- Independent frames: sample-accurate seeking, streaming, error
+- Independent frames (except section-history-flagged files,
+  effort >= 8 whole-file, which give up independent frame
+  decodability): sample-accurate seeking, streaming, error
   containment.
 - Decoder small, dependency-free, fuzzed; encoder may be complex and
   GPU-accelerated, decoder must be fast on a phone.
@@ -244,7 +265,9 @@ Per file, gains are largest on pop (e5 -1.36% at 65536) and Haydn
 doubling, so auto frame policy trades it against seek granularity
 (frame = smallest seekable/error-contained unit): effort 0-4 keep
 ~0.37 s rate-based frames, effort 5 uses 65536 (~1.5 s), effort 6-7
-131072 (~3 s), effort 8-9 262144 (~6 s), scaled with sample rate to
+131072 (~3 s), effort 8-9 262144 (~6 s), effort 10 whole-file
+archival epoch partition trial (nominal 1048576) / streaming
+524288 (see the effort-10 section below), scaled with sample rate to
 hold durations roughly constant, capped at 2^20. Explicit
 `--frame-samples` overrides; the streaming encoder uses the same
 policy (a frame must fill before it emits, so streaming latency
@@ -1774,8 +1797,8 @@ the wave-5 estimate -- the first repeat-region frame pair
 CPU-seconds unfinished at a ~10%-of-a-core share under the
 1.5-core cell quota, so the 699-frame slice is ~100 core-hours
 at this rate and no full-track percentage is claimed yet; the
-runner continues checkpointing exact per-frame bytes as they
-land. Superseded as queue item by PLAN item 7: the
+wave-6 slice runner checkpointed exact per-frame bytes as they
+landed; it is not running now. Superseded as queue item by PLAN item 7: the
 13+6 slice/e8 shape above is historical, not a
 pre-registered population/effort/gate; B12 full-track
 measurement is owed with no queue position until
@@ -1893,7 +1916,11 @@ only to previously refused codes, so existing files decode
 identically and older decoders fail closed: bundled C4/C5 is
 the bitplane method-3 maximum-plane-63 escape (method 3 mode 3
 itself is the probability bundle / mlp48 union landed
-2026-12-19, wave-6 tables 2026-12-20), DP segmentation is frame mode 6
+2026-12-19, wave-6 tables 2026-12-20; bundle submode effort
+>= 5, mlp48 submode effort >= 8; h48 union -0.3203% exact
+held-out leaf-admission bits, e5 hybrid crops, 111/111,
+whole-file unmeasured; h64 gate FAILED, mlp48 kept), DP
+segmentation is frame mode 6
 (docs/FORMAT.md "Bundled C4/C5 escape" and "DP-segmented
 frame").
 

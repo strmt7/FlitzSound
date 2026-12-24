@@ -1,5 +1,13 @@
 # GPU acceleration
 
+> Status (2026-12-24, wave100): optional encoder search only.
+> Kernels (a) candidate-energy and (b) autocorrelation are wired
+> behind `FLITZSOUND_BUILD_GPU` (default OFF); pitch search,
+> batch decode, Gram-matrix OLS and player GPU use are not
+> wired. CI uses Lavapipe (software Vulkan) for correctness
+> only; no physical-GPU speed claim is made. Decoding never
+> uses the GPU. See "Encoder integration" below.
+
 Goal: use the GPU — Windows 11 desktop GPUs and mobile GPUs — to speed up
 compression and decompression, like the other Flitz projects, without
 ever making a file depend on a GPU.
@@ -52,13 +60,15 @@ driver risk. Where a GPU genuinely helps:
   predictor/decorrelation trials, (b) autocorrelation + OLS Gram matrix
   construction, (c) pitch-lag correlation search, (d) frame-parallel
   batch decode for transcode/verify.
-- Correctness without hardware: software Vulkan (SwiftShader/Lavapipe)
-  in CI validates kernel results against the CPU reference. Software
+- Correctness without hardware: software Vulkan (Lavapipe only
+  in CI; no SwiftShader) validates kernel results against the
+  CPU reference. Software
   Vulkan proves correctness, never speed; speed claims require named
   physical hardware, recorded in benchmark receipts.
-- Current development environment has no GPU; the full CPU codec is
-  built and measured first, with the candidate-trial interface kept
-  GPU-shaped (independent, batchable, exact-size selection) from day one.
+- At design time the development environment had no GPU; the
+  full CPU codec was built and measured first, with the
+  candidate-trial interface kept GPU-shaped (independent,
+  batchable, exact-size selection) from day one.
 
 ## Encoder integration (2026-12-15)
 
