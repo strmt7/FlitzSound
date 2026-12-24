@@ -1,6 +1,6 @@
 # Player output paths: honest bit-perfect design
 
-Status (2026-12-24, wave97): Android native-depth chain and
+Status (2026-12-24, wave99): Android native-depth chain and
 albums/artists/playlists implemented; Windows
 albums/artists/playlists implemented, WASAPI exclusive probe-only
 (the render pipeline below is the design it probes for, not
@@ -56,9 +56,17 @@ head `cd5d2f1` run 51478324711 in_progress
 at wave-96 audit (NOT green; that head only);
 head `66b7428` run 51483383215 in_progress
 at wave-97 audit (NOT green; that head only;
-last exact-head success `7b6ca9c` run
-51463466174, that head only).
-No `apps/` change `0ca8c47..66b7428`
+last exact-head success then `7b6ca9c` run
+51463466174, that head only). Since: `66b7428`
+run concluded cancelled (superseded); `dd02249`
+run 51487866199 attempt 1 FAILURE (checkout
+hang, infrastructure) / attempt 2 exact-head
+SUCCESS (that head only, latest exact-head
+success); head `da3e44b` run 51495529904
+in_progress at wave-99 audit, then exact-head
+SUCCESS before wave-99 commit pushed (that
+head only).
+No `apps/` change `0ca8c47..da3e44b`
 (verified by diff). No hardware verification.
 No emulator, Android device, USB DAC, or Windows 11 runtime run
 exists yet, so every hardware behaviour below is unverified and
@@ -120,7 +128,8 @@ the whole chain, not just the mixer preference.
 
 Sink details and limits:
 
-- Buffer ~750 ms (bounded 4 MiB), non-blocking writes, partial
+- Buffer ~750 ms target capped at 4 MiB unless the device
+  minimum is larger (device minimum wins), non-blocking writes, partial
   consumption reported to the renderer; position from
   `playbackHeadPosition` (no smoothing, underruns not reported to
   the renderer listener — known simplification).
@@ -148,7 +157,10 @@ Current state: playback is MediaPlayer shared mode. The
 experimental toggle runs `WasapiExclusiveProbe`: on the default
 multimedia render endpoint it asks `IsFormatSupported` with
 `AUDCLNT_SHAREMODE_EXCLUSIVE` for the exact format, then lossless
-container variants (24-in-32, 16-in-32, 8-in-16, plain PCM),
+container variants (24-in-32, 16-in-32, 8-in-32, 8-in-16,
+plain PCM; a missing/mismatched channel mask is replaced
+with a default mask before probing, so "exact" is exact in
+rate/channels/depth but possibly not channel mask),
 reporting which variant was accepted, and reads the endpoint
 default/minimum device period via `GetDevicePeriod`. It never
 calls `Initialize`, so it never seizes the device.
@@ -204,9 +216,11 @@ it cannot attach to MediaPlayer:
 
 ## Albums / artists / playlists (both platforms)
 
-Grouping keys: albums by (album artist, album) with disc/track
-ordering, artists by track artist; blank fields group as
-Unknown artist/album. Metadata sources differ by platform and
+Grouping keys: albums by (display album artist, album) with
+disc/track ordering, artists by display artist, where display
+artist = artist, else album artist, else Unknown, and display
+album artist = album artist, else artist, else Unknown (both
+platforms); Unknown only when both fields are blank. Metadata sources differ by platform and
 must not be overstated: Windows library scans read .fls header
 tags and shell music properties for common formats; Android
 library grouping uses MediaStore columns only (.fls tags surface
@@ -215,8 +229,11 @@ grouping), and SAF folder scans have filename titles only and
 group as Unknown artist/album — shown as such, never inferred
 from folder names. Playlists persist locally (Android
 SharedPreferences, Windows LocalSettings) as length-prefixed
-id/path lists; tracks that no longer resolve are counted and
-reported, never silently dropped. Playlist creation is currently
+id/path lists; Windows counts and reports tracks that no
+longer resolve, never silently dropping them; Android
+resolves playlist ids against the currently loaded library
+only and reports "not in library" (also when the wrong/no
+library is loaded; no count when none resolve). Playlist creation is currently
 "from library" plus add-track on Android; renaming/reordering is
 future UI work.
 

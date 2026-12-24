@@ -1343,7 +1343,7 @@ bit = decode_bit(clamp(p, 1, 32767))
 frac_update(primary_ctx, bit,
             rate_num(4, 256, primary_ctx.visits), 256)
 if isse2:   # f is the soft fraction above; both soft contexts
-            # share the primary context's rate numerator
+            # share a rate numerator from isse_ctx.visits
     n = rate_num(4, 256, isse_ctx.visits)
     frac_update(isse_ctx, bit, n, 256 - f)
     frac_update(isse2, bit, n, f)
@@ -1383,13 +1383,16 @@ the integer mlp48x2 output over 64 integer features, each an
 int8 in -127..127 representing `q / 32`, computed from pre-bit
 decoder-known state. Leaf metadata features use: `stream`
 (stream index within the frame), `stream_bits` (pre-wasted-bits
-stream width), `wasted` (frame wasted-bits count), `decorr`
-(frame decorrelation mode), `pred_kind`, `order` (LPC order,
-0 for non-LPC kinds), `nlms` / `nlms_order` (first NLMS stage
+stream width), `wasted` (this stream's wasted-bits count
+within the frame), `decorr` (frame decorrelation mode),
+`pred_kind`, `order` (kind 2: fixed-predictor order 1-4;
+kinds 3/4/5/7: LPC order; kind 6: synth-model LPC order
+0-32; kinds 0/1 have no entropy-coded residuals), `nlms` / `nlms_order` (first NLMS stage
 present / its order, else 0), `stage2` (second NLMS stage
 present), `signsign` (sign-sign stage present), `depth`
 (segment-tree depth, root = 0), `count` (residual count). For
-kind 6, `order` is the LPC order on the model error.
+kind 6, `order` is the LPC order on the model error (as
+above).
 
 Helpers: `clamp_feat(q) = clamp(q, -127, 127)`;
 `logit_feat(p) = clamp_feat(round_div(LOGIT[clamp(p,1,32767)],
@@ -1422,7 +1425,8 @@ decoded stream's coded residual (signed) at sample `j` of the
 frame, or unknown;
 `cross_at(off)` is `cross_r[leaf_offset + i + off]` if known
 else 0, where `leaf_offset` is the leaf's first coded sample
-index within the frame. Component probabilities `p_ctx`,
+index within the frame. `cross_z[i]` below is the leaf-
+relative cross zigzag value at `leaf_offset + i`. Component probabilities `p_ctx`,
 `p_ctx2`, `p_isse`, `p_cross` are the pre-update enhanced
 components (count-state primary/second, ISSE context, cross
 context; `p_cross = 16384` when cross information absent).
@@ -1456,7 +1460,7 @@ Features (index: definition, all then `clamp_feat`):
 37 mag7(cross_z[i] >> (plane+1)) if known else 0
 38 32*bit(cross_z[i],plane) if known else 0
 39 32 if known and cross_z[i] >> (plane+1) != 0 else 0
-40 clog_feat(cross_r[i]) if known else 0
+40 clog_feat(cross_at(0)) if known else 0
 41 clog_feat(cross_at(-1)); 42 clog_feat(cross_at(1))
 43 round_div(sum_{off=-8..8} log2_q8_plus1(abs(cross_at(off))),
              17*128) if cross present else 0
