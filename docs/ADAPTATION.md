@@ -1,6 +1,6 @@
 # Adaptation-rate, warm-start and quantization audit (2026-12-17)
 
-> Status (wave-109 audit): historical rounds 2026-12-17-20
+> Status (wave-110 audit): historical rounds 2026-12-17-20
 > below. Current shipped Mode 3 is the corpus-387
 > train+validation bundle + mlp48 union, -0.3203% exact
 > held-out leaf-admission bits e5 hybrid crops, 111/111,
@@ -8,7 +8,7 @@
 > mlp48 effort >=8. h64 guarded gate FAILED 2026-12-22,
 > mlp48 kept; corpus-449 (244/87/118) untrained, B1-B3
 > blocked, tables remain corpus-387-fitted. Held-out e8
-> re-measure 26/33 verified at wave-109 audit, pin
+> re-measure 26/33 verified at wave-110 audit, pin
 > `2c671d4` pre-h48 — partial, not a total, and does not
 > measure current main/h48.
 
