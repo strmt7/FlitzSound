@@ -10681,7 +10681,8 @@ void checkpoint_write_atomic(const std::filesystem::path& path,
     tmp += ".tmp";
     {
 #if defined(_WIN32)
-        std::FILE* out = _wfopen(tmp.wstring().c_str(), L"wb");
+        std::FILE* out = nullptr;
+        if (_wfopen_s(&out, tmp.wstring().c_str(), L"wb") != 0) out = nullptr;
 #else
         std::FILE* out = std::fopen(tmp.string().c_str(), "wb");
 #endif
