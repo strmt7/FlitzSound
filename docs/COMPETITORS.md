@@ -56,7 +56,7 @@ candidate 9.0~repack-4build3) but not installed; on 2026-12-16
 the VM's apt lists were empty, so that candidate was not
 re-verified locally and Wine remains uninstalled.
 
-> Status update (reaffirmed wave113, docs/WAVE113_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-113 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
+> Status update (reaffirmed wave114, docs/WAVE114_AUDIT.md; matched run docs/WAVE42_AUDIT.md): matched head-to-head on frozen held-out 33 done -- e8 90,763,381 B, -4.99% vs FLAC-8, beats Monkey's -c5000 (91,320,084 B) by 0.61%, behind OptimFROG max (89,387,325 B) by 1.54%, Sac --high -13.33% on 16-bit slice; not SOTA. Cumulative-stack e8 re-measure (pin 2c671d4, pre-h48) partial, 26/33 verified at wave-114 audit, not a total; Mode 3 h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured). TAK/ALS licence-blocked, unmeasured. VM-state/blocker column below is 2026-12-15/16 research-time state for Monkey's/Sac/OptimFROG, not current blockers.
 
 ## Summary
 
