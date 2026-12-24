@@ -1,6 +1,6 @@
 # Architecture
 
-> Status (2026-12-24, wave111, docs/WAVE111_AUDIT.md; queued
+> Status (2026-12-24, wave112, docs/WAVE112_AUDIT.md; queued
 > in docs/WAVE103_AUDIT.md): shared C++20 core + CLI and basic
 > native .fls end-to-end shells implemented, compile/CI-
 > verified only, no real-device/Windows hardware
@@ -13,7 +13,7 @@
 > exact-verified, Lavapipe CI correctness only, no
 > physical-GPU speed claim. Current queue (docs/PLAN.md
 > items 1-6): held-out e8 re-measure to 33/33 (26/33 verified
-> at wave-111 audit, pin `2c671d4` pre-h48, partial, not a
+> at wave-112 audit, pin `2c671d4` pre-h48, partial, not a
 > total, runner stopped, remaining 7 blocked (BENCHMARKS); at 33/33 it measures that pin only,
 > not current main/h48) -> form-2 inheritance -> AI
 > corpus-449 -> D7+D4 -> D5 -> F7/F1 screen -> E2, gated on
