@@ -344,6 +344,37 @@ only 100_andy_g_cohen_bumbler verified so far
 scope by the 16384-sample section below (e9 crops 11/11
 complete); full-excerpt e9 ratio remains unmeasured.
 
+Cumulative-stack re-run (binary pinned at main 2c671d4:
+Mode 3 bundle+mlp32, C4/C5/C8, B12/B14; pre-h48), same frozen
+33 excerpts, e8, tagless, decode SHA-256 verified **26/33 —
+honest partial, no 33-file total claimed**. The 7 missing
+excerpts are all Kimiko Ishizaka 96 kHz/24-bit piano
+(53–59): a single-file e8 encode of the cheapest of them
+(55_prelude_no_2) exceeds the ~2 h runtime restart window
+even with a -march=native build (full-window attempt
+2026-12-24 killed unfinished; native vs generic output
+byte-identical on a 262,144-frame crop of 55, SHA-256
+5f119212…, 24m17s vs 28m27s), so they cannot land without
+encoder checkpointing or a longer-lived runner. Same-26
+totals: e8 **54,226,949** vs FLAC-8 58,358,441 (-7.08%,
+26/26 wins, median -5.96%), Monkey's -c5000 54,884,174
+(-1.20%, 21/26, median -1.12%), OptimFROG max 53,559,270
+(+1.25%, 5/26, median +0.77%), previous e8 (5ae8512)
+54,549,551 (**-322,602 / -0.591%, improved 26/26, none
+worse**). The 16-bit slice is complete (22/22): e8
+**43,496,159 (-7.77% vs FLAC-8 47,162,990)**, ahead of
+Monkey's 43,995,110 by 498,951 (-1.13%, 17/22), behind
+OptimFROG 42,881,483 (+1.43%, 5/22) and Sac --high
+40,877,591 (+6.41%, 0/22); vs previous e8 43,807,960
+-311,801 (-0.712%, 22/22 improved). 24-bit partial (4/11,
+Musopen only): e8 10,730,790 (-4.15% vs FLAC-8 11,195,451,
+-1.45% vs Monkey's 10,889,064, +0.50% vs OptimFROG
+10,677,787; vs previous e8 -0.101%, 4/4 improved) — biased
+subset, not a 24-bit standing. Encoder job-seconds 112,941
+and decode 815 under parallel-agent contention and repeated
+restarts (not a speed measurement; last 4 files used the
+native build above).
+
 Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
