@@ -283,6 +283,37 @@ frame were not touched.
   pre-existing manifest), relaunch.
 
 
+### Wave 124-125: runner switch, gates 4-5, held-out 27/33 (2026-12-24)
+
+- Wave 124 switched the held-out runner to the pinned trial binary
+  at the file-55 frame-3 boundary (frames 0-2 durable 19:45:59Z,
+  adopted under the pre-existing manifest; same command/checkpoint
+  dir, `--checkpoint-limit-frames 1`).
+- A VM restart ~19:50Z killed the first trial-binary encode before
+  any trial file was durable; wave 125 relaunched the runner
+  19:51Z via the flock launcher and verified the pinned trial
+  binary at ~99% CPU on frame 3.
+- Gate 4 (per-trial timing, file 55 frame 3, 347,136 samples):
+  trial-00 `mode=0` 954,125 B durable 20:04:55Z (~13.1 min from
+  relaunch), trial-01 `mode=1` 955,017 B 20:17:26Z (12m31s),
+  trial-02 `mode=4 k=422` 955,319 B 20:29:48Z (12m22s), trial-03
+  `dp mode=0` 956,362 B 20:36:58Z (7m09s). No single trial
+  exceeded ~25 min; phase-2 per-stream splitting is not triggered
+  by this frame. Full 524,288-sample frames remain unmeasured for
+  per-trial timing.
+- Gate 5: exact-head CI run 51655244938 on `3a6caf8` completed
+  with conclusion success (created 19:44:12Z, updated 20:21:27Z).
+- File 55 completed: 5,268,563 B, encode rc=0 (verified lossless),
+  decode SHA-256 verified row appended (`checkpoint_resume: true`,
+  head `2c671d4`); held-out now **27/33 verified**, 6 Kimiko
+  excerpts remain (53, 54, 56-59). Runner auto-advanced to file 59
+  on the pinned trial binary. No 33-track total is claimed and the
+  form-2 gate stays closed until recorded 33/33.
+- Same-27 partial (tally.py): e8 59,495,512 B vs FLAC-8
+  63,751,107 (-6.68%, 27/27), Monkey's -c5000 60,173,296
+  (-1.13%, 22/27), OptimFROG max 58,783,290 (+1.21%, 5/27).
+  Partial only; see docs/BENCHMARKS.md.
+
 ## Track status (unchanged this wave, negatives included)
 
 - AI/neural: Mode 3 h48 -0.3203% exact held-out leaf-admission

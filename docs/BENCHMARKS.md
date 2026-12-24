@@ -346,40 +346,32 @@ complete); full-excerpt e9 ratio remains unmeasured.
 
 Cumulative-stack re-run (binary pinned at main 2c671d4:
 Mode 3 bundle+mlp32, C4/C5/C8, B12/B14; pre-h48), same frozen
-33 excerpts, e8, tagless, decode SHA-256 verified **26/33 —
-honest partial, no 33-file total claimed**. The 7 missing
-excerpts are all Kimiko Ishizaka 96 kHz/24-bit piano
-(53–59): a single-file e8 encode of the cheapest of them
-(55_prelude_no_2) exceeds the ~2 h runtime restart window
-even with a -march=native build (full-window attempt
-2026-12-24 killed unfinished; native vs generic output
-byte-identical on a 262,144-frame crop of 55, SHA-256
-5f119212…, 24m17s vs 28m27s), so they cannot land without
-encoder checkpointing or a longer-lived runner. Same-26
-totals: e8 **54,226,949** vs FLAC-8 58,358,441 (-7.08%,
-26/26 wins, median -5.96%), Monkey's -c5000 54,884,174
-(-1.20%, 21/26, median -1.12%), OptimFROG max 53,559,270
-(+1.25%, 5/26, median +0.77%), previous e8 (5ae8512)
-54,549,551 (**-322,602 / -0.591%, improved 26/26, none
-worse**). The 16-bit slice is complete (22/22): e8
+33 excerpts, e8, tagless, decode SHA-256 verified **27/33 —
+honest partial, no 33-file total claimed** (wave 125,
+2026-12-24). The 6 missing excerpts are Kimiko Ishizaka
+96 kHz/24-bit piano (53, 54, 56–59); file 55 landed via
+verified frame+trial checkpoint/resume on the pinned binary
+(5,268,563 B; docs/CHECKPOINT.md) after single-file encodes
+exceeded the ~2 h runtime restart window. Same-27 totals:
+e8 **59,495,512** vs FLAC-8 63,751,107 (-6.68%, 27/27
+wins), Monkey's -c5000 60,173,296 (-1.13%, 22/27),
+OptimFROG max 58,783,290 (+1.21%, 5/27). The 16-bit slice is complete (22/22): e8
 **43,496,159 (-7.77% vs FLAC-8 47,162,990)**, ahead of
 Monkey's 43,995,110 by 498,951 (-1.13%, 17/22), behind
 OptimFROG 42,881,483 (+1.43%, 5/22) and Sac --high
 40,877,591 (+6.41%, 0/22); vs previous e8 43,807,960
--311,801 (-0.712%, 22/22 improved). 24-bit partial (4/11,
-Musopen only): e8 10,730,790 (-4.15% vs FLAC-8 11,195,451,
--1.45% vs Monkey's 10,889,064, +0.50% vs OptimFROG
-10,677,787; vs previous e8 -0.101%, 4/4 improved) — biased
-subset, not a 24-bit standing. Encoder job-seconds 112,941
-and decode 815 under parallel-agent contention and repeated
-restarts (not a speed measurement; last 4 files used the
-native build above).
+-311,801 (-0.712%, 22/22 improved). 24-bit partial (5/11):
+e8 15,999,353 (-3.55% vs FLAC-8 16,588,117, -1.11% vs
+Monkey's 16,178,186, +0.61% vs OptimFROG 15,901,807) —
+biased subset, not a 24-bit standing. (Encoder job-seconds
+112,941 / decode 815 covered the first 26 files under
+contention/restarts; not a speed measurement.)
 
 Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
 33 excerpts) — not current standing, and not to be quoted as
-such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 26/33 verified at wave-115 audit, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
+such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 27/33 verified at wave 125, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
 re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
 smaller, per the sign convention at the top), -0.61% vs Monkey's
 -c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs
@@ -505,10 +497,11 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4` (pre-h48): 26/33 verified at wave-115 audit,
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 27/33 verified at wave 125,
 partial — partial only, no total/ratio claim; newest verified
-75_komiku_level_10_finally_together.wav 1,889,676 B, runner stopped,
-remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts blocked (above). Mode 3 h48:
+55_kimiko_ishizaka_prelude_no_2_in_c_minor_bwv_847.wav 5,268,563 B via
+checkpoint/resume, runner active on file 59, remaining 6 Kimiko Ishizaka
+96 kHz/24-bit excerpts (above). Mode 3 h48:
 -0.3203% exact held-out leaf-admission bits e5 hybrid crops, 111/111, whole-file
 unmeasured (not in crop rows above). h64 guarded gate FAILED
 2026-12-22: union 237,819,397 > gate 237,799,409 bits
