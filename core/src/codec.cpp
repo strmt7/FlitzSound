@@ -10720,13 +10720,39 @@ std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
     const auto payload = checkpoint_read_file(checkpoint_frame_path(dir, index, "bin"));
     if (!meta || !payload) return std::nullopt;
     const std::string text(meta->begin(), meta->end());
+    // Manual parse of "<size> <64-hex> <0|1>" (std::sscanf is a
+    // deprecated-CRT warning-as-error under MSVC /WX). Strict: any
+    // deviation from the written format is an inconsistency.
+    size_t pos = 0;
     size_t size = 0;
-    char hash[65] = {};
-    int used_section = -1;
-    if (std::sscanf(text.c_str(), "%zu %64s %d", &size, hash, &used_section) != 3)
+    if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
         return std::nullopt;
-    if (size != payload->size() || (used_section != 0 && used_section != 1))
+    while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+        const size_t digit = static_cast<size_t>(text[pos] - '0');
+        if (size > (SIZE_MAX - digit) / 10) return std::nullopt;
+        size = size * 10 + digit;
+        ++pos;
+    }
+    if (pos >= text.size() || text[pos] != ' ') return std::nullopt;
+    ++pos;
+    if (pos + 64 > text.size()) return std::nullopt;
+    const std::string hash = text.substr(pos, 64);
+    for (char c : hash) {
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!hex) return std::nullopt;
+    }
+    pos += 64;
+    if (pos + 2 > text.size() || text[pos] != ' ' ||
+        (text[pos + 1] != '0' && text[pos + 1] != '1'))
         return std::nullopt;
+    const int used_section = text[pos + 1] - '0';
+    pos += 2;
+    while (pos < text.size() &&
+           (text[pos] == '\n' || text[pos] == '\r' || text[pos] == ' ' ||
+            text[pos] == '\t'))
+        ++pos;
+    if (pos != text.size()) return std::nullopt;
+    if (size != payload->size()) return std::nullopt;
     if (checkpoint_hex(sha256(payload->data(), payload->size())) != hash)
         return std::nullopt;
     return std::pair{*payload, used_section == 1};
