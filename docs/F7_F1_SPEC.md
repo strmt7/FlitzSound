@@ -6088,6 +6088,110 @@ also leaves calibration execution owed.
    union/canonicalisation + owner §2.7b/d/e/h
    open (non-exhaustive); no discharge claimed.
 
+### 2.60 Wave-96 amendment: §2.59 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.59 and WAVE95/PLAN/
+ROADMAP F7 summaries and pre-amendment §3/§4
+where they conflict; prior governs-lists stand;
+§2.35-§2.60 inside §3, relocation/scope-
+restatement OWED; PLAN/ROADMAP self-include
+§2.60 after sweep, circularity present-tense.
+Audit-point only, not a pin: held-out 25/33
+verified partial, pin 2c671d4 pre-h48, not a
+total; CI cd5d2f1 run 51478324711 in_progress
+NOT green, last exact-head success 7b6ca9c
+run 51463466174 (that head only).
+Header corrections: §2.59 governs-scope stale
+(WAVE94 only; WAVE95/PLAN/ROADMAP paraphrases
+ungoverned, now governed above). §2.12.2 also
+§2.13.1/§2.14.1-2, not only §2.13.2; §2.12.5
+also §2.20.2, §2.21.2 covers owner-e part only,
+not whole owner-null/h-FTO mapping; §2.12.4
+relevance still unaddressed, header-list
+classification owed. Entropy-offset encoding
+pinned §2.15.4/§2.17.2, not owed as encoding
+(§2.59 phrasing muddled this); layout discharge
+owed (§2.15 closed/discharged claim narrowed
+§2.16/§2.17); §2.13.3 inventory partly pinned
+beyond §2.14.3/§2.14.5. Queue: §2.38.2+§3 queue
+predecessor distinguished from screen blockers;
+both-claim originates §2.41.1 mis-citing
+§2.38.2, blocker identity unproven §2.42.2,
+queue-vs-blocker-vs-distinct-object unresolved,
+double-count risk; §2.59 "restates §2.38.2+§3"
+erased §2.42.2. Calibration rule pinned §2.51
+header, restated §2.52, fuller §2.53 as amended
+§2.21.1/§2.22.1; execution owed §2.50-§2.53
+alike, does not distinguish §2.50.
+1. Bucket §2.59.1 stands plus: performer/artist
+   must be truthy encodable string (lone-
+   surrogate encode / truthy-non-string strip
+   crash tools/corpus_splits.py:18 before file
+   key); -Infinity key coerces "-Infinity";
+   repeated NaN keys distinct, duplicate "NaN"
+   JSON keys, NaN+str sort_keys crash :29;
+   0/False/0.0 collide as True/1/1.0, first key
+   retained fixes JSON spelling (order-dependent).
+2. Gate: e/h filled-at-screen must-not-change
+   is value-conditional (§2.34.3/§2.52.3),
+   omitted §2.59; arm definition outside markers
+   is equality-insufficiency warning, not pinned
+   (§2.59 overstated); b/d equality/change rules
+   themselves owed; pre-gate + encoder-pin
+   remainder §2.52.3 restored.
+3. wav: bits>=40 shift-UB only on accessed
+   in-bounds sample (frames>0, channels>0,
+   planar in-bounds, core/src/wav.cpp:112-122);
+   no-access header returned, read-rejected
+   :67-70 (§2.59 regressed §2.41.6/§2.52.4
+   conditionality). Bits 0-7/33-39, channels
+   9-255 output only if write completes (planar
+   OOB :112-114 otherwise); channels 0 accesses
+   nothing. Duplicate throws: encountered
+   full-header chunks only, trailing <8 ignored
+   :40, overrun any chunk :43-44, fmt<16 :46,
+   extensible<40 iff format 0xFFFE :51-52, bad
+   format/sub-format :55-57 (omitted §2.59).
+4. benchmark: partial-fmt throw iff sliced body
+   <16 (tools/benchmark.py:37-39); declared>=16
+   truncated to >=16 sliced bytes silent (§2.59
+   unqualified wrong). Zero-frame division after
+   flitz encode+decode+decoded-hash, not encode
+   alone; bits KeyError after ffmpeg encode,
+   before decode. audio_format discard
+   §2.33.1/§2.38.3, not new. wav_pcm_info(decoded)
+   flitz-branch only, hash only compared;
+   original outside try stands.
+5. Timing §2.59.5 stands plus: §2.24.5 recording
+   location scopes unit/comparison/denominator/
+   consequence, and effort e8 not reopened there
+   vs §2.34.8 effort conflict -- reconcile OWED.
+   §2.22.2 vs-full87, §2.32.8 after-final-best,
+   §2.34.8 e-null timing (§2.58.6) stand.
+6. Omissions: PLAN DP-delta/meta.depth absence
+   naming-only (DP verification PLAN item 5,
+   DP delta ROADMAP F7 summary); ROADMAP kinds
+   3+5 literal absence whole-document, pointer
+   to PLAN item 5; queue omission summary-only.
+   637MB referents non-exhaustive: intro/§1/
+   §2.5.18/§2.6.23 3-track-attached, §2.7 anchor
+   raw only, §3 Denominators neither explicit;
+   §2.57.7 already named §2.7, §2.59 "was wrong"
+   itself wrong on that reading; neither verified
+   nor dump bound, recompute OWED. §3/§4
+   omissions stand. Screen cannot run;
+   §2.7a/derivation/layout/check/table/probe/
+   calibration/coined/excerpt-asserts/parse-87+33/
+   expected-hash/queue/stage-table/§2.13.2
+   verification/D7+D4/D5 predecessors/attempt
+   record/gate+pre-gate partition/identity slots/
+   encoder-pin subset-source-timing/pre-gate
+   mechanics/comparator/FORMAT/relocation/union/
+   canonicalisation + owner §2.7b/d/e/h open
+   (non-exhaustive; §2.59 footer dropped several,
+   restored); no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44

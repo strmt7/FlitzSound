@@ -3668,3 +3668,56 @@ unless stated):
   G4/G5 enforcement owed; gated ON held-out
   33/33 (24/33 now); probe never compiled/run;
   owner fix-vs-freeze+scope OPEN.
+
+Wave-96 corrections (govern over wave-95 where
+named; gate NOT met: held-out 25/33 verified
+at wave-96 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched encoding
+75_komiku_level_10_finally_together.wav, newest
+77_komiku_boss_6_swoop_attack.wav 2,003,828 B;
+probe never compiled/run, owner
+fix-vs-freeze+scope OPEN, no gain claimed;
+core/src/codec.cpp lines unless stated):
+- Prev-LPC root reliance sharpened: root call
+  omits prev_lpc (9372-9376), relying on 7177
+  forward-declaration default; 7189 search
+  default unused by explicit internal calls
+  (8520-8522,8534-8536); 8517 defaultless.
+- Saturate-to-0 "only" too strong: preserves
+  non-underflow =0 band and no-fire underflow
+  candidates vs early-return (single plane or
+  emitted stays 0 through all planes, decided
+  by exact admission 1872-1873); vs wrap removes
+  only underflow candidates where a later
+  plane-start check fires (702,1628; gate 1808,
+  payload_limit 1809, empty discard 1820).
+  Wave-95 "preserves only non-underflow band"
+  inaccurate without no-fire exception.
+- Decoder header 17/25 is base/no-C4: method
+  2 bits 2276, bundled 15 (2301,2305,2309-2311)
+  + alpha 8 (2319-2320); encoder writes
+  1822-1828, charged 1804 undercounts 4. C4
+  extras (1805-1807) add equally to charged and
+  written; delta remains 4.
+- allow_dp refusals three-way, not one sentence:
+  (a) sparse-inner allow_dp=false (10274-10277):
+  initial mode 5/6/7 refused, no inner reread;
+  (b) top-level allow_dp=true outer 6/7: inner
+  mode 5/6/7 refused (9818-9822); (c) top-level
+  mode 5 refused even allow_dp=true.
+- Kind-6 predecessor preservation narrower than
+  wave-95 "only via parent fallback": decoder
+  prev survives (8888-8890, threaded 8704-8707);
+  encoder winning leaf has_last_lpc=false
+  (7364-7365, default 5200). Left child: right
+  sibling falls back to parent prev (8409-8410).
+  Right child: split output falls back to left
+  (8424-8426); left none => parent predecessor
+  lost in encoder output, decoder retains it.
+  Whole node: has_last_lpc=false, later-sibling
+  preservation only if left child via parent
+  8409-8410. Asymmetry stronger than wave-95.
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; gated ON held-out
+  33/33 (25/33 now); probe never compiled/run;
+  owner fix-vs-freeze+scope OPEN.
