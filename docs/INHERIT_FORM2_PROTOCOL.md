@@ -3515,3 +3515,121 @@ unless stated):
   validate 8561-8574) stand wave92.
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed; owner decision open.
+
+Wave-94 corrections (govern over wave-93 where
+named; gate NOT met: held-out 24/33 verified
+at wave-94 audit, pin 2c671d4 pre-h48, partial
+not a total, runner untouched; probe never
+compiled/run, owner fix-vs-freeze+scope OPEN,
+no gain claimed; core/src/codec.cpp lines
+unless stated):
+- Done gates in full include bundled_done/
+  inherit_done and best_spec.kind<2
+  (7458-7461,7478-7482), per search node, set
+  only on gate pass (gate-failed call does not
+  consume). run_mode3_final has no done flag:
+  up to twice/node (8413 + 8465/8500);
+  bundled/inherit only 8466-8467/8501-8502,
+  never on a winning ordinary split. Inherit
+  bundled re-offer needs !same_spec (7499),
+  allow_arith (2215), residuals>=1024 (1870),
+  screened candidates; shared gates + effort
+  floors >=5 (4431,4433; only DP clears
+  inherit, 9559) imply run_bundled already ran
+  at that node. trial_bundled builds <=6
+  trials (<=2 alpha 1957, <=2 thresholds 2013,
+  <=2 C4+C5, loops 2030-2050), <=12/node;
+  empty consumption includes no-candidate
+  screening, not only 1870-1873.
+- payload_limit window stands (1808-1809) but
+  header_bits undercounts written header by 4:
+  charged 13/21 (1804) vs written 17/25
+  (1822-1828; decoder 2301-2311,2319-2320).
+  Fix shapes NOT equivalent: saturate-to-0
+  preserves candidate set; early return at
+  header_bits/8+4>=byte_limit discards the
+  payload_limit=0 band (header_bits/8 ==
+  byte_limit-4; plane-start 0>0 false 702/1628
+  still encodes, admission 1872/2229 exact
+  could admit). Wrap adds candidates vs
+  saturated limit only: no correctness or
+  incumbent regression, but fixing can change
+  output size (potentially larger); wave-93
+  "no ratio impact" corrected to perf/
+  abandonment only vs incumbent. Build
+  byte_limit>=1 always (1875-1877,2022-2026);
+  payload_limit and write_residuals limits
+  (2111-2118) can be 0; three quantities
+  conflated wave-93. Owner fix-vs-freeze OPEN,
+  not fixed this docs wave.
+- Limit checks: arith coder omitted wave-93:
+  encode_residuals_arith checks only every
+  1024 residuals, before 1024th/2048th/... (363,
+  index pre-incremented), no pre-finish check
+  (396); byte_limit=0 encodes <=1023 residuals
+  unchecked, <=1023 never check. finish()
+  emits pending_old+2 bits (++pending_ then
+  1 + post-increment pending,
+  range_coder.hpp:57-63,88-91) + 0-7 pad bits
+  (:64-65), not pending_+1; pending/plane
+  overshoot finite per trial (grows with
+  sequence/leaf), uncapped in code, not
+  unbounded independent of n. Intra-plane cite
+  stands (1296-1299).
+- Selection charged, not exact (wave-93
+  "selection exact" wrong beyond excess min
+  1797-1798): arith charge 19+8*size
+  (2130-2131) vs actual 2+ue(size)+8*size
+  (2248-2250), bitplane 27+8*size (2169) vs
+  10+ue(size)+8*size (2238-2244), mode-3
+  28+8*size (2192-2194) vs 11+ue(size)+8*size
+  (2241-2244); ue_bits 1719-1721: all three
+  overcharge size<=254, exact 255..510,
+  undercharge >=511, so write_residuals can
+  pick actually-larger / reject actually-
+  smaller by ue delta; bundled admission vs
+  actual incumbent (2216-2229) does not cure
+  fallback choice. Excess-arith limit 0-branch
+  dead (1787-1790: excess.size()>=64 =>
+  rice>=70 => limit>=6).
+- Sparse-inner conjuncts separated:
+  residuals>=256 (2140) gates bitplane/mode-3
+  only; bundled residuals>=1024 (1870), no 256
+  gate; inherit emission neither (trial gate
+  segment len>=1024, residuals len-warm
+  4251-4264,3580-3582). kind>=2 is bundled/
+  inherit trial gate on best_spec.kind;
+  run_mode3_final no kind/len gate (7395-7397),
+  kinds 0/1 return before write_residuals
+  (4168-4175). entropy_effort=effort (4371)
+  reaches write_residuals only with_mode3
+  trials, else 0 (7344-7348); bundled not
+  entropy-effort gated (2215). Grid lane 0 gate
+  also relaxes effort>=9 (w_sum>0 vs mean
+  >=0.5, 10144-10147), not only lane 6 floor
+  (10122); decimation inner tlen<len
+  (10188,10195-10199), leaf gates in
+  transformed domain. Nested refusal stands
+  (10276-10277,9822; allow_dp=false also
+  refuses inner modes 6/7).
+- Prev-LPC: right-child fallback
+  left.last_lpc_spec else parent prev_lpc
+  (8409-8410) vs split-result right else left,
+  NO parent-prev propagation (8421-8426);
+  mirror via consumption-side fallback chain,
+  not SegmentResult alone. Per frame AND stream
+  AND mode trial (encoder root omits prev_lpc
+  9372-9376 + default 8517; decoder resets per
+  decode-order stream 9858). DP encoder never
+  emits inherit (try_inherit=false 9559,
+  segment calls 9682-9686,9770-9772 no prev);
+  DP decoder threads one prev_lpc across
+  intervals, would accept form-0 (9892-9898).
+  Decoder updates prev before residual decode
+  (8888-8890 before 8902-8913); kind 6 with
+  coeffs updates neither side (7360-7366,
+  8888-8890).
+- G1/G2/G6 owed, G3 enumerated not closed,
+  G4/G5 enforcement owed; gated ON held-out
+  33/33 (24/33 now); probe never compiled/run;
+  owner fix-vs-freeze+scope OPEN.

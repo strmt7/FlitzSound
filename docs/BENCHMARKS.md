@@ -347,7 +347,7 @@ Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
 33 excerpts) — not current standing, and not to be quoted as
-such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 23/33 verified at wave-93 audit, h48 -0.3203% leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
+such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 24/33 verified at wave-94 audit, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
 re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
 smaller, per the sign convention at the top), -0.61% vs Monkey's
 -c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs
@@ -473,7 +473,7 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4` (pre-h48): 23/33 verified at wave-93 audit,
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 24/33 verified at wave-94 audit,
 partial — partial only, no total/ratio claim. Mode 3 h48:
 -0.3203% exact held-out leaf-admission bits e5 hybrid crops, 111/111, whole-file
 unmeasured (not in crop rows above). h64 guarded gate FAILED

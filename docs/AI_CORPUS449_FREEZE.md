@@ -7674,6 +7674,91 @@ owed sets extend, never narrow by omission.
    parser/trace harness/smoke (hash vectors
    excepted); remain open.
 
+### 9.72 Wave-94 amendment: §9.71 corrections
+
+Docs-only; B1-B3 unchanged, no ai449/ tree, dumps,
+training or ratio claim. §9.72 items 1-5 govern as
+§9.71.1-§9.71.5 corrections where in conflict;
+owed sets extend, never narrow by omission.
+1. Enumerations advanced wave94 (NEURAL:3 wave94/
+   24/33, :1926 §9.9-§9.72 + wave list to /94,
+   :1935 §9.42-§9.72 + §9.37-§9.72 waves 59-94;
+   PLAN:39,221,229-240,272,283,316,323,331;
+   ROADMAP:7,22,37,38 both ranges,43 interior
+   appends §9.72 docs-only,45,107; COMPETITORS:20,
+   README:15, EXTREME:20,50,226,419,2399,
+   BENCHMARKS:350,476, LIBRARY_MODEL:3, POOL:3,
+   PLAYER_OUTPUT:3). §9.71.1 enumeration cite set
+   was incomplete: it named no current NEURAL
+   cites and omitted ROADMAP:38's second range
+   (§9.42-§9.71) and :43's §9.19 start; full set
+   above at §9.72 values. §9.9-§9.72 is 64
+   sections, 63 wave labels (30,32-55,57-94;
+   wave36 = §9.14+§9.15; no wave31/56 AI
+   section), non-1:1. COMPETITORS "only current-
+   state site not advanced wave92" (§9.71.1)
+   corrected: only count-pointer/h48-sweep site;
+   ROADMAP:43 enumeration lag waves 91-92 was
+   separate (two lags, WAVE93). h48 sweep
+   non-exhaustive stands; BENCHMARKS:350 lacked
+   in-line "exact held-out", added wave94;
+   E_TRACK_REVIEW:129,272 qualifier omissions
+   and exempt-or-fix OWED stand, append-only
+   status for that review still unsourced.
+   Recovery/sha owed sets stand non-exhaustive;
+   "completed" remains retracted.
+2. Citations: §9.71.2 "serialiser starts
+   :559,586,599,617,646" mislabels JsonValue
+   object builders (identity/env/invocation/
+   toolchain/ratio_json; ratio_json :646-652,
+   write_canonical_json_once :658-672 separate,
+   identity_of_file :572 interleaved); canonical
+   serialisers are canonical_json
+   tools/ai449_gate.hpp:428 and
+   canonical_json_bytes :476 (helpers :53,:107),
+   not in that span. Writer/JsonValue/Python/
+   sole-includer cites §9.71.2 re-verified;
+   RAM/registrar/prepare chains carried as
+   recorded, non-exhaustive; §9.64.3 full-order
+   still unreconciled; no settled order. Bare
+   .5 pin §9.63 header stands.
+3. Retained 4/5/8/9 scope §9.71.3 stands;
+   restate-or-incorporate OWED. §9.66.3 exact
+   cite set carried, not re-derived wave94.
+4. Item-10 set §9.71.4 stands (§9.43,46-63
+   .10 each, §9.46.10 label conflict
+   §9.64.5 vs §9.65.4 unresolved, base
+   §9.42.7, §9.44/§9.45 item 9 terminal,
+   §9.30.10 probe); extended: §9.69-§9.72 are
+   items 1-5 only, no .10.
+5. §5 binds as §9.71.5; §7 broader list
+   non-exhaustive stands. AI unchanged: union
+   min(bundle,mlp48) -0.3203% exact held-out
+   leaf-admission bits 790/797, 111/111, e5
+   hybrid crops, whole-file unmeasured; mlp48
+   alone -0.2644% 784/797; h64 union -0.3219%
+   790/797 gate FAILED (required >=0.010pp,
+   actual +0.0016pp, missed 19,988 bits),
+   mlp48 kept; h64 alone -0.2790% 786/797;
+   corpus-449 (244/87/118) untrained. Blockers
+   non-exhaustive: B1 inheritance verdict/pin,
+   B2 corpus root+mapping+§9.18.3(a), B3 heavy
+   slot/runner-finished+RAM (held-out 24/33
+   verified at wave-94 audit, pin 2c671d4
+   pre-h48, partial not a total, runner
+   active; newest 81_cullah_soul_hip_hop.wav
+   2,101,313 B verified), I1/I3-I6 bodies/
+   completion + I2 body (inert parts excepted
+   as recorded), env-null smoke, threads,
+   RAM-safe code/smokes, I2 [COINED]
+   ratification incl. whether recipe-affecting
+   (§9.64.5/§9.68.5; qualifier dropped
+   §9.69.5-§9.71.5, restored, owed set not
+   narrowed), §9.17 as corrected,
+   §9.59.10/§9.60-§9.72 remainder, no
+   parser/trace harness/smoke (hash vectors
+   excepted); remain open.
+
 ## Source contradictions found while freezing (recorded, not hidden)
 
 1. WAVE21 MACs 5,616/row and limit 5,700: arithmetic wrong,

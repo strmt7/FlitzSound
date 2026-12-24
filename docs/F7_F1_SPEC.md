@@ -5874,6 +5874,143 @@ blocker-vs-distinct-object unresolved
    canonicalisation + owner §2.7b/d/e/h open.
    Screen cannot run; no discharge claimed.
 
+### 2.58 Wave-94 amendment: §2.57 corrections
+
+Docs-only; screen/gate cannot run, no ratio
+claim. Governs over §2.57 and WAVE93/PLAN/
+ROADMAP F7 summaries where they conflict
+(§2.57 governed WAVE92 only, WAVE93 explicit
+now); §2.35-§2.58 inside §3, relocation/scope-
+restatement OWED. Header corrections: §2.14.3
+meta-consistency formulas are PINNED, not owed
+(§2.57 header wrong); §2.13.3/§2.14.6 owed;
+§2.13.1-2/§2.14.1-2/4-5 pinned capture/assert/
+DP. Pinned-vs-owed binary oversimplified:
+§2.33.4/§2.34.5 identity slots and §2.31.4
+frozen-five are pinned-fields + owed-remainder
+(equality/scope/domain/slot-by-slot), §2.25.2
+header slots coined, derivation owed.
+"§2.12.1/2/4/5/6 relevance unaddressed"
+overbroad: §2.12.6 in §2.54.1, §2.12.2 via
+§2.13.2, §2.12.5 in item 3/6 lineage; only
+header-list classification unaddressed.
+Queue/blocker origins also §2.41.1 ("both
+blocker and queue"); calibration selection
+rule pinned vs selected/replaced IDs underived,
+dump fields pinned vs dump-calibration
+identity unpinned (§2.50 header). Enumeration/
+restatement OWED; queue-vs-blocker-vs-
+distinct-object unresolved, double-count risk.
+1. Bucket §2.57.1 falsy-file claim wrong: if
+   performer/artist falsy/absent and file is
+   0/None/False/[]/{} it IS selected and crashes
+   strip tools/corpus_splits.py:18 (strip only
+   :18, not :27); empty-string file hashes to
+   key "" :28. Also: top-level manifest
+   non-dict crashes .get :26; tracks float/bool
+   crash :26; dict file unhashable :28;
+   hashable non-string file coerced to JSON
+   keys "null"/"true"/"1"/"1.5", mixed int/str
+   keys crash json.dump(sort_keys=True) :29;
+   json.load accepts NaN/Infinity and duplicate
+   keys last-wins silently ("invalid-JSON
+   crash" overbroad); output performer :28 raw
+   case/whitespace vs bucket strip+lower :18;
+   lone-surrogate crash also selected artist/
+   file, surrogate file key with valid performer
+   does not crash (ensure_ascii escapes).
+   §2.57.1 remainder stands; PLAN/ROADMAP
+   self-include §2.58 after wave-94 sweep;
+   union restatement OWED.
+2. Comparator union/scoping §2.57.2 stands and
+   binds item 7 below (summary-scoped omission
+   claims only; circularity present-tense,
+   §2.58 same). WAVE audits plural
+   non-exhaustive; "FORMAT owed only"
+   misleading stands.
+3. Gate partition §2.57.3 corrected: §2.32.3
+   partition was REPLACED (§2.50.3: partition
+   owed only §2.33.2 remainder as narrowed
+   §2.34.3, "do not resurrect", reaffirmed
+   §2.52.3); §2.57.3 resurrecting §2.32.3/
+   §2.47.3/§2.49.3 listings superseded on this
+   point. Pre-gate/preflight split, narrowed/
+   widened, encoder-pin sources/subset-source-
+   timing OWED §2.57.3 otherwise stand.
+4. wav.cpp §2.57.4 alias mod classes stand
+   (bits {8,16,24,32} mod 256 to 65312,
+   channels 1-8 mod 256 to 65288). Trailing-<8
+   return also needs >=44-byte header
+   core/src/wav.cpp:32-34, frame alignment :73
+   under truncated channels/bits :71-73 (alias
+   pass :67-70 is not return), valid format/
+   sub-format every fmt :51-57. Duplicate
+   fmt/data last-wins qualified: later invalid
+   fmt throws, only last data alignment
+   checked, stale mask extensible-then-plain.
+   Exception observability includes allocation
+   failure planar.assign :75. Write-side:
+   write_wav bits 9-15/17-23/25-31 :96,109,
+   112-122 emits bits/8 payload bytes/sample
+   under header declaring those bits; read_wav
+   rejects stored bits outside {8,16,24,32}
+   :68-70 (§2.57.4 was read-only).
+5. benchmark.py §2.57.5 stands plus:
+   sample_rate returned unvalidated, byte_rate/
+   block_align discarded unvalidated :38-47;
+   zero-frame division :114 and bits KeyError
+   :62 are inside per-codec try, recorded
+   {"error":...} :96,118-119, not fatal (bits
+   KeyError ffmpeg path only, not flitz);
+   wav_pcm_info :93 is OUTSIDE that try, its
+   raises abort whole run; exactly-12B RIFF/
+   WAVE raises missing fmt/data :43-44, not
+   <12B raise; duplicate last-wins not fully
+   order-independent (later partial fmt throws,
+   over-long chunk jump :42 can skip later
+   duplicates; partial-fmt throw covers
+   declared length <16 even when bytes follow,
+   sliced body :37-39).
+6. Timing §2.57.6 corrected: §2.23.5 before
+   recording pre_gate=true is pinned; §2.24.5
+   only lists recording location/timing-vs-
+   full87 OWED (effort e8), imposes no
+   before-recording; §2.22.2 timing-vs-full87
+   and §2.32.8 after-final-best are owed
+   questions, not pins; §2.34.8 e-null timing
+   omitted §2.57.6, restored. §2.34.8 recording/
+   consequence/owner values owed mechanics,
+   separated from timing. §2.41.1 un-narrowed
+   warning stands.
+7. 637MB neither verified nor dump bound,
+   recompute OWED. Referents §2.57.7 incomplete:
+   also §3 Denominators "dump size vs approx.
+   637 MB raw bound" (neither 3-track nor
+   87-track explicit) and §4 dump calibration
+   without 637MB; §2.5.18 87-track attribution
+   is contextual derivation, not explicit in
+   that sentence; "cite section only" then
+   citing intro/§1/§2.6.23 lines was self-
+   contradictory, section cites govern.
+   Omission claims summary-scoped per item 2:
+   ROADMAP kinds 3+5/queue omission is F7
+   summary only (queue sequencing ROADMAP
+   ranked-queue lines exist), PLAN DP-delta-
+   exact omission PLAN summary only; §2.7f
+   closed 38-42 vs §4 38-41 is scope difference
+   (wave-42 accounting), not plain divergence.
+   Subset footer non-exhaustive: §2.7a/
+   derivation/layout/check/table/probe/
+   calibration/coined/excerpt-asserts/parse-
+   87+33/expected-hash/queue/stage-table/
+   §2.13.2 verification/D7+D4/D5 predecessors/
+   attempt record/gate+pre-gate partition/
+   identity slots/encoder-pin subset-source-
+   timing/pre-gate mechanics/comparator/
+   FORMAT corrections/relocation/union/
+   canonicalisation + owner §2.7b/d/e/h open.
+   Screen cannot run; no discharge claimed.
+
 ### A/B and the status of B
 - A/B rule frozen §2.9.3 (split-hash buckets A 60-69,
   B 70-79, performer-disjoint, no re-roll; 43/44
