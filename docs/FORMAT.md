@@ -700,10 +700,12 @@ reconstruction arithmetic inside int64 for crafted files).
   (The reference encoder only emits orders 1-6 and only for at
   least 256 residuals.)
 
-- 3 = bitplane context arithmetic: `u6` maximum plane (63 is the
-  bundled C4/C5 escape below, followed by the actual `u6` maximum
-  plane; an actual maximum plane above 62 is invalid and must be
-  refused), `u2` mode, a `u1` submode if mode is 3, unsigned
+- 3 = bitplane context arithmetic: `u6` maximum plane. If it is
+  63, the bundled C4/C5 escape below follows instead of the
+  mode/submode fields: the actual `u6` maximum plane (above 62
+  invalid, must be refused), then `u1` has_c5, `u1` has_c4 and
+  `u1` use_cross. Otherwise `u2` mode and, if mode is 3, a `u1`
+  submode follow. Then unsigned
   Exp-Golomb payload length (at most 2^28
   bytes), payload bytes bit by bit. Zigzag residuals (`r >= 0 ? 2r : -2r-1`) are coded plane
   by plane MSB first, samples in order within each plane. Contexts
@@ -715,8 +717,10 @@ reconstruction arithmetic inside int64 for crafted files).
   bucket (bit length of `prev_z >> (plane+1)`, capped at 7). SSE
   contexts key on plane bucket and primary probability bucket
   `min(15, p1 >> 11)` and initialise to their bucket centre
-  `pb*2048 + 1024`, not 0.5; all other adaptive contexts
-  initialise to 0.5.
+  `pb*2048 + 1024`, not 0.5; ISSE contexts (mode 1/2/3) also
+  initialise to their bucket centre, not 0.5; primary,
+  second-model and cross contexts initialise to 0.5 (mode-3
+  warm-start contexts use the tables specified below).
   - Mode 0 (plain): mixed probability
     `(2*primary + second + SSE) / 4` in integer arithmetic, all
     contexts adapt with rate shift 5.
@@ -737,15 +741,16 @@ reconstruction arithmetic inside int64 for crafted files).
     `core/include/flitzsound/enhanced_tables.hpp`); changing either
     is a format change. Enhanced contexts adapt with rate shift 6
     (ISSE table contexts rate shift 5).
-  - Mode 2 (enhanced + cross, second stream of a stereo frame
-    only; refused elsewhere): as mode 1, plus an online
+  - Mode 2 (enhanced + cross, second decoded stream of a stereo
+    frame only; refused elsewhere): as mode 1, plus an online
     cross-channel context `cross[plane bucket][cross bucket]`
     (adaptive, rate shift 5, init 0.5) mixed in before the ISSE
     logit stage: `p_mix = (2*count_prob(primary) +
     count_prob(second) + ISSE + 2*cross) / 6` (integer division).
     The cross bucket is `min(7, bit_length(cross_z >> (plane+1)))
-    * 2 + bit(cross_z, plane)` where `cross_z` is stream 0's coded
-    residual (zigzag) at the same sample, retained by sample index
+    * 2 + bit(cross_z, plane)` where `cross_z` is the first decoded
+    stream's coded residual (zigzag) at the same sample, retained
+    by sample index
     for the whole frame (entropy-coded leaves only), or 16 when
     that sample has no coded residual (warm-up, constant or
     verbatim leaf). The local-max correction uses the
@@ -758,8 +763,8 @@ reconstruction arithmetic inside int64 for crafted files).
     a significance-density delta table; submode 1 is the
     mode-1/2 enhanced probability plus an integer mlp48x2 logit
     delta over 64 integer decoder-causal features. Cross-channel
-    information is used exactly in the second stream of a stereo
-    frame (as mode 2); elsewhere it is absent. Decoders must
+    information is used exactly in the second decoded stream of
+    a stereo frame (as mode 2); elsewhere it is absent. Decoders must
     accept either submode in any stream for any residual count.
     The encoder exact-trials submode 0 at effort >= 5 and
     submode 1 at archival effort >= 8 (mlp48 decode cost),
@@ -777,8 +782,9 @@ reconstruction arithmetic inside int64 for crafted files).
     three flags `u1` has_c5, `u1` has_c4, `u1`
     use_cross (at least one of has_c5/has_c4 must be set, else
     refuse; has_c5 and use_cross are valid only in the second
-    stream of a stereo frame, where stream 0's coded residuals
-    are retained, and must be refused elsewhere). If has_c5:
+    decoded stream of a stereo frame, where the first decoded
+    stream's coded residuals are retained, and must be refused
+    elsewhere). If has_c5:
     `u8` alpha + 128 (alpha in -128..127). If has_c4: unsigned
     Exp-Golomb threshold `T` (at most 2^62, else refuse),
     unsigned Exp-Golomb outlier count (1..count, else refuse),
@@ -907,15 +913,17 @@ zero bits), then zero-pads to a byte boundary, MSB-first.
 
 An adaptive probability context is a single `p1`, initialised to
 16384 (0.5) unless stated otherwise, updated after coding `bit`
-with rate shift 5 (every context in methods 1 and 3):
+with the rate shift specified for that context (5 unless stated
+otherwise; enhanced primary/second/SSE contexts use 6, ISSE and
+cross contexts use 5):
 
 ```
-update(ctx, bit):
+update(ctx, bit, shift = 5):
     if bit == 1:
-        ctx.p1 += (32768 - ctx.p1) >> 5
+        ctx.p1 += (32768 - ctx.p1) >> shift
         if ctx.p1 > 32767: ctx.p1 = 32767
     else:
-        ctx.p1 -= ctx.p1 >> 5
+        ctx.p1 -= ctx.p1 >> shift
         if ctx.p1 == 0: ctx.p1 = 1
 ```
 
@@ -992,10 +1000,11 @@ centres like SSE, primary-context bit histories
 `hist[24][8] = 0` and last bits `last[24][8] = 0`, and ISSE logit
 weights `iw0[s] = 65536`, `iw1[s] = 0` (Q16) for `s` in 0..511.
 Mode-2 state: cross contexts `cross[24][17]` starting at
-`p1 = 16384`; stream 0's coded residuals are retained by sample
+`p1 = 16384`; the first decoded stream's coded residuals are
+retained by sample
 index for the whole frame (entropy-coded leaves only; warm-up and
 constant/verbatim positions unknown). Mode 2 outside the second
-stereo stream must be refused. Mode 3 is specified in the next
+decoded stream of a stereo frame must be refused. Mode 3 is specified in the next
 subsection.
 
 `update(ctx, bit, shift)` is the adaptive-probability update of
@@ -1148,10 +1157,15 @@ Mode 3 is followed by a `u1` submode before the payload length:
 submode 0 is the probability bundle, submode 1 is mlp48. Both
 decode zigzag residuals plane by plane exactly as modes 1/2,
 with fresh state per leaf. Cross-channel information is used
-exactly when the leaf is in the second stream of a stereo frame
-(stream 0's coded residuals retained by sample index as for
-mode 2, unknown positions marked); in every other stream cross
-information is absent. The encoder exact-trials submode 0 at
+exactly when the leaf is in the second decoded stream of a
+stereo frame (the first decoded stream's coded residuals
+retained by sample index as for mode 2, unknown positions
+marked); in every other stream cross information is absent.
+In a mode-7 (swapped-order) frame, therefore, mode-2/mode-3
+cross information, bundled `use_cross` and the bundled-C5
+partner are available to stream 0 from stream 1, and are
+unavailable in stream 1 (the first decoded stream). The
+encoder exact-trials submode 0 at
 effort >= 5 and submode 1 at effort >= 8 against all other
 methods per leaf (28 header bits charged) and keeps the
 smallest complete payload; decoders must accept either submode
@@ -1403,8 +1417,9 @@ else `since_sig += 1` — the current bit does not count).
 `higher(j) = z[j] >> (plane + 1)` for `0 <= j < count`, else 0
 (higher planes only). Densities use the plane-start
 significant snapshot. `lm_W` is the local-max bucket over
-`|j - i| <= W`. Cross values: `cross_r[j]` is stream 0's coded
-residual (signed) at sample `j` of the frame, or unknown;
+`|j - i| <= W`. Cross values: `cross_r[j]` is the first
+decoded stream's coded residual (signed) at sample `j` of the
+frame, or unknown;
 `cross_at(off)` is `cross_r[leaf_offset + i + off]` if known
 else 0, where `leaf_offset` is the leaf's first coded sample
 index within the frame. Component probabilities `p_ctx`,
