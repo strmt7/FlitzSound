@@ -1,6 +1,6 @@
 # E-track review (brainstorm round 4, E1–E15)
 
-> Status (wave-112 audit): historical wave-8 review. Queue
+> Status (wave-113 audit): historical wave-8 review. Queue
 > positions, rankings and sequencing below are superseded by
 > docs/PLAN.md "Ranked queue from here" (held-out e8 -> form-2
 > -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1 -> E2 as item 6;
@@ -8,7 +8,7 @@
 > experiment unblocked sooner). The -0.179% all-leaf-bits figure
 > cited below is not a gate quantity or expected gain (PLAN.md).
 > A future E2 pass cannot be folded into the current held-out
-> re-measure (pin 2c671d4 pre-h48, 26/33 verified at wave-112
+> re-measure (pin 2c671d4 pre-h48, 26/33 verified at wave-113
 > audit, partial); it would need its own measurement.
 
 Wave-8 light review, 2026-12-21. Repo read-only at `b56528d` (main);

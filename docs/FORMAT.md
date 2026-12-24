@@ -1,6 +1,6 @@
 # The .fls format, version 0.1
 
-> Status (2026-12-24, wave112, docs/WAVE112_AUDIT.md; live
+> Status (2026-12-24, wave113, docs/WAVE113_AUDIT.md; live
 > status only, normative text below governs): format 0.1
 > pre-release, may still change, 1.0 freeze not done
 > (blockers: docs/ROADMAP.md M5, incl. decoder-leniency
@@ -19,7 +19,7 @@
 > in their sections). PCM SHA-256 is absent (all-zero) in
 > streaming encodes and unverified by range decoding.
 > Current queue (docs/PLAN.md items 1-6): held-out e8
-> re-measure to 33/33 (26/33 verified at wave-112 audit, pin
+> re-measure to 33/33 (26/33 verified at wave-113 audit, pin
 > `2c671d4` pre-h48, partial, not a total, runner stopped, remaining 7 blocked (BENCHMARKS);
 > measures that pin only, not current main/h48) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4 -> D5 -> F7/F1
