@@ -16,7 +16,7 @@ shells are what make the interface feel elegant instead of imitated.
         ┌───────────────────────┴───┐  ┌─────┴────────────────────────┐
         │ Windows 11 shell          │  │ Android shell                │
         │ WinUI 3 / Windows App SDK │  │ Kotlin + Compose Material 3  │
-        │ C# UI, WASAPI output,     │  │ Media3/ExoPlayer,            │
+        │ C# UI, shared-mode output,│  │ Media3/ExoPlayer,            │
         │ Media Foundation decoders,│  │ MediaSessionService,         │
         │ SMTC, MSIX packaging      │  │ MediaStore + SAF, AAB/APK    │
         └───────────────────────────┘  └──────────────────────────────┘
@@ -49,7 +49,9 @@ The same ABI is wrapped by JNI on Android and P/Invoke on Windows.
   probe only; exclusive renderer designed in PLAYER_OUTPUT.md,
   not built.
 - Media Foundation covers MP3, AAC/M4A, FLAC, ALAC, WMA, WAV. It does
-  not cover Opus/Vorbis reliably, hence the FFmpeg fallback.
+  not cover Opus/Vorbis reliably; a trimmed FFmpeg fallback is
+  planned for those formats but is not bundled today, so they
+  are not reliably playable on Windows yet.
 - Manual SMTC integration (media keys, volume-flyout controls, artwork)
   and file activation. Drag-and-drop and jump list are planned,
   not in code.
@@ -76,8 +78,9 @@ The same ABI is wrapped by JNI on Android and P/Invoke on Windows.
   supported; the UI shows at most "bit-perfect preferred" (exact
   mixer + direct native-depth sink) and otherwise mixed output.
   Hardware-unverified; claim rules and checklist in PLAYER_OUTPUT.md.
-- AAB for Play (arm64-v8a primary, x86_64 for emulators/Chromebooks),
-  16 KB page-size aligned native libraries.
+- AAB for Play (arm64-v8a primary, x86_64 for emulators/Chromebooks);
+  16 KB page-size alignment of native libraries is a target, not
+  verified in CI.
 
 ## Common-format strategy
 
@@ -86,8 +89,8 @@ Decoder preference order, both platforms:
 1. FlitzSound core for `.fls`.
 2. OS decoder for MP3/AAC and other well-supported formats (patent
    licensing already handled by the platform vendor; best power use).
-3. Trimmed, audio-only, LGPL-configured FFmpeg as fallback for formats
-   the OS misses — dynamically linked, pinned source, recorded configure
+3. Planned, not yet bundled: trimmed, audio-only, LGPL-configured
+   FFmpeg as fallback for formats the OS misses — dynamically linked, pinned source, recorded configure
    flags, corresponding source published. No GPL/nonfree components.
 4. Clear error for DRM-protected or genuinely unsupported files.
 

@@ -12,7 +12,7 @@ excerpts: frozen held-out 33 at effort 8 (2026-12-19) is
 **-4.99% vs FLAC-8** (33/33 wins), beats Monkey's `-c5000` by
 0.61% overall, still behind OptimFROG max by 1.54% and Sac
 `--high` far ahead on 16-bit — not SOTA. Cumulative-stack e8
-re-measure (pin `2c671d4`, pre-h48) is partial, 26/33 verified at wave-100 audit (docs/WAVE100_AUDIT.md, not a total); e9 16384-sample crops are 11/11
+re-measure (pin `2c671d4`, pre-h48) is partial, 26/33 verified at wave-101 audit (docs/WAVE101_AUDIT.md, not a total); e9 16384-sample crops are 11/11
 exact at -0.933% vs e8 (crop scope, pre-h48 pin); Mode 3 h48
 is integrated at -0.3203% exact held-out **leaf-admission bits**, e5 hybrid crops
 (111/111, whole-file gain unmeasured); h64 guarded gate
@@ -42,17 +42,23 @@ milestone state and remaining gaps.
    codecs that already beat FLAC (TAK, Monkey's Audio, MPEG-4 ALS,
    OptimFROG, SAC) — by measured, reproducible margins, while keeping
    decoding fast enough for a phone. Completely lossless: decoded PCM is
-   bit-exact, verified by CRC-32C per frame and a SHA-256 of the canonical
-   PCM in every file header. See [docs/CODEC.md](docs/CODEC.md) for the
+   bit-exact, verified by CRC-32C per frame and, in whole-file encodes, a
+   SHA-256 of the canonical PCM in the file header (streaming
+   encodes carry no PCM hash or seek table). See [docs/CODEC.md](docs/CODEC.md) for the
    design and an honest account of how much headroom over FLAC exists.
 2. **A super intuitive, super elegant, simple player.** Native shells —
    WinUI 3 on Windows 11, Kotlin/Compose/Media3 on Android — over one shared
    C++ core. Plays `.fls` plus common formats (MP3, AAC/M4A, FLAC, ALAC,
    Opus, Vorbis, WAV, WMA and long-tail formats via OS decoders first and a
-   trimmed LGPL FFmpeg fallback, not yet bundled). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-3. **GPU acceleration** for compression (and batch decompression) on
-   Windows and mobile GPUs, with a CPU path that is always complete and
-   normative: a file must never require a GPU to decode. See
+   trimmed LGPL FFmpeg fallback). Current state: FFmpeg is not yet
+   bundled, so WMA/long-tail playback is not available on both
+   players today (Android has no WMA extractor in stock Media3);
+   the format list is the goal, not current support. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+3. **GPU acceleration** for compression on Windows and mobile GPUs,
+   with a CPU path that is always complete and normative: a file must
+   never require a GPU to decode, and decoding never touches an
+   accelerator. Current state: optional encoder search only
+   (CPU-verified); batch decompression is not implemented. See
    [docs/GPU.md](docs/GPU.md).
 
 ## Quick start (codec CLI)
@@ -66,6 +72,11 @@ cmake --build build
 ./build/flitzsound info song.fls
 ```
 
+Effort is 0..10 (default 6); CLI encode input is integer-PCM WAV
+only. On Windows with the default Visual Studio generator the
+binary is `build\Release\flitzsound.exe` instead of
+`./build/flitzsound`.
+
 Encoding always verifies by decoding the produced file and comparing PCM
 bit-exactly before writing output.
 
@@ -74,7 +85,8 @@ bit-exactly before writing output.
 | Path | Contents |
 | --- | --- |
 | `core/` | Dependency-free C++20 codec/container core (Windows/Android/Linux) |
-| `cli/` | `flitzsound` command-line encoder/decoder/verifier |
+| `cli/` | `flitzsound` CLI (encode/decode/test/info, gpu-info, section-measure) |
+| `gpu/` | Optional Vulkan encoder-search backend (off by default) |
 | `apps/windows/` | Windows 11 player (WinUI 3) |
 | `apps/android/` | Android player (Kotlin, Compose, Media3) |
 | `tests/` | Round-trip, corruption and conformance tests |

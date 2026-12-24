@@ -1,5 +1,12 @@
 # Inheritance form-2 codebook probe protocol (pre-registered wave 40)
 
+> Status (wave-101 audit, not a protocol amendment): held-out
+> e8 re-measure 26/33 verified (pin 2c671d4 pre-h48, partial,
+> runner active). Still blocked after 33/33 by the owner
+> fix-vs-freeze+scope decision, a filled pre-registered
+> amendment, G1-G6 enforcement and RAM floors (PLAN.md queue
+> item 2; docs/WAVE101_AUDIT.md).
+
 Coordinator methodological pin. This document authorises
 nothing by itself: no compile, calibration, or gate run
 while the held-out e8 runner is alive or before its 33/33
@@ -3719,7 +3726,7 @@ core/src/codec.cpp lines unless stated):
   8409-8410. Asymmetry stronger than wave-95.
 - G1/G2/G6 owed, G3 enumerated not closed,
   G4/G5 enforcement owed; gated ON held-out
-  33/33 (25/33 now); probe never compiled/run;
+  33/33 (26/33 at wave-101 audit); probe never compiled/run;
   owner fix-vs-freeze+scope OPEN.
 
 Wave-97 corrections (govern over wave-96 where

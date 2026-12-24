@@ -3,8 +3,8 @@
 > Status (2026-12-24, wave100): design only, not implemented.
 > The binding amendments are §12 (wave-25/26/27) below; the
 > wave-23 queue wording in the next paragraph is historical.
-> Current queue (docs/PLAN.md, docs/WAVE100_AUDIT.md): held-out
-> e8 re-measure to 33/33 (26/33 verified at wave-100 audit,
+> Current queue (docs/PLAN.md, docs/WAVE101_AUDIT.md): held-out
+> e8 re-measure to 33/33 (26/33 verified at wave-101 audit,
 > pin `2c671d4` pre-h48, partial) -> form-2 inheritance ->
 > AI corpus-449 -> D7+D4 -> D5, gated on RAM/heavy-work slot.
 
