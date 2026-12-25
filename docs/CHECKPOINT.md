@@ -314,6 +314,23 @@ frame were not touched.
   (-1.13%, 22/27), OptimFROG max 58,783,290 (+1.21%, 5/27).
   Partial only; see docs/BENCHMARKS.md.
 
+### Wave 149: held-out 28/33 (2026-12-25)
+
+- File 59 completed 2026-12-25 08:27:48Z: 5,337,657 B,
+  decode SHA-256 verified row 28 appended
+  (`checkpoint_resume: true`, head `2c671d4`); held-out now
+  **28/33 verified**, 5 Kimiko excerpts remain in runner
+  order 58, 57, 54, 56, 53. Runner auto-advanced to file 58
+  on the pinned trial binary (frame-000000 trial-00
+  `mode=4 k=565`, 1,455,320 B durable 08:46Z, meta size
+  match). No 33-track total is claimed and the form-2 gate
+  stays closed until recorded 33/33.
+- Same-28 partial (tally.py, competitor sums over exactly the
+  completed files): e8 64,833,169 B vs FLAC-8 69,240,077
+  (-6.36%, 28/28), Monkey's -c5000 65,549,714 (-1.09%,
+  23/28), OptimFROG max 64,062,838 (+1.20%, 5/28).
+  Partial only; see docs/BENCHMARKS.md.
+
 ## Track status (unchanged this wave, negatives included)
 
 - AI/neural: Mode 3 h48 -0.3203% exact held-out leaf-admission

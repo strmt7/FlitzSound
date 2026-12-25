@@ -346,23 +346,23 @@ complete); full-excerpt e9 ratio remains unmeasured.
 
 Cumulative-stack re-run (binary pinned at main 2c671d4:
 Mode 3 bundle+mlp32, C4/C5/C8, B12/B14; pre-h48), same frozen
-33 excerpts, e8, tagless, decode SHA-256 verified **27/33 —
-honest partial, no 33-file total claimed** (wave 125,
-2026-12-24). The 6 missing excerpts are Kimiko Ishizaka
-96 kHz/24-bit piano (53, 54, 56–59); file 55 landed via
-verified frame+trial checkpoint/resume on the pinned binary
-(5,268,563 B; docs/CHECKPOINT.md) after single-file encodes
-exceeded the ~2 h runtime restart window. Same-27 totals:
-e8 **59,495,512** vs FLAC-8 63,751,107 (-6.68%, 27/27
-wins), Monkey's -c5000 60,173,296 (-1.13%, 22/27),
-OptimFROG max 58,783,290 (+1.21%, 5/27). The 16-bit slice is complete (22/22): e8
+33 excerpts, e8, tagless, decode SHA-256 verified **28/33 —
+honest partial, no 33-file total claimed** (wave 149,
+2026-12-25). The 5 missing excerpts are Kimiko Ishizaka
+96 kHz/24-bit piano (53, 54, 56–58); files 55 and 59 landed
+via verified frame+trial checkpoint/resume on the pinned
+binary (5,268,563 B and 5,337,657 B; docs/CHECKPOINT.md)
+after single-file encodes exceeded the ~2 h runtime restart
+window. Same-28 totals: e8 **64,833,169** vs FLAC-8
+69,240,077 (-6.36%, 28/28 wins), Monkey's -c5000 65,549,714
+(-1.09%, 23/28), OptimFROG max 64,062,838 (+1.20%, 5/28). The 16-bit slice is complete (22/22): e8
 **43,496,159 (-7.77% vs FLAC-8 47,162,990)**, ahead of
 Monkey's 43,995,110 by 498,951 (-1.13%, 17/22), behind
 OptimFROG 42,881,483 (+1.43%, 5/22) and Sac --high
 40,877,591 (+6.41%, 0/22); vs previous e8 43,807,960
--311,801 (-0.712%, 22/22 improved). 24-bit partial (5/11):
-e8 15,999,353 (-3.55% vs FLAC-8 16,588,117, -1.11% vs
-Monkey's 16,178,186, +0.61% vs OptimFROG 15,901,807) —
+-311,801 (-0.712%, 22/22 improved). 24-bit partial (6/11):
+e8 21,337,010 (-3.35% vs FLAC-8 22,077,087, -1.01% vs
+Monkey's 21,554,604, +0.73% vs OptimFROG 21,181,355) —
 biased subset, not a 24-bit standing. (Encoder job-seconds
 112,941 / decode 815 covered the first 26 files under
 contention/restarts; not a speed measurement.)
@@ -371,7 +371,7 @@ Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
 33 excerpts) — not current standing, and not to be quoted as
-such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 27/33 verified at wave 125, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
+such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 28/33 verified at wave 149, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
 re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
 smaller, per the sign convention at the top), -0.61% vs Monkey's
 -c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs
@@ -497,10 +497,10 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4` (pre-h48): 27/33 verified at wave 125,
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 28/33 verified at wave 149,
 partial — partial only, no total/ratio claim; newest verified
-55_kimiko_ishizaka_prelude_no_2_in_c_minor_bwv_847.wav 5,268,563 B via
-checkpoint/resume, runner active on file 59, remaining 6 Kimiko Ishizaka
+59_kimiko_ishizaka_contrapunctus_3.wav 5,337,657 B via
+checkpoint/resume, runner active on file 58, remaining 5 Kimiko Ishizaka
 96 kHz/24-bit excerpts (above). Mode 3 h48:
 -0.3203% exact held-out leaf-admission bits e5 hybrid crops, 111/111, whole-file
 unmeasured (not in crop rows above). h64 guarded gate FAILED
