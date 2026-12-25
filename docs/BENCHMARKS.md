@@ -346,23 +346,24 @@ complete); full-excerpt e9 ratio remains unmeasured.
 
 Cumulative-stack re-run (binary pinned at main 2c671d4:
 Mode 3 bundle+mlp32, C4/C5/C8, B12/B14; pre-h48), same frozen
-33 excerpts, e8, tagless, decode SHA-256 verified **28/33 —
-honest partial, no 33-file total claimed** (wave 149,
-2026-12-25). The 5 missing excerpts are Kimiko Ishizaka
-96 kHz/24-bit piano (53, 54, 56–58); files 55 and 59 landed
+33 excerpts, e8, tagless, decode SHA-256 verified **29/33 —
+honest partial, no 33-file total claimed** (wave 155,
+2026-12-25). The 4 missing excerpts are Kimiko Ishizaka
+96 kHz/24-bit piano (53, 54, 56, 57); files 55, 59 and 58 landed
 via verified frame+trial checkpoint/resume on the pinned
-binary (5,268,563 B and 5,337,657 B; docs/CHECKPOINT.md)
-after single-file encodes exceeded the ~2 h runtime restart
-window. Same-28 totals: e8 **64,833,169** vs FLAC-8
-69,240,077 (-6.36%, 28/28 wins), Monkey's -c5000 65,549,714
-(-1.09%, 23/28), OptimFROG max 64,062,838 (+1.20%, 5/28). The 16-bit slice is complete (22/22): e8
+binary (5,268,563 B, 5,337,657 B and 5,339,489 B;
+docs/CHECKPOINT.md) after single-file encodes exceeded the
+~2 h runtime restart window. Same-29 totals: e8 **70,172,658**
+vs FLAC-8 74,710,939 (-6.07%, 29/29 wins), Monkey's -c5000
+70,928,304 (-1.07%, 24/29), OptimFROG max 69,347,494
+(+1.19%, 5/29). The 16-bit slice is complete (22/22): e8
 **43,496,159 (-7.77% vs FLAC-8 47,162,990)**, ahead of
 Monkey's 43,995,110 by 498,951 (-1.13%, 17/22), behind
 OptimFROG 42,881,483 (+1.43%, 5/22) and Sac --high
 40,877,591 (+6.41%, 0/22); vs previous e8 43,807,960
--311,801 (-0.712%, 22/22 improved). 24-bit partial (6/11):
-e8 21,337,010 (-3.35% vs FLAC-8 22,077,087, -1.01% vs
-Monkey's 21,554,604, +0.73% vs OptimFROG 21,181,355) —
+-311,801 (-0.712%, 22/22 improved). 24-bit partial (7/11):
+e8 26,676,499 (-3.16% vs FLAC-8 27,547,949, -0.95% vs
+Monkey's 26,933,194, +0.80% vs OptimFROG 26,466,011) —
 biased subset, not a 24-bit standing. (Encoder job-seconds
 112,941 / decode 815 covered the first 26 files under
 contention/restarts; not a speed measurement.)
@@ -371,7 +372,7 @@ Scope note (added 2026-12-22): the slice breakdown, per-track
 lines and verdict immediately below are the original 2026-12-15
 run only (FlitzSound main `066faaf`, e5/e6; same frozen held-out
 33 excerpts) — not current standing, and not to be quoted as
-such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 28/33 verified at wave 149, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
+such. Latest complete frozen held-out standing is the enhanced+cross e8 (binary pinned main 5ae8512, not current main; cumulative pin 2c671d4 partial, 29/33 verified at wave 155, h48 -0.3203% exact held-out leaf-admission bits e5 hybrid crops 111/111, whole-file unmeasured)
 re-run above: 90,763,381 bytes, -4.99% vs FLAC-8 (negative =
 smaller, per the sign convention at the top), -0.61% vs Monkey's
 -c5000, +1.54% (larger) vs OptimFROG max, Sac --high -13.33% vs
@@ -497,10 +498,10 @@ crops well above 65536 frames to mean anything.
 Complete at this writing: FLAC-8, e8 and e9 all 11/11 at the
 16384-frame crop length. Nothing remains in this crop design;
 the owed measurement is full-excerpt e9/e10 (above).
-Cumulative held-out e8, pin `2c671d4` (pre-h48): 28/33 verified at wave 149,
+Cumulative held-out e8, pin `2c671d4` (pre-h48): 29/33 verified at wave 155,
 partial — partial only, no total/ratio claim; newest verified
-59_kimiko_ishizaka_contrapunctus_3.wav 5,337,657 B via
-checkpoint/resume, runner active on file 58, remaining 5 Kimiko Ishizaka
+58_kimiko_ishizaka_contrapunctus_2.wav 5,339,489 B via
+checkpoint/resume, runner active on file 57, remaining 4 Kimiko Ishizaka
 96 kHz/24-bit excerpts (above). Mode 3 h48:
 -0.3203% exact held-out leaf-admission bits e5 hybrid crops, 111/111, whole-file
 unmeasured (not in crop rows above). h64 guarded gate FAILED
