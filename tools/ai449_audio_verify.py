@@ -190,9 +190,14 @@ def _check_relpath(value, what):
     for part in parts:
         if (":" in part or part.endswith((".", " "))
                 or len(part.encode("utf-8", "surrogatepass")) > 255
-                or any(unicodedata.category(c) == "Cf"
+                or any(unicodedata.category(c) in ("Cc", "Cf")
                        or 0xFE00 <= ord(c) <= 0xFE0F
                        or 0xE0100 <= ord(c) <= 0xE01EF
+                       or ord(c) in (0x034F, 0x3164, 0xFFA0,
+                                     0x115F, 0x1160, 0x17B4,
+                                     0x17B5, 0x180F, 0x2800,
+                                     0xFFFC, 0xE0000)
+                       or 0xFFF0 <= ord(c) <= 0xFFF8
                        or 0xD800 <= ord(c) <= 0xDFFF for c in part)
                 or part.split(".")[0].casefold() in
                 ({"con", "prn", "aux", "nul"}
@@ -223,7 +228,7 @@ def load_manifests(paths):
     concat = hashlib.sha256()
     for path in sorted(paths):
         manifest, raw = _load_json(path, "manifest")
-        concat.update(path.encode() + b"\0" + raw + b"\0")
+        concat.update(os.fsencode(path) + b"\0" + raw + b"\0")
         entries = manifest.get("tracks") if isinstance(manifest, dict) \
             else None
         if not isinstance(entries, list) or not entries:

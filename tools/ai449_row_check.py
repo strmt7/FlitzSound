@@ -42,8 +42,10 @@ Usage:
   ai449_row_check.py --self-test
 Exit codes: 0 = verified, 1 = refusal, 2 = usage error.
 """
+import hashlib
 import math
 import os
+import stat
 import re
 import struct
 import sys
@@ -59,15 +61,60 @@ class CheckError(Exception):
     pass
 
 
-def load_logit_table(path):
+_MAX_BYTES = None  # frozen row files are 3.8-5.2 GB (freeze s6)
+
+
+def _read_regular(path, cap=_MAX_BYTES):
+    """Regular non-symlink file only (FIFO would hang open())."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) \
+        | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            text = fh.read()
+        fd = os.open(path, flags)
     except OSError as exc:
-        raise CheckError("cannot read logit header %s: %s" % (path, exc))
-    m = re.search(r"kLogitQ12\[32768\]\s*=\s*\{(.*?)\};", text, re.S)
-    if not m:
-        raise CheckError("%s: kLogitQ12[32768] table not found" % path)
+        raise CheckError("cannot read %s: %s" % (path, exc))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise CheckError("%s: not a regular file" % path)
+        if cap is not None and st.st_size > cap:
+            raise CheckError("%s: over %d bytes" % (path, cap))
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if cap is not None and total > cap:
+                raise CheckError("%s: over %d bytes" % (path, cap))
+            chunks.append(chunk)
+        after = os.fstat(fd)
+        if (after.st_ino, after.st_size, after.st_mtime_ns) != \
+                (st.st_ino, st.st_size, st.st_mtime_ns):
+            raise CheckError("%s: changed while reading" % path)
+        return b"".join(chunks)
+    except OSError as exc:
+        raise CheckError("cannot read %s: %s" % (path, exc))
+    finally:
+        os.close(fd)
+
+
+def load_logit_table(path, return_hash=False):
+    raw = _read_regular(path, cap=64 * 1024 * 1024)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CheckError("%s: logit header is not UTF-8: %s"
+                         % (path, exc))
+    # A table inside a comment is a decoy the compiler ignores;
+    # validating against it diverges from the compiled table.
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    found = re.findall(r"kLogitQ12\[32768\]\s*=\s*\{(.*?)\};",
+                       text, re.S)
+    if len(found) != 1:
+        raise CheckError("%s: %d kLogitQ12[32768] tables, want 1"
+                         % (path, len(found)))
+    m = type("M", (), {"group": lambda self, i: found[0]})()
     try:
         table = [int(tok) for tok in m.group(1).replace(",", " ").split()]
     except ValueError:
@@ -75,6 +122,19 @@ def load_logit_table(path):
     if len(table) != 32768:
         raise CheckError("%s: kLogitQ12 has %d entries, want 32768"
                          % (path, len(table)))
+    # Shape of the real table: a supplied all-zero/decoy table
+    # would make the feat[64] check vacuous.
+    if table[0] != 0 or table[16384] != 0 \
+            or not table[1] < 0 < table[32767] \
+            or not 30000 <= table[32767] <= 60000 \
+            or any(not -2**31 <= v < 2**31 for v in table) \
+            or any(table[i] > table[i + 1] for i in range(1, 32767)) \
+            or any(table[32768 - i] != -table[i]
+                   for i in range(1, 32768)):
+        raise CheckError("%s: kLogitQ12 fails shape checks "
+                         "(zero/monotone/antisymmetric)" % path)
+    if return_hash:
+        return table, hashlib.sha256(raw).hexdigest()
     return table
 
 
@@ -207,26 +267,31 @@ def default_header():
 
 
 def _read(path):
-    try:
-        with open(path, "rb") as fh:
-            return fh.read()
-    except OSError as exc:
-        raise CheckError("cannot read %s: %s" % (path, exc))
+    return _read_regular(path)
 
 
 def run(rows_path, bundle_path, header_path):
-    table = load_logit_table(header_path)
-    rows = parse_rows(_read(rows_path), table)
+    table, header_sha = load_logit_table(header_path,
+                                         return_hash=True)
+    raw_rows = _read(rows_path)
+    rows = parse_rows(raw_rows, table)
     joined = "none"
+    bundle_sha = "none"
     if bundle_path is not None:
-        check_join(rows, parse_bundle_rows(_read(bundle_path)))
+        raw_bundle = _read(bundle_path)
+        check_join(rows, parse_bundle_rows(raw_bundle))
         joined = "exact"
+        bundle_sha = hashlib.sha256(raw_bundle).hexdigest()
     worst_rel, worst_abs = gradient_check(rows)
     leaves = len({r[3] for r in rows})
     ones = sum(r[2] for r in rows)
     print("ai449_row_check: OK rows=%d leaves=%d ones=%d join=%s "
+          "rows_sha256=%s bundle_sha256=%s header_sha256=%s "
           "softmin_grad_rel=%.3g abs=%.3g (dry-run only, no gate artifact)"
-          % (len(rows), leaves, ones, joined, worst_rel, worst_abs))
+          % (len(rows), leaves, ones, joined,
+             hashlib.sha256(raw_rows).hexdigest(), bundle_sha,
+             header_sha,
+             worst_rel, worst_abs))
     return 0
 
 
@@ -300,6 +365,21 @@ def self_test(header_path):
             fh.write(bundle)
         if run(rp, bp, header_path) != 0:
             raise CheckError("self-test: end-to-end run failed")
+        # Comment decoy / all-zero table must not validate.
+        for name, text in (
+                ("decoy", "/* kLogitQ12[32768]={%s}; */"
+                 % ",".join(["0"] * 32768)),
+                ("zero", "kLogitQ12[32768]={%s};"
+                 % ",".join(["0"] * 32768))):
+            hp = os.path.join(tmp, name + ".hpp")
+            with open(hp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            try:
+                load_logit_table(hp)
+            except CheckError:
+                refusals += 1
+            else:
+                raise CheckError("self-test: %s header accepted" % name)
     print("ai449_row_check self-test: OK (%d accepts, %d refusals, "
           "synthetic fixture only)" % (accepts, refusals))
     return 0
@@ -307,6 +387,7 @@ def self_test(header_path):
 
 def main(argv):
     header = default_header()
+    header_given = False
     bundle = None
     positional = []
     i = 1
@@ -324,6 +405,10 @@ def main(argv):
                       "[--logit-header H] | --self-test" % argv[0],
                       file=sys.stderr)
                 return 2
+            if argv[i + 1].startswith("-"):
+                print("ai449_row_check: %s needs a path" % arg,
+                      file=sys.stderr)
+                return 2
             if arg == "--bundle-rows":
                 if bundle is not None:
                     print("ai449_row_check: duplicate --bundle-rows",
@@ -331,6 +416,11 @@ def main(argv):
                     return 2
                 bundle = argv[i + 1]
             else:
+                if header_given:
+                    print("ai449_row_check: duplicate --logit-header",
+                          file=sys.stderr)
+                    return 2
+                header_given = True
                 header = argv[i + 1]
             i += 2
         elif arg.startswith("-"):

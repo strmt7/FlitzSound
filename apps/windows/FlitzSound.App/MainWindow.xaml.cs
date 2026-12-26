@@ -490,12 +490,19 @@ public sealed partial class MainWindow : Window
                 !file.Name.EndsWith(".flsound", StringComparison.OrdinalIgnoreCase))
             {
                 // Common formats: OS Media Foundation decoders.
+                // CreateFromStorageFile, not CreateFromUri(new
+                // Uri(file.Path)): a literal path parsed as a URI
+                // truncates at '#' (fragment) and decodes %XX, so
+                // "Song #1.mp3" opened the wrong path or failed;
+                // the StorageFile also carries the broker grant
+                // the packaged app needs and works when Path is
+                // empty.
                 return new PreparedTrack
                 {
                     QueueIndex = index,
                     File = file,
                     Item = new MediaPlaybackItem(
-                        MediaSource.CreateFromUri(new Uri(file.Path))),
+                        MediaSource.CreateFromStorageFile(file)),
                     Title = title,
                     Artist = artist,
                     Status = file.Name,

@@ -222,9 +222,22 @@ def validate(lines, manifest, complete=False):
             except UnicodeEncodeError:
                 err(f"{field} must be valid Unicode "
                     "(no lone surrogates)")
+    _compiler = header.get("compiler")
+    if isinstance(_compiler, str) and (
+            "/" in _compiler.replace("C/C++", "").replace(
+                "DPC++/C++", "")
+            or "\\" in _compiler
+            or _compiler.strip().startswith("-")
+            or re.search(r"\s-[A-Za-z0-9]", _compiler)):
+        err("compiler must be a name+version, not a path/wrapper "
+            "with flags (flags belong in compiler_flags)")
     flags_str = header["compiler_flags"]
     if not isinstance(flags_str, str) or not flags_str.strip():
         err("compiler_flags must be a non-empty string")
+    elif any(0xD800 <= ord(c) <= 0xDFFF
+             or (ord(c) < 32 and c not in "\t\n\r")
+             for c in flags_str):
+        err("compiler_flags must be valid Unicode, no controls")
     else:
         tokens = flags_str.split()
         if not any(t in ("-ffp-contract=off", "/fp:strict")
@@ -236,7 +249,8 @@ def validate(lines, manifest, complete=False):
         # (-ffast-math=on, --ffast-math, its component flags):
         # refuse any contradiction, not just exact matches.
         for token in tokens:
-            low = token.lower()
+            low = token.lower().strip("'\"")
+            bare = low.lstrip("-/") if low[:1] in "-/" else ""
             # Wave200 audit: indirect flag carriers (@response,
             # -specs/-config/-plugin/-wrapper, -X*/-mllvm joined
             # forms) and further fast-math components (-fno-honor-*,
@@ -248,16 +262,31 @@ def validate(lines, manifest, complete=False):
                         and not low.endswith("fp-contract=off")) \
                     or ("fp-model" in low
                         and not low.endswith("fp-model=strict")) \
-                    or low == "-ffp-exception-behavior=ignore" \
+                    or bare == "ffp-exception-behavior=ignore" \
                     or (low.startswith("/fp:")
                         and low != "/fp:strict") \
                     or low.startswith(
                         ("@", "-specs", "--specs", "-xclang",
                          "-xcompiler", "-xassembler", "-xlinker",
                          "-xptxas", "-mllvm", "--config", "-config",
-                         "-fplugin", "-wrapper", "-mrecip",
+                         "-fplugin", "-wrapper",
                          "/qfast", "-qfast")) \
                     or "fast-math" in low or "unsafe-math" in low \
+                    or "use_fast_math" in low \
+                    or bare in ("fast", "ofast", "fma") \
+                    or bare.startswith(
+                        ("fexcess-precision=fast", "no-prec-",
+                         "prec-div=false", "prec-sqrt=false",
+                         "qfma", "qprec-div-", "qprec-sqrt-",
+                         "fimf-precision=low",
+                         "fimf-precision=medium",
+                         "fpass-plugin", "load", "include",
+                         "wl,", "b/", "wrapper", "xclang")) \
+                    or (bare.startswith("mrecip")
+                        and bare != "mrecip=none") \
+                    or "__fast_math__" in low \
+                    or token.startswith("-B") \
+                    or low.startswith(("--wrapper", "-load")) \
                     or low.lstrip("-").startswith(
                         ("ffast-math", "funsafe-math",
                          "freciprocal-math", "fassociative-math",
@@ -397,8 +426,9 @@ def validate(lines, manifest, complete=False):
         if not is_int(row["bytes"]) or row["bytes"] <= 0:
             err(f"{track}/{row['variant']}: bytes must be positive int")
         if not is_int(row["lane_leaves_emitted"]) \
-                or row["lane_leaves_emitted"] < 0:
-            err(f"{track}/{row['variant']}: lane_leaves_emitted >= 0")
+                or not 0 <= row["lane_leaves_emitted"] <= 32768:
+            err(f"{track}/{row['variant']}: lane_leaves_emitted "
+                "must be within [0, frame_samples=32768]")
         if row["variant"] == "off" and row["lane_leaves_emitted"] != 0:
             err(f"{track}/off: lane leaves emitted with lanes off")
         if (isinstance(counters, dict)
@@ -427,6 +457,19 @@ def validate(lines, manifest, complete=False):
             if row["bytes"] < off["bytes"] \
                     and row["lane_leaves_emitted"] == 0:
                 err(f"{track}/{variant}: saving without emission")
+            if stage == "stage0" \
+                    and row["lane_leaves_emitted"] > 0 \
+                    and row["bytes"] >= off["bytes"]:
+                err(f"{track}/{variant}: stage0 leaves emitted "
+                    "without strict saving")
+        if row["encode_wall_s"] <= 0:
+            err(f"{track}/{variant}: encode_wall_s must be > 0")
+        if off is not None and off["encode_wall_s"] > 0:
+            want_ratio = row["encode_wall_s"] / off["encode_wall_s"]
+            if abs(row["on_off_time_ratio"] - want_ratio) \
+                    > 0.05 * max(1.0, want_ratio):
+                err(f"{track}/{variant}: on_off_time_ratio "
+                    "inconsistent with wall times")
     if regressions:
         err("per-track regression(s), halt gate reading and "
             f"diagnose: {', '.join(regressions)}")
@@ -512,7 +555,8 @@ def validate(lines, manifest, complete=False):
 
     report = {"stage": stage, "rows": len(rows),
               "expected_rows": len(expected_keys),
-              "complete": not missing, "lanes": {}}
+              "complete": not missing,
+              "verdict_present": verdict is not None, "lanes": {}}
     # Per-lane verdict recomputation (binding set only:
     # primary12 stage1, stage2 set, primary12+76 stage0).
     binding = {"stage0": PRIMARY12 + EXTRA76,
@@ -530,7 +574,10 @@ def validate(lines, manifest, complete=False):
                        < rows[(manifest[n][0], "off")]["bytes"])
             report["lanes"][lane] = {
                 "saving": saving, "threshold": threshold,
-                "pass": saving >= threshold and not regressions,
+                # No PASS on a partial/verdictless record: that
+                # is the premature reading pre-registration bans.
+                "pass": (saving >= threshold and not regressions
+                         and not missing and verdict is not None),
                 "wins": wins, "of": len(binding)}
             if verdict is not None:
                 vmap = verdict.get("lanes")
@@ -840,6 +887,37 @@ def self_test(manifest):
     case("single-digit created_utc refused",
          synth_record(manifest, mutate=sloppy_date), False)
 
+    def flag_mut(extra):
+        def mut(lines):
+            header = json.loads(lines[0])
+            header["compiler_flags"] += " " + extra
+            lines[0] = json.dumps(header)
+            return lines
+        return mut
+    for spelling in ("-fast", "--use_fast_math", "--Ofast",
+                     "-fexcess-precision=fast", "-fpass-plugin=/tmp/x.so",
+                     "-Wl,--wrap=encode_frame", "'@respfile'",
+                     "-D__FAST_MATH__=1"):
+        case(f"fast-math/carrier spelling refused: {spelling}",
+             synth_record(manifest, mutate=flag_mut(spelling)), False)
+
+    def huge_counter(lines):
+        row = json.loads(lines[2])
+        row["lane_leaves_emitted"] = 10 ** 15
+        row["counters"] = {"lane_leaves_emitted": 10 ** 15}
+        lines[2] = json.dumps(row)
+        return lines
+    case("unbounded lane counter refused",
+         synth_record(manifest, mutate=huge_counter), False)
+
+    def bad_ratio(lines):
+        row = json.loads(lines[2])
+        row["on_off_time_ratio"] = 999999.0
+        lines[2] = json.dumps(row)
+        return lines
+    case("forged on/off time ratio refused",
+         synth_record(manifest, mutate=bad_ratio), False)
+
     failed = 0
     for name, ok, errors, report in cases:
         print(f"{'ok  ' if ok else 'FAIL'} {name}"
@@ -901,10 +979,13 @@ def main(argv):
           f"{report['expected_rows']} rows"
           f"{' (complete)' if report['complete'] else ' (partial)'}")
     for lane, result in report["lanes"].items():
+        verdict_word = ("PASS" if result["pass"] else "FAIL") \
+            if report["complete"] and report["verdict_present"] \
+            else "provisional, no verdict"
         print(f"  {lane}: saving {result['saving']} vs threshold "
-              f"{result['threshold']} -> "
-              f"{'PASS' if result['pass'] else 'FAIL'} "
-              f"(wins {result['wins']}/{result['of']}, advisory)")
+              f"{result['threshold']} -> {verdict_word} "
+              f"(wins {result['wins']}/{result['of']}, advisory; "
+              "standalone record, not a cross-stage gate verdict)")
     return 0
 
 

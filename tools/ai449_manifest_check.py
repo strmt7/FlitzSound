@@ -132,10 +132,7 @@ def _bare_name_ok(name):
     # Format chars (bidi overrides, zero-width) and lone
     # surrogates spoof/collide names downstream; >255 UTF-8
     # bytes cannot exist on ext4/NTFS at all.
-    if any(unicodedata.category(c) == "Cf"
-           or 0xFE00 <= ord(c) <= 0xFE0F
-           or 0xE0100 <= ord(c) <= 0xE01EF
-           or 0xD800 <= ord(c) <= 0xDFFF for c in name):
+    if any(_invisible(c) for c in name):
         return False
     if len(name.encode("utf-8")) > 255:
         return False
@@ -158,7 +155,14 @@ def _invisible(c):
     return (unicodedata.category(c) in ("Cc", "Cf")
             or 0xFE00 <= ord(c) <= 0xFE0F
             or 0xE0100 <= ord(c) <= 0xE01EF
-            or ord(c) in (0x034F, 0x3164, 0xFFA0, 0x115F, 0x1160)
+            or ord(c) in (0x034F, 0x3164, 0xFFA0, 0x115F, 0x1160,
+                          # Wave202: default-ignorables outside
+                          # Cc/Cf (Khmer inherent Mn, braille
+                          # blank So, object replacement, Cn
+                          # specials) straddled splits the same way.
+                          0x17B4, 0x17B5, 0x180F, 0x2800, 0xFFFC,
+                          0xE0000)
+            or 0xFFF0 <= ord(c) <= 0xFFF8
             or 0xD800 <= ord(c) <= 0xDFFF)
 
 
@@ -194,7 +198,7 @@ def check(paths, expect_449=False):
     for path in sorted(paths):
         raw = _read_regular(path)
         # Freeze section 2: sorted path + NUL + bytes + NUL.
-        concat.update(path.encode() + b"\0" + raw + b"\0")
+        concat.update(os.fsencode(path) + b"\0" + raw + b"\0")
         try:
             manifest = _strict_loads(raw, path)
         except CheckError:
@@ -371,7 +375,7 @@ def check(paths, expect_449=False):
     concat_after = hashlib.sha256()
     for path in sorted(paths):
         concat_after.update(
-            path.encode() + b"\0" + _read_regular(path) + b"\0")
+            os.fsencode(path) + b"\0" + _read_regular(path) + b"\0")
     if concat_after.hexdigest() != manifests_sha:
         raise CheckError("manifests changed during check")
     if expect_449:

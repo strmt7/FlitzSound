@@ -420,6 +420,9 @@ one passing DAC proves nothing about another vendor's HAL.
 - B3. Shared-mode playback reality: gapless same-format and
   format-change albums via MediaPlaybackList, seek, SMTC
   keys/flyout/artwork, queue advance past a corrupt file,
+  common-format files with '#' and '%' in the name (e.g.
+  "Song #1.mp3", "100%25.mp3") play the named file, not a
+  truncated path,
   unknown-length .fls error path, library/albums/artists/
   playlists with a large folder (header-tag + shell-property
   metadata, compilations, multi-disc), playlist persistence

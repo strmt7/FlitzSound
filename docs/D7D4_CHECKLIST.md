@@ -391,6 +391,10 @@ their own denominators, never subtracted).
 ### S6 — Gate runs (~15–50 CPU-min stage 1, design §6.3)
 - Entry: S3 + S5 exits; binary pinned to one commit; RAM allows
   build + one worker; results file pre-created with denominators.
+  Checkpoint discipline (wave202): lane landing at S3/S5 must bump
+  `kEncoderSearchVersion`; fresh checkpoint dir per arm per build;
+  checkpoint reuse across builds/arms is forbidden in gate runs
+  (the manifest fingerprint binds flags/version only if bumped).
 - Do: stage 1 four variants (D4 only if stage 0 passed) on
   primary-12 (+76 reported); stage 2 confirmation-20 only for
   lane(s) passing stage 1. Verify decode SHA-256 per file.
