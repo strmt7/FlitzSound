@@ -388,6 +388,24 @@ frame were not touched.
   Partial only; still behind OptimFROG max, not SOTA.
   See docs/BENCHMARKS.md.
 
+### Wave 180: held-out 32/33 (2026-12-26)
+
+- File 56 completed 2026-12-26 00:38Z: 5,101,193 B
+  (44.28% of PCM, effort 8, verified lossless), decode
+  SHA-256 verified row 32 appended
+  (`checkpoint_resume: true`, head `2c671d4`); held-out now
+  **32/33 verified**, 1 Kimiko excerpt remains (53).
+  Runner auto-advanced to file 53
+  on the pinned trial binary (encode started 00:39Z).
+  No 33-track total is claimed and the form-2 gate stays
+  closed until recorded 33/33.
+- Same-32 partial (tally.py, competitor sums over exactly the
+  completed files): e8 85,639,259 B vs FLAC-8 90,621,061
+  (-5.50%, 32/32), Monkey's -c5000 86,512,086 (-1.01%,
+  27/32), OptimFROG max 84,658,111 (+1.16%, 5/32).
+  Partial only; still behind OptimFROG max, not SOTA.
+  See docs/BENCHMARKS.md.
+
 ## Track status (unchanged this wave, negatives included)
 
 - AI/neural: Mode 3 h48 -0.3203% exact held-out leaf-admission
