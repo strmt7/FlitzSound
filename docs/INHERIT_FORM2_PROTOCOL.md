@@ -3771,3 +3771,255 @@ core/src/codec.cpp lines unless stated):
   G4/G5 enforcement owed; gated ON held-out
   33/33 (25/33 now); probe never compiled/run;
   owner fix-vs-freeze+scope OPEN.
+
+
+## Wave-191 re-registration: warmup/kind-1 accounting fix (owner decision recorded)
+
+Owner decision (Greg, 2026-12-26): option (i) fix + re-register.
+Probe code change = new pin; gate arithmetic unchanged, bits
+change. Nothing previously measured is invalidated (probe never
+compiled/run before this amendment). Execution remains gated on
+the recorded held-out 33/33 conclusion (audit recorded at commit
+`87b8350`) and on the RAM floors below; one heavy job at a time.
+
+### Accounting rule (the fix)
+
+Warmup is charged at shipped effective width in every arm:
+`warm * (stream_bits - wasted)`, replacing
+`warm * stream_bits` at both probe charging sites (base arm and
+candidate payload). This matches the format: warm-up values are
+stored signed at effective width `width - w` (docs/FORMAT.md;
+encoder `write_leaf` and decoder `read_signed` both operate at
+`frame.stream_bits[s] - wasted`). The probe aborts before
+scoring any leaf with `wasted < 0 || wasted >= stream_bits`.
+Base-arm warmup count is the dump `warmup` field; candidate
+arms recompute `warmup_count`. The validator aborts pre-compile
+unless every scored usable kind-3 leaf satisfies
+`warmup == min(segment_len, max(0, order - segment_offset))`,
+and counts (reporting audit, not abort) violations on unscored /
+non-usable leaves and on any leaf whose dump warmup can affect a
+scored leaf through cross-store or reconstruction.
+
+Cross store filters `predictor_kind >= 2`: kind-0/1 leaves store
+no cross residuals, matching shipped `entropy_method < 0`
+skipping. No other probe behaviour changes in this patch.
+
+### Disclosed, not fixed (verdict record must repeat verbatim)
+
+1. Cross context assumes non-swapped frames: stream-1 leaves
+   condition on stream-0 dump coded residuals; shipped cross
+   source is the first-decoded stream (stream 1 when swapped).
+   Stream-0 knock-on to stream 1 is ignored; stream 1 is
+   conditioned on dump coded residuals, stale when
+   `replay_mismatch > 0`. No swap inference from dump order is
+   used.
+2. Entropy scoring is probe-hardcoded `entropy_effort=5`,
+   `try_bundled=true`, identical in all arms; the mlp48 submode
+   (archival effort ≥ 8) is never tried. Dump effort is recorded
+   in meta `dump_effort`.
+3. Candidates are deduped, ranked by coefficient distance,
+   top-K attempted (guard-skips not exact-scored/backfilled);
+   ring entries may be format-illegal (shift/L1) and still
+   occupy age/admit. Measured gain is a lower bound within this
+   frozen-incumbent leaf accounting only, not a bound on
+   whole-file integration gain.
+4. Dumps from sparse-wrapped (frame mode 5) frames, if any, are
+   inner transformed-domain leaves treated uniformly; mode 5 is
+   intercepted as the sparse-PCM wrapper by the decoder, not
+   refused at top level.
+5. Bundled C4/C5 and Rice paths are reachable in probe scoring;
+   only their `INT64_MIN` negation sites are pre-empted by the
+   earlier arith/bitplane trials. Validator residual-magnitude
+   bounds: disclosed exposure, no bound claimed: the validator does not bound residual magnitude; bundled/Rice `INT64_MIN` negation sites are pre-empted only as stated, and any overflow in probe scoring on the frozen dumps would surface as an invalid attempt (aggregate/schema mismatch), never as a verdict.
+
+### Hypothesis
+
+Frame-scope coefficient codebook (ring age 2..32, cap 32/stream,
+header `11 + ue(age-2)` pre-NLMS, cascade unchanged) saves, over
+shipped form-0 inheritance, at least 0.03% of scored usable
+kind-3 base leaf bits on the frozen dumps_all held-out
+population, under shipped-effective-width warmup accounting.
+
+### Population and denominators
+
+- Inputs: splits `wave5-ai-data/splits387.json` (SHA-256
+  `9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443`),
+  dumpdir `wave191-registration/staged-dumps` (dump-set SHA-256
+  over bytewise-sorted `<filename>:<size>:<sha256>` LF-terminated
+  lines, filename including `.jsonl`: 
+  `2c01a7ba402658617e1c6a7ea1d172ead837ac220f726e0a3ea5ef61f45cc688`;
+  total dump bytes `194617772`; staging provenance: 105 regular
+  files copied 2026-12-26 (1 MiB streaming copy, SHA-256 of each
+  copy verified equal to source) from the heldout `.flac` entries
+  of `wave6-ai/data/dumps_all`, whose 387 entries are symlinks;
+  all 105 heldout sources resolve to
+  `wave5-ai-data/dumps_hybrid/<base>.jsonl`; byte-identical copies
+  of existing dumps only, regeneration voids this amendment).
+- Population: dumps_all held-out, stride 1, exactly 105 dumps
+  present (6 of 111 heldout entries are `.wav`-keyed and
+  invisible to the probe splits parser); abort if ≠ 105.
+  Expected `split_entries = dumps_present = 105`,
+  `tracks_done = 105` on the gate run.
+- Uniform dump-header `effort`: `5` (all 105 headers) (read from all 105
+  headers by the wrapper validator; absent/non-uniform =
+  invalid attempt, no substitution).
+- Denominator: `denom_bits` = sum of base bits over ALL scored
+  usable kind-3 leaves, including inherit/codebook-inapplicable
+  ones. Leaf-bit denominator, not whole-file bits. Kind-3
+  coverage (usable vs total kind-3) is reported from validator
+  counts; no coverage floor is claimed.
+- Numerator: `incremental_bits` = sum over scored usable
+  kind-3 leaves of
+  `min(base, inherit if applicable else base) −
+   min(base, inherit if applicable else base,
+       codebook if applicable else base)`,
+  frame scope (ring reset per frame per stream). Track scope is
+  reported only and never gates.
+
+### Gate and kill criteria (integers, never rounded percent)
+
+- Per-leaf admission strict: codebook admitted iff
+  `codebook_bits < min(base_bits, inherit_bits)`; ties admit
+  nothing.
+- Pass iff `incremental_bits * 10000 >= 3 * denom_bits`
+  (≥ 0.03%).
+- Near-miss iff `2 * denom_bits <= incremental_bits * 10000
+  < 3 * denom_bits` (0.02–0.03%): exactly one `--topk 8` rerun,
+  identical pin/binary/inputs, whose integer verdict is final.
+  A topk8 result below 0.03% (including a repeated near-miss)
+  is a kill.
+- Below 0.02% = kill: no topk rerun, no topk > 8. A kill closes
+  form-2 at this incumbent; revisit only on a new
+  incumbent/frame-size with re-registration.
+- A pass authorises only pre-registering the whole-file 20 s
+  trial (population, effort, exact admission vs final
+  incumbent, 0.02% whole-file kill) — not integration, not a
+  syntax change. Form 2 stays reserved/refused in the format
+  until a whole-file trial passes and integration is separately
+  decided.
+- The probe `pass` field, `incremental_pct`, `gate_labelled`,
+  and analyzer `gate_pass_ge_0.03pct` are ignored; the integer
+  comparison above is the only verdict.
+
+### Invalid run (no gate reading; diagnose; rerun = new attempt)
+
+Exit ≠ 0; `tracks_done`/`split_entries`/`dumps_present ≠ 105`
+(calib3: `tracks_done = 3` with `split_entries =
+dumps_present = 105`); `split ≠ heldout`; stride ≠ 1;
+`threads ≠ 2`; topk mismatch; `denom_bits == 0`;
+`header_version_bad > 0`; `primary_mismatch > 0`;
+`dump_order_violations > 0`; per-leaf rows ≠ `scored_usable`;
+analyzer exit ≠ 0, analyzer `leaves ≠ scored_usable`, or
+analyzer frame/track aggregates ≠ probe aggregates exactly on
+the pinned integer fields (denom_bits, form0_bits, union_bits,
+incremental_bits, leaves, inherit_applicable,
+codebook_applicable, codebook_admitted, codebook_wins_base,
+age_hist, best_age_hist; percentage floats ignored); strict
+schema violation (exact field sets/types, bool is not int,
+duplicate keys / NaN / Infinity / integral floats rejected);
+stability violation (HEAD ≠ pinned commit, or tracked tree
+dirty beyond untracked stage files of this sequence);
+cross-stage meta inequality outside stage/created_utc/invocation
+sub-objects; calib per-leaf rows not an exact multiset subset of
+gate rows; gate/topk8 denom/form0/leaves/inherit_applicable or
+per-row base/inherit differing, or codebook/incremental
+non-monotone. `replay_mismatch`, `excluded_guard`,
+`candidate_skips` are reported, not aborts. All attempts, valid
+or invalid including killed/timed-out partials, are committed
+and disclosed under attempt suffixes (`calib3-a1`,
+`gate-topk3-a1`, `gate-topk8-a1`, …); the first valid gate run
+at the pinned commit is the binding verdict; no repeat valid
+run without re-registration. Any probe/analyzer/wrapper code
+change after an invalid attempt is a new pin: all stages rerun,
+prior attempts disclosed; a valid pass/kill at any pin binds
+and bars re-pin shopping.
+
+### Execution pins
+
+- Pin = `main` HEAD at execution = the commit containing this
+  filled amendment + probe patch + wrapper (full SHA recorded before compiling; any later commit needs a new amendment). Wave-192 status: the commit landing this amendment + probe fix is NOT the execution pin, because the wrapper below does not exist yet; the pin is the later commit that adds the wrapper (and re-records this amendment unchanged apart from the pin), and execution before that commit is not authorised. Clean tree (`git status --porcelain` empty,
+  recorded in meta).
+- Wrapper: `tools/inherit_form2_wrapper.py` (path pinned wave 192; file not yet authored — BLOCKER, execution not authorised until it lands in the pin commit; SHA-256 recorded in meta as
+  `wrapper_sha256`). Stage-parent mode plus fresh
+  measurement-child mode (exactly one target child;
+  `RUSAGE_CHILDREN` there only). Expected labels/hashes/effort/
+  byte totals/pinned commit are constants in the wrapper file;
+  absolute splits/dumpdir paths are parent argv, local log only,
+  redacted in committed meta/stderr exactly as pinned wave-53.
+  Wrapper exit: 0 valid stage, 3 invalid attempt,
+  4 pre-invocation abort, 2 usage.
+- Compile (once, reuse for calib/gate/topk8; abort if binary
+  path exists): `g++ -O3 -fopenmp -std=c++20 -I core/include
+  tools/inherit_extended_probe.cpp -o inherit-form2-<pinned7>`,
+  only if MemAvailable ≥ 2 GiB. Record `g++ --version` first
+  line, binary SHA-256 in every stage meta. Compile peak RSS by
+  `proc_poll:10` (chosen wave 192, no fallback after failure; sum of descendant RSS sampled every 10 ms from before exec to after wait, missed-peak disclosed; driver-only RSS is a labelled lower bound and does not satisfy the floor check).
+- Non-held-out calibration first (new in this amendment, before
+  any held-out invocation): synthetic logic test
+  (`tools/inherit_synthetic_logic_test.py`) plus one probe run
+  on non-held-out material (pinned wave 192: `validation` split of the same splits file, dumpdir staged byte-identically from the validation `.flac` dumps of `dumps_all` exactly as the held-out staging above, staged hashes recorded in the precalib artefacts before the run; `--max-tracks 3`, topk 3; staging not yet done — BLOCKER) for compile/RSS/wall smoke only. Its outputs are
+  committed as `precalib` artefacts, never used for gate
+  tuning, threshold choice, or population choice; any code
+  change after it is a new pin and repeats it.
+- Held-out calibration: `--max-tracks 3`, stride 1, topk 3,
+  `OMP_NUM_THREADS=2` (threads hard-capped at 2 in code);
+  calib-3 filenames/sizes
+  `01_beethoven_eroica3_scherzo.jsonl` 2650679,
+  `06_schubert_sonata_d784_andante.jsonl` 1400192,
+  `07_bach_goldberg_var4_ishizaka.jsonl` 5352671
+  (sum 9403542) (bytewise first 3). Analyzer
+  runs on calib3 too and must satisfy invalid-run criteria
+  (counts scaled to 3 tracks) before gate. Proceed to gate only
+  if calib exit 0, `tracks_to_run = tracks_done = 3`,
+  `split_entries = dumps_present = 105`, and MemAvailable ≥
+  max(1 GiB, 4× calib peak RSS), rechecked immediately before
+  every invocation (gate floor applies to topk8 and analyzer).
+  Extrapolated gate wall = calib wall × (total dump bytes /
+  calib-3 dump bytes) from exact byte counts; if > 4 h, stop
+  and re-plan rather than starting. RSS is threads ×
+  largest-track, not extrapolated; alphabetical first-3 may
+  miss peak RSS.
+- Gate argv exactly: `OMP_NUM_THREADS=2 <binary> <abs splits>
+  <abs dumpdir> heldout 1 <stage per-leaf.jsonl> --inherit-only
+  --topk 3` (calib appends `--max-tracks 3`; near-miss rerun
+  identical except `--topk 8`). Analyzer argv exactly:
+  `python3 tools/inherit_extended_analyze.py <stage
+  per-leaf.jsonl>`; record `python3 --version` first line.
+  Env whitelist: compile PATH+LC_ALL; probe
+  PATH+LC_ALL+OMP_NUM_THREADS=2; analyzer
+  PATH+LC_ALL+PYTHONUTF8=1+PYTHONHASHSEED=0.
+- Outputs, never overwritten (abort if any exists):
+  `docs/corpus/inherit-form2-<attempt>-<pinned7>.{stdout.jsonl,
+  per-leaf.jsonl,analyzer.json,meta.json,stderr.txt}`; commit
+  all five per attempt (analyzer.json absent + analyzer null
+  only on killed probe, per wave-53 failure matrix). Meta
+  schema/order, invocation sub-object order, label grammar,
+  stability/retry/failure matrix, validator and strict-schema
+  rules: as pinned waves 41–53 and corrected waves 54–97,
+  consolidated in the wrapper; the consolidated checklist was
+  independently checked against those amendments before blank-filling is complete (BLOCKER wave 192: checker + date not yet recorded; the wave-192 coordinator verified only the filled input values — splits SHA-256, dump-set hash over the saved listing, calib-3 sizes, header effort — not the consolidated checklist against waves 41–97).
+- Validator (streaming, parent, before stage-file creation,
+  after HEAD/status/version checks and ≥ 1 GiB MemAvailable):
+  splits/dump-basename/calib-3 rules, header/leaf/nlms field
+  sets and types, conditional legality, warmup equality above,
+  residual-magnitude bounds above, and counts (total kind-3,
+  usable, wasted>0, scored warm>0 with non-empty frame ring,
+  Σ base-warm·wasted) for the reporting audit — all as pinned
+  waves 53–97 except where this amendment supersedes.
+
+### Verdict record (reporting audit) must list
+
+Attempt history; per-stage checklist + observed
+MemAvailable/floors; `uname -m`; validator counts above;
+usable/scored/excluded_guard/candidate_skips/primary_mismatch/
+replay_mismatch/header_version_bad/dump_order_violations;
+frame/track aggregates; integer verdict arithmetic; kind-3
+coverage (usable vs total, or unknown if unemitted); the five
+disclosures above verbatim; and the accounting rule actually
+used (effective-width warmup + kind-1 filter, this amendment).
+
+Filled date: `2026-12-26` (wave 192). Wrapper path: `tools/inherit_form2_wrapper.py` (pinned, not yet authored). Remaining blockers before compile, exactly: (1) wrapper/validator/dump-effort reader authored + synthetic-tested (V0–V3 validator pieces exist in scratch, unlanded); (2) independent consolidated-checklist check recorded above; (3) validation precalib staging; (4) validator disposition for splits performer `\uXXXX` escapes (strict-parse vs probe-extraction performer strings differ on 5 entries, split/population identity exact — ratify unescape-equivalence or split+base identity, do not silently widen); (5) MemAvailable >= 2 GiB at compile/calib (506 MiB at wave-192 spawn, 404 MiB later — floor unmet, no local compile/run attempted; CI syntax-check only, which is not the pinned compile and produces no gate reading).
+Staging provenance: as Inputs above (byte-identical staged copies
+of existing `dumps_hybrid` dumps via `dumps_all` symlinks;
+per-file SHA-256 equality verified at staging).
+Held-out 33/33 audit/commit: `87b8350`.

@@ -316,7 +316,9 @@ Track load_track(const SplitEntry& entry, const std::string& path) {
             static_cast<int64_t>(frame_len[lf.frame]);
     for (auto& [fr, len] : frame_len) tr.cross0[fr].resize(len);
     for (auto& lf : tr.leaves) {
-        if (lf.stream != 0) continue;
+        // Kind-0/1 leaves store no cross residuals, matching
+        // shipped entropy_method < 0 skipping.
+        if (lf.stream != 0 || lf.kind < 2) continue;
         for (size_t i = 0; i < lf.coded.size(); ++i)
             tr.cross0[lf.frame].store(lf.seg_off + lf.warmup + i,
                                       lf.coded[i]);
@@ -674,10 +676,24 @@ void prepare(Track& tr, Results& res) {
         res.usable++;
         lf.n_primary = prim.size();
         if (lf.scored) {
+            // Warmup is charged at shipped effective width
+            // stream_bits - wasted in every arm; abort before
+            // scoring a leaf whose width is not positive.
+            // Candidate payloads reuse this leaf, so this guard
+            // covers the candidate charging site too.
+            if (lf.wasted < 0 || lf.wasted >= lf.stream_bits) {
+                std::fprintf(stderr,
+                    "invalid wasted_bits %d for stream_bits %d "
+                    "(track %s frame %d stream %d seg_off %zu)\n",
+                    lf.wasted, lf.stream_bits, tr.name.c_str(),
+                    lf.frame, lf.stream, lf.seg_off);
+                std::abort();
+            }
             res.scored_usable++;
             lf.base_bits =
                 header_bits(lf) +
-                static_cast<int64_t>(lf.warmup) * lf.stream_bits +
+                static_cast<int64_t>(lf.warmup) *
+                    (lf.stream_bits - lf.wasted) +
                 entropy_bits(tr, lf, coded_cur, lf.order, lf.warmup);
         }
     }
@@ -760,7 +776,7 @@ void process_track(Track& tr, Results& res) {
                     res.candidate_skips++;
                 } else {
                     out = static_cast<int64_t>(warm) *
-                              lf.stream_bits +
+                              (lf.stream_bits - lf.wasted) +
                           entropy_bits(
                               tr, lf,
                               apply_nlms_encode(

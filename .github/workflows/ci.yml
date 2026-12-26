@@ -112,6 +112,14 @@ jobs:
         run: |
           ./build/flitzsound_c_tests
           time ./build/flitzsound_fuzz_smoke 2000
+      # Syntax-only compile of the form-2 probe (never run here:
+      # the gate run is pre-registered in
+      # docs/INHERIT_FORM2_PROTOCOL.md and RAM/input gated).
+      # Guards the wave-192 warmup/kind-1 fix against bit-rot.
+      - name: Form-2 probe syntax check (core shard only, not run)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 10
+        run: g++ -O3 -fopenmp -std=c++20 -I core/include -fsyntax-only tools/inherit_extended_probe.cpp
       - name: Independent Python decoder conformance (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 10

@@ -23,6 +23,10 @@ jobs:
       - name: Generate wrapper in empty dir (project-independent)
         run: |
           mkdir -p /tmp/wrapper-gen && cd /tmp/wrapper-gen
+          # Gradle 8.11.1 refuses `gradle wrapper` outside a build
+          # (run 51916242053); an empty settings file makes it one
+          # without affecting the generated wrapper files.
+          touch settings.gradle.kts
           gradle wrapper --gradle-version 8.11.1 --distribution-type bin
           sha256sum gradle/wrapper/gradle-wrapper.jar gradlew gradlew.bat
           cat gradle/wrapper/gradle-wrapper.properties
