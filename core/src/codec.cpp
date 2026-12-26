@@ -1815,7 +1815,23 @@ BundledTrial build_bundled_trial(const std::vector<int64_t>& transformed,
         header_bits += ue_bits(static_cast<uint64_t>(threshold)) +
                        ue_bits(excess.size()) + 5 + gap_bits + excess_bits;
     if (header_bits >= byte_limit * 8) return trial;
-    const size_t payload_limit = byte_limit - header_bits / 8 - 4;
+    // Abandonment limit for the bitplane payload. The old
+    // byte_limit - header_bits/8 - 4 underflowed (size_t) when the
+    // header ended within the last 4 bytes below byte_limit*8,
+    // silently disabling abandonment. Saturate instead of dropping
+    // the -4: in the underflow window the limit VALUE differs from
+    // the old wrapped value (SIZE_MAX vs SIZE_MAX-2..SIZE_MAX), but
+    // abandonment behaviour is identical in every reachable state
+    // (bytes_emitted() for a frame-bounded buffer cannot approach
+    // SIZE_MAX-2, so abandonment stays disabled there, as before),
+    // and outside the window the expression is unchanged; output
+    // bytes are therefore provably unchanged. Dropping
+    // the -4 would also be safe (identical-or-smaller via exact
+    // admission) but is a codec search change, not pure hardening.
+    const size_t payload_limit =
+        byte_limit < header_bits / 8 + 4
+            ? SIZE_MAX
+            : byte_limit - header_bits / 8 - 4;
     int max_plane = 0;
     std::vector<uint8_t> payload;
     if (has_c4)
@@ -9222,16 +9238,48 @@ std::filesystem::path checkpoint_frame_path(const std::string& dir, size_t index
     return std::filesystem::path(dir) / name;
 }
 
-// Persist one frame: payload first, then meta (size, SHA-256,
+// Frame meta hash (wave 145 hardening): binds the manifest
+// fingerprint (via its SHA-256 hex, `binding`), the frame index and
+// the used_section flag into the payload hash. Before this the hash
+// covered the payload only, so the flag was unchecksummed (a 0/1
+// flip parsed and changed the header must-understand bit) and a
+// frame file transplanted from another encode/frame was adopted
+// whenever its self-consistent meta travelled with it. Meta text
+// format is unchanged; pre-hardening metas simply fail the hash
+// and their frames are re-encoded (byte-identical output, lost
+// work only -- do not port this to a pinned in-flight checkpoint
+// dir mid-file). The domain string is not length-prefixed; that is
+// safe only because every field is machine-generated from a fixed
+// alphabet (64-hex binding, decimal index, one flag char) -- revisit
+// if a field ever embeds user input or newlines. Binding is
+// integrity against corruption/transplant, not authentication: a
+// writer who can read manifest.txt can forge a hash-valid payload,
+// and the fingerprint has no encoder-version field, so a
+// same-fingerprint file from another encoder version still adopts.
+std::string checkpoint_frame_hash(const std::string& binding, size_t index,
+                                  bool used_section,
+                                  const std::vector<uint8_t>& payload) {
+    Sha256 h;
+    const std::string domain = "flitzsound-frame-v2\n" + binding +
+                               "\nframe=" + std::to_string(index) +
+                               "\nused_section=" +
+                               (used_section ? "1\n" : "0\n");
+    h.update(reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
+    if (!payload.empty()) h.update(payload.data(), payload.size());
+    return checkpoint_hex(h.finish());
+}
+
+// Persist one frame: payload first, then meta (size, bound SHA-256,
 // used_section). Meta presence + hash match is the commit point; a
 // crash between the two leaves an orphan payload that resume ignores.
 void checkpoint_store_frame(const std::string& dir, size_t index,
                             const std::vector<uint8_t>& payload,
-                            bool used_section) {
+                            bool used_section, const std::string& binding) {
     checkpoint_write_atomic(checkpoint_frame_path(dir, index, "bin"),
                             payload.data(), payload.size());
     const std::string meta = std::to_string(payload.size()) + " " +
-                             checkpoint_hex(sha256(payload.data(), payload.size())) +
+                             checkpoint_frame_hash(binding, index, used_section,
+                                                   payload) +
                              (used_section ? " 1\n" : " 0\n");
     checkpoint_write_atomic(checkpoint_frame_path(dir, index, "meta"),
                             reinterpret_cast<const uint8_t*>(meta.data()),
@@ -9240,7 +9288,7 @@ void checkpoint_store_frame(const std::string& dir, size_t index,
 
 // Load a checkpointed frame; nullopt (re-encode) on any inconsistency.
 std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
-    const std::string& dir, size_t index) {
+    const std::string& dir, size_t index, const std::string& binding) {
     const auto meta = checkpoint_read_file(checkpoint_frame_path(dir, index, "meta"));
     const auto payload = checkpoint_read_file(checkpoint_frame_path(dir, index, "bin"));
     if (!meta || !payload) return std::nullopt;
@@ -9277,8 +9325,11 @@ std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
             text[pos] == '\t'))
         ++pos;
     if (pos != text.size()) return std::nullopt;
-    if (size != payload->size()) return std::nullopt;
-    if (checkpoint_hex(sha256(payload->data(), payload->size())) != hash)
+    // A planned frame payload is never legitimately empty; an empty
+    // adopted payload would assemble into an undecodable frame.
+    if (size == 0 || size != payload->size()) return std::nullopt;
+    if (checkpoint_frame_hash(binding, index, used_section == 1, *payload) !=
+        hash)
         return std::nullopt;
     return std::pair{*payload, used_section == 1};
 }
@@ -9300,6 +9351,10 @@ std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_frame(
 // pre-existing matching manifest are never adopted (wave-120 rule).
 struct TrialCheckpoint {
     std::string dir;
+    // SHA-256 hex of the manifest fingerprint; bound into every
+    // trial hash so a trial file transplanted from another
+    // encode/frame/ordinal/prefix fails adoption and recomputes.
+    std::string binding;
     size_t frame_index = 0;
     // File-name prefix distinguishing trial sequences within a frame
     // ("plain", "sparse<i>-lane<lane>") so ordinals cannot collide.
@@ -9324,18 +9379,31 @@ std::filesystem::path checkpoint_trial_path(const TrialCheckpoint& ctx,
            (std::string(frame) + "." + ctx.prefix + trial + ext);
 }
 
-// SHA-256 over descriptor + used-section flag + payload, closing the
-// wave-120 unchecksummed-flag hole for trials.
-std::string checkpoint_trial_hash(const std::string& descriptor,
+// SHA-256 over manifest binding + frame index + prefix + ordinal +
+// descriptor + used-section flag + payload (wave 145 hardening).
+// Before this the hash covered descriptor + flag + payload only:
+// the filename bound frame/prefix/ordinal positionally, but a
+// self-consistent bin+meta pair copied to another frame (same
+// descriptor, e.g. mode=0) or another encode was adopted as-is.
+// Pre-hardening trial metas fail the hash and recompute. As with
+// the frame hash, the domain string is not length-prefixed and is
+// safe only because binding/prefix/descriptor are machine-generated
+// from fixed alphabets (no newlines; grid_sha is hex); revisit if
+// a descriptor/prefix ever embeds user input. Integrity, not
+// authentication (see checkpoint_frame_hash).
+std::string checkpoint_trial_hash(const TrialCheckpoint& ctx, size_t ordinal,
+                                  const std::string& descriptor,
                                   bool used_section,
                                   const std::vector<uint8_t>& payload) {
     Sha256 h;
-    h.update(reinterpret_cast<const uint8_t*>(descriptor.data()),
-             descriptor.size());
-    const uint8_t sep_flag[3] = {'\n',
-                                 static_cast<uint8_t>(used_section ? '1' : '0'),
-                                 '\n'};
-    h.update(sep_flag, sizeof(sep_flag));
+    const std::string domain = "flitzsound-trial-v2\n" + ctx.binding +
+                               "\nframe=" + std::to_string(ctx.frame_index) +
+                               "\nprefix=" + ctx.prefix +
+                               "\nordinal=" + std::to_string(ordinal) +
+                               "\ndescriptor=" + descriptor +
+                               "\nused_section=" +
+                               (used_section ? "1\n" : "0\n");
+    h.update(reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
     if (!payload.empty()) h.update(payload.data(), payload.size());
     return checkpoint_hex(h.finish());
 }
@@ -9348,8 +9416,8 @@ void checkpoint_store_trial(const TrialCheckpoint& ctx, size_t ordinal,
                             payload.data(), payload.size());
     const std::string meta = descriptor + "\n" +
                              std::to_string(payload.size()) + " " +
-                             checkpoint_trial_hash(descriptor, used_section,
-                                                   payload) +
+                             checkpoint_trial_hash(ctx, ordinal, descriptor,
+                                                   used_section, payload) +
                              (used_section ? " 1\n" : " 0\n");
     checkpoint_write_atomic(checkpoint_trial_path(ctx, ordinal, "meta"),
                             reinterpret_cast<const uint8_t*>(meta.data()),
@@ -9396,7 +9464,8 @@ std::optional<std::pair<std::vector<uint8_t>, bool>> checkpoint_load_trial(
             text[pos] == '\t'))
         ++pos;
     if (pos != text.size() || size != payload->size()) return std::nullopt;
-    if (checkpoint_trial_hash(descriptor, used_section, *payload) != hash)
+    if (checkpoint_trial_hash(ctx, ordinal, descriptor, used_section,
+                              *payload) != hash)
         return std::nullopt;
     return std::pair{*payload, used_section};
 }
@@ -9711,7 +9780,13 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
         const std::string full = trial_ckpt->descriptor_prefix + descriptor;
         const size_t ordinal = trial_ordinal++;
         if (auto loaded =
-                checkpoint_load_trial(*trial_ckpt, ordinal, full)) {
+                checkpoint_load_trial(*trial_ckpt, ordinal, full);
+            loaded && !loaded->first.empty()) {
+            // An empty payload is never a legitimate mode/swap trial
+            // result (only the DP trial persists an empty marker,
+            // handled at its own site): adopting one would make it
+            // the incumbent best (size 0) and suppress every real
+            // trial. Fall through and recompute instead.
             ModeResult result;
             result.payload = std::move(loaded->first);
             result.used_section_history = loaded->second;
@@ -9737,7 +9812,8 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     warm_start && !best_winning.empty() ? &best_winning
                                                         : nullptr);
             });
-        if (best.empty() || result.payload.size() < best.size()) {
+        if (!result.payload.empty() &&
+            (best.empty() || result.payload.size() < best.size())) {
             best_used_section = result.used_section_history;
             best = std::move(result.payload);
             best_records = std::move(result.records);
@@ -9832,7 +9908,7 @@ std::vector<uint8_t> encode_frame_plain(const AudioBuffer& audio, size_t offset,
                     best_winning.empty() ? nullptr : &best_winning,
                     /*swap=*/true);
             });
-        if (result.payload.size() < best.size()) {
+        if (!result.payload.empty() && result.payload.size() < best.size()) {
             best_used_section = result.used_section_history;
             best = std::move(result.payload);
             best_records = std::move(result.records);
@@ -11179,6 +11255,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
     std::atomic<uint32_t> checkpoint_trial_budget{
         options.checkpoint_trial_limit};
     bool checkpoint_manifest_existed = false;
+    std::string checkpoint_binding;
     if (checkpoint) {
         if (dump_residuals)
             throw std::invalid_argument(
@@ -11224,6 +11301,9 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                            std::to_string(frame.len) + "," +
                            std::to_string(frame.nominal) + "," +
                            std::to_string(frame.candidate) + "\n";
+        checkpoint_binding = checkpoint_hex(sha256(
+            reinterpret_cast<const uint8_t*>(fingerprint.data()),
+            fingerprint.size()));
         const std::filesystem::path manifest =
             std::filesystem::path(options.checkpoint_dir) / "manifest.txt";
         if (const auto existing = checkpoint_read_file(manifest)) {
@@ -11255,14 +11335,17 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             }
         }
         // Frames are adopted only under a pre-existing manifest that
-        // matched the fingerprint. A meta binds a payload only to
-        // itself (size + SHA-256), not to this audio/options, so
-        // frame files found without a manifest (crash lost the
-        // manifest rename, or the dir was reused) must never be
-        // adopted silently; they are ignored and overwritten as
-        // their frames are re-encoded.
+        // matched the fingerprint. Wave-145 metas bind fingerprint +
+        // frame index + used_section flag, but the wave-120 manifest
+        // gate is retained as defence in depth (dir reuse, and
+        // same-fingerprint files from another encoder version, which
+        // the fingerprint cannot distinguish): frame files found
+        // without a manifest (crash lost the manifest rename, or the
+        // dir was reused) must never be adopted silently; they are
+        // ignored and overwritten as their frames are re-encoded.
         for (size_t i = 0; checkpoint_manifest_existed && i < planned.size(); ++i) {
-            if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i)) {
+            if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i,
+                                                    checkpoint_binding)) {
                 payloads[i] = std::move(loaded->first);
                 frame_used_section[i] = loaded->second ? 1 : 0;
                 frame_done[i] = 1;
@@ -11314,6 +11397,7 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                     frame.candidate == epoch_base_candidate;
                 TrialCheckpoint trial_ckpt;
                 trial_ckpt.dir = options.checkpoint_dir;
+                trial_ckpt.binding = checkpoint_binding;
                 trial_ckpt.frame_index = index;
                 trial_ckpt.prefix = "plain";
                 trial_ckpt.adopt = checkpoint_manifest_existed;
@@ -11343,7 +11427,8 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
                 frame_done[index] = 1;
                 if (checkpoint)
                     checkpoint_store_frame(options.checkpoint_dir, index,
-                                           payloads[index], used_section);
+                                           payloads[index], used_section,
+                                           checkpoint_binding);
             }
         };
         if (threads > 1 && wave_end - wave_begin > 1) {

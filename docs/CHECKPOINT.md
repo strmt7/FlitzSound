@@ -39,7 +39,8 @@ command to resume).
   closed); it never silently mixes audio or options.
 - Each finished frame is persisted atomically (tmp + rename):
   `frame-%06zu.bin` payload, then `frame-%06zu.meta`
-  (size, SHA-256, used_section flag). Meta presence + hash match
+  (size, bound SHA-256, used_section flag; wave-145 binding
+  below). Meta presence + hash match
   is the commit point; a crash between payload and meta leaves an
   orphan payload that resume ignores, and a corrupt/torn frame is
   discarded and re-encoded.
@@ -54,13 +55,15 @@ command to resume).
   runner additionally fsyncs the checkpoint dir after every chunk,
   covering the pinned pre-fix binary.
 - Frames are adopted only under a pre-existing manifest matching
-  the fingerprint (wave 120): a meta binds a payload only to itself,
-  so frame files found without a manifest (crash lost the manifest
-  rename, dir reused for other audio) are ignored and overwritten
-  as their frames re-encode, never silently adopted.
-- Known limitations (wave 120 audit, not yet fixed): the meta
-  `used_section` flag is not checksummed (a 0/1 flip parses; size
-  and payload hash flips are caught); Windows rename is
+  the fingerprint (wave 120). Wave-145 metas bind fingerprint +
+  frame index + used_section flag, but the manifest gate is
+  retained as defence in depth (dir reuse; same-fingerprint files
+  from another encoder version, which the fingerprint cannot
+  distinguish), so frame files found without a manifest (crash
+  lost the manifest rename, dir reused for other audio) are
+  ignored and overwritten as their frames re-encode, never
+  silently adopted.
+- Known limitations (wave 120 audit): Windows rename is
   remove-then-rename, not `MoveFileEx(WRITE_THROUGH)`; no
   inter-process lock on a checkpoint dir (one encoder per dir);
   the fingerprint has no encoder-version field, so resuming across
@@ -168,13 +171,15 @@ most one trial (~1/4 frame; worst trial plausibly ~40% of a frame,
   `encode()` -> `encode_frame()` -> `encode_frame_plain()`;
   sparse-lane inner encodes use a distinct prefix so ordinals
   cannot collide with the plain trials.
-- Files `frame-%06zu.trial-%02zu.{bin,meta}` beside the frame
-  files, reusing the atomic tmp+fsync+rename+dir-fsync write. Meta
-  carries a descriptor (`mode=4 k=... swap=0`, `dp mode=...`,
-  `sparse lane=...`), size, used-section flag, and a SHA-256
-  covering descriptor + flag + payload (closing the wave-120
-  unchecksummed-flag hole for trials). Payload-then-meta remains
-  the commit point.
+- Files `frame-%06zu.<prefix>.trial-%02zu.{bin,meta}` beside the
+  frame files, reusing the atomic tmp+fsync+rename+dir-fsync
+  write. Meta carries a descriptor (`mode=4 k=... swap=0`,
+  `dp mode=...`, `sparse lane=...`), size, used-section flag, and
+  (wave-145) a SHA-256 covering manifest binding + frame index +
+  prefix + ordinal + descriptor + flag + payload, closing the
+  wave-120 unchecksummed-flag hole for trials and transplant
+  adoption across frames/encodes. Payload-then-meta remains the
+  commit point.
 - Resume replays trials in the same deterministic order (pre-rank
   is a pure function of PCM; swap/DP descriptors derive from the
   replayed winner). A persisted trial is adopted only under a
@@ -439,3 +444,36 @@ frame were not touched.
 - GPU: Lavapipe CI correctness only, no physical-GPU claim.
 - No compression gain claimed for checkpoint/resume; it is
   encoder scratch state, output bytes unchanged.
+
+## Wave-145 hardening (landed wave 188)
+
+Frame and trial meta hashes now bind the manifest fingerprint
+(SHA-256 hex), frame index, trial prefix/ordinal/descriptor and
+the `used_section` flag, closing the unchecksummed-flag hole and
+transplant adoption (self-consistent bin+meta copied from another
+encode/frame); empty mode/swap trial payloads are recomputed,
+never adopted (only the DP empty marker remains); the bundled
+trial `payload_limit` size_t underflow is saturated (in the
+underflow window the limit value differs from the old wrapped
+value, `SIZE_MAX` vs `SIZE_MAX-2..SIZE_MAX`, but abandonment
+behaviour is identical in every reachable state, so admission and
+output bytes are unchanged). Binding is integrity against
+corruption/transplant, not authentication: a writer who can read
+`manifest.txt` can forge a hash-valid payload, and the fingerprint
+still has no encoder-version field (limitation above), so a
+same-fingerprint checkpoint from another encoder version still
+adopts. The v2 domain strings are not length-prefixed; that is
+safe only because every field is machine-generated from a fixed
+alphabet (hex binding, decimal indices, fixed-format
+prefix/descriptor, one flag char) -- revisit if a field ever
+embeds user input or newlines. Meta text format is unchanged, but
+pre-hardening metas fail the new hash and recompute/re-encode
+(byte-identical output, lost work only): do not port this into a pinned in-flight
+checkpoint dir mid-file. Checkpoint unit tests now also exercise
+sparse-lane inner trials and (full suite) the C8 DP trial.
+Verified wave 188 before landing: checkpoint test group 56/56
+checks passed, and an effort-5 encode of a 2 s stereo probe was
+byte-identical pre/post patch (271,737 bytes, SHA-256
+a7c1d9d2dafdccb434bac2628edfb058836e67e3d25833646e68691acaa77eb2
+both sides). Exact-head CI for the landing commit is reported by
+supervision, not claimed here.

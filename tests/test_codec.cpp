@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <cstdlib>
@@ -534,6 +535,48 @@ void test_checkpoint() {
     plain.effort = 8;
     plain.frame_samples = 4096; // Several planned frames.
     const std::vector<uint8_t> expected = flitzsound::encode(audio, plain);
+    auto read_text = [](const std::string& path) {
+        std::ifstream in(path, std::ios::binary);
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        return buffer.str();
+    };
+    auto write_text = [](const std::string& path, const std::string& text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << text;
+    };
+    // Remove a whole checkpoint test dir, whatever trial prefixes
+    // the encode actually produced (enumerating expected prefixes
+    // leaks files whenever a new lane/candidate appears).
+    auto remove_dir = [](const std::string& path) {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    };
+    // Corrupt the first payload byte by XOR, which always changes
+    // it; writing a fixed byte is a no-op when the payload already
+    // starts with that byte and would make the check vacuous.
+    auto corrupt_first_byte = [](const std::string& path) {
+        std::fstream file(path, std::ios::binary | std::ios::in |
+                                    std::ios::out);
+        CHECK(file.good());
+        char original = 0;
+        file.get(original);
+        CHECK(file.good());
+        file.clear();
+        file.seekp(0);
+        file.put(static_cast<char>(
+            static_cast<uint8_t>(original) ^ 0x5au));
+        CHECK(file.good());
+    };
+    auto hex_digest = [](const std::array<uint8_t, 32>& digest) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        std::string out;
+        for (uint8_t b : digest) {
+            out.push_back(kHex[b >> 4]);
+            out.push_back(kHex[b & 15]);
+        }
+        return out;
+    };
 
     const std::string dir = "checkpoint_test_dir";
     flitzsound::EncodeOptions options = plain;
@@ -565,16 +608,62 @@ void test_checkpoint() {
     CHECK_THROWS(flitzsound::encode(audio, mismatched));
     // Corrupt one frame payload: hash mismatch discards and
     // re-encodes that frame, output still byte-identical.
-    {
-        std::fstream frame(dir + "/frame-000001.bin",
-                           std::ios::binary | std::ios::in | std::ios::out);
-        CHECK(frame.good());
-        frame.put('\x5a');
-    }
+    corrupt_first_byte(dir + "/frame-000001.bin");
     CHECK(flitzsound::encode(audio, options) == expected);
-    // Manifest deleted but frames remain: frames bind only to
-    // themselves, not to this audio/options, so they must not be
-    // adopted; they are ignored, re-encoded, output identical.
+    // Wave-145 hardening: the frame meta hash binds manifest
+    // fingerprint + frame index + used_section flag. Flipping the
+    // flag must fail the hash and re-encode, not change the header
+    // must-understand bit. Output equality alone would not prove
+    // re-encode (the header bit is the OR over all frames, so a
+    // flip masked by another frame's bit yields identical output
+    // even if adopted); the discriminating check is that the
+    // original meta is restored verbatim, which only re-encode +
+    // re-store does -- adoption would leave the flipped meta.
+    {
+        const std::string original_meta =
+            read_text(dir + "/frame-000001.meta");
+        std::string meta = original_meta;
+        const size_t pos = meta.find_last_of("01");
+        CHECK(pos != std::string::npos);
+        meta[pos] = meta[pos] == '0' ? '1' : '0';
+        CHECK(meta != original_meta);
+        write_text(dir + "/frame-000001.meta", meta);
+        CHECK(flitzsound::encode(audio, options) == expected);
+        CHECK(read_text(dir + "/frame-000001.meta") == original_meta);
+    }
+    // A self-consistent frame bin+meta transplanted from another
+    // encode (same options, different audio) must not be adopted.
+    {
+        AudioBuffer other = audio;
+        for (auto& channel : other.planar)
+            for (int32_t& sample : channel) sample /= 2;
+        flitzsound::EncodeOptions other_options = plain;
+        other_options.checkpoint_dir = "checkpoint_other_test_dir";
+        (void)flitzsound::encode(other, other_options);
+        // As with the flag flip, output equality alone is not the
+        // discriminating check: capture this encode's frame 1 first
+        // and require bin+meta restored verbatim (re-encode +
+        // re-store), where adoption would leave the transplanted
+        // pair in place.
+        const std::string original_bin =
+            read_text(dir + "/frame-000001.bin");
+        const std::string original_meta =
+            read_text(dir + "/frame-000001.meta");
+        for (const char* ext : {"bin", "meta"})
+            write_text(dir + "/frame-000001." + ext,
+                       read_text(other_options.checkpoint_dir +
+                                 "/frame-000001." + ext));
+        CHECK(read_text(dir + "/frame-000001.meta") != original_meta);
+        CHECK(flitzsound::encode(audio, options) == expected);
+        CHECK(read_text(dir + "/frame-000001.bin") == original_bin);
+        CHECK(read_text(dir + "/frame-000001.meta") == original_meta);
+        remove_dir(other_options.checkpoint_dir);
+    }
+    // Manifest deleted but frames remain: wave-145 metas bind the
+    // fingerprint, but adoption still requires a pre-existing
+    // matching manifest (wave-120 gate retained as defence in
+    // depth), so they must not be adopted; they are ignored,
+    // re-encoded, output identical.
     std::remove((dir + "/manifest.txt").c_str());
     CHECK(flitzsound::encode(audio, options) == expected);
     // Incompatible combinations fail closed.
@@ -593,23 +682,7 @@ void test_checkpoint() {
         const std::vector<uint8_t> expected_one =
             flitzsound::encode(one, plain_one);
         const std::string tdir = "checkpoint_trial_test_dir";
-        auto clean_trial_dir = [&] {
-            std::remove((tdir + "/manifest.txt").c_str());
-            std::remove((tdir + "/frame-000000.bin").c_str());
-            std::remove((tdir + "/frame-000000.meta").c_str());
-            for (int i = 0; i < 16; ++i) {
-                char path[160];
-                std::snprintf(path, sizeof(path),
-                              "%s/frame-000000.plain.trial-%02d.bin",
-                              tdir.c_str(), i);
-                std::remove(path);
-                std::snprintf(path, sizeof(path),
-                              "%s/frame-000000.plain.trial-%02d.meta",
-                              tdir.c_str(), i);
-                std::remove(path);
-            }
-            std::remove(tdir.c_str());
-        };
+        auto clean_trial_dir = [&] { remove_dir(tdir); };
         auto step_once = [&](flitzsound::EncodeOptions& opts,
                              std::vector<uint8_t>& out) {
             try {
@@ -649,13 +722,7 @@ void test_checkpoint() {
         stepped.clear();
         CHECK(!step_once(topts, stepped));
         CHECK(!step_once(topts, stepped));
-        {
-            std::fstream trial(tdir + "/frame-000000.plain.trial-00.bin",
-                               std::ios::binary | std::ios::in |
-                                   std::ios::out);
-            CHECK(trial.good());
-            trial.put('\x5a');
-        }
+        corrupt_first_byte(tdir + "/frame-000000.plain.trial-00.bin");
         topts.checkpoint_trial_limit = 0;
         CHECK(flitzsound::encode(one, topts) == expected_one);
         // Descriptor mismatch (swap two valid trial files): neither
@@ -674,6 +741,35 @@ void test_checkpoint() {
             CHECK(std::rename(a.c_str(), tmp.c_str()) == 0);
             CHECK(std::rename(b.c_str(), a.c_str()) == 0);
             CHECK(std::rename(tmp.c_str(), b.c_str()) == 0);
+        }
+        topts.checkpoint_trial_limit = 0;
+        CHECK(flitzsound::encode(one, topts) == expected_one);
+        // Wave-145 hardening: a hash-valid empty mode-trial payload
+        // (crafted under the v2 trial binding) must be recomputed,
+        // never adopted as a size-0 incumbent suppressing real
+        // trials. Only the DP trial may persist an empty marker.
+        clean_trial_dir();
+        topts.checkpoint_trial_limit = 1;
+        stepped.clear();
+        CHECK(!step_once(topts, stepped));
+        {
+            const std::string manifest = read_text(tdir + "/manifest.txt");
+            const std::string meta =
+                read_text(tdir + "/frame-000000.plain.trial-00.meta");
+            const std::string descriptor = meta.substr(0, meta.find('\n'));
+            const std::string binding = hex_digest(flitzsound::sha256(
+                reinterpret_cast<const uint8_t*>(manifest.data()),
+                manifest.size()));
+            const std::string domain =
+                "flitzsound-trial-v2\n" + binding +
+                "\nframe=0\nprefix=plain\nordinal=0\ndescriptor=" +
+                descriptor + "\nused_section=0\n";
+            const std::string hash = hex_digest(flitzsound::sha256(
+                reinterpret_cast<const uint8_t*>(domain.data()),
+                domain.size()));
+            write_text(tdir + "/frame-000000.plain.trial-00.bin", "");
+            write_text(tdir + "/frame-000000.plain.trial-00.meta",
+                       descriptor + "\n0 " + hash + " 0\n");
         }
         topts.checkpoint_trial_limit = 0;
         CHECK(flitzsound::encode(one, topts) == expected_one);
@@ -708,16 +804,99 @@ void test_checkpoint() {
         if (trial) std::fclose(trial);
         clean_trial_dir();
     }
-    // Clean up scratch (best effort; test dir is disposable).
-    for (int i = 0; i < 16; ++i) {
-        char path[128];
-        std::snprintf(path, sizeof(path), "%s/frame-%06d.bin", dir.c_str(), i);
-        std::remove(path);
-        std::snprintf(path, sizeof(path), "%s/frame-%06d.meta", dir.c_str(), i);
-        std::remove(path);
+    // Sparse-lane inner trials (wave-145 coverage): repeat-by-2
+    // material guarantees a lane-3 decimation candidate; its inner
+    // mode trials persist under sparse0-lane3 and must step/resume
+    // byte-identically, and a corrupt sparse trial recomputes.
+    {
+        const AudioBuffer base = sine_stereo(8192);
+        AudioBuffer audio = make_audio(44100, 2, 16, 16384);
+        for (int c = 0; c < 2; ++c)
+            for (size_t i = 0; i < 16384; ++i)
+                audio.planar[c][i] = base.planar[c][i / 2];
+        flitzsound::EncodeOptions plain_sparse;
+        plain_sparse.effort = 5;
+        plain_sparse.frame_samples = 16384;
+        const std::vector<uint8_t> expected_sparse =
+            flitzsound::encode(audio, plain_sparse);
+        const std::string sdir = "checkpoint_sparse_test_dir";
+        auto clean_sparse_dir = [&] { remove_dir(sdir); };
+        clean_sparse_dir();
+        flitzsound::EncodeOptions sopts = plain_sparse;
+        sopts.checkpoint_dir = sdir;
+        sopts.checkpoint_trial_limit = 1;
+        std::vector<uint8_t> stepped;
+        for (int step = 0; step < 32 && stepped.empty(); ++step) {
+            try {
+                stepped = flitzsound::encode(audio, sopts);
+            } catch (const flitzsound::CheckpointIncomplete&) {
+            }
+        }
+        CHECK(stepped == expected_sparse);
+        std::FILE* sparse_trial = std::fopen(
+            (sdir + "/frame-000000.sparse0-lane3.trial-00.meta").c_str(),
+            "rb");
+        CHECK(sparse_trial != nullptr);
+        if (sparse_trial) std::fclose(sparse_trial);
+        // Force frame re-encode (adopting trials) with a corrupt
+        // sparse trial: it recomputes, output identical.
+        std::remove((sdir + "/frame-000000.bin").c_str());
+        std::remove((sdir + "/frame-000000.meta").c_str());
+        corrupt_first_byte(
+            sdir + "/frame-000000.sparse0-lane3.trial-00.bin");
+        sopts.checkpoint_trial_limit = 0;
+        CHECK(flitzsound::encode(audio, sopts) == expected_sparse);
+        clean_sparse_dir();
     }
-    std::remove((dir + "/manifest.txt").c_str());
-    std::remove(dir.c_str());
+    // C8 DP trial (wave-145 coverage; full suite only, the DP gate
+    // needs a >=131072-sample effort-8 frame): stepping must persist
+    // a dp trial and resume byte-identically; a corrupt DP trial
+    // recomputes. Mono silence keeps the archival frame cheap.
+    if (!quick()) {
+        const AudioBuffer audio = make_audio(44100, 1, 16, 131072);
+        flitzsound::EncodeOptions plain_dp;
+        plain_dp.effort = 8;
+        plain_dp.frame_samples = 131072;
+        const std::vector<uint8_t> expected_dp =
+            flitzsound::encode(audio, plain_dp);
+        const std::string ddir = "checkpoint_dp_test_dir";
+        auto clean_dp_dir = [&] { remove_dir(ddir); };
+        clean_dp_dir();
+        flitzsound::EncodeOptions dopts = plain_dp;
+        dopts.checkpoint_dir = ddir;
+        dopts.checkpoint_trial_limit = 1;
+        std::vector<uint8_t> stepped;
+        for (int step = 0; step < 64 && stepped.empty(); ++step) {
+            try {
+                stepped = flitzsound::encode(audio, dopts);
+            } catch (const flitzsound::CheckpointIncomplete&) {
+            }
+        }
+        CHECK(stepped == expected_dp);
+        int dp_ordinal = -1;
+        for (int i = 0; i < 16 && dp_ordinal < 0; ++i) {
+            char path[192];
+            std::snprintf(path, sizeof(path),
+                          "%s/frame-000000.plain.trial-%02d.meta",
+                          ddir.c_str(), i);
+            if (read_text(path).rfind("dp mode=", 0) == 0) dp_ordinal = i;
+        }
+        CHECK(dp_ordinal >= 0);
+        std::remove((ddir + "/frame-000000.bin").c_str());
+        std::remove((ddir + "/frame-000000.meta").c_str());
+        {
+            char path[192];
+            std::snprintf(path, sizeof(path),
+                          "%s/frame-000000.plain.trial-%02d.bin",
+                          ddir.c_str(), dp_ordinal);
+            corrupt_first_byte(path);
+        }
+        dopts.checkpoint_trial_limit = 0;
+        CHECK(flitzsound::encode(audio, dopts) == expected_dp);
+        clean_dp_dir();
+    }
+    // Clean up scratch (best effort; test dir is disposable).
+    remove_dir(dir);
 }
 
 void test_format_strictness() {
