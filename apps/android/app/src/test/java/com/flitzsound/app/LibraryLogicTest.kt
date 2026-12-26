@@ -89,6 +89,8 @@ class LibraryLogicTest {
     @Test
     fun playlistCodecRejectsMalformedInput() {
         assertNull(LibraryLogic.decodePlaylists("garbage"))
+        // Int.MAX_VALUE length must not overflow the bounds check.
+        assertNull(LibraryLogic.decodePlaylists("1:12147483647:x"))
         assertNull(LibraryLogic.decodePlaylists("1:1")) // truncated
         assertNull(LibraryLogic.decodePlaylists("1:0extra")) // trailing junk
         assertTrue(LibraryLogic.decodePlaylists("1:0")!!.isEmpty())

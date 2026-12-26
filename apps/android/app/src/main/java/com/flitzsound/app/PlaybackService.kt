@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -119,6 +120,16 @@ class PlaybackService : MediaSessionService() {
                 saveQueue(player)
             }
 
+            // Queue mutation while paused (add/remove/move/clear via
+            // any controller) changes the timeline without any of
+            // the other save triggers firing.
+            override fun onTimelineChanged(
+                timeline: Timeline,
+                reason: Int,
+            ) {
+                saveQueue(player)
+            }
+
             override fun onShuffleModeEnabledChanged(
                 shuffleModeEnabled: Boolean,
             ) {
@@ -148,13 +159,13 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        playerRef?.let { saveQueue(it) }
+        playerRef?.let { saveQueue(it, commit = true) }
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(positionSaver)
-        playerRef?.let { saveQueue(it) }
+        playerRef?.let { saveQueue(it, commit = true) }
         playerRef = null
         usbOutput?.stop()
         usbOutput = null
@@ -167,19 +178,33 @@ class PlaybackService : MediaSessionService() {
     }
 
     // Queue persistence: ids + metadata + index/position/repeat/
-    // shuffle, restored paused (never auto-play). An item without a
-    // URI aborts the save rather than silently truncating the queue.
-    private fun saveQueue(player: ExoPlayer) {
+    // shuffle, restored paused (never auto-play). A queue that
+    // cannot be encoded decodably (item without URI, empty URI,
+    // over the codec cap) clears the saved queue instead of
+    // leaving a stale one to resurrect. Final saves commit()
+    // synchronously: apply() can lose the last state to the
+    // process kill that onDestroy/onTaskRemoved precede.
+    private fun saveQueue(player: ExoPlayer, commit: Boolean = false) {
         if (restoringQueue) return
         val prefs = getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE)
-        if (player.mediaItemCount == 0) {
-            prefs.edit().remove(QUEUE_KEY).apply()
+        fun clearSaved() {
+            val edit = prefs.edit().remove(QUEUE_KEY)
+            if (commit) edit.commit() else edit.apply()
+        }
+        if (player.mediaItemCount == 0 ||
+            player.mediaItemCount > QueueStateCodec.MAX_ITEMS
+        ) {
+            clearSaved()
             return
         }
         val items = mutableListOf<QueueItem>()
         for (i in 0 until player.mediaItemCount) {
             val item = player.getMediaItemAt(i)
-            val uri = item.localConfiguration?.uri?.toString() ?: return
+            val uri = item.localConfiguration?.uri?.toString()
+            if (uri.isNullOrEmpty()) {
+                clearSaved()
+                return
+            }
             val meta = item.mediaMetadata
             items += QueueItem(
                 id = uri,
@@ -199,9 +224,9 @@ class PlaybackService : MediaSessionService() {
             repeatMode = player.repeatMode,
             shuffle = player.shuffleModeEnabled,
         )
-        prefs.edit()
+        val edit = prefs.edit()
             .putString(QUEUE_KEY, QueueStateCodec.encode(state))
-            .apply()
+        if (commit) edit.commit() else edit.apply()
     }
 
     private fun restoreQueue(player: ExoPlayer) {

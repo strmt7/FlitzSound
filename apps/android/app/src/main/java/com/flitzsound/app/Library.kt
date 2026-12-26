@@ -51,6 +51,10 @@ data class Playlist(
 )
 
 object LibraryLogic {
+    // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
+    private const val MAX_PLAYLISTS = 10_000
+    private const val MAX_TRACKS = 100_000
+
     /** Album order: disc, then track, then title; unnumbered last. */
     val albumTrackOrder: Comparator<LibraryTrack> = compareBy(
         { if (it.discNumber > 0) it.discNumber else Int.MAX_VALUE },
@@ -148,18 +152,20 @@ object LibraryLogic {
             val colon = encoded.indexOf(':', pos)
             if (colon < 0) return null
             val length = encoded.substring(pos, colon).toIntOrNull() ?: return null
-            if (length < 0 || colon + 1 + length > encoded.length) return null
+            // Overflow-safe form (length can be Int.MAX_VALUE in
+            // corrupt prefs; colon + 1 + length would wrap).
+            if (length < 0 || length > encoded.length - colon - 1) return null
             val value = encoded.substring(colon + 1, colon + 1 + length)
             pos = colon + 1 + length
             return value
         }
         val count = field()?.toIntOrNull() ?: return null
-        if (count < 0) return null
+        if (count < 0 || count > MAX_PLAYLISTS) return null
         val playlists = mutableListOf<Playlist>()
         repeat(count) {
             val name = field() ?: return null
             val trackCount = field()?.toIntOrNull() ?: return null
-            if (trackCount < 0) return null
+            if (trackCount < 0 || trackCount > MAX_TRACKS) return null
             val ids = mutableListOf<String>()
             repeat(trackCount) {
                 ids += field() ?: return null

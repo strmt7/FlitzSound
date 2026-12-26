@@ -392,6 +392,16 @@ fun NowPlayingScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
+            // The picked file enters the persisted queue; without a
+            // persistable grant the restored item can be unplayable
+            // after reboot/process death.
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (e: SecurityException) {
+                // Non-persistable grant: still usable for this session.
+            }
             title = uri.lastPathSegment ?: "Selected file"
             artist = ""
             controller?.let {

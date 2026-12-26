@@ -33,7 +33,7 @@ data class QueueState(
 
 object QueueStateCodec {
     private const val VERSION = 1
-    private const val MAX_ITEMS = 10_000
+    const val MAX_ITEMS = 10_000
 
     fun encode(state: QueueState): String {
         val out = StringBuilder()
