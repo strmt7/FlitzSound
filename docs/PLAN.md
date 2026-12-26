@@ -245,11 +245,12 @@ head in question, never inferred from this section.
 
 ### Where we stand now (measured, scoped)
 
-- Frozen held-out 33, e8 re-run (2026-12-19): -4.99% vs FLAC-8
-  (33/33 wins), beats Monkey's -c5000 by 0.61% overall, still
-  behind OptimFROG max by 1.54% and Sac --high far ahead on
-  16-bit. NOT SOTA; reported plainly. The 2026-12-16 figures
-  above (-4.50% e8) are stale.
+- Frozen held-out 33, cumulative-stack e8 re-measure (pin
+  `2c671d4`, pre-h48, complete 33/33 2026-12-26): 90,411,667 B,
+  -5.36% vs FLAC-8 (33/33 wins), -0.99% vs Monkey's -c5000
+  (28/33), still behind OptimFROG max by 1.15% (5/33) and Sac
+  --high far ahead on 16-bit (43,496,159 B). NOT SOTA; reported
+  plainly. Earlier e8 totals (90,763,381 B, -4.99%) are stale.
 - Shipped since the last plan: Mode 3 union, then wave-6 mlp48 +
   bundle at -0.3203% exact held-out **leaf-admission bits** e5 hybrid crops (111/111
   tracks; whole-file gain unmeasured); h64 guarded gate FAILED
@@ -270,19 +271,19 @@ head in question, never inferred from this section.
   adapter, tiny GRU. E5 detrend dead in round-4 screening
   (0/118 blocks); E1 reversed leaf below gate (-0.025% admitted
   screening).
-- In flight, not results: cumulative held-out e8 pin `2c671d4`
-  (pre-h48, pre-C-deeper) 26/33 verified at wave-115 audit, runner stopped, remaining 7 blocked (BENCHMARKS) (not a claim;
-  at 33/33 it measures that pin only, not current main/h48); e9
+- In flight, not results: e9
   crops COMPLETE 11/11 exact -0.933% vs e8 (423,374 vs
   427,359 B, -21.31% vs FLAC-8, 16384 samples, pre-h48);
   e10 vacuous at this crop length; full-excerpt e9 still owed;
   players/CI hygiene.
-  Do not quote cumulative stack gains until the held-out re-run
-  concludes; CI green is a separate exact-head conclusion.
+  Cumulative total above measures pin `2c671d4` only, not
+  current main/h48; CI green is a separate exact-head conclusion.
 
 ### Ranked queue from here
 
-1. **Held-out e8 runner to 33/33** (26/33 verified; owner decision 2026-12-24: frame-boundary encoder checkpoint/resume implemented and verified byte-identical, docs/CHECKPOINT.md; checkpoint runner finishing remaining 7 Kimiko Ishizaka 96 kHz/24-bit excerpts under the same pin `2c671d4`, form-2 gate unchanged). CI green is
+1. **Held-out e8 runner to 33/33: DONE 2026-12-26** (complete
+   33/33, 90,411,667 B, pin `2c671d4`; docs/BENCHMARKS.md,
+   docs/CHECKPOINT.md). CI green is
    a separate exact-head workflow conclusion, not a queue item.
 2. **Inheritance form-2 codebook**: probe source present, never compiled; wrapper/validator/dump-effort reader owed in filled amendment.
    Gate: frame incremental >=0.03% of scored usable kind-3 leaf

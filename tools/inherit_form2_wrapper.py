@@ -2150,9 +2150,10 @@ def measure_child(spec):
     _fd = os.open(spec["stderr_path"],
                   os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
                   | os.O_TRUNC, 0o644)
-    if not stat.S_ISREG(os.fstat(_fd).st_mode):
+    _st = os.fstat(_fd)
+    if not stat.S_ISREG(_st.st_mode) or _st.st_nlink != 1:
         os.close(_fd)
-        raise Abort("stderr_path: not regular file")
+        raise Abort("stderr_path: not regular single-link file")
     stderr_fh = os.fdopen(_fd, "wb")
     t0 = time.monotonic()
     child = subprocess.Popen(spec["argv"], env=spec["env"],
@@ -2240,7 +2241,45 @@ def measure_via_subprocess(wrapper_path, spec):
     return json.loads(proc.stdout.decode().strip().splitlines()[-1])
 
 # --- stage parent (DESIGN s8) ---
+_STAGE_LOCK = ".inherit-form2-parent.lock"
+
+def _with_stage_lock(deps, fn, *args):
+    """Exclusive stage lock (wave200 audit): the wave199
+    first-valid-binds guard checked prior attempts only at
+    parent start and meta is written last, so a second parent
+    started while the first was in flight derived the next
+    attempt number, saw no valid prior, and ran a repeat valid
+    gate (verdict shopping). Hold an O_EXCL lock file in
+    stage_dir for the whole parent/precalib run; a stale lock
+    after a crash fails closed (operator removes it)."""
+    log = deps.get("log", lambda m: print(m, flush=True))
+    lock_path = os.path.join(deps["stage_dir"], _STAGE_LOCK)
+    try:
+        fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT
+                     | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    except FileExistsError:
+        log("pre-invocation abort: stage lock held "
+            "(another parent running or stale lock)")
+        return 4
+    except OSError:
+        if not os.path.isdir(deps["stage_dir"]):
+            return fn(*args, deps)  # inner handles absent dir
+        raise
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        return fn(*args, deps)
+    finally:
+        os.close(fd)
+        try:
+            os.unlink(lock_path)
+        except OSError:
+            pass
+
 def parent(stage, abs_splits, abs_dumpdir, deps):
+    return _with_stage_lock(deps, _parent_inner, stage,
+                            abs_splits, abs_dumpdir)
+
+def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
     """deps: constants, repo_root, stage_dir, validator_fn,
     measure_fn(spec)->result+stderr_bytes, mem_reader()->bytes,
     head_fn()->(head,porcelain), versions_fn()->(compiler,python),
@@ -2544,6 +2583,19 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
             if post_porcelain != "":
                 reasons.append("tree drift after invocation: "
                                + post_porcelain)
+        if not reasons:
+            # Belt-and-braces with the stage lock: a valid attempt
+            # of this stage appearing during the run (lock bypass,
+            # manual artefact plant) invalidates this attempt
+            # instead of producing a second valid verdict. Own
+            # meta is not yet written, so self cannot match.
+            try:
+                if deps["prior_fn"](stage) is not None:
+                    reasons.append(
+                        "valid attempt of this stage appeared "
+                        "during run; first valid binds")
+            except Exception as e:  # fail closed
+                reasons.append(f"prior recheck failed: {e!r}")
         finish_stderr()
         write_meta(valid=not reasons)
         if reasons:
@@ -2595,7 +2647,8 @@ def validate_all(abs_splits, abs_dumpdir, constants):
             "calib3": pop["calib3"], "dump_effort": effort,
             "counts": counts}
 
-def _prior_factory(stage_dir, constants, wrapper_sha256=None):
+def _prior_factory(stage_dir, constants, wrapper_sha256=None,
+                   repo_root=None):
     """Latest valid prior attempt of a stage, or None.
 
     Re-derives validity from committed stage files (schemas +
@@ -2649,7 +2702,18 @@ def _prior_factory(stage_dir, constants, wrapper_sha256=None):
                 # stage/attempt, not merely well-shaped.
                 per_leaf_rel = meta["probe"]["argv"][6] \
                     if meta.get("probe") else None
-                if not (type(per_leaf_rel) is str and
+                # Wave200 audit: basename-only binding accepted
+                # any directory (evil/, ./, a//b, newline
+                # injection); bind the exact relpath parent()
+                # would have recorded (precalib twin already did).
+                if repo_root is not None:
+                    want_rel = os.path.relpath(
+                        os.path.join(stage_dir, names["per_leaf"]),
+                        repo_root)
+                    if per_leaf_rel != want_rel:
+                        raise Abort("prior probe per-leaf path "
+                                    "!= stage relpath")
+                elif not (type(per_leaf_rel) is str and
                         not per_leaf_rel.startswith("/") and
                         ".." not in per_leaf_rel.split("/") and
                         per_leaf_rel.rsplit("/", 1)[-1] ==
@@ -2766,6 +2830,7 @@ def _real_deps(repo_root, stage_dir):
         def allowed(path):
             return pin7 is not None and (
                 path == f"inherit-form2-{pin7}"
+                or path == stage_rel + "/" + _STAGE_LOCK
                 or artefact.match(path) is not None)
         def shadow_zone(path):
             return (path == "FlitzSound"
@@ -2849,7 +2914,12 @@ def _real_deps(repo_root, stage_dir):
             fields = meta_part.split()
             if len(fields) != 3 or fields[1] != "blob":
                 continue
-            if not (path.startswith("core/") or
+            # FlitzSound/ included (wave200 audit): the probe's
+            # first __has_include branch reads
+            # ../FlitzSound/core/src/codec.cpp, which the
+            # core/-only scope left unbound against filter/
+            # stat-cache-hidden modification.
+            if not (path.startswith(("core/", "FlitzSound/")) or
                     (path.startswith("tools/") and path.rsplit(
                         ".", 1)[-1] in ("py", "cpp", "hpp", "h", "c"))):
                 continue
@@ -2858,9 +2928,17 @@ def _real_deps(repo_root, stage_dir):
             try:
                 st = os.lstat(full)
                 if stat.S_ISLNK(st.st_mode):
-                    actual = os.readlink(full).encode(
-                        errors="surrogateescape")
+                    # Hashing the link-target string does not bind
+                    # the content the compiler reads through it.
+                    offenders.append(path + " (tracked input "
+                                     "symlink; target unbound)")
+                    continue
                 elif stat.S_ISREG(st.st_mode):
+                    if st.st_nlink != 1:
+                        offenders.append(path + " (tracked input "
+                                         "hardlink; mutable "
+                                         "outside tree)")
+                        continue
                     with open(full, "rb") as fh:
                         actual = fh.read()
                 else:
@@ -2890,7 +2968,8 @@ def _real_deps(repo_root, stage_dir):
             "head_fn": head_fn, "versions_fn": versions_fn,
             "wrapper_sha256": _wrapper_sha,
             "prior_fn": _prior_factory(stage_dir, CONSTANTS,
-                                       _wrapper_sha)}
+                                       _wrapper_sha,
+                                       repo_root=repo_root)}
 
 PRECALIB_TRACKS = 3  # --max-tracks 3 (amendment Execution pins)
 _PRECALIB_META_FIELDS = [
@@ -3158,8 +3237,10 @@ def _valid_precalib_record(stage_dir, constants, wrapper_sha256,
                  for k, v in names.items()}
         try:
             for pth in paths.values():
-                if os.path.islink(pth) or not os.path.isfile(pth):
-                    raise Abort("precalib artefact missing/symlink")
+                st = os.lstat(pth)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                    raise Abort("precalib artefact symlink/non-"
+                                "regular/hardlink")
             meta = strict_loads(
                 _read_regular_bytes(paths["meta"],
                                     "precalib meta").decode("utf-8"))
@@ -3186,7 +3267,7 @@ def _valid_precalib_record(stage_dir, constants, wrapper_sha256,
                 _precalib_first3(validation_bases))
         except (Abort, OSError, UnicodeDecodeError):
             continue
-        if best is None or attempt_n > best[0]:
+        if best is None or attempt_n < best[0]:  # earliest binds
             best = (attempt_n,
                     {"attempt_name": f"precalib-a{attempt_n}",
                      "meta": meta, "stdout": stdout_rec,
@@ -3260,6 +3341,10 @@ def _check_precalib_manifest(manifest, constants, validation_bases,
 
 
 def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
+    return _with_stage_lock(deps, _precalib_inner, abs_splits,
+                            abs_dumpdir, abs_manifest)
+
+def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
     """Non-held-out calibration (amendment Execution pins): synthetic
     logic test + one probe run, validation split, --max-tracks 3,
     topk 3, on dumps staged byte-identically. The staged

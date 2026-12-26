@@ -150,14 +150,25 @@ def _bare_name_ok(name):
     return stem.split(".")[0].casefold() not in _RESERVED_STEMS
 
 
+def _invisible(c):
+    # Format/control chars plus variation selectors, combining
+    # grapheme joiner and Hangul fillers: invisible in rendering,
+    # distinct in hashing -- "X" vs "X<VS>" straddled splits
+    # (wave200 audit; filenames already refused VS in wave199).
+    return (unicodedata.category(c) in ("Cc", "Cf")
+            or 0xFE00 <= ord(c) <= 0xFE0F
+            or 0xE0100 <= ord(c) <= 0xE01EF
+            or ord(c) in (0x034F, 0x3164, 0xFFA0, 0x115F, 0x1160)
+            or 0xD800 <= ord(c) <= 0xDFFF)
+
+
 def _performer_fold(performer):
     # Identity fold for variant detection only (split_for stays
     # frozen): whitespace runs and format chars must not let one
     # performer straddle splits ("John Smith" vs "John  Smith"
     # hashed to different splits).
     text = unicodedata.normalize("NFKC", performer)
-    text = "".join(c for c in text
-                   if unicodedata.category(c) != "Cf")
+    text = "".join(c for c in text if not _invisible(c))
     return " ".join(text.casefold().split())
 
 
@@ -214,9 +225,7 @@ def check(paths, expect_449=False):
             for field in ("licence", "licence_url"):
                 value = track.get(field)
                 if not isinstance(value, str) or not value.strip() \
-                        or any(unicodedata.category(c) in ("Cc", "Cf")
-                               or 0xD800 <= ord(c) <= 0xDFFF
-                               for c in value):
+                        or any(_invisible(c) for c in value):
                     raise CheckError(
                         "%s: %s missing/empty %s" % (path, name, field))
             sha = track.get("sha256")
@@ -242,9 +251,7 @@ def check(paths, expect_449=False):
             performer = track["performer"] if "performer" in track \
                 else track.get("artist")
             if not isinstance(performer, str) or not performer.strip() \
-                    or any(unicodedata.category(c) in ("Cc", "Cf")
-                           or 0xD800 <= ord(c) <= 0xDFFF
-                           for c in performer):
+                    or any(_invisible(c) for c in performer):
                 raise CheckError(
                     "%s: %s missing performer/artist" % (path, name))
             # Both fields present but disagreeing: split_for would
@@ -252,6 +259,7 @@ def check(paths, expect_449=False):
             artist = track.get("artist")
             if (artist is not None
                     and (not isinstance(artist, str)
+                         or any(_invisible(c) for c in artist)
                          or _performer_fold(artist)
                          != _performer_fold(performer))):
                 raise CheckError(
@@ -318,6 +326,19 @@ def check(paths, expect_449=False):
                 raise CheckError(
                     "%s: %s wasted_bits not in [0, bits)"
                     % (path, name))
+            for field in ("title", "source_item", "source_url",
+                          "licence_evidence", "excerpt", "slice"):
+                if field in track and (
+                        not isinstance(track[field], str)
+                        or any(_invisible(c) for c in track[field])):
+                    raise CheckError(
+                        "%s: %s %s not a clean string"
+                        % (path, name, field))
+            if track["bytes"] > (1 << 62):
+                # Bound before float arithmetic: 10**400 raised
+                # OverflowError (traceback) in the WAV comparison.
+                raise CheckError(
+                    "%s: %s bytes implausibly large" % (path, name))
             raw_pcm = (float(duration) * track["sample_rate"]
                        * track["channels"] * track["bits"] / 8.0)
             nbytes = track["bytes"]
@@ -344,6 +365,15 @@ def check(paths, expect_449=False):
                     + "\n").encode()
     splits_sha = hashlib.sha256(splits_bytes).hexdigest()
     manifests_sha = concat.hexdigest()
+    # TOCTOU: a manifest swapped while later manifests were being
+    # checked must not leave the printed hash describing bytes no
+    # longer on disk (wave200 audit). Re-read and compare.
+    concat_after = hashlib.sha256()
+    for path in sorted(paths):
+        concat_after.update(
+            path.encode() + b"\0" + _read_regular(path) + b"\0")
+    if concat_after.hexdigest() != manifests_sha:
+        raise CheckError("manifests changed during check")
     if expect_449:
         if counts != EXPECT_COUNTS:
             raise CheckError("split counts %r != frozen %r"

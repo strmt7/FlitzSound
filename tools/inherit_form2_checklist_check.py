@@ -43,6 +43,39 @@ def wrapper_constants():
         # Runtime uses the LAST assignment; reading the first
         # would check constants the wrapper never runs with.
         raise ValueError(f"CONSTANTS assigned {len(found)} times")
+    # Wave200 audit: rebinding/mutation spellings the Assign-only
+    # scan missed (AnnAssign/AugAssign/tuple/if/for/global-fn
+    # stores, subscript/attribute stores, dict mutators, def/class/
+    # import shadowing) all change the runtime value while the
+    # checked literal stays clean. Exactly one Store of the name
+    # may exist in the whole module, and no mutation of it.
+    stores = [n for n in ast.walk(tree)
+              if isinstance(n, ast.Name) and n.id == "CONSTANTS"
+              and isinstance(n.ctx, (ast.Store, ast.Del))]
+    if len(stores) != 1:
+        raise ValueError(
+            f"CONSTANTS stored {len(stores)} times (rebinding?)")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)) \
+                and node.name == "CONSTANTS":
+            raise ValueError("CONSTANTS shadowed by def/class")
+        if isinstance(node, ast.alias) and \
+                (node.asname == "CONSTANTS"
+                 or node.name == "CONSTANTS"):
+            raise ValueError("CONSTANTS shadowed by import")
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and \
+                isinstance(node.value, ast.Name) and \
+                node.value.id == "CONSTANTS" and \
+                isinstance(node.ctx, (ast.Store, ast.Del)):
+            raise ValueError("CONSTANTS mutated via subscript/attr")
+        if isinstance(node, ast.Call) and \
+                isinstance(node.func, ast.Attribute) and \
+                isinstance(node.func.value, ast.Name) and \
+                node.func.value.id == "CONSTANTS" and \
+                node.func.attr in ("update", "setdefault", "pop",
+                                   "popitem", "clear"):
+            raise ValueError("CONSTANTS mutated via dict mutator")
     return ast.literal_eval(found[0].value), open(path).read()
 
 

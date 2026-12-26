@@ -468,6 +468,17 @@ def verify(root, manifest_paths, mapping_path=None, expect_tracks=None,
     files_after, dirs_after = inventory(root)
     if files_after != files or dirs_after != dirs:
         raise VerifyError("tree under root changed during verification")
+    # TOCTOU (wave200 audit): the audio tree was re-inventoried,
+    # but manifests/mapping were read once at the start -- a swap
+    # during the (long) hashing left the OK line's
+    # manifests_sha256 describing bytes no longer on disk, and a
+    # downstream reader would verify/use a different population.
+    tracks_after, manifests_sha_after = load_manifests(manifest_paths)
+    if manifests_sha_after != manifests_sha256 \
+            or tracks_after != tracks:
+        raise VerifyError("manifests changed during verification")
+    if resolve_mapping(tracks, mapping_path) != mapping:
+        raise VerifyError("mapping changed during verification")
     return len(tracks), total_bytes, manifests_sha256
 
 

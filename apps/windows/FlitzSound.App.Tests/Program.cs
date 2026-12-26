@@ -17,6 +17,7 @@ internal static class Program
         CandidateTests.Register(tests);
         PlaylistCodecTests.Register(tests);
         FlitzTagsTests.Register(tests);
+        LibraryLogicTests.Register(tests);
 
         int failed = 0;
         foreach ((string name, Action run) in tests)

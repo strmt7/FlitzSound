@@ -480,7 +480,8 @@ for the 11 paired crops (per crop 843-1,393 CPU-s at e9 vs
 **Crop scope -- do not extrapolate.** These are ~0.35 s
 single-frame crops at one fixed offset, and they are visibly
 not representative of full excerpts: e8 is -20.57% vs FLAC-8
-here but -4.99% on the full 20 s held-out 33 (above), and e9
+here but -5.36% on the full 20 s held-out 33 at the same pin
+(cumulative re-measure above), and e9
 is -0.933% over e8 here but was -0.020% on the one full-excerpt
 bumbler point at the older stack. The honest claim is exactly
 the paired crop table above, at the 2c671d4 stack; a

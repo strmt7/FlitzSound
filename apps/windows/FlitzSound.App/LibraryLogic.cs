@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+
+namespace FlitzSound.App;
+
+/// <summary>
+/// The display metadata one library track is grouped and shown
+/// by: only what the source reported (.fls tags, or the shell
+/// music properties for common formats). Pure data, so it lives
+/// in this dependency-light file instead of LibraryModel.cs,
+/// whose LibraryEntry also carries a Windows.Storage.StorageFile
+/// and so cannot be link-compiled by the test project (exactly
+/// as with PlaylistCodec.cs and FlitzTags.cs). Mirrors the
+/// Android LibraryTrack/LibraryLogic split in Library.kt, which
+/// is unit-tested there; the Windows grouping was not, only
+/// because of the StorageFile.
+///
+/// Blanks display as "Unknown …" and group together. Nothing is
+/// guessed from folder names or file paths beyond the filename
+/// title fallback the caller already applied.
+/// </summary>
+internal sealed record LibraryTrackMetadata(
+    string Title,
+    string Artist,
+    string Album,
+    string AlbumArtist,
+    int TrackNumber,
+    int DiscNumber)
+{
+    internal string DisplayTitle =>
+        string.IsNullOrWhiteSpace(Title) ? "Unknown title" : Title;
+
+    internal string DisplayArtist =>
+        !string.IsNullOrWhiteSpace(Artist) ? Artist
+        : !string.IsNullOrWhiteSpace(AlbumArtist) ? AlbumArtist
+        : "Unknown artist";
+
+    internal string DisplayAlbum =>
+        string.IsNullOrWhiteSpace(Album) ? "Unknown album" : Album;
+
+    internal string DisplayAlbumArtist =>
+        !string.IsNullOrWhiteSpace(AlbumArtist) ? AlbumArtist
+        : !string.IsNullOrWhiteSpace(Artist) ? Artist
+        : "Unknown artist";
+}
+
+/// <summary>
+/// One Albums/Artists group as indices into the caller's track
+/// list, in display order. Indices rather than tracks so the
+/// caller (LibraryModel.cs) maps them back to its StorageFile
+/// entries without this file depending on them.
+/// </summary>
+internal sealed record LibraryGroupInfo(
+    string Title,
+    string Subtitle,
+    IReadOnlyList<int> TrackIndices);
+
+internal static class LibraryLogic
+{
+    private static int CompareAlbumOrder(
+        LibraryTrackMetadata a, LibraryTrackMetadata b)
+    {
+        int disc = (a.DiscNumber > 0 ? a.DiscNumber : int.MaxValue)
+            .CompareTo(b.DiscNumber > 0 ? b.DiscNumber : int.MaxValue);
+        if (disc != 0) return disc;
+        int track = (a.TrackNumber > 0 ? a.TrackNumber : int.MaxValue)
+            .CompareTo(b.TrackNumber > 0 ? b.TrackNumber : int.MaxValue);
+        if (track != 0) return track;
+        return string.Compare(
+            a.DisplayTitle, b.DisplayTitle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Albums keyed by (album artist, album): compilations with one
+    /// album artist stay one album; same-named albums by different
+    /// artists stay separate. Tracks in disc/track order. Keys
+    /// match case-insensitively but are not trimmed, preserving
+    /// the pre-extraction Windows behaviour (Android's keyOf also
+    /// trims; unifying that is a behaviour change, not done here).
+    /// </summary>
+    internal static List<LibraryGroupInfo> Albums(
+        IReadOnlyList<LibraryTrackMetadata> tracks)
+    {
+        var byKey = new Dictionary<string, List<int>>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            string key = tracks[i].DisplayAlbumArtist + "\0" +
+                tracks[i].DisplayAlbum;
+            if (!byKey.TryGetValue(key, out List<int>? group))
+                byKey[key] = group = new List<int>();
+            group.Add(i);
+        }
+        var groups = new List<LibraryGroupInfo>();
+        foreach (List<int> group in byKey.Values)
+        {
+            group.Sort((x, y) =>
+                CompareAlbumOrder(tracks[x], tracks[y]));
+            groups.Add(new LibraryGroupInfo(
+                tracks[group[0]].DisplayAlbum,
+                tracks[group[0]].DisplayAlbumArtist, group));
+        }
+        groups.Sort((a, b) =>
+        {
+            int artist = string.Compare(
+                a.Subtitle, b.Subtitle, StringComparison.OrdinalIgnoreCase);
+            return artist != 0 ? artist : string.Compare(
+                a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
+        });
+        return groups;
+    }
+
+    internal static List<LibraryGroupInfo> Artists(
+        IReadOnlyList<LibraryTrackMetadata> tracks)
+    {
+        var byKey = new Dictionary<string, List<int>>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            if (!byKey.TryGetValue(
+                    tracks[i].DisplayArtist, out List<int>? group))
+                byKey[tracks[i].DisplayArtist] = group = new List<int>();
+            group.Add(i);
+        }
+        var groups = new List<LibraryGroupInfo>();
+        foreach (List<int> group in byKey.Values)
+        {
+            group.Sort((x, y) =>
+            {
+                int album = string.Compare(
+                    tracks[x].DisplayAlbum, tracks[y].DisplayAlbum,
+                    StringComparison.OrdinalIgnoreCase);
+                return album != 0 ? album
+                    : CompareAlbumOrder(tracks[x], tracks[y]);
+            });
+            groups.Add(new LibraryGroupInfo(
+                tracks[group[0]].DisplayArtist,
+                $"{group.Count} track{(group.Count == 1 ? "" : "s")}",
+                group));
+        }
+        groups.Sort((a, b) => string.Compare(
+            a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+        return groups;
+    }
+}

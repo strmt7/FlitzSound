@@ -43,11 +43,13 @@ separate denominators.
 
 ## Where we stand, measured
 
-Frozen held-out 33, e8 re-run 2026-12-19 (BENCHMARKS.md):
-90,763,381 B, -4.99% vs FLAC-8 (33/33), -0.61% vs Monkey's
--c5000, +1.54% vs OptimFROG max, Sac --high -13.33% vs FLAC-8
-on the 16-bit slice - not SOTA. Cumulative-stack e8 re-measure
-(pin 2c671d4, pre-h48) partial, 26/33 verified at wave-115 audit; Mode 3 h48
+Frozen held-out 33, cumulative-stack e8 re-measure (pin 2c671d4,
+pre-h48, complete 33/33 2026-12-26, BENCHMARKS.md):
+90,411,667 B, -5.36% vs FLAC-8 (33/33), -0.99% vs Monkey's
+-c5000 (28/33), +1.15% vs OptimFROG max (5/33), Sac --high
+-13.33% vs FLAC-8 on the 16-bit slice (43,496,159 B) - not
+SOTA (previous complete e8 pin 5ae8512: 90,763,381 B, -4.99%).
+Mode 3 h48
 -0.3203% exact held-out leaf-admission bits e5 hybrid crops (111/111, whole-file unmeasured); h64
 guarded gate FAILED 2026-12-22, mlp48 kept. The 2026-12-16
 figures originally here (e8 -4.50%, behind OptimFROG ~0.94%)

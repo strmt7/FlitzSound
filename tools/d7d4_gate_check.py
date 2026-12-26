@@ -237,19 +237,35 @@ def validate(lines, manifest, complete=False):
         # refuse any contradiction, not just exact matches.
         for token in tokens:
             low = token.lower()
+            # Wave200 audit: indirect flag carriers (@response,
+            # -specs/-config/-plugin/-wrapper, -X*/-mllvm joined
+            # forms) and further fast-math components (-fno-honor-*,
+            # -fdenormal-*, -fcx-*, -fno-rounding-math, -mrecip,
+            # /Qfast*, Intel -fp-model) smuggled past the denylist.
             if (low.startswith("-ffp-contract=")
                     and low != "-ffp-contract=off") \
-                    or (low.startswith("-ffp-model=")
-                        and low != "-ffp-model=strict") \
+                    or ("fp-contract=" in low
+                        and not low.endswith("fp-contract=off")) \
+                    or ("fp-model" in low
+                        and not low.endswith("fp-model=strict")) \
                     or low == "-ffp-exception-behavior=ignore" \
                     or (low.startswith("/fp:")
                         and low != "/fp:strict") \
+                    or low.startswith(
+                        ("@", "-specs", "--specs", "-xclang",
+                         "-xcompiler", "-xassembler", "-xlinker",
+                         "-xptxas", "-mllvm", "--config", "-config",
+                         "-fplugin", "-wrapper", "-mrecip",
+                         "/qfast", "-qfast")) \
+                    or "fast-math" in low or "unsafe-math" in low \
                     or low.lstrip("-").startswith(
                         ("ffast-math", "funsafe-math",
                          "freciprocal-math", "fassociative-math",
                          "ffinite-math-only", "fno-signed-zeros",
                          "fno-trapping-math", "fno-math-errno",
-                         "fapprox-func")) \
+                         "fapprox-func", "fno-honor-",
+                         "fdenormal-", "fcx-", "fno-rounding-math",
+                         "fflush-denormals", "fmad")) \
                     or low == "-ofast":
                 err("compiler_flags contradicts the FP pin / "
                     f"enables fast-math: {token!r}")

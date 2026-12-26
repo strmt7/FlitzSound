@@ -7,7 +7,10 @@
     Windows.Storage.StorageFile and so cannot link-compile
     here) and FlitzTags.cs (the .fls tag parser extracted
     from the two MainWindow tag loops, which also fixed
-    preparation discarding the parsed album/track number). Candidate-only split of patch 06: the SMTC
+    preparation discarding the parsed album/track number) and
+    LibraryLogic.cs (display fallbacks and Albums/Artists
+    grouping extracted from LibraryModel.cs, mirroring the
+    Android LibraryLogic). Candidate-only split of patch 06: the SMTC
     arbiter half (patch 05, still unwired) is deliberately not
     included yet; when it lands, its tests join this project
     and the target framework gains the Windows TFM its
@@ -46,5 +49,7 @@
              Link="PlaylistCodec.cs" />
     <Compile Include="..\FlitzSound.App\FlitzTags.cs"
              Link="FlitzTags.cs" />
+    <Compile Include="..\FlitzSound.App\LibraryLogic.cs"
+             Link="LibraryLogic.cs" />
   </ItemGroup>
 </Project>
