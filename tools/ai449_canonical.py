@@ -21,6 +21,10 @@ _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f",
 def _encode_str(s):
     out = ['"']
     for ch in s:
+        if 0xD800 <= ord(ch) <= 0xDFFF:
+            # Lone surrogate: not a Unicode scalar value; refuse
+            # cleanly instead of a codec error at encode time.
+            raise ValueError("lone surrogate in canonical string")
         if ch in _ESCAPES:
             out.append(_ESCAPES[ch])
         elif ord(ch) < 0x20:
@@ -57,6 +61,9 @@ def canonical_bytes(value):
         if isinstance(v, dict):
             if any(not isinstance(k, str) for k in v):
                 raise ValueError("object keys must be strings")
+            if any(0xD800 <= ord(c) <= 0xDFFF
+                   for k in v for c in k):
+                raise ValueError("lone surrogate in object key")
             items = sorted(v.items(), key=lambda kv: kv[0].encode("utf-8"))
             return "{" + ",".join(_encode_str(k) + ":"
                                   + enc(val, depth + 1)
@@ -74,6 +81,10 @@ def check_closed(obj, required_keys, nullable_keys=()):
     only where listed. Raises ValueError on any violation."""
     if not isinstance(obj, dict):
         raise ValueError("closed-schema value is not an object")
+    if len(set(required_keys)) != len(required_keys) \
+            or len(set(nullable_keys)) != len(nullable_keys) \
+            or not set(nullable_keys) <= set(required_keys):
+        raise ValueError("closed-schema key lists malformed")
     keys = set(obj)
     required = set(required_keys)
     if keys != required:
@@ -109,8 +120,23 @@ def validate_checkpoint_meta(meta, *, gate_export):
     if meta["kind"] not in ("raw", "ema"):
         raise ValueError("kind must be raw|ema")
     epoch = meta["epoch_completed"]
-    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
-        raise ValueError("epoch_completed must be an int >= 0")
+    if isinstance(epoch, bool) or not isinstance(epoch, int) \
+            or not 0 <= epoch <= _INT64_MAX:
+        raise ValueError("epoch_completed must be an int64 >= 0")
+    # seed:I in the freeze schema; True/"42"/42.0/-1/2**63 all
+    # passed before (wave203 numeric forgery).
+    seed = meta["seed"]
+    if isinstance(seed, bool) or not isinstance(seed, int) \
+            or not 0 <= seed <= _INT64_MAX:
+        raise ValueError("seed must be an int64 >= 0")
+    # Container types for ID/[ID]/INV (deep validation remains
+    # I2/I4): a string/list here is not an identity object.
+    if not isinstance(meta["checkpoint"], dict) \
+            or not isinstance(meta["invocation"], dict) \
+            or not isinstance(meta["rows"], list) \
+            or any(not isinstance(r, dict) for r in meta["rows"]):
+        raise ValueError("checkpoint/invocation must be objects, "
+                         "rows a list of objects")
     if not isinstance(meta["final"], bool):
         raise ValueError("final must be a bool")
     if meta["final"] and meta["kind"] != "raw":
@@ -173,6 +199,9 @@ def self_test():
     check_closed({"a": 1, "b": None}, ["a", "b"], nullable_keys=["b"])
     for bad in (lambda: check_closed({"a": 1, "x": 2}, ["a"]),
                 lambda: check_closed({"a": None}, ["a"]),
+                lambda: check_closed({"a": 1}, ["a", "a"]),
+                lambda: canonical_bytes({"a": "\ud800"}),
+                lambda: canonical_bytes({"\ud800": 1}),
                 lambda: canonical_bytes(1.5),
                 lambda: canonical_bytes(1 << 63),
                 lambda: canonical_bytes({1: "a"}),
@@ -205,6 +234,16 @@ def self_test():
             (dict(good, arm="control"), False),
             (dict(good, extra=1), False),
             (dict(good, features=65.0), False),
+            (dict(good, seed=True), False),
+            (dict(good, seed="42"), False),
+            (dict(good, seed=42.0), False),
+            (dict(good, seed=-1), False),
+            (dict(good, seed=1 << 63), False),
+            (dict(good, epoch_completed=1 << 63), False),
+            (dict(good, checkpoint="x"), False),
+            (dict(good, rows={}), False),
+            (dict(good, rows=["x"]), False),
+            (dict(good, invocation=[]), False),
             ({k: v for k, v in good.items() if k != "seed"}, False)):
         try:
             validate_checkpoint_meta(bad_meta, gate_export=gate)

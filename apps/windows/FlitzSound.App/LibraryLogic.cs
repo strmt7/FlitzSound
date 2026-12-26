@@ -70,13 +70,26 @@ internal static class LibraryLogic
             a.DisplayTitle, b.DisplayTitle, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Grouping key for one or more display fields: trimmed and
+    // matched case-insensitively, exactly as Android's keyOf.
+    // Without the trim, one track whose tag/shell value is padded
+    // (" Band ", "Record ") split its album and artist into two
+    // groups next to the unpadded spelling. Only the ends are
+    // trimmed: internal spacing still distinguishes names.
+    private static string KeyOf(params string[] parts)
+    {
+        for (int i = 0; i < parts.Length; i++)
+            parts[i] = parts[i].Trim();
+        return string.Join("\0", parts);
+    }
+
     /// <summary>
     /// Albums keyed by (album artist, album): compilations with one
     /// album artist stay one album; same-named albums by different
     /// artists stay separate. Tracks in disc/track order. Keys
-    /// match case-insensitively but are not trimmed, preserving
-    /// the pre-extraction Windows behaviour (Android's keyOf also
-    /// trims; unifying that is a behaviour change, not done here).
+    /// match case-insensitively after trimming (see KeyOf), and
+    /// group labels are trimmed so a padded first track neither
+    /// shows padding nor sorts by it.
     /// </summary>
     internal static List<LibraryGroupInfo> Albums(
         IReadOnlyList<LibraryTrackMetadata> tracks)
@@ -85,8 +98,8 @@ internal static class LibraryLogic
             StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < tracks.Count; i++)
         {
-            string key = tracks[i].DisplayAlbumArtist + "\0" +
-                tracks[i].DisplayAlbum;
+            string key = KeyOf(
+                tracks[i].DisplayAlbumArtist, tracks[i].DisplayAlbum);
             if (!byKey.TryGetValue(key, out List<int>? group))
                 byKey[key] = group = new List<int>();
             group.Add(i);
@@ -97,8 +110,8 @@ internal static class LibraryLogic
             group.Sort((x, y) =>
                 CompareAlbumOrder(tracks[x], tracks[y]));
             groups.Add(new LibraryGroupInfo(
-                tracks[group[0]].DisplayAlbum,
-                tracks[group[0]].DisplayAlbumArtist, group));
+                tracks[group[0]].DisplayAlbum.Trim(),
+                tracks[group[0]].DisplayAlbumArtist.Trim(), group));
         }
         groups.Sort((a, b) =>
         {
@@ -117,9 +130,9 @@ internal static class LibraryLogic
             StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < tracks.Count; i++)
         {
-            if (!byKey.TryGetValue(
-                    tracks[i].DisplayArtist, out List<int>? group))
-                byKey[tracks[i].DisplayArtist] = group = new List<int>();
+            string key = KeyOf(tracks[i].DisplayArtist);
+            if (!byKey.TryGetValue(key, out List<int>? group))
+                byKey[key] = group = new List<int>();
             group.Add(i);
         }
         var groups = new List<LibraryGroupInfo>();
@@ -134,7 +147,7 @@ internal static class LibraryLogic
                     : CompareAlbumOrder(tracks[x], tracks[y]);
             });
             groups.Add(new LibraryGroupInfo(
-                tracks[group[0]].DisplayArtist,
+                tracks[group[0]].DisplayArtist.Trim(),
                 $"{group.Count} track{(group.Count == 1 ? "" : "s")}",
                 group));
         }

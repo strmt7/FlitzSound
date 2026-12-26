@@ -51,7 +51,7 @@ magnitudes and labelled as such.
 
 ## Results
 
-_Frozen held-out 33 results are below (2026-12-19). The synthetic
+_Frozen held-out 33 results are below (2026-12-19 run and 2026-12-26 cumulative 33/33 re-measure). The synthetic
 smoke run immediately below proves the pipeline only and must not be
 quoted as a general music result._
 

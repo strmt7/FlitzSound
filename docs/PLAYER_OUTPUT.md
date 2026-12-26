@@ -275,9 +275,14 @@ Grouping keys: albums by (display album artist, album) with
 disc/track ordering, artists by display artist, where display
 artist = artist, else album artist, else Unknown, and display
 album artist = album artist, else artist, else Unknown (both
-platforms); Unknown only when both fields are blank. Metadata sources differ by platform and
-must not be overstated: Windows library scans read .fls header
-tags and shell music properties for common formats; Android
+platforms); Unknown only when both fields are blank. Grouping
+keys are trimmed and case-insensitive on both platforms, so a
+padded tag/shell value (" Band ") does not split its album or
+artist into a second group; Windows .fls tag parsing likewise
+trims tag names/values ("TITLE = Song" is honoured, not dropped).
+Metadata sources differ by platform and must not be overstated:
+Windows library scans read .fls header tags and shell music
+properties for common formats; Android
 library grouping uses MediaStore columns only (.fls tags surface
 in now-playing metadata via the extractor, not in library
 grouping), and SAF folder scans have filename titles only and

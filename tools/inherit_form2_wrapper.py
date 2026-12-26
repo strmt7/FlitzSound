@@ -1741,6 +1741,88 @@ _AGG_CMP = ["denom_bits","form0_bits","union_bits","incremental_bits",
 def stage_verdict(incr, denom):
     return integer_verdict(incr, denom)  # pass|near_miss|kill|invalid
 
+def _agg_from_rows(rows, scope):
+    """Analyzer add()/finish() integer fields recomputed from
+    per-leaf rows (wave203): probe/analyzer aggregates that do
+    not match their own rows are not self-consistent, however
+    exactly probe and analyzer agree with each other."""
+    agg = {"denom_bits": 0, "form0_bits": 0, "union_bits": 0,
+           "leaves": 0, "inherit_applicable": 0,
+           "codebook_applicable": 0, "codebook_admitted": 0,
+           "codebook_wins_base": 0, "age_hist": [0] * 31,
+           "best_age_hist": [0] * 31}
+    for r in rows:
+        base = r["base_bits"]
+        inh = r[f"inherit_{scope}_bits"]
+        cod = r[f"codebook_{scope}_bits"]
+        age = r[f"codebook_{scope}_age"]
+        form0 = base if inh is None else min(base, inh)
+        if inh is not None:
+            agg["inherit_applicable"] += 1
+        union = form0
+        if cod is not None:
+            union = min(form0, cod)
+            agg["codebook_applicable"] += 1
+            if cod < base:
+                agg["codebook_wins_base"] += 1
+            agg["best_age_hist"][age - 2] += 1
+            if cod < form0:
+                agg["codebook_admitted"] += 1
+                agg["age_hist"][age - 2] += 1
+        agg["denom_bits"] += base
+        agg["form0_bits"] += form0
+        agg["union_bits"] += union
+        agg["leaves"] += 1
+    agg["incremental_bits"] = agg["form0_bits"] - agg["union_bits"]
+    return agg
+
+def _rows_agg_reasons(rows, frame, track, analyzer_rec):
+    """Reasons probe/analyzer aggregates, track summary, or
+    strata do not recompute from rows; [] iff fully consistent.
+    Rows/analyzer are schema-validated by callers first."""
+    reasons = []
+    for scope, agg in (("frame", frame), ("track", track)):
+        want = _agg_from_rows(rows, scope)
+        for who, got in (("probe", agg),
+                         ("analyzer", analyzer_rec[scope])):
+            for f in _AGG_CMP:
+                if got[f] != want[f]:
+                    reasons.append(
+                        f"{who}.{scope} aggregate != rows ({f})")
+                    break
+    per_track = {}
+    for r in rows:
+        slot = per_track.setdefault(r["track"], [0, 0])
+        slot[0] += r["incr_frame_bits"]
+        slot[1] += r["base_bits"]
+    if analyzer_rec["tracks_total"] != len(per_track):
+        reasons.append("analyzer.tracks_total != rows")
+    if analyzer_rec["tracks_with_incr_gt0"] != sum(
+            1 for incr, _ in per_track.values() if incr > 0):
+        reasons.append("analyzer.tracks_with_incr_gt0 != rows")
+    ranked = sorted(per_track.items(),
+                    key=lambda kv: (-kv[1][0], kv[0]))[:10]
+    if [(t["track"], t["incr_frame_bits"], t["denom_bits"])
+            for t in analyzer_rec["top_tracks"]] != \
+            [(name, incr, denom) for name, (incr, denom)
+             in ranked]:
+        reasons.append("analyzer.top_tracks != rows")
+    for field, key in (
+            ("strata_by_header_frame_samples",
+             "header_frame_samples"),
+            ("strata_by_frame_samples", "frame_samples")):
+        groups = {}
+        for r in rows:
+            groups.setdefault(str(r[key]), []).append(r)
+        want = {k: _agg_from_rows(v, "frame")
+                for k, v in groups.items()}
+        got = analyzer_rec[field]
+        if set(got) != set(want) or any(
+                got[k][f] != want[k][f]
+                for k in want for f in _AGG_CMP):
+            reasons.append(f"analyzer.{field} != rows")
+    return reasons
+
 def validity_checklist(stage, stdout_rec, rows, analyzer_rec, meta,
                        validator_counts=None, constants=None,
                        exit_codes=None):
@@ -1782,6 +1864,16 @@ def validity_checklist(stage, stdout_rec, rows, analyzer_rec, meta,
         for f in _AGG_CMP:
             if a[f] != agg[f]:
                 reasons.append(f"analyzer.{scope}.{f} != probe")
+    reasons += _rows_agg_reasons(rows, frame, track, analyzer_rec)
+    row_tracks = {r["track"] for r in rows}
+    if len(row_tracks) > _STAGE_TRACKS[stage]:
+        reasons.append("row tracks > tracks for stage")
+    if stage == "calib3" and constants is not None and \
+            constants.get("calib3"):
+        calib_bases = {name[:-len(".jsonl")]
+                       for name, _ in constants["calib3"]}
+        if not row_tracks <= calib_bases:
+            reasons.append("calib3 row tracks outside calib-3")
     if meta is not None:
         try:
             check_meta(meta)
@@ -2529,13 +2621,17 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
         # post checks: schemas + checklist + cross-stage
         reasons = []
         try:
-            with open(paths["stdout"], "rb") as fh:
-                stdout_rec = check_probe_stdout(fh.read())
-            with open(paths["per_leaf"], "rb") as fh:
-                rows = check_per_leaf_text(fh.read())
-            with open(paths["analyzer"], "rb") as fh:
-                analyzer_rec = check_analyzer_text(fh.read())
-        except Abort as e:
+            # Regular-file reads: an artefact swapped to a
+            # symlink/FIFO during the run refuses, never hangs
+            # or reads outside the stage dir (wave203).
+            stdout_rec = check_probe_stdout(_read_regular_bytes(
+                paths["stdout"], "stdout"))
+            rows = check_per_leaf_text(_read_regular_bytes(
+                paths["per_leaf"], "per-leaf"))
+            analyzer_rec = check_analyzer_text(
+                _read_regular_bytes(paths["analyzer"],
+                                    "analyzer"))
+        except (Abort, OSError) as e:
             stdout_rec = rows = analyzer_rec = None
             reasons.append(f"schema: {e}")
         meta = write_meta() if False else None  # meta last, below
@@ -2783,8 +2879,8 @@ def _real_deps(repo_root, stage_dir):
             result = measure_via_subprocess(
                 os.path.abspath(__file__),
                 dict(spec, stderr_path=stderr_path))
-            with open(stderr_path, "rb") as fh:
-                result["stderr_bytes"] = fh.read()
+            result["stderr_bytes"] = _read_regular_bytes(
+                stderr_path, "stderr capture")
             return result
         finally:
             os.unlink(stderr_path)
@@ -3165,6 +3261,10 @@ def _check_precalib_outputs(stdout_rec, rows, analyzer_rec,
             if analyzer_rec[scope][f] != agg[f]:
                 raise Abort(f"precalib analyzer.{scope}.{f} "
                             f"!= probe")
+    agg_reasons = _rows_agg_reasons(rows, frame, track,
+                                    analyzer_rec)
+    if agg_reasons:
+        raise Abort("precalib " + "; ".join(agg_reasons))
     return True
 
 
@@ -3691,7 +3791,11 @@ def dry_run(repo_root=None, stage_dir=None):
         except (Abort, OSError,
                 subprocess.CalledProcessError) as e:
             reasons.append(f"tree check failed: {e!r}")
-    mem = read_memavailable_bytes()
+    try:
+        mem = read_memavailable_bytes()
+    except (Abort, OSError) as e:
+        mem = 0
+        reasons.append(f"MemAvailable unreadable: {e!r}")
     if mem < 2 * GIB:
         reasons.append(f"MemAvailable {mem} < 2 GiB compile/calib "
                        f"floor")

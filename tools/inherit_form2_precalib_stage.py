@@ -23,32 +23,103 @@ Exit: 0 ok, 3 staging/verification failure, 2 usage.
 import hashlib
 import json
 import os
+import stat
 import sys
 
 SPLITS_SHA256 = ("9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc3"
                  "33dc61694d0b125d443")
 
 
-def sha256_stream(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
+def _open_regular(path):
+    # Symlinks to regular files are the amendment's dumps_all
+    # shape and stay allowed; O_NONBLOCK + fstat makes a FIFO
+    # (or a source swapped to one after isfile) refuse instead
+    # of hanging the open (wave203).
+    fd = os.open(path, os.O_RDONLY
+                 | getattr(os, "O_NONBLOCK", 0))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError(f"not a regular file: {path}")
+    return fd
+
+
+def _sha256_stream_size(path):
+    """(SHA-256, byte count) of the same streamed bytes, so a
+    size recorded beside the hash cannot describe other bytes
+    than the ones hashed."""
+    h, size = hashlib.sha256(), 0
+    fd = _open_regular(path)
+    try:
         while True:
-            chunk = fh.read(1 << 20)
+            chunk = os.read(fd, 1 << 20)
             if not chunk:
                 break
             h.update(chunk)
-    return h.hexdigest()
+            size += len(chunk)
+    finally:
+        os.close(fd)
+    return h.hexdigest(), size
+
+
+def sha256_stream(path):
+    return _sha256_stream_size(path)[0]
+
+
+def _check_base(base):
+    # Wrapper _check_base parity: a base is a filename stem,
+    # never a path (../evil would stage outside dest-dir).
+    if not base or base.startswith("."):
+        raise ValueError(f"bad validation base {base!r}")
+    for c in base:
+        if c in '/"\\:' or ord(c) < 0x20 or ord(c) == 0x7F:
+            raise ValueError(f"bad validation base {base!r}")
+
+
+def _no_dup(pairs):
+    data = {}
+    for k, v in pairs:
+        if k in data:
+            raise ValueError(f"duplicate splits key {k!r}")
+        data[k] = v
+    return data
 
 
 def validation_bases(splits_path):
-    if sha256_stream(splits_path) != SPLITS_SHA256:
+    # Hash and parse the SAME bytes (wave203): hashing the
+    # path then re-opening it let a swap between the two reads
+    # stage a population the pinned hash never described.
+    fd = _open_regular(splits_path)
+    try:
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    raw = b"".join(chunks)
+    if hashlib.sha256(raw).hexdigest() != SPLITS_SHA256:
         raise ValueError("splits SHA-256 != pinned amendment value")
-    with open(splits_path, "rb") as fh:
-        data = json.load(fh)
-    bases = sorted(
-        (k[:-5] for k, v in data.items()
-         if v.get("split") == "validation" and k.endswith(".flac")),
-        key=lambda b: b.encode())
+    try:
+        data = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=_no_dup,
+            parse_constant=lambda x: (_ for _ in ()).throw(
+                ValueError(f"non-finite constant {x}")))
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"splits strict JSON: {exc}") from exc
+    if type(data) is not dict:
+        raise ValueError("splits: not a JSON object")
+    bases = []
+    for k, v in data.items():
+        if type(v) is not dict or type(v.get("split")) is not str:
+            raise ValueError(f"splits entry shape: {k!r}")
+        if v["split"] == "validation" and k.endswith(".flac"):
+            _check_base(k[:-5])
+            bases.append(k[:-5])
+    bases.sort(key=lambda b: b.encode())
     if not bases:
         raise ValueError("no validation .flac entries in splits")
     return bases
@@ -64,10 +135,9 @@ def plan(splits, dumps_all):
         # the resolved source. Missing/non-regular = failure.
         if not os.path.isfile(src):
             raise ValueError(f"source missing/non-regular: {name}")
-        entries.append({"filename": name,
-                        "size": os.path.getsize(src),
-                        "sha256": sha256_stream(src),
-                        "source": src})
+        digest, size = _sha256_stream_size(src)
+        entries.append({"filename": name, "size": size,
+                        "sha256": digest, "source": src})
     lines = "".join(
         f"{e['filename']}:{e['size']}:{e['sha256']}\n"
         for e in sorted(entries,
@@ -75,7 +145,26 @@ def plan(splits, dumps_all):
     return entries, hashlib.sha256(lines.encode()).hexdigest()
 
 
+def _write_all(fd, data):
+    # os.write may write partially; a single call silently
+    # truncated the manifest while execute() reported success
+    # (wave203, wrapper _write_excl twin).
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write (0 bytes)")
+        view = view[n:]
+
+
 def execute(entries, dest_dir, manifest_path, dump_set_sha256):
+    # Defence in depth behind validation_bases: an entry
+    # filename is a basename inside dest_dir, never a path.
+    for e in entries:
+        name = e["filename"]
+        if type(name) is not str or not name.endswith(".jsonl"):
+            raise ValueError(f"bad entry filename {name!r}")
+        _check_base(name[:-len(".jsonl")])
     if os.path.lexists(manifest_path):
         raise ValueError("manifest exists; refusing to overwrite")
     if os.path.isdir(dest_dir) and os.listdir(dest_dir):
@@ -86,16 +175,19 @@ def execute(entries, dest_dir, manifest_path, dump_set_sha256):
         fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
                      0o644)
         try:
-            with open(e["source"], "rb") as fh:
+            src_fd = _open_regular(e["source"])
+            try:
                 while True:
-                    chunk = fh.read(1 << 20)  # 1 MiB streaming copy
+                    chunk = os.read(src_fd, 1 << 20)
                     if not chunk:
                         break
-                    os.write(fd, chunk)
+                    _write_all(fd, chunk)
+            finally:
+                os.close(src_fd)
         finally:
             os.close(fd)
-        if os.path.getsize(dest) != e["size"] or \
-                sha256_stream(dest) != e["sha256"]:
+        digest, size = _sha256_stream_size(dest)
+        if size != e["size"] or digest != e["sha256"]:
             raise ValueError(f"copy verification failed: {e}")
     manifest = {
         "split": "validation",
@@ -105,12 +197,18 @@ def execute(entries, dest_dir, manifest_path, dump_set_sha256):
         "entries": [{"filename": e["filename"], "size": e["size"],
                      "sha256": e["sha256"]} for e in entries],
     }
+    manifest_bytes = (json.dumps(manifest, indent=1)
+                      + "\n").encode()
     fd = os.open(manifest_path,
                  os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
-        os.write(fd, (json.dumps(manifest, indent=1) + "\n").encode())
+        _write_all(fd, manifest_bytes)
     finally:
         os.close(fd)
+    digest, size = _sha256_stream_size(manifest_path)
+    if size != len(manifest_bytes) or digest != \
+            hashlib.sha256(manifest_bytes).hexdigest():
+        raise ValueError("manifest write verification failed")
     return manifest
 
 

@@ -36,6 +36,9 @@ internal static class FlitzTagsTests
         tests.Add(("tags/number-tag-forms", NumberTagForms));
         tests.Add(("tags/number-tag-invalid-is-zero",
                    NumberTagInvalidIsZero));
+        tests.Add(("tags/padded-name-and-value", PaddedNameAndValue));
+        tests.Add(("tags/whitespace-title-keeps-fallback",
+                   WhitespaceTitleKeepsFallback));
     }
 
     private static void FullSet()
@@ -125,6 +128,35 @@ internal static class FlitzTagsTests
         Check.Equal("Second", tags.Artist, "artist last wins");
         Check.Equal("", tags.Album, "album cleared by empty");
         Check.Equal(0, tags.TrackNumber, "track cleared by bogus");
+    }
+
+    private static void PaddedNameAndValue()
+    {
+        // Regression: "TITLE = Song" was dropped entirely (the
+        // padded name never matched) and "ARTIST= Band " kept
+        // its padding for display/grouping.
+        FlitzTags tags = FlitzTags.Parse(new[]
+        {
+            "TITLE = Song ", " ARTIST= Band", "ALBUM =Record",
+            "TRACKNUMBER = 3 / 12",
+        }, "filename");
+        Check.Equal("Song", tags.Title, "padded title");
+        Check.Equal("Band", tags.Artist, "padded artist");
+        Check.Equal("Record", tags.Album, "padded album");
+        Check.Equal(3, tags.TrackNumber, "padded track number");
+    }
+
+    private static void WhitespaceTitleKeepsFallback()
+    {
+        // Whitespace-only is empty after trimming: it must not
+        // blank the filename fallback, and a whitespace repeat
+        // clears a non-title field like an empty one.
+        FlitzTags tags = FlitzTags.Parse(new[]
+        {
+            "TITLE=   ", "ARTIST=Band", "ARTIST=  ",
+        }, "filename");
+        Check.Equal("filename", tags.Title, "blank title fallback");
+        Check.Equal("", tags.Artist, "blank artist clears");
     }
 
     private static void NumberTagForms()

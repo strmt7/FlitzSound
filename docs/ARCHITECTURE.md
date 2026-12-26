@@ -12,10 +12,10 @@
 > GPU is optional encoder search, off by default, CPU
 > exact-verified, Lavapipe CI correctness only, no
 > physical-GPU speed claim. Current queue (docs/PLAN.md
-> items 1-6): held-out e8 re-measure to 33/33 (26/33 verified
-> at wave-115 audit, pin `2c671d4` pre-h48, partial, not a
-> total, runner stopped, remaining 7 blocked (BENCHMARKS); at 33/33 it measures that pin only,
-> not current main/h48) -> form-2 inheritance -> AI
+> items 1-6): held-out e8 re-measure DONE 33/33 2026-12-26
+> (90,411,667 B, pin `2c671d4` pre-h48, -5.36% vs FLAC-8,
+> not SOTA; measures that pin only, not current main/h48)
+> -> form-2 inheritance -> AI
 > corpus-449 -> D7+D4 -> D5 -> F7/F1 screen -> E2, gated on
 > RAM/heavy-work slot. Target-design sections below are
 > marked as such.

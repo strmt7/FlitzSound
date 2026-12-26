@@ -32,12 +32,16 @@ internal sealed record FlitzTags(
     /// Parses tags over a filename-derived fallback title.
     /// Names match case-insensitively; values may contain '='.
     /// A tag with no name or no '=' is skipped, as is any
-    /// unrecognised name. TITLE replaces the current title
-    /// only when non-empty (an empty TITLE never blanks the
-    /// fallback); every other field is last-wins, including an
-    /// empty value clearing an earlier one. That asymmetry is
-    /// the pre-extraction behaviour of both call sites,
-    /// preserved deliberately.
+    /// unrecognised name. Name and value are trimmed: taggers
+    /// that write "TITLE = Song" otherwise had the tag dropped
+    /// entirely (padded name never matched) or displayed and
+    /// grouped with its padding. TITLE replaces the current
+    /// title only when non-empty after trimming (an empty or
+    /// whitespace-only TITLE never blanks the fallback); every
+    /// other field is last-wins, including an empty value
+    /// clearing an earlier one. That asymmetry is the
+    /// pre-extraction behaviour of both call sites, preserved
+    /// deliberately.
     /// </summary>
     internal static FlitzTags Parse(
         IEnumerable<string> tags, string fallbackTitle)
@@ -49,8 +53,8 @@ internal sealed record FlitzTags(
         {
             int eq = tag.IndexOf('=');
             if (eq <= 0) continue;
-            string name = tag[..eq];
-            string value = tag[(eq + 1)..];
+            string name = tag[..eq].Trim();
+            string value = tag[(eq + 1)..].Trim();
             if (name.Equals("TITLE", StringComparison.OrdinalIgnoreCase) &&
                 value.Length > 0)
                 title = value;

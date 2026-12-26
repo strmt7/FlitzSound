@@ -152,7 +152,11 @@ def _invisible(c):
     # grapheme joiner and Hangul fillers: invisible in rendering,
     # distinct in hashing -- "X" vs "X<VS>" straddled splits
     # (wave200 audit; filenames already refused VS in wave199).
-    return (unicodedata.category(c) in ("Cc", "Cf")
+    # Cn (unassigned/noncharacters, e.g. U+FFFE) and Co
+    # (private use) have no agreed glyph either: "X" vs
+    # "X<U+FFFE>" straddled splits the same way (wave203).
+    # The frozen manifests contain no Cn/Co characters.
+    return (unicodedata.category(c) in ("Cc", "Cf", "Cn", "Co")
             or 0xFE00 <= ord(c) <= 0xFE0F
             or 0xE0100 <= ord(c) <= 0xE01EF
             or ord(c) in (0x034F, 0x3164, 0xFFA0, 0x115F, 0x1160,
@@ -166,14 +170,40 @@ def _invisible(c):
             or 0xD800 <= ord(c) <= 0xDFFF)
 
 
+# Visual homoglyphs (Cyrillic/Greek look-alikes of Latin letters,
+# plus Latin letters NFKD does not decompose): "Anna" with a
+# Cyrillic А hashed to heldout while Latin "Anna" hashed to
+# train, so one performer could straddle splits (wave203).
+_CONFUSABLES = {}
+for _src, _dst in (("АВЕКМНОРСТХ", "ABEKMHOPCTX"),
+                   ("аеорсхуіјѕһԁ", "aeopcxyijshd"),
+                   ("ΑΒΕΖΗΙΚΜΝΟΡΤΧ", "ABEZHIKMNOPTX"),
+                   ("αειορτυχ", "aeioptyx")):
+    _CONFUSABLES.update(zip(map(ord, _src), _dst))
+_CONFUSABLES.update({ord(k): v for k, v in {
+    "æ": "ae", "œ": "oe", "ø": "o", "ð": "d", "þ": "th",
+    "ł": "l", "đ": "d", "ħ": "h", "ŋ": "n", "ŧ": "t",
+    "ı": "i", "ſ": "s"}.items()})
+
+
 def _performer_fold(performer):
     # Identity fold for variant detection only (split_for stays
-    # frozen): whitespace runs and format chars must not let one
-    # performer straddle splits ("John Smith" vs "John  Smith"
-    # hashed to different splits).
+    # frozen): whitespace runs, format chars, homoglyphs,
+    # diacritics and punctuation must not let one performer
+    # straddle splits ("John Smith" vs "John  Smith" /
+    # "John-Smith" / "John Smith.", "Bjork" vs "Björk", Latin
+    # vs Cyrillic "Anna" all hashed to different splits).
+    # No two frozen performers collide under this fold.
     text = unicodedata.normalize("NFKC", performer)
-    text = "".join(c for c in text if not _invisible(c))
-    return " ".join(text.casefold().split())
+    text = text.translate(_CONFUSABLES).casefold()
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text
+                   if not _invisible(c) and not unicodedata.combining(c))
+    text = text.translate(_CONFUSABLES)
+    for quote in "'’‘`":
+        text = text.replace(quote, "")
+    text = "".join(c if c.isalnum() else " " for c in text)
+    return " ".join(text.split())
 
 
 def split_for(performer):
@@ -209,16 +239,37 @@ def check(paths, expect_449=False):
             else None
         if not isinstance(tracks, list) or not tracks:
             raise CheckError("%s: no tracks list" % path)
+        # Closed key sets (the frozen manifests' keys, plus the
+        # documented artist fallback): an unknown field such as
+        # "split": "heldout" was silently ignored here but could
+        # be honoured by a downstream reader (wave203).
+        unknown = set(manifest) - {"corpus", "fetched", "note",
+                                   "splits", "tracks"}
+        if unknown:
+            raise CheckError("%s: unknown manifest keys %s"
+                             % (path, sorted(unknown)))
         for track in tracks:
             if not isinstance(track, dict):
                 raise CheckError("%s: track is not an object" % path)
+            unknown = set(track) - {
+                "artist", "bits", "bytes", "channels", "duration_s",
+                "excerpt", "file", "format", "licence",
+                "licence_evidence", "licence_url", "performer",
+                "sample_rate", "sha256", "slice", "source_item",
+                "source_url", "title", "wasted_bits"}
+            if unknown:
+                raise CheckError("%s: unknown track keys %s"
+                                 % (path, sorted(unknown)))
             name = track.get("file")
             if not isinstance(name, str) or not name.strip():
                 raise CheckError("%s: track with missing file" % path)
             if not _bare_name_ok(name):
                 raise CheckError(
                     "%s: file %r is not a bare filename" % (path, name))
-            fold = unicodedata.normalize("NFKC", name).casefold()
+            # Homoglyph filenames ("a.flac" vs Cyrillic-а
+            # ".flac") are visually identical aliases.
+            fold = unicodedata.normalize(
+                "NFKC", name).translate(_CONFUSABLES).casefold()
             if fold in folded and folded[fold] != name:
                 raise CheckError(
                     "filename collision under case/NFKC folding: "
@@ -501,7 +552,34 @@ def self_test():
         with open(utf16, "wb") as fh:
             fh.write(json.dumps({"tracks": [good]}).encode("utf-16"))
         bad_cases.append([utf16])
-        for paths in bad_cases[-7:]:
+        # Wave203: homoglyph/diacritic/punctuation performer
+        # variants straddling splits, noncharacter/private-use
+        # names, homoglyph filename alias, unknown-key smuggle.
+        bad_cases.append([write("homoglyph.json", [
+            dict(good, performer="Anna"),
+            dict(good, file="b.flac", performer="\u0410nna",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("diacritic.json", [
+            dict(good, performer="Bjork"),
+            dict(good, file="b.flac", performer="Bj\u00f6rk",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("punctperf.json", [
+            dict(good, performer="John Smith"),
+            dict(good, file="b.flac", performer="John-Smith",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("noncharperf.json",
+                                [dict(good,
+                                      performer="X\ufffe")])])
+        bad_cases.append([write("privfile.json",
+                                [dict(good,
+                                      file="a\ue000.flac")])])
+        bad_cases.append([write("homofile.json", [
+            good,
+            dict(good, file="\u0430.flac", performer="Y",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("smuggle.json",
+                                [dict(good, split="heldout")])])
+        for paths in bad_cases[-14:]:
             try:
                 check(paths)
             except CheckError:

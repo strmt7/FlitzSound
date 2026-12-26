@@ -16,6 +16,22 @@ author integrated prior scratch work (wave191-wrapper V0–V5,
 wave191-validator-fix escapes) and cannot self-certify
 independence.
 
+Wave-203 status note (2026-12-26): Greg ratified option A and
+the `[PROPOSED]` items (ratification record in the protocol);
+pin mechanics below are superseded by the freeze-commit F +
+pin-fill-changing-only-the-pin-line rule enforced in the
+wrapper header/`head_fn`. Adversarial audit fixes landed in
+the wrapper/checklist/staging code (aggregates, track summary
+and strata must recompute from per-leaf rows; checklist
+alias/nested/critical-global rebinding scan; staging
+single-read strict splits, traversal/FIFO/partial-write
+refusals): synthetic wrapper test 63 checks, checklist
+25/25, no probe compiled or run, no gate reading. Remaining
+blockers, exactly: freeze + pin-fill; independent reviewer
+sign-off; MemAvailable ≥ 2 GiB at compile/calib (unmet at
+wave-203 dry-run, ~0.44 GiB); valid precalib stage at the pin
+before any held-out invocation.
+
 ## Amendment blockers → coverage
 
 1. **Wrapper/validator/dump-effort reader authored +

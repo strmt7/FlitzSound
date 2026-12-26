@@ -9,10 +9,9 @@
 > corpus-387 bundle + mlp48 union, -0.3203% exact held-out
 > leaf-admission bits e5 hybrid crops, 111/111, whole-file
 > unmeasured; h64 gate FAILED, mlp48 kept. Current queue
-> (docs/PLAN.md item 3): held-out e8 re-measure to 33/33
-> (26/33 verified at wave-115 audit, pin `2c671d4` pre-h48,
-> partial, not a total, runner stopped, remaining 7
-> blocked (BENCHMARKS)) -> form-2
+> (docs/PLAN.md item 3): held-out e8 re-measure DONE 33/33
+> 2026-12-26 (90,411,667 B, pin `2c671d4` pre-h48,
+> -5.36% vs FLAC-8, not SOTA) -> form-2
 > inheritance -> AI corpus-449 -> D7+D4, gated on
 > RAM/heavy-work slot. The wave-97 25/33 audit-point
 > blocks below are scoped historical.

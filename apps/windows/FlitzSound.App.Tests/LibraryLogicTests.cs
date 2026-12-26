@@ -10,7 +10,8 @@ namespace FlitzSound.App.Tests;
 /// Android LibraryLogic tests. Pins the pre-extraction
 /// semantics: blanks display and group as "Unknown …", album
 /// keys are (album artist, album) matched case-insensitively
-/// without trimming, tracks sort disc/track/title with
+/// after trimming (padded values once split one album/artist
+/// into two groups), tracks sort disc/track/title with
 /// unnumbered last. StorageFile binding in LibraryModel.cs
 /// and the WinUI views are not exercised here.
 /// </summary>
@@ -38,6 +39,10 @@ internal static class LibraryLogicTests
         tests.Add(("library/artists-case-and-fallback-merge",
                    ArtistsCaseAndFallbackMerge));
         tests.Add(("library/artists-unknown", ArtistsUnknown));
+        tests.Add(("library/albums-padded-values-merge",
+                   AlbumsPaddedValuesMerge));
+        tests.Add(("library/artists-padded-values-merge",
+                   ArtistsPaddedValuesMerge));
         tests.Add(("library/empty-input", EmptyInput));
     }
 
@@ -231,6 +236,39 @@ internal static class LibraryLogicTests
         Check.Equal(1, groups.Count, "unknowns group together");
         Check.Equal("Unknown artist", groups[0].Title, "unknown artist");
         Check.Equal("2 tracks", groups[0].Subtitle, "unknown count");
+    }
+
+    private static void AlbumsPaddedValuesMerge()
+    {
+        // Regression: keys were matched untrimmed, so a track
+        // whose tag/shell values are padded (" Band ",
+        // "Record ") formed a second album beside the clean
+        // spelling. Android's keyOf trims; now Windows does too.
+        var tracks = new[]
+        {
+            Track("One", " Band ", "Record ", track: 1),
+            Track("Two", "Band", "Record", track: 2),
+            // Internal spacing is not padding: still separate.
+            Track("Three", "The  Band", "Record", track: 1),
+        };
+        List<LibraryGroupInfo> groups = LibraryLogic.Albums(tracks);
+        Check.Equal(2, groups.Count, "padded spelling merges");
+        Check.Equal("Record", groups[0].Title, "label trimmed");
+        Check.Equal("Band", groups[0].Subtitle, "subtitle trimmed");
+        Check.Equal("0,1", Indices(groups[0]), "both tracks together");
+    }
+
+    private static void ArtistsPaddedValuesMerge()
+    {
+        var tracks = new[]
+        {
+            Track("One", " Singer", "Apple", track: 1),
+            Track("Two", "Singer ", "Zoo", track: 1),
+        };
+        List<LibraryGroupInfo> groups = LibraryLogic.Artists(tracks);
+        Check.Equal(1, groups.Count, "padded artist merges");
+        Check.Equal("Singer", groups[0].Title, "label trimmed");
+        Check.Equal("0,1", Indices(groups[0]), "both tracks together");
     }
 
     private static void EmptyInput()

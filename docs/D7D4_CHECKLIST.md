@@ -140,7 +140,14 @@ re-pin in writing), `estimate_screen` (per lane, below),
 `picker_pin` (D5 only, else null), `ols_pin` (below),
 `counter_scope` (below), `denominators` + `thresholds`
 (below, filled from lanes-off arm), `verdict: null` until
-stage completes.
+stage completes. Checker note (wave203): `tools/d7d4_gate_check.py`
+de-obfuscates shell quote/backslash flag spellings and refuses
+FTZ/carrier/env-assignment tokens, invisible/control characters
+in free-text header fields, and non-positive wall/ratio values;
+an invalid record never reports PASS. It remains a consistency
+validator only: filename stage/pin, byte-count plausibility, and
+cross-stage sequencing (stage 2 only after a stage-1 pass) are
+not enforced by the checker and stay gate-reader duties.
 
 Track sets (filenames + `source_pcm_sha256` copied verbatim
 from the corpus manifest; `crop_pcm_sha256` captured at S0 =

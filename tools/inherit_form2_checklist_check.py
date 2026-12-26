@@ -20,22 +20,111 @@ Exit 3: mismatch. Exit 2: usage.
 import ast
 import os
 import re
+import stat
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Globals/functions whose rebinding silently changes gate
+# semantics while CONSTANTS and substring checks stay clean
+# (wave203: e.g. a second `GIB = 1` makes every `2 * GIB`
+# floor trivial; a second integer_verdict replaces the gate).
+_CRITICAL_GLOBALS = {
+    "CONSTANTS", "GIB", "COMPILE_FLAGS",
+    "EXPECTED_ACCOUNTING_ARM", "_STAGE_TOPK", "_STAGE_TRACKS",
+    "STAGES", "CONSTANT_KEYS", "ENV_ORDER", "META_FIELDS",
+    "_PRECALIB_META_FIELDS", "PRECALIB_TRACKS",
+    "EXPECTED_HELDOUT_FLAC", "EXPECTED_HELDOUT_WAV", "CALIB_N",
+    "HEADER_LINE_CAP", "EXTENT_CAP", "VALUE_LO", "VALUE_HI",
+    "_AGG_CMP",
+}
+_KEY_FUNCTIONS = {
+    "integer_verdict", "stage_verdict", "check_floor",
+    "gate_floor_bytes", "check_constants_complete",
+    "validity_checklist", "cross_stage_consistency",
+    "_agg_from_rows", "_rows_agg_reasons",
+    "_valid_precalib_record", "_valid_precalib_exists",
+    "_prior_factory", "parent", "precalib_parent",
+    "derive_attempt", "strict_loads", "parse_splits",
+    "enumerate_dumpdir", "check_probe_stdout",
+    "check_per_leaf_text", "check_analyzer_text", "check_meta",
+    "measure_child", "env_compile", "env_probe", "env_analyzer",
+    "compile_argv", "probe_argv", "analyzer_argv",
+    "_pin_normalized", "dry_run", "main",
+}
+_MUTATORS = {"update", "setdefault", "pop", "popitem", "clear",
+             "append", "extend", "insert", "remove", "sort",
+             "reverse", "__setitem__", "__delitem__", "__ior__"}
+
+
+def _read_regular_text(path):
+    # O_NONBLOCK + fstat: a FIFO/symlink planted at a tracked
+    # path refuses instead of hanging the checker (wave203).
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW
+                 | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"not a regular file: {path}")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks).decode("utf-8")
+
 
 def amendment_section():
-    with open(os.path.join(ROOT, "docs",
-                           "INHERIT_FORM2_PROTOCOL.md")) as fh:
-        doc = fh.read()
+    doc = _read_regular_text(os.path.join(
+        ROOT, "docs", "INHERIT_FORM2_PROTOCOL.md"))
     start = doc.index("## Wave-191 re-registration")
     return doc[start:]
 
 
+def _root_name(node):
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _is_alias_expr(node):
+    """Expression evaluating to CONSTANTS or a mutable nested
+    value of it (incl. shallow copies, which share nested
+    mutables). CONSTANTS.get(...) copies an immutable scalar
+    and is not an alias."""
+    if isinstance(node, ast.Name):
+        return node.id == "CONSTANTS"
+    if isinstance(node, (ast.Attribute, ast.Subscript)):
+        return _root_name(node) == "CONSTANTS"
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return any(_is_alias_expr(e) for e in node.elts)
+    if isinstance(node, ast.Dict):
+        return any(_is_alias_expr(v) for v in node.values)
+    if isinstance(node, ast.IfExp):
+        return _is_alias_expr(node.body) or \
+            _is_alias_expr(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return any(_is_alias_expr(v) for v in node.values)
+    if isinstance(node, ast.Starred):
+        return _is_alias_expr(node.value)
+    if isinstance(node, ast.Call):
+        # dict/list/set/tuple(CONSTANTS...) and CONSTANTS.copy()
+        # are shallow: nested calib3 list stays shared.
+        if isinstance(node.func, ast.Name) and node.func.id in (
+                "dict", "list", "set", "tuple"):
+            return any(_is_alias_expr(a) for a in node.args)
+        if isinstance(node.func, ast.Attribute) and \
+                node.func.attr == "copy":
+            return _root_name(node.func) == "CONSTANTS"
+    return False
+
+
 def wrapper_constants():
     path = os.path.join(ROOT, "tools", "inherit_form2_wrapper.py")
-    tree = ast.parse(open(path).read())
+    text = _read_regular_text(path)
+    tree = ast.parse(text)
     found = [node for node in tree.body
              if isinstance(node, ast.Assign) and
              getattr(node.targets[0], "id", "") == "CONSTANTS"]
@@ -58,37 +147,109 @@ def wrapper_constants():
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
                              ast.ClassDef)) \
-                and node.name == "CONSTANTS":
-            raise ValueError("CONSTANTS shadowed by def/class")
+                and node.name in _CRITICAL_GLOBALS:
+            raise ValueError(f"{node.name} shadowed by def/class")
         if isinstance(node, ast.alias) and \
-                (node.asname == "CONSTANTS"
-                 or node.name == "CONSTANTS"):
-            raise ValueError("CONSTANTS shadowed by import")
+                (node.asname in _CRITICAL_GLOBALS
+                 or node.name in _CRITICAL_GLOBALS):
+            raise ValueError("critical global shadowed by import")
+        # Nested mutation: CONSTANTS["calib3"].append(...) /
+        # CONSTANTS["calib3"][0] = ... (root of the chain).
         if isinstance(node, (ast.Attribute, ast.Subscript)) and \
-                isinstance(node.value, ast.Name) and \
-                node.value.id == "CONSTANTS" and \
+                _root_name(node) in _CRITICAL_GLOBALS and \
                 isinstance(node.ctx, (ast.Store, ast.Del)):
-            raise ValueError("CONSTANTS mutated via subscript/attr")
-        if isinstance(node, ast.Call) and \
-                isinstance(node.func, ast.Attribute) and \
-                isinstance(node.func.value, ast.Name) and \
-                node.func.value.id == "CONSTANTS" and \
-                node.func.attr in ("update", "setdefault", "pop",
-                                   "popitem", "clear"):
-            raise ValueError("CONSTANTS mutated via dict mutator")
-    return ast.literal_eval(found[0].value), open(path).read()
+            raise ValueError("critical global mutated via "
+                             "subscript/attr chain")
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in (
+                    "exec", "eval", "globals", "vars", "setattr",
+                    "delattr"):
+                raise ValueError(f"{func.id}() in wrapper "
+                                 "(rebinding surface)")
+            if isinstance(func, ast.Attribute) and \
+                    func.attr in _MUTATORS and \
+                    _root_name(func) in _CRITICAL_GLOBALS:
+                raise ValueError("critical global mutated via "
+                                 "mutator call")
+            # Unbound dict.update(CONSTANTS, ...) mutates arg 0.
+            if isinstance(func, ast.Attribute) and \
+                    func.attr in _MUTATORS and \
+                    isinstance(func.value, ast.Name) and \
+                    func.value.id == "dict" and node.args and \
+                    _root_name(node.args[0]) in _CRITICAL_GLOBALS:
+                raise ValueError("critical global mutated via "
+                                 "dict mutator")
+        # Alias creation: C = CONSTANTS (or a mutable nested
+        # value) lets later C[...] mutation bypass the name
+        # scan above. Passing CONSTANTS as an argument/dict
+        # value in pinned code is not an assignment alias.
+        alias_value = None
+        if isinstance(node, ast.Assign):
+            alias_value = node.value
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+            alias_value = node.value
+        elif isinstance(node, (ast.For, ast.AsyncFor,
+                               ast.comprehension)) and isinstance(
+                                   node.iter, (ast.Tuple, ast.List,
+                                               ast.Set)):
+            # for C in [CONSTANTS]: alias; iterating keys is not.
+            alias_value = node.iter
+        if alias_value is not None and _is_alias_expr(alias_value):
+            raise ValueError("CONSTANTS aliased by assignment")
+    # Critical globals: exactly the stores in module scope
+    # (not function/class bodies), no global-store rebinding
+    # from inside a function, key functions defined once.
+    module_stores = {}
+
+    def scan_module(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef,
+                                  ast.AsyncFunctionDef,
+                                  ast.ClassDef, ast.Lambda)):
+                continue
+            if isinstance(child, ast.Name) and isinstance(
+                    child.ctx, (ast.Store, ast.Del)):
+                module_stores[child.id] = \
+                    module_stores.get(child.id, 0) + 1
+            scan_module(child)
+
+    scan_module(tree)
+    for name in _CRITICAL_GLOBALS:
+        if module_stores.get(name, 0) > 1:
+            raise ValueError(f"{name} stored "
+                             f"{module_stores[name]} times at "
+                             "module level (rebinding?)")
+    defs = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            defs[node.name] = defs.get(node.name, 0) + 1
+    for name in _KEY_FUNCTIONS:
+        if defs.get(name, 0) > 1:
+            raise ValueError(f"{name} defined {defs[name]} "
+                             "times (redefinition?)")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            declared = {n for sub in ast.walk(node)
+                        if isinstance(sub, ast.Global)
+                        for n in sub.names}
+            rebound = declared & _CRITICAL_GLOBALS
+            if rebound and any(
+                    isinstance(sub, ast.Name)
+                    and sub.id in rebound
+                    and isinstance(sub.ctx,
+                                   (ast.Store, ast.Del))
+                    for sub in ast.walk(node)):
+                raise ValueError("critical global rebound via "
+                                 "global store in function")
+    return ast.literal_eval(found[0].value), text
 
 
-def main():
-    if len(sys.argv) != 1:
-        print(__doc__, file=sys.stderr)
-        return 2
+def _main_inner():
     sec = amendment_section()
-    try:
-        consts, wrapper = wrapper_constants()
-    except ValueError as e:
-        print(f"FAIL  wrapper constants: {e}")
-        return 3
+    consts, wrapper = wrapper_constants()
     checks, blockers = [], []
 
     def check(name, ok, detail=""):
@@ -148,9 +309,9 @@ def main():
     check("exit codes 0/3/4/2 documented",
           "exit 0|3|4, 2 usage" in wrapper)
     if consts["pinned_commit"] is None:
-        blockers.append("pinned_commit unfilled: pin-fill commit "
-                        "+ amendment re-record owed (wrapper "
-                        "aborts exit 4 until then)")
+        blockers.append("pinned_commit unfilled: freeze commit "
+                        "F + pin-fill changing only the pin line "
+                        "owed (wrapper aborts exit 4 until then)")
     blockers.append("MemAvailable >= 2 GiB at compile/calib "
                     "(environment, checked by wrapper --dry-run)")
     blockers.append("valid precalib stage at the pin before any "
@@ -166,6 +327,20 @@ def main():
     print(f"{len(checks) - failed}/{len(checks)} checks pass; "
           f"{len(blockers)} blockers remain")
     return 3 if failed else 0
+
+
+def main():
+    if len(sys.argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        return _main_inner()
+    except (ValueError, KeyError, TypeError, AttributeError,
+            SyntaxError, OSError) as e:
+        # Malformed constants/amendment/files are a mismatch
+        # (exit 3), never a traceback (exit 1).
+        print(f"FAIL  checklist check: {e!r}")
+        return 3
 
 
 if __name__ == "__main__":

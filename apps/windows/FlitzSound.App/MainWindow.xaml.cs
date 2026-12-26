@@ -509,7 +509,19 @@ public sealed partial class MainWindow : Window
                 };
             }
 
-            byte[] bytes = await File.ReadAllBytesAsync(file.Path);
+            // Via the StorageFile stream, not File.ReadAllBytesAsync(
+            // file.Path): Path is empty for some broker-granted
+            // files (the same residual the common-format branch
+            // fixed by dropping new Uri(file.Path)), and the
+            // packaged app may hold no raw-path grant. The header
+            // scan above already reads this way.
+            byte[] bytes;
+            using (Stream stream = await file.OpenStreamForReadAsync())
+            using (var buffer = new MemoryStream())
+            {
+                await stream.CopyToAsync(buffer);
+                bytes = buffer.ToArray();
+            }
             int status = FlitzSoundNative.Probe(bytes, (nuint)bytes.Length, out var info);
             if (status != 0)
             {

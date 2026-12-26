@@ -30,9 +30,12 @@ def load(name):
 
 
 def _agg(scope, leaves):
-    return {"scope": scope, "denom_bits": 1000, "form0_bits": 990,
-            "union_bits": 980, "incremental_bits": 10,
-            "incremental_pct": 1.0, "form0_pct": 1.0,
+    # Row-consistent with _row(): base 500, form0/union 490.
+    return {"scope": scope, "denom_bits": 500 * leaves,
+            "form0_bits": 490 * leaves,
+            "union_bits": 490 * leaves, "incremental_bits": 0,
+            "incremental_pct": 0.0,
+            "form0_pct": 2.0 if leaves else 0.0,
             "leaves": leaves, "inherit_applicable": leaves,
             "codebook_applicable": 0, "codebook_admitted": 0,
             "codebook_wins_base": 0, "age_hist": [0] * 31,
@@ -50,19 +53,20 @@ def _stdout_text(dump_count, tracks_done=3, scored=3):
               "dump_order_violations": 0, "candidate_skips": 0,
               "header_version_bad": 0}
     gate = {"gate": "frame_incremental_pct>=0.03",
-            "frame_incremental_pct": 1.0, "pass": True,
+            "frame_incremental_pct": 0.0, "pass": False,
             "note": "pass authorises whole-file 20s trial only"}
     lines = [json.dumps(x, separators=(",", ":")) for x in
              (hdr, counts, _agg("frame", scored),
               _agg("track", scored))]
     # %.6f raw text for pct fields (schema check)
-    lines = [ln.replace('"incremental_pct":1.0',
-                        '"incremental_pct":1.000000')
-               .replace('"form0_pct":1.0', '"form0_pct":1.000000')
+    lines = [ln.replace('"incremental_pct":0.0',
+                        '"incremental_pct":0.000000')
+               .replace('"form0_pct":2.0', '"form0_pct":2.000000')
+               .replace('"form0_pct":0.0', '"form0_pct":0.000000')
              for ln in lines]
     lines.append(json.dumps(gate, separators=(",", ":")).replace(
-        '"frame_incremental_pct":1.0',
-        '"frame_incremental_pct":1.000000'))
+        '"frame_incremental_pct":0.0',
+        '"frame_incremental_pct":0.000000'))
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -100,11 +104,11 @@ def _analyzer_text(empty=False, tracks=("v_a", "v_b", "v_c")):
                "max_track_share_of_incr": 0.0,
                "top_tracks": [
                    {"track": t, "incr_frame_bits": 0,
-                    "denom_bits": 1000, "share_of_incr": 0.0}
+                    "denom_bits": 500, "share_of_incr": 0.0}
                    for t in tracks],
-               "strata_by_header_frame_samples": {},
-               "strata_by_frame_samples": {},
-               "gate_frame_pct": 1.0, "gate_pass_ge_0.03pct": True}
+               "strata_by_header_frame_samples": {"4096": fin},
+               "strata_by_frame_samples": {"4096": dict(fin)},
+               "gate_frame_pct": 0.0, "gate_pass_ge_0.03pct": False}
     return (json.dumps(obj) + "\n").encode()
 
 
@@ -581,6 +585,269 @@ def main():
         ok(rc == 4 and fx["state"]["calls"] == [] and
            os.listdir(fx["stage_dir"]) == [],
            "precalib_parent bad head_fn exit 4, no files")
+
+    # 13. Wave203 audit regressions.
+    # 13a. Aggregates must recompute from per-leaf rows: a
+    # self-consistent probe+analyzer pair whose denom/incr do
+    # not match its own rows is not a valid attempt (prior-scan
+    # forgery with inconsistent rows), in held-out validity and
+    # in precalib outputs alike.
+    calib_base = c["calib3"][0][0][:-len(".jsonl")]
+    def _validity_fixture(denom, form0, union):
+        frame = _agg("frame", 1)
+        frame.update(denom_bits=denom, form0_bits=form0,
+                     union_bits=union,
+                     incremental_bits=form0 - union)
+        track = dict(frame, scope="track")
+        fin = {k: v for k, v in frame.items() if k != "scope"}
+        stdout_rec = {
+            "header": {"split": "heldout", "stride": 1, "topk": 3,
+                       "threads": 2, "split_entries": 105,
+                       "dumps_present": 105, "tracks_to_run": 3,
+                       "gate_labelled": False},
+            "counts": {"tracks_done": 3, "usable_leaves": 1,
+                       "scored_usable": 1, "primary_mismatch": 0,
+                       "replay_mismatch": 0, "excluded_guard": 0,
+                       "dump_order_violations": 0,
+                       "candidate_skips": 0,
+                       "header_version_bad": 0},
+            "frame": frame, "track": track,
+            "gate": {"gate": "frame_incremental_pct>=0.03",
+                     "frame_incremental_pct": 0.0, "pass": False,
+                     "note": "pass authorises whole-file 20s "
+                             "trial only"}}
+        analyzer_rec = {
+            "rows": 1, "frame": fin, "track": dict(fin),
+            "tracks_with_incr_gt0": 0, "tracks_total": 1,
+            "max_track_share_of_incr": 0.0,
+            "top_tracks": [{"track": calib_base,
+                            "incr_frame_bits": 0,
+                            "denom_bits": 500,
+                            "share_of_incr": 0.0}],
+            "strata_by_header_frame_samples": {"4096": dict(fin)},
+            "strata_by_frame_samples": {"4096": dict(fin)},
+            "gate_frame_pct": 0.0, "gate_pass_ge_0.03pct": False}
+        return stdout_rec, analyzer_rec
+
+    rows1 = [_row(calib_base)]  # base 500, form0/union 490, incr 0
+    s_rec, a_rec = _validity_fixture(1000, 990, 980)
+    valid, reasons, _ = w.validity_checklist(
+        "calib3", s_rec, rows1, a_rec, None, constants=c,
+        exit_codes={"probe": 0, "analyzer": 0})
+    ok(not valid and any("aggregate != rows" in r
+                         for r in reasons),
+       "validity: probe/analyzer aggregate != rows invalid")
+    s_rec, a_rec = _validity_fixture(500, 490, 490)
+    valid, reasons, _ = w.validity_checklist(
+        "calib3", s_rec, rows1, a_rec, None, constants=c,
+        exit_codes={"probe": 0, "analyzer": 0})
+    ok(valid, f"validity: row-consistent aggregate valid {reasons}")
+    for label, tamper in (
+            ("strata", lambda a: a.update(
+                strata_by_frame_samples={})),
+            ("top_tracks", lambda a: a["top_tracks"][0].update(
+                denom_bits=999))):
+        s_rec, a_rec = _validity_fixture(500, 490, 490)
+        tamper(a_rec)
+        valid, reasons, _ = w.validity_checklist(
+            "calib3", s_rec, rows1, a_rec, None, constants=c,
+            exit_codes={"probe": 0, "analyzer": 0})
+        ok(not valid and any("!= rows" in r for r in reasons),
+           f"validity: analyzer {label} != rows invalid")
+    try:
+        w._check_precalib_outputs(
+            w.check_probe_stdout(_stdout_text(4)),
+            [_row(t) for t in ("v_a", "v_b", "v_c")],
+            w.check_analyzer_text(_analyzer_text()),
+            4, VAL_BASES[:3])
+        ok(True, "precalib row-consistent aggregate accepted")
+        # Fixture aggregates are row-consistent only after the
+        # wave203 helper fix; tamper denom to force mismatch.
+        bad = w.check_probe_stdout(_stdout_text(4))
+        bad_a = w.check_analyzer_text(_analyzer_text())
+        for agg in (bad["frame"], bad_a["frame"]):
+            agg["denom_bits"] += 1
+            agg["form0_bits"] += 1
+        w._check_precalib_outputs(
+            bad, [_row(t) for t in ("v_a", "v_b", "v_c")],
+            bad_a, 4, VAL_BASES[:3])
+        raise AssertionError("precalib aggregate != rows accepted")
+    except w.Abort:
+        ok(True, "precalib aggregate != rows refused")
+
+    # 13b. Checklist constants scanner: alias/nested mutation,
+    # critical-global rebinding, key-function redefinition.
+    chk = load("inherit_form2_checklist_check")
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, "tools"))
+        chk.ROOT = td
+        variants = (
+            "CONSTANTS = {'pinned_commit': None}\n"
+            "C = CONSTANTS\nC['pinned_commit'] = 'a' * 40\n",
+            "CONSTANTS = {'calib3': []}\n"
+            "CONSTANTS['calib3'].append(('x', 1))\n",
+            "CONSTANTS = {}\nGIB = 1 << 30\nGIB = 1\n",
+            "CONSTANTS = {}\n"
+            "def integer_verdict(a, b):\n    return 'kill'\n"
+            "def integer_verdict(a, b):\n    return 'pass'\n",
+            "CONSTANTS = {}\ndict.update(CONSTANTS, x=1)\n",
+        )
+        for i, src in enumerate(variants):
+            with open(os.path.join(
+                    td, "tools", "inherit_form2_wrapper.py"),
+                    "w") as fh:
+                fh.write(src)
+            try:
+                chk.wrapper_constants()
+                raise AssertionError(
+                    f"checklist rebinding variant {i} accepted")
+            except ValueError:
+                pass
+        ok(True, "checklist alias/nested/rebinding refused (5)")
+    _orig_sec, _orig_consts = chk.amendment_section, \
+        chk.wrapper_constants
+    chk.amendment_section = lambda: ""
+    chk.wrapper_constants = lambda: ({}, "")
+    try:
+        ok(chk.main() == 3,
+           "checklist malformed constants exit 3, no traceback")
+    finally:
+        chk.amendment_section, chk.wrapper_constants = \
+            _orig_sec, _orig_consts
+
+    # 13c. Precalib staging: partial manifest write, filename
+    # traversal, duplicate/traversal/shape splits, splits
+    # hash/parse TOCTOU.
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "src.jsonl")
+        with open(src, "wb") as fh:
+            fh.write(b'{"a":1}\n')
+        entries = [{"filename": "x.jsonl",
+                    "size": os.path.getsize(src),
+                    "sha256": st.sha256_stream(src),
+                    "source": src}]
+        real_write = os.write
+
+        def cap_manifest(fd, data):
+            raw = bytes(data)
+            if b'"split"' in raw:
+                return real_write(fd, raw[:3])
+            return real_write(fd, raw)
+
+        os.write = cap_manifest
+        try:
+            dest = os.path.join(td, "dest")
+            manifest = os.path.join(td, "manifest.json")
+            st.execute(entries, dest, manifest, "f" * 64)
+        finally:
+            os.write = real_write
+        with open(manifest) as fh:
+            ok(json.load(fh)["split"] == "validation",
+               "staging manifest partial-write loop")
+        # Amendment shape: dumps_all sources are symlinks to
+        # regular files; FIFO refusal must not break that.
+        link = os.path.join(td, "link.jsonl")
+        os.symlink(src, link)
+        st.execute([dict(entries[0], source=link)],
+                   os.path.join(td, "dest-link"),
+                   os.path.join(td, "manifest-link.json"),
+                   "f" * 64)
+        ok(st.sha256_stream(os.path.join(
+            td, "dest-link", "x.jsonl")) == entries[0]["sha256"],
+           "staging symlink-to-regular source still stages")
+        evil = [dict(entries[0], filename="../evil.jsonl")]
+        try:
+            st.execute(evil, os.path.join(td, "dest2"),
+                       os.path.join(td, "manifest2.json"),
+                       "f" * 64)
+            raise AssertionError("staging traversal accepted")
+        except ValueError:
+            ok(not os.path.exists(os.path.join(td, "evil.jsonl")),
+               "staging filename traversal refused, no write")
+    _orig_sha = st.SPLITS_SHA256
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            def splits_case(raw):
+                path = os.path.join(td, "splits.json")
+                with open(path, "wb") as fh:
+                    fh.write(raw)
+                st.SPLITS_SHA256 = hashlib.sha256(raw).hexdigest()
+                return path
+
+            dup = (b'{"a.flac": {"performer": "P", '
+                   b'"split": "heldout"}, "a.flac": '
+                   b'{"performer": "P", "split": "validation"}}')
+            try:
+                st.validation_bases(splits_case(dup))
+                raise AssertionError("staging duplicate key ok")
+            except ValueError:
+                ok(True, "staging duplicate splits key refused")
+            trav = json.dumps({"../evil.flac": {
+                "performer": "P", "split": "validation"}}).encode()
+            try:
+                st.validation_bases(splits_case(trav))
+                raise AssertionError("staging traversal base ok")
+            except ValueError:
+                ok(True, "staging traversal base refused")
+            shape = json.dumps(
+                {"a.flac": "validation"}).encode()
+            path = splits_case(shape)
+            ok(st.main([path, td, os.path.join(td, "d"),
+                        os.path.join(td, "m.json")]) == 3,
+               "staging malformed splits shape exit 3")
+            orig = json.dumps({"a.flac": {
+                "performer": "P", "split": "validation"}}).encode()
+            evil_raw = json.dumps({"b.flac": {
+                "performer": "P", "split": "validation"}}).encode()
+            path = splits_case(orig)
+            real_stream = st.sha256_stream
+
+            def swap_after_hash(p):
+                digest = real_stream(p)
+                with open(p, "wb") as fh:
+                    fh.write(evil_raw)
+                return digest
+
+            st.sha256_stream = swap_after_hash
+            try:
+                bases = st.validation_bases(path)
+            finally:
+                st.sha256_stream = real_stream
+            ok(bases == ["a"],
+               "staging splits hash/parse same bytes (no TOCTOU)")
+    finally:
+        st.SPLITS_SHA256 = _orig_sha
+
+    # FIFO inputs refuse instead of hanging the open
+    # (reproduced pre-fix with timeout: both hung).
+    if hasattr(os, "mkfifo"):
+        with tempfile.TemporaryDirectory() as td:
+            fifo = os.path.join(td, "splits.json")
+            os.mkfifo(fifo)
+            try:
+                st.validation_bases(fifo)
+                raise AssertionError("staging FIFO splits ok")
+            except ValueError:
+                ok(True, "staging FIFO splits refused, no hang")
+            os.makedirs(os.path.join(td, "tools"))
+            os.mkfifo(os.path.join(
+                td, "tools", "inherit_form2_wrapper.py"))
+            chk.ROOT = td
+            try:
+                chk.wrapper_constants()
+                raise AssertionError("checklist FIFO wrapper ok")
+            except ValueError:
+                ok(True, "checklist FIFO wrapper refused, no hang")
+
+    # 13d. dry-run meminfo failure is a refusal (4), not a
+    # traceback.
+    _orig_mem = w.read_memavailable_bytes
+    w.read_memavailable_bytes = lambda: (_ for _ in ()).throw(
+        OSError("no meminfo"))
+    try:
+        ok(w.dry_run() == 4, "dry-run meminfo failure exit 4")
+    finally:
+        w.read_memavailable_bytes = _orig_mem
 
     print(f"inherit_form2_wrapper_test: PASS ({n} checks, "
           f"synthetic only, no gate reading)")

@@ -190,7 +190,8 @@ def _check_relpath(value, what):
     for part in parts:
         if (":" in part or part.endswith((".", " "))
                 or len(part.encode("utf-8", "surrogatepass")) > 255
-                or any(unicodedata.category(c) in ("Cc", "Cf")
+                or any(unicodedata.category(c) in
+                       ("Cc", "Cf", "Cn", "Co")
                        or 0xFE00 <= ord(c) <= 0xFE0F
                        or 0xE0100 <= ord(c) <= 0xE01EF
                        or ord(c) in (0x034F, 0x3164, 0xFFA0,
@@ -207,8 +208,20 @@ def _check_relpath(value, what):
     return value
 
 
+# Cyrillic/Greek homoglyphs of Latin letters (same table as
+# ai449_manifest_check.py): "a.flac" vs Cyrillic-а ".flac" are
+# visually identical aliases (wave203).
+_CONFUSABLES = {}
+for _src, _dst in (("АВЕКМНОРСТХ", "ABEKMHOPCTX"),
+                   ("аеорсхуіјѕһԁ", "aeopcxyijshd"),
+                   ("ΑΒΕΖΗΙΚΜΝΟΡΤΧ", "ABEZHIKMNOPTX"),
+                   ("αειορτυχ", "aeioptyx")):
+    _CONFUSABLES.update(zip(map(ord, _src), _dst))
+
+
 def _fold_key(path):
-    return unicodedata.normalize("NFKC", path).casefold()
+    return unicodedata.normalize(
+        "NFKC", path).translate(_CONFUSABLES).casefold()
 
 
 def load_manifests(paths):
@@ -233,9 +246,26 @@ def load_manifests(paths):
             else None
         if not isinstance(entries, list) or not entries:
             raise VerifyError("%s: no tracks list" % path)
+        # Closed key sets, as in ai449_manifest_check.py: an
+        # unknown field ("split": ...) must not ride along
+        # silently to a downstream reader (wave203).
+        unknown = set(manifest) - {"corpus", "fetched", "note",
+                                   "splits", "tracks"}
+        if unknown:
+            raise VerifyError("%s: unknown manifest keys %s"
+                              % (path, sorted(unknown)))
         for track in entries:
             if not isinstance(track, dict):
                 raise VerifyError("%s: track is not an object" % path)
+            unknown = set(track) - {
+                "artist", "bits", "bytes", "channels", "duration_s",
+                "excerpt", "file", "format", "licence",
+                "licence_evidence", "licence_url", "performer",
+                "sample_rate", "sha256", "slice", "source_item",
+                "source_url", "title", "wasted_bits"}
+            if unknown:
+                raise VerifyError("%s: unknown track keys %s"
+                                  % (path, sorted(unknown)))
             name = _check_relpath(track.get("file"),
                                   "%s: track file" % path)
             if name in tracks:
@@ -254,7 +284,8 @@ def load_manifests(paths):
             # size silently dropped one of the two byte checks.
             size = track.get("bytes")
             if (isinstance(size, bool)
-                    or not isinstance(size, int) or size <= 0):
+                    or not isinstance(size, int)
+                    or not 0 < size <= (1 << 62)):
                 raise VerifyError(
                     "%s: %s bytes missing/malformed: %r"
                     % (path, name, size))
@@ -320,8 +351,17 @@ def inventory(root):
     # verified whatever tree it pointed at. (Symlinked ancestors
     # of root are not refused: /tmp etc. are legitimately links
     # on some systems, and the caller names the root explicitly.)
+    # lstat("link/") and lstat("link/.") stat the target, not
+    # the link, so a symlinked root bypassed the refusal with
+    # a trailing slash/dot (wave203). Strip those suffixes so
+    # lstat sees the final component itself.
+    root_probe = root
+    while len(root_probe) > 1 and (root_probe.endswith("/")
+                                   or root_probe.endswith("/.")):
+        root_probe = root_probe[:-2] if root_probe.endswith("/.") \
+            else root_probe[:-1]
     try:
-        root_st = os.lstat(root)
+        root_st = os.lstat(root_probe)
     except OSError as exc:
         raise VerifyError("root is not a directory: %s (%s)"
                           % (root, exc))
@@ -403,6 +443,8 @@ def _hash_file(path):
 def verify(root, manifest_paths, mapping_path=None, expect_tracks=None,
            expect_manifests_sha256=None, allow_unfrozen_manifests=False):
     """Return (track_count, total_bytes, manifests_sha256)."""
+    if isinstance(expect_tracks, bool):
+        raise VerifyError("expect_tracks must be an int, not bool")
     if expect_tracks == 449 and not allow_unfrozen_manifests \
             and expect_manifests_sha256 != FROZEN_MANIFESTS_SHA256:
         raise VerifyError(
@@ -669,6 +711,38 @@ def self_test():
                        lambda: verify(root_link, [good],
                                       expect_tracks=2),
                        "root is a symlink")
+        # Trailing slash/dot must not bypass the root-symlink
+        # refusal (lstat follows them to the target).
+        for label, alias in (("root symlink slash", root_link + "/"),
+                             ("root symlink dot", root_link + "/.")):
+            expect_refusal(label,
+                           lambda a=alias: verify(a, [good],
+                                                  expect_tracks=2),
+                           "root is a symlink")
+        # Noncharacter filename and unknown-key smuggle.
+        expect_refusal(
+            "noncharacter file",
+            lambda: verify(root, [write_manifest(
+                "nonchar.json",
+                [{"file": "a\ufffe.flac", "sha256": sha(b"x"),
+                  "bytes": 1}])], expect_tracks=1),
+            "unsafe path")
+        expect_refusal(
+            "unknown track key",
+            lambda: verify(root, [write_manifest(
+                "smuggle.json",
+                [dict(track("a.flac"), split="heldout"),
+                 track("b.flac")])], expect_tracks=2),
+            "unknown track keys")
+        # Homoglyph-ambiguous names (Latin a vs Cyrillic а).
+        expect_refusal(
+            "homoglyph names",
+            lambda: verify(root, [write_manifest(
+                "homo.json",
+                [track("a.flac"),
+                 {"file": "\u0430.flac", "sha256": sha(b"other"),
+                  "bytes": 5}])], expect_tracks=2),
+            "ambiguous")
         # Manifest / mapping via symlink.
         man_link = os.path.join(tmp, "manlink.json")
         os.symlink(good, man_link)

@@ -88,14 +88,73 @@ def _read_regular(path, cap=_MAX_BYTES):
                 raise CheckError("%s: over %d bytes" % (path, cap))
             chunks.append(chunk)
         after = os.fstat(fd)
-        if (after.st_ino, after.st_size, after.st_mtime_ns) != \
-                (st.st_ino, st.st_size, st.st_mtime_ns):
+        # ctime_ns included (as in the manifest/audio checkers):
+        # mtime can be restored with utime after an in-place
+        # same-size rewrite, ctime cannot (unprivileged).
+        if (after.st_ino, after.st_size, after.st_mtime_ns,
+                after.st_ctime_ns) != \
+                (st.st_ino, st.st_size, st.st_mtime_ns,
+                 st.st_ctime_ns):
             raise CheckError("%s: changed while reading" % path)
         return b"".join(chunks)
     except OSError as exc:
         raise CheckError("cannot read %s: %s" % (path, exc))
     finally:
         os.close(fd)
+
+
+def _strip_literals_and_comments(text, path):
+    """Blank comments and string/char/raw literals (C++ lexing,
+    enough for a generated tables header); refuse unterminated
+    ones. Newlines are preserved so directive lines stay lines."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        two = text[i:i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            out.append(" ")
+        elif two == "/*":
+            j = text.find("*/", i + 2)
+            if j < 0:
+                raise CheckError("%s: unterminated comment" % path)
+            out.append(" " + "\n" * text.count("\n", i, j))
+            i = j + 2
+        elif text[i] == '"' or (
+                text[i] == "'" and not (
+                    i > 0 and text[i - 1].isdigit()
+                    and i + 1 < n and text[i + 1].isdigit())):
+            quote = text[i]
+            j = i + 1
+            while j < n and text[j] != quote:
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "\n":
+                    break
+                j += 1
+            if j >= n or text[j] != quote:
+                raise CheckError("%s: unterminated literal" % path)
+            out.append(" ")
+            i = j + 1
+        elif re.match(r'(?:u8|u|U|L)?R"', text[i:i + 4]) \
+                and (i == 0 or not (text[i - 1].isalnum()
+                                    or text[i - 1] == "_")):
+            quote_at = text.index('"', i, i + 4)
+            j = text.find("(", quote_at + 1)
+            if j < 0 or j - quote_at > 18:
+                raise CheckError("%s: malformed raw literal" % path)
+            end = ")" + text[quote_at + 1:j] + '"'
+            k = text.find(end, j)
+            if k < 0:
+                raise CheckError("%s: unterminated raw literal"
+                                 % path)
+            out.append(" " + "\n" * text.count("\n", i, k))
+            i = k + len(end)
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def load_logit_table(path, return_hash=False):
@@ -105,12 +164,40 @@ def load_logit_table(path, return_hash=False):
     except UnicodeDecodeError as exc:
         raise CheckError("%s: logit header is not UTF-8: %s"
                          % (path, exc))
-    # A table inside a comment is a decoy the compiler ignores;
-    # validating against it diverges from the compiled table.
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
-    found = re.findall(r"kLogitQ12\[32768\]\s*=\s*\{(.*?)\};",
-                       text, re.S)
+    # A table inside a comment, string/char/raw literal, or a
+    # preprocessor-disabled block is a decoy the compiler
+    # ignores; validating against it diverges from the compiled
+    # table. Wave202 stripped comments only: a table in #if 0,
+    # in a string literal, or hidden behind a "/*" string (real
+    # table stripped, decoy kept) all validated (wave203).
+    # Translation phase 2: line splices are removed before
+    # comment/literal lexing, so "/\<LF>/ decl" is a comment
+    # to the compiler (wave203 spliced-comment decoy).
+    text = text.replace("\\\r\n", "").replace("\\\n", "")
+    text = _strip_literals_and_comments(text, path)
+    if "\\" in text:
+        # No backslash survives outside literals/comments in a
+        # generated tables header; one here is a universal-
+        # character-name escape (kLogit\u005112 is the same
+        # identifier to the compiler, invisible to the count
+        # below) or other trickery. Refuse.
+        raise CheckError("%s: backslash outside literal/comment "
+                         "refused (UCN decoy risk)" % path)
+    # Only #pragma/#include may appear: conditionals can disable
+    # the table, #define can rename kLogitQ12 or its values.
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("#") and not re.match(
+                r"#\s*(pragma|include)\b", stripped):
+            raise CheckError(
+                "%s: preprocessor directive %r refused (decoy "
+                "table risk)" % (path, stripped.split()[0]))
+    if text.count("kLogitQ12") != 1:
+        raise CheckError("%s: %d kLogitQ12 mentions, want 1"
+                         % (path, text.count("kLogitQ12")))
+    found = re.findall(
+        r"inline\s+constexpr\s+int32_t\s+kLogitQ12\[32768\]"
+        r"\s*=\s*\{(.*?)\};", text, re.S)
     if len(found) != 1:
         raise CheckError("%s: %d kLogitQ12[32768] tables, want 1"
                          % (path, len(found)))
@@ -366,11 +453,32 @@ def self_test(header_path):
         if run(rp, bp, header_path) != 0:
             raise CheckError("self-test: end-to-end run failed")
         # Comment decoy / all-zero table must not validate.
+        # Wave203: shaped-table decoys in #if 0, string and raw
+        # literals, and a "/*" string hiding the real table
+        # while a decoy declaration follows, must not validate.
+        shaped = ",".join(map(str, table))
+        decl = "inline constexpr int32_t kLogitQ12[32768]={%s};"
         for name, text in (
                 ("decoy", "/* kLogitQ12[32768]={%s}; */"
                  % ",".join(["0"] * 32768)),
-                ("zero", "kLogitQ12[32768]={%s};"
-                 % ",".join(["0"] * 32768))):
+                ("zero", decl % ",".join(["0"] * 32768)),
+                ("if0", "#if 0\n" + decl % shaped + "\n#endif\n"),
+                ("ifdef", "#ifdef NEVER_XYZ\n" + decl % shaped
+                 + "\n#endif\n"),
+                ("string", 'const char* s="' + decl % shaped
+                 + '";\n'),
+                ("rawstring", 'const char* s=u8R"(' + decl % shaped
+                 + ')";\n'),
+                ("hide", 'const char* s="/*";\n' + decl % shaped
+                 + '\nconst char* e="*/";\n' + decl % shaped
+                 + "\n"),
+                ("define", "#define kLogitQ12 other\n"
+                 + decl % shaped + "\n"),
+                ("splice", "/\\\n/ " + decl % shaped + "\n"),
+                ("ucn", "inline constexpr int32_t "
+                 "kLogit\\u005112[32768]={"
+                 + ",".join(["0"] * 32768) + "};\n"
+                 + decl % shaped + "\n")):
             hp = os.path.join(tmp, name + ".hpp")
             with open(hp, "w", encoding="utf-8") as fh:
                 fh.write(text)

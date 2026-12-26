@@ -32,6 +32,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST_REL = "docs/corpus/competitors-heldout-2026-12-15.json"
@@ -222,11 +223,19 @@ def validate(lines, manifest, complete=False):
             except UnicodeEncodeError:
                 err(f"{field} must be valid Unicode "
                     "(no lone surrogates)")
+            # Wave203: a zero-width/bidi/ESC-only "compiler" or a
+            # newline-forged second line in a free-text field is
+            # a visual decoy record; these are single-line labels.
+            if any(unicodedata.category(c) in ("Cc", "Cf")
+                   for c in header[field]):
+                err(f"{field} must not contain control or "
+                    "invisible format characters")
     _compiler = header.get("compiler")
     if isinstance(_compiler, str) and (
             "/" in _compiler.replace("C/C++", "").replace(
                 "DPC++/C++", "")
             or "\\" in _compiler
+            or any(c in _compiler for c in ";&|`$")
             or _compiler.strip().startswith("-")
             or re.search(r"\s-[A-Za-z0-9]", _compiler)):
         err("compiler must be a name+version, not a path/wrapper "
@@ -235,7 +244,8 @@ def validate(lines, manifest, complete=False):
     if not isinstance(flags_str, str) or not flags_str.strip():
         err("compiler_flags must be a non-empty string")
     elif any(0xD800 <= ord(c) <= 0xDFFF
-             or (ord(c) < 32 and c not in "\t\n\r")
+             or (unicodedata.category(c) in ("Cc", "Cf")
+                 and c not in "\t\n\r")
              for c in flags_str):
         err("compiler_flags must be valid Unicode, no controls")
     else:
@@ -249,7 +259,12 @@ def validate(lines, manifest, complete=False):
         # (-ffast-math=on, --ffast-math, its component flags):
         # refuse any contradiction, not just exact matches.
         for token in tokens:
-            low = token.lower().strip("'\"")
+            # Wave203: shell quote/backslash concatenation
+            # (-ffa'st-ma'th, -ffast\-math) is one argv token
+            # after shell processing; de-obfuscate before the
+            # denylist so only the effective spelling is judged.
+            low = (token.lower().replace("'", "").replace('"', "")
+                   .replace("\\", ""))
             bare = low.lstrip("-/") if low[:1] in "-/" else ""
             # Wave200 audit: indirect flag carriers (@response,
             # -specs/-config/-plugin/-wrapper, -X*/-mllvm joined
@@ -268,11 +283,16 @@ def validate(lines, manifest, complete=False):
                     or low.startswith(
                         ("@", "-specs", "--specs", "-xclang",
                          "-xcompiler", "-xassembler", "-xlinker",
-                         "-xptxas", "-mllvm", "--config", "-config",
+                         "-xpreprocessor", "-xptxas", "-mllvm",
+                         "--config", "-config",
                          "-fplugin", "-wrapper",
                          "/qfast", "-qfast")) \
                     or "fast-math" in low or "unsafe-math" in low \
-                    or "use_fast_math" in low \
+                    or "fast_math" in low \
+                    or token.startswith(("$'", '"$')) \
+                    or re.fullmatch(r"[a-z_][a-z0-9_]*=.*", low) \
+                    or re.fullmatch(r"-[b][a-z0-9_.-]*", token) \
+                    or re.fullmatch(r"-V[A-Za-z0-9_.-]*", token) \
                     or bare in ("fast", "ofast", "fma") \
                     or bare.startswith(
                         ("fexcess-precision=fast", "no-prec-",
@@ -280,11 +300,17 @@ def validate(lines, manifest, complete=False):
                          "qfma", "qprec-div-", "qprec-sqrt-",
                          "fimf-precision=low",
                          "fimf-precision=medium",
+                         "qimf-precision=low",
+                         "qimf-precision=medium",
+                         "qimf-precision:low",
+                         "qimf-precision:medium",
                          "fpass-plugin", "load", "include",
-                         "wl,", "b/", "wrapper", "xclang")) \
+                         "imacros", "fast-",
+                         "ftz", "qftz", "mdaz-ftz",
+                         "wl,", "wa,", "wp,", "b/", "wrapper",
+                         "xclang")) \
                     or (bare.startswith("mrecip")
                         and bare != "mrecip=none") \
-                    or "__fast_math__" in low \
                     or token.startswith("-B") \
                     or low.startswith(("--wrapper", "-load")) \
                     or low.lstrip("-").startswith(
@@ -292,6 +318,7 @@ def validate(lines, manifest, complete=False):
                          "freciprocal-math", "fassociative-math",
                          "ffinite-math-only", "fno-signed-zeros",
                          "fno-trapping-math", "fno-math-errno",
+                         "fno-signaling-nans",
                          "fapprox-func", "fno-honor-",
                          "fdenormal-", "fcx-", "fno-rounding-math",
                          "fflush-denormals", "fmad")) \
@@ -408,10 +435,10 @@ def validate(lines, manifest, complete=False):
             # OverflowError instead of refusing cleanly.
             if (isinstance(value, bool)
                     or not isinstance(value, (int, float))
-                    or value < 0 or value > 10 ** 12
+                    or value <= 0 or value > 10 ** 12
                     or not math.isfinite(value)):
                 err(f"{track}/{row['variant']}: {field} must be "
-                    "a finite non-negative number")
+                    "a finite positive number")
         counters = row["counters"]
         if (not isinstance(counters, dict)
                 or set(counters) != set(COUNTER_FIELDS)
@@ -466,7 +493,10 @@ def validate(lines, manifest, complete=False):
             err(f"{track}/{variant}: encode_wall_s must be > 0")
         if off is not None and off["encode_wall_s"] > 0:
             want_ratio = row["encode_wall_s"] / off["encode_wall_s"]
-            if abs(row["on_off_time_ratio"] - want_ratio) \
+            # Subnormal off-wall makes want_ratio inf, and
+            # inf > inf is False: refuse non-finite explicitly.
+            if not math.isfinite(want_ratio) \
+                    or abs(row["on_off_time_ratio"] - want_ratio) \
                     > 0.05 * max(1.0, want_ratio):
                 err(f"{track}/{variant}: on_off_time_ratio "
                     "inconsistent with wall times")
@@ -590,6 +620,12 @@ def validate(lines, manifest, complete=False):
                         err(f"verdict.{lane}.{field} claimed "
                             f"{claimed.get(field)!r}, recomputed "
                             f"{report['lanes'][lane][field]!r}")
+    if errors:
+        # An invalid record never reports PASS, even when the
+        # arithmetic alone clears the threshold (denominator
+        # mismatch, forged ratio, malformed verdict claim...).
+        for result in report["lanes"].values():
+            result["pass"] = False
     return errors, report
 
 
@@ -897,7 +933,19 @@ def self_test(manifest):
     for spelling in ("-fast", "--use_fast_math", "--Ofast",
                      "-fexcess-precision=fast", "-fpass-plugin=/tmp/x.so",
                      "-Wl,--wrap=encode_frame", "'@respfile'",
-                     "-D__FAST_MATH__=1"):
+                     "-D__FAST_MATH__=1",
+                     # Wave203 residuals:
+                     "-ffa'st-ma'th", "-ffast\\-math",
+                     "-Wp,-include,evil.h", "-Wa,--defsym,X=1",
+                     "-imacros evil.h", "-ftz", "/Qftz",
+                     "--ftz=true", "-mdaz-ftz",
+                     "/Qimf-precision=low",
+                     "-fast-transcendentals",
+                     "-fno-signaling-nans",
+                     "-Qoption,cpp,--fast_math",
+                     "LD_PRELOAD=/tmp/x.so", "-b x86_64-linux-gnu",
+                     "-V 4.8", "-ffa\u200bst-math",
+                     "$'\\x2dffast\\x2dmath'"):
         case(f"fast-math/carrier spelling refused: {spelling}",
              synth_record(manifest, mutate=flag_mut(spelling)), False)
 
@@ -917,6 +965,58 @@ def self_test(manifest):
         return lines
     case("forged on/off time ratio refused",
          synth_record(manifest, mutate=bad_ratio), False)
+
+    def invisible_compiler(lines):
+        header = json.loads(lines[0])
+        header["compiler"] = "\u200b"
+        lines[0] = json.dumps(header)
+        return lines
+    case("zero-width-only compiler refused",
+         synth_record(manifest, mutate=invisible_compiler), False)
+
+    def shell_compiler(lines):
+        header = json.loads(lines[0])
+        header["compiler"] = "gcc;-ffast-math"
+        lines[0] = json.dumps(header)
+        return lines
+    case("shell-metachar compiler refused",
+         synth_record(manifest, mutate=shell_compiler), False)
+
+    def bidi_build_type(lines):
+        header = json.loads(lines[0])
+        header["build_type"] = "\u202eRelease"
+        lines[0] = json.dumps(header)
+        return lines
+    case("bidi-control build_type refused",
+         synth_record(manifest, mutate=bidi_build_type), False)
+
+    def partial_zero_wall(lines):
+        row = json.loads(lines[2])  # lane row, no off row kept
+        row["encode_wall_s"] = 0
+        row["on_off_time_ratio"] = 0
+        return [lines[0], json.dumps(row)]
+    case("partial lane row zero wall/ratio refused",
+         synth_record(manifest, mutate=partial_zero_wall), False,
+         complete=False)
+
+    def subnormal_off_wall(lines):
+        off = json.loads(lines[1])
+        off["encode_wall_s"] = 5e-324
+        lines[1] = json.dumps(off)
+        return lines
+    case("subnormal off wall (inf ratio) refused",
+         synth_record(manifest, mutate=subnormal_off_wall), False)
+
+    # Invalid record must not report PASS in the report dict
+    # even when saving clears the threshold on its own.
+    _errors, _report = validate(
+        synth_record(manifest, mutate=wrong_denominator),
+        manifest, complete=True)
+    cases.append(("invalid record report pass is False",
+                  bool(_errors) and _report["lanes"]
+                  and not any(r["pass"]
+                              for r in _report["lanes"].values()),
+                  _errors, _report))
 
     failed = 0
     for name, ok, errors, report in cases:
