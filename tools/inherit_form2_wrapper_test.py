@@ -217,6 +217,17 @@ def main():
     except w.Abort as e:
         ok("pinned_commit" in str(e), "unfilled pin aborts")
     ok(w.dry_run() == 4, "dry-run refuses (pin and/or RAM)")
+    # 1b. Pin-line normalisation (freeze -> pin-fill binding)
+    _freeze = b'x\n    "pinned_commit": None,\ny\n'
+    _filled = b'x\n    "pinned_commit": "' + b"a" * 40 + b'",\ny\n'
+    ok(w._pin_normalized(_freeze) == w._pin_normalized(_filled)
+       is not None, "pin-fill line-only change normalised-equal")
+    ok(w._pin_normalized(_filled.replace(b"y", b"z"))
+       != w._pin_normalized(_freeze),
+       "post-freeze wrapper change not normalised-equal")
+    ok(w._pin_normalized(b"no pin line") is None
+       and w._pin_normalized(_freeze + _freeze) is None,
+       "missing/duplicate pin line rejected")
 
     # 2. Filled constants otherwise complete + amendment values
     c = dict(w.CONSTANTS, pinned_commit="a" * 40)

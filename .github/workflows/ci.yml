@@ -131,11 +131,12 @@ jobs:
         if: matrix.shard.name == 'core'
         timeout-minutes: 5
         run: |
-          python3 -m py_compile tools/ai449_audio_verify.py tools/ai449_manifest_check.py tools/d7d4_gate_check.py
+          python3 -m py_compile tools/ai449_audio_verify.py tools/ai449_manifest_check.py tools/ai449_row_check.py tools/d7d4_gate_check.py
           python3 tools/ai449_audio_verify.py --self-test
           python3 tools/ai449_manifest_check.py --self-test
           python3 tools/ai449_manifest_check.py --expect-449 docs/corpus/*-manifest.json
           python3 tools/ai449_canonical.py --self-test
+          python3 tools/ai449_row_check.py --self-test
           python3 tools/d7d4_gate_check.py --self-test
       - name: Independent Python decoder conformance (core shard only)
         if: matrix.shard.name == 'core'

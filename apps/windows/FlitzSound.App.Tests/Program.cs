@@ -18,6 +18,7 @@ internal static class Program
         PlaylistCodecTests.Register(tests);
         FlitzTagsTests.Register(tests);
         LibraryLogicTests.Register(tests);
+        TransportLogicTests.Register(tests);
 
         int failed = 0;
         foreach ((string name, Action run) in tests)

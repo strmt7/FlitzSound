@@ -750,25 +750,36 @@ public sealed partial class MainWindow : Window
     }
 
     // Reflects queue position and play state in both the in-window
-    // buttons and the system transport controls.
+    // buttons and the system transport controls. The derivation
+    // itself is pure and lives in TransportLogic (unit-tested
+    // there), including out-of-range positions: nothing started
+    // yet, or a stale index from a replaced queue whose first
+    // track failed to prepare.
     private void UpdateTransport()
     {
+        TransportState state = TransportLogic.Compute(
+            _queueIndex, _queue.Count, _playing);
         PlayPauseButton.Content = _playing ? "Pause" : "Play";
-        PreviousButton.IsEnabled = _queueIndex > 0;
-        NextButton.IsEnabled = _queueIndex >= 0 && _queueIndex < _queue.Count - 1;
-        QueueText.Text = _queue.Count > 1
-            ? $"Track {_queueIndex + 1} of {_queue.Count}"
-            : "";
-        _smtc.IsPreviousEnabled = PreviousButton.IsEnabled;
-        _smtc.IsNextEnabled = NextButton.IsEnabled;
-        _smtc.PlaybackStatus = _queueIndex < 0
-            ? MediaPlaybackStatus.Stopped
-            : _playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+        PreviousButton.IsEnabled = state.PreviousEnabled;
+        NextButton.IsEnabled = state.NextEnabled;
+        QueueText.Text = state.QueueText;
+        _smtc.IsPreviousEnabled = state.PreviousEnabled;
+        _smtc.IsNextEnabled = state.NextEnabled;
+        _smtc.PlaybackStatus = state.Status switch
+        {
+            TransportStatus.Playing => MediaPlaybackStatus.Playing,
+            TransportStatus.Paused => MediaPlaybackStatus.Paused,
+            _ => MediaPlaybackStatus.Stopped,
+        };
     }
 
     private void SetPlaying(bool playing)
     {
-        if (_queueIndex < 0) return;
+        // No current track (nothing started, or a stale index
+        // from a replaced queue): Play must not resume the
+        // previous queue's source.
+        if (!TransportLogic.HasCurrent(_queueIndex, _queue.Count))
+            return;
         if (playing) _player.Play(); else _player.Pause();
         _playing = playing;
         UpdateTransport();

@@ -4018,8 +4018,42 @@ coverage (usable vs total, or unknown if unemitted); the five
 disclosures above verbatim; and the accounting rule actually
 used (effective-width warmup + kind-1 filter, this amendment).
 
-Filled date: `2026-12-26` (wave 192). Wrapper path: `tools/inherit_form2_wrapper.py` (pinned, not yet authored). Remaining blockers before compile, exactly: (1) wrapper/validator/dump-effort reader authored + synthetic-tested (V0–V3 validator pieces exist in scratch, unlanded); (2) independent consolidated-checklist check recorded above; (3) validation precalib staging; (4) validator disposition for splits performer `\uXXXX` escapes (strict-parse vs probe-extraction performer strings differ on 5 entries, split/population identity exact — ratify unescape-equivalence or split+base identity, do not silently widen); (5) MemAvailable >= 2 GiB at compile/calib (506 MiB at wave-192 spawn, 404 MiB later — floor unmet, no local compile/run attempted; CI syntax-check only, which is not the pinned compile and produces no gate reading).
+Filled date: `2026-12-26` (wave 192). Wrapper path: `tools/inherit_form2_wrapper.py` (pinned, not yet authored). Remaining blockers before compile, exactly: (1) wrapper/validator/dump-effort reader authored + synthetic-tested (V0–V3 validator pieces exist in scratch, unlanded); (2) independent consolidated-checklist check recorded above; (3) validation precalib staging; (4) validator disposition for splits performer `\uXXXX` escapes — RATIFIED 2026-12-26 10:12 EET, field-sensitive unescape-equivalence as recorded in the ratification record below; integration into the wrapper remains part of blocker (1); (5) MemAvailable >= 2 GiB at compile/calib (506 MiB at wave-192 spawn, 404 MiB later — floor unmet, no local compile/run attempted; CI syntax-check only, which is not the pinned compile and produces no gate reading).
 Staging provenance: as Inputs above (byte-identical staged copies
 of existing `dumps_hybrid` dumps via `dumps_all` symlinks;
 per-file SHA-256 equality verified at staging).
 Held-out 33/33 audit/commit: `87b8350`.
+
+### Ratification record (Greg, 2026-12-26 10:12 EET)
+
+Greg ratified the `[PROPOSED]` items below **as drafted**; this
+record changes no hypothesis, gate arithmetic, population,
+denominator/numerator, accounting rule, or disclosure text.
+The 08:35 EET decision the same day (form-2 option A,
+fix + re-register) is the owner decision recorded at the head
+of this amendment. Each item maps to the amendment section it
+discharges:
+
+| Ratified item (as drafted) | Amendment section |
+|---|---|
+| Validator bounds/table/GAP: DESIGN §6.2 header/format range table incl. the `stream_bits` mode/stream table (verify against codec frame code at pin; fallback = explicit 8..34 + `wasted < stream_bits` only, disclosed), frame-offset monotonicity-only check; §6.3 kind-7 lag abort above `kMaxTemplateLag`, `cross_coeffs` empty for kinds 3/4/7, `len(coeffs)==order` kinds 3/4/5/7, array-length-by-kind, signsign exact step sets transcribed at pin; §6.4 `VALUE_BOUND` −2^62..2^62−1, `EXTENT_CAP` 2^22, `COUNT_CAP`, `BITS_CAP`, position rules — conservative abort outside, never silently widen. GAP-4..10 dispositions (wave-173 §3): GAP-4a and GAP-5 fix-at-amendment (abort: kind-0/1 `warmup_values` nonempty; segment extent > `frame_samples`; `total_samples` mismatch), GAP-4b/6/7/8/10 accept + disclose (GAP-10: strict-parse/probe-extraction equivalence stays a hard gate), GAP-9 fixed via GAP-5 plus the wrapper rule (no partition on unvalidated extents) | Execution pins, Validator bullet (consolidated waves 53–97 rules) |
+| Wave190 A1: dump-set hash line `<filename>` = dump filename including `.jsonl` | Population and denominators, Inputs (filled hash already uses this format) |
+| Wave190 A3: split vocabulary not enumerated; any split string tolerated, only `heldout` counted (probe parity), exact 105/6 counts catch typos | Population and denominators; Execution pins, Validator bullet |
+| Wave190 A4: performer shadowing — value equivalence only; identical-value shadowing masked, population identity exact, performer attribution not guaranteed; no positional tightening | Execution pins, Validator bullet |
+| Wave190 A5: duplicate base across `.flac`/`.wav` = fail-closed abort | Execution pins, Validator bullet |
+| Residual-magnitude bound: no tighter bound claimed — disclosed exposure exactly as drafted (bundled/Rice `INT64_MIN` negation sites pre-empted only as stated; overflow on the frozen dumps surfaces as an invalid attempt, never a verdict). The §6.4 `VALUE_BOUND` envelope above is the only magnitude envelope; disclosure 5 stands verbatim | Disclosed, not fixed, item 5; Execution pins, Validator bullet |
+| Counted-not-aborted acceptances: warmup-relation violations on unscored / non-usable / cross-affecting leaves counted in the reporting audit, not aborted; `replay_mismatch`, `excluded_guard`, `candidate_skips` reported, not aborts; cross-store collisions counted/disclosed, aborting only if a collision touches a scored leaf's cross context (DESIGN §6.5) | Accounting rule; Invalid run; Verdict record |
+| Compile-RSS method `proc_poll:10`, no fallback after failure, missed-peak disclosed, driver-only RSS a labelled lower bound not satisfying the floor check | Execution pins, Compile bullet |
+| Splits performer `\\uXXXX` disposition, field-sensitive as drafted (wave191-validator-fix): base set and split strings raw-exact (any base/split escape aborts); performer compared JSON-semantically (probe raw substring unescaped, fail-closed on undecodable/lone-surrogate content, hazard characters still abort); one strict performer must have exactly one raw probe form (mixed encodings abort). Population and performer partition unchanged | Remaining blockers item (4) below — disposition ratified; integrating it into the wrapper remains part of blocker (1) |
+
+Effect on the blocker list above: item (4) is discharged as a
+decision; blockers (1) wrapper/validator/reader authored +
+synthetic-tested (now including the ratified performer
+disposition), (2) independent consolidated-checklist check,
+(3) validation precalib staging, and (5) MemAvailable ≥ 2 GiB
+remain exactly as stated. Execution is still not authorised
+until the pin commit lands. Not ratified by this record (not
+in the 10:12 enumeration, no inference either way): wave191
+B1–B6 output-schema ambiguities, wave190 A6 (empty performer),
+`replay_mismatch` gate semantics beyond the counted-not-aborted
+acceptance above, and any `accounting_arm` naming.

@@ -10,7 +10,10 @@
     preparation discarding the parsed album/track number) and
     LibraryLogic.cs (display fallbacks and Albums/Artists
     grouping extracted from LibraryModel.cs, mirroring the
-    Android LibraryLogic). Candidate-only split of patch 06: the SMTC
+    Android LibraryLogic) and TransportLogic.cs (transport
+    enablement/label/status extracted from MainWindow, fixing
+    out-of-range queue positions reading as "Track 0 of m" or a
+    stale "Track 6 of 2"). Candidate-only split of patch 06: the SMTC
     arbiter half (patch 05, still unwired) is deliberately not
     included yet; when it lands, its tests join this project
     and the target framework gains the Windows TFM its
@@ -51,5 +54,7 @@
              Link="FlitzTags.cs" />
     <Compile Include="..\FlitzSound.App\LibraryLogic.cs"
              Link="LibraryLogic.cs" />
+    <Compile Include="..\FlitzSound.App\TransportLogic.cs"
+             Link="TransportLogic.cs" />
   </ItemGroup>
 </Project>

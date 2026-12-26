@@ -5,12 +5,16 @@ Wave191 V0-V5 assembly, landed wave193 per the wave-192
 re-registration amendment (docs/INHERIT_FORM2_PROTOCOL.md,
 "Wave-191 re-registration"). Greg decided 2026-12-26: Form-2 A
 fix + re-register. Constants below are the amendment's filled
-values EXCEPT pinned_commit: the pin is the commit containing
-this wrapper, so it cannot contain its own SHA; it stays None
-(fail-closed exit 4) until the pin-fill commit records it and
-the amendment is re-recorded apart from the pin, exactly as the
-amendment's Execution pins require. Execution is NOT authorised
-before that commit, a valid precalib stage, and MemAvailable
+values EXCEPT pinned_commit: a commit cannot contain its own
+SHA, so pinned_commit stays None (fail-closed exit 4) in the
+freeze commit F (final wrapper/probe/analyzer/amendment/checklist
+bytes); the pin-fill commit then records F here, changing only
+that one line. Execution HEAD must be F or a descendant of F
+whose diff from F touches only that pin line (normalised-equal,
+see _pin_normalized) and this sequence's stage artefacts --
+enforced fail-closed in head_fn; any other post-freeze change
+requires a new freeze + pin-fill. Execution is NOT authorised
+before pin-fill, a valid precalib stage, and MemAvailable
 >= 2 GiB at compile/calib. Replay closure: replay_unverified
 ==0 + validator/probe replay_mismatch count equality +
 disclosure; NOT replay_mismatch==0. Performer-escape disposition
@@ -58,8 +62,10 @@ from collections import Counter
 from datetime import datetime, timezone
 
 CONSTANTS = {
-    # Pin-fill owed: = execution HEAD, recorded in the pin commit
-    # (see header). None aborts exit 4; never guess it.
+    # Pin-fill owed: freeze commit F, recorded by the pin-fill
+    # commit changing only this line (see header). None aborts
+    # exit 4; never guess it. Keep exactly this one-line form:
+    # _pin_normalized binds it.
     "pinned_commit": None,
     "splits_label": "wave5-ai-data/splits387.json",
     "splits_sha256":
@@ -2347,12 +2353,13 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
         if precalib_rec is None:
             raise Abort("held-out stage refused: no valid precalib "
                         "attempt at this pin (run precalib first)")
+        # Pin rule (header): head_fn enforces HEAD == pin or a
+        # descendant differing only in the pin line + stage
+        # artefacts, reporting any violation via porcelain.
         head, porcelain = deps["head_fn"]()
-        if head != constants["pinned_commit"]:
-            raise Abort("HEAD != pinned_commit")
         if porcelain != "":
-            raise Abort("tree not clean (tracked/untracked/"
-                        f"shadow): {porcelain}")
+            raise Abort("tree not clean / pin drift "
+                        f"(tracked/untracked/shadow): {porcelain}")
         compiler_version, python_version = deps["versions_fn"]()
         check_floor(deps["mem_reader"](), GIB, "validator")
         v = deps["validator_fn"](abs_splits, abs_dumpdir, constants)
@@ -2578,7 +2585,7 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
             if sha256_file(binary) != binary_sha:
                 reasons.append("binary drift after invocation")
             post_head, post_porcelain = deps["head_fn"]()
-            if post_head != constants["pinned_commit"]:
+            if post_head != head:
                 reasons.append("HEAD drift after invocation")
             if post_porcelain != "":
                 reasons.append("tree drift after invocation: "
@@ -2756,6 +2763,16 @@ def _prior_factory(stage_dir, constants, wrapper_sha256=None,
                          "rows": rows, "analyzer": analyzer_rec})
         return best[1] if best else None
     return prior_fn
+
+_PIN_LINE = re.compile(
+    rb'"pinned_commit": (?:None|"[0-9a-f]{40}")')
+
+def _pin_normalized(data):
+    """Wrapper bytes with the pin line masked, or None unless
+    exactly one pin line exists. Pin-fill may change only that
+    line; normalised freeze/pin-fill bytes must be identical."""
+    out, n = _PIN_LINE.subn(b'"pinned_commit": PIN', data)
+    return out if n == 1 else None
 
 def _real_deps(repo_root, stage_dir):
     def measure_fn(spec):
@@ -2952,6 +2969,65 @@ def _real_deps(repo_root, stage_dir):
                     _hl.sha256(blob).digest():
                 offenders.append(path + " (worktree bytes != HEAD "
                                  "blob; filter/stat-cache hidden?)")
+        # Pin rule (header): HEAD must be the freeze commit
+        # pinned_commit or a descendant whose diff from it touches
+        # only the wrapper pin line (normalised-equal) and this
+        # sequence's stage artefacts. Anything else (code, docs,
+        # protocol, unrelated files) is pin drift: execution
+        # stops fail-closed; a new freeze + pin-fill is required.
+        if pin7 is not None and head != pinned:
+            anc = subprocess.run(
+                git + ["merge-base", "--is-ancestor", pinned, head],
+                cwd=repo_root, env=env_compile(),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if anc.returncode != 0:
+                offenders.append(
+                    "HEAD is not pinned_commit or its descendant")
+            else:
+                wrapper_rel = os.path.relpath(
+                    os.path.abspath(__file__), repo_root).replace(
+                        os.sep, "/")
+                # --name-status --no-renames: --name-only is
+                # status-blind (a rename code->artefact lists only
+                # the artefact; committed artefact modify/delete
+                # would pass). Artefacts may only be Added (their
+                # pin7 name cannot exist at the freeze), the
+                # wrapper only Modified; anything else offends.
+                entries = run("diff", "--name-status", "-z",
+                              "--no-renames", pinned, head).decode(
+                                  errors="surrogateescape"
+                              ).split("\0")
+                for status, path in zip(entries[0::2],
+                                        entries[1::2]):
+                    if not path:
+                        continue
+                    if artefact.match(path):
+                        if status == "A":
+                            continue
+                        offenders.append(
+                            path + " (stage artefact status "
+                            + status + " since pinned_commit; "
+                            "only addition may)")
+                        continue
+                    if path == wrapper_rel and status == "M":
+                        try:
+                            at_pin = _pin_normalized(run(
+                                "cat-file", "blob",
+                                f"{pinned}:{path}"))
+                            at_head = _pin_normalized(run(
+                                "cat-file", "blob",
+                                f"{head}:{path}"))
+                        except subprocess.CalledProcessError:
+                            at_pin = at_head = None
+                        if at_pin is not None and at_pin == at_head:
+                            continue
+                        offenders.append(
+                            path + " (changed since pin beyond "
+                            "the pin line)")
+                    else:
+                        offenders.append(
+                            path + " (changed since pinned_commit; "
+                            "only pin line + stage artefacts may)")
         return head, "\n".join(offenders)
     def versions_fn():
         compiler = subprocess.run(["g++", "--version"], cwd=repo_root,
@@ -3376,12 +3452,10 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
         for pth in paths.values():
             if os.path.lexists(pth):
                 raise Abort(f"pre-existing stage file {pth}")
-        head, porcelain = deps["head_fn"]()
-        if head != constants["pinned_commit"]:
-            raise Abort("HEAD != pinned_commit")
+        head, porcelain = deps["head_fn"]()  # pin rule: see header
         if porcelain != "":
-            raise Abort("tree not clean (tracked/untracked/"
-                        f"shadow): {porcelain}")
+            raise Abort("tree not clean / pin drift "
+                        f"(tracked/untracked/shadow): {porcelain}")
         # Splits identity + validation population from the pinned
         # file itself, parsed from the same bytes that are hashed.
         validation_bases = _validation_bases(abs_splits, constants)
@@ -3579,7 +3653,7 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
             if sha256_file(binary) != binary_sha:
                 raise Abort("precalib binary drift after invocation")
             post_head, post_porcelain = deps["head_fn"]()
-            if post_head != constants["pinned_commit"]:
+            if post_head != head:
                 raise Abort("precalib HEAD drift after invocation")
             if post_porcelain != "":
                 raise Abort("precalib tree drift after invocation: "
@@ -3610,11 +3684,10 @@ def dry_run(repo_root=None, stage_dir=None):
         try:
             head, porcelain = _real_deps(
                 repo_root, stage_dir)["head_fn"]()
-            if head != CONSTANTS["pinned_commit"]:
-                reasons.append("HEAD != pinned_commit")
             if porcelain != "":
-                reasons.append("tree not clean (tracked/untracked/"
-                               f"shadow): {porcelain}")
+                reasons.append("tree not clean / pin drift "
+                               f"(tracked/untracked/shadow): "
+                               f"{porcelain}")
         except (Abort, OSError,
                 subprocess.CalledProcessError) as e:
             reasons.append(f"tree check failed: {e!r}")
