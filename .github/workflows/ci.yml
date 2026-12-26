@@ -309,7 +309,7 @@ jobs:
       - name: Unit tests, debug APK and release AAB (unsigned)
         timeout-minutes: 15
         working-directory: apps/android
-        run: gradle testDebugUnitTest assembleDebug bundleRelease --stacktrace
+        run: ./gradlew testDebugUnitTest assembleDebug bundleRelease --stacktrace
       - name: 16 KB page-size alignment of native library
         timeout-minutes: 5
         run: |

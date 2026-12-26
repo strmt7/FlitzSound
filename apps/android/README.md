@@ -61,9 +61,9 @@ Honest limitations, by design:
   DefaultAudioSink (float output: 16-bit exact, 24-bit values
   exact, 32-bit float-rounded) and the claim drops with it.
 - Compile- and unit-test-verified in CI only (app-android job:
-  `gradle testDebugUnitTest assembleDebug bundleRelease`); no
+  `./gradlew testDebugUnitTest assembleDebug bundleRelease`); no
   emulator, device, or USB DAC runtime test yet. Exact remaining
   hardware steps: ../../docs/PLAYER_OUTPUT.md.
 - Pure packing/selection/status/library logic is unit-tested
   (`NativePcmTest`, `UsbOutputLogicTest`, `LibraryLogicTest`; CI
-  runs `gradle testDebugUnitTest`).
+  runs `./gradlew testDebugUnitTest`).
