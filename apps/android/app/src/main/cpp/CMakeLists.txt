@@ -18,3 +18,12 @@ target_include_directories(flitzsound_core PUBLIC
 
 add_library(flitzsound_jni SHARED jni_bridge.cpp)
 target_link_libraries(flitzsound_jni PRIVATE flitzsound_core)
+
+# 16 KB page-size devices (Play requirement at targetSdk 35): align
+# ELF LOAD segments to 16 KB regardless of NDK default. Verified on
+# the produced .so by tools/check_16kb_alignment.py in CI; the flag
+# alone is not the claim.
+target_link_options(flitzsound_jni PRIVATE
+    -Wl,-z,max-page-size=16384
+    -Wl,-z,common-page-size=16384
+)
