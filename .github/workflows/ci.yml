@@ -134,6 +134,8 @@ jobs:
           python3 -m py_compile tools/ai449_audio_verify.py tools/ai449_manifest_check.py tools/d7d4_gate_check.py
           python3 tools/ai449_audio_verify.py --self-test
           python3 tools/ai449_manifest_check.py --self-test
+          python3 tools/ai449_manifest_check.py --expect-449 docs/corpus/*-manifest.json
+          python3 tools/ai449_canonical.py --self-test
           python3 tools/d7d4_gate_check.py --self-test
       - name: Independent Python decoder conformance (core shard only)
         if: matrix.shard.name == 'core'
@@ -297,6 +299,9 @@ jobs:
       - name: Build WinUI app (x64)
         timeout-minutes: 15
         run: dotnet build apps/windows/FlitzSound.App/FlitzSound.App.csproj -c Release -p:Platform=x64
+      - name: Run Windows unit tests (WASAPI candidates, pure logic)
+        timeout-minutes: 10
+        run: dotnet run --project apps/windows/FlitzSound.App.Tests/FlitzSound.App.Tests.csproj -c Release
       - name: Build unsigned MSIX package (sideload/Store-ready, not signed)
         timeout-minutes: 20
         shell: pwsh

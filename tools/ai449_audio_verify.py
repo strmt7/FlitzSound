@@ -51,9 +51,16 @@ verifier only makes the B2 check executable once Greg supplies
 the root/mapping decision.
 
 Usage:
-  ai449_audio_verify.py --root DIR [--mapping map.json]
-                        [--expect-tracks N] [--max-report N]
+  ai449_audio_verify.py --root DIR --expect-tracks N
+                        [--mapping map.json] [--max-report N]
                         docs/corpus/*-manifest.json
+
+--expect-tracks is required (449 for the frozen corpus): without
+it a subset manifest + subset root printed the same OK as the full
+corpus. --root itself must not be a symlink, manifest/mapping
+paths must not be symlinks, every manifest entry must carry a
+positive ``bytes``, and hardlinked audio files (st_nlink > 1, an
+alias to bytes outside the dedicated root) are refused.
   ai449_audio_verify.py --self-test
 
 Exit codes: 0 = verified, 1 = refusal (reason on stderr),
@@ -94,16 +101,21 @@ def _no_dup_keys(pairs):
 def _load_json(path, what):
     # O_NONBLOCK + regular-file check: opening a FIFO for reading
     # would otherwise block forever before any refusal could be
-    # reported. Harmless on regular files. (Symlinks to regular
-    # files remain accepted here, as before.)
+    # reported. O_NOFOLLOW: a symlinked manifest/mapping could be
+    # swapped to point elsewhere between review and run.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) \
+        | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(path, flags)
     except OSError as exc:
         raise VerifyError("cannot read %s %s: %s" % (what, path, exc))
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
             raise VerifyError("%s %s: not a regular file"
                               % (what, path))
+        if st.st_size > 16 * 1024 * 1024:
+            raise VerifyError("%s %s: over 16 MiB" % (what, path))
         with os.fdopen(fd, "rb") as fh:
             fd = None
             raw = fh.read()
@@ -112,8 +124,12 @@ def _load_json(path, what):
     finally:
         if fd is not None:
             os.close(fd)
+    def no_const(name):
+        raise VerifyError("%s %s: non-finite constant %s"
+                          % (what, path, name))
     try:
-        return json.loads(raw, object_pairs_hook=_no_dup_keys)
+        return json.loads(raw, object_pairs_hook=_no_dup_keys,
+                          parse_constant=no_const)
     except VerifyError:
         raise
     except ValueError as exc:
@@ -169,12 +185,15 @@ def load_manifests(paths):
                 raise VerifyError(
                     "duplicate sha256 for %r and %r (ambiguous)"
                     % (seen_sha[sha], name))
+            # bytes is required (frozen manifests all carry it;
+            # ai449_manifest_check.py requires it too): a missing
+            # size silently dropped one of the two byte checks.
             size = track.get("bytes")
-            if size is not None and (isinstance(size, bool)
-                                     or not isinstance(size, int)
-                                     or size <= 0):
+            if (isinstance(size, bool)
+                    or not isinstance(size, int) or size <= 0):
                 raise VerifyError(
-                    "%s: %s bytes malformed: %r" % (path, name, size))
+                    "%s: %s bytes missing/malformed: %r"
+                    % (path, name, size))
             tracks[name] = {"sha256": sha, "bytes": size}
             seen_sha[sha] = name
     folded = {}
@@ -232,7 +251,19 @@ def inventory(root):
 
     Refuses symlinks and non-regular files anywhere under root.
     """
-    if not os.path.isdir(root):
+    # The root itself must not be a symlink: inventory refuses
+    # symlinks under the root, but a symlinked root silently
+    # verified whatever tree it pointed at. (Symlinked ancestors
+    # of root are not refused: /tmp etc. are legitimately links
+    # on some systems, and the caller names the root explicitly.)
+    try:
+        root_st = os.lstat(root)
+    except OSError as exc:
+        raise VerifyError("root is not a directory: %s (%s)"
+                          % (root, exc))
+    if stat.S_ISLNK(root_st.st_mode):
+        raise VerifyError("root is a symlink (refused): %s" % root)
+    if not stat.S_ISDIR(root_st.st_mode):
         raise VerifyError("root is not a directory: %s" % root)
     files = {}
     dirs = set()
@@ -259,6 +290,9 @@ def inventory(root):
                 dirs.add(rel)
                 stack.append(rel)
             elif stat.S_ISREG(st.st_mode):
+                if st.st_nlink > 1:
+                    problems.append(
+                        ("hardlink (refused)", rel))
                 files[rel] = (st.st_dev, st.st_ino, st.st_size,
                               st.st_mtime_ns)
             else:
@@ -341,7 +375,7 @@ def verify(root, manifest_paths, mapping_path=None, expect_tracks=None):
             mismatches.append(("unreadable", "%s: %s" % (rel, exc)))
             continue
         total_bytes += got_size
-        if want["bytes"] is not None and got_size != want["bytes"]:
+        if got_size != want["bytes"]:
             mismatches.append(
                 ("size mismatch", "%s: %d bytes, manifest says %d"
                  % (rel, got_size, want["bytes"])))
@@ -460,7 +494,7 @@ def self_test():
             lambda: verify(root, [write_manifest(
                 "missing.json",
                 [track("a.flac"), track("b.flac"),
-                 {"file": "c.flac", "sha256": sha(b"gamma")}])]),
+                 {"file": "c.flac", "sha256": sha(b"gamma"), "bytes": 5}])]),
             "missing")
         # Extra file (hidden, non-audio extension: still extra).
         extra = os.path.join(root, ".notes.txt")
@@ -486,7 +520,7 @@ def self_test():
             lambda: verify(root, [write_manifest(
                 "dupsha.json",
                 [track("a.flac"),
-                 {"file": "b.flac", "sha256": sha(payload["a.flac"])}])]),
+                 {"file": "b.flac", "sha256": sha(payload["a.flac"]), "bytes": 5000}])]),
             "duplicate sha256")
         # Case-collision names.
         expect_refusal(
@@ -494,14 +528,14 @@ def self_test():
             lambda: verify(root, [write_manifest(
                 "case.json",
                 [track("a.flac"),
-                 {"file": "A.flac", "sha256": sha(b"other")}])]),
+                 {"file": "A.flac", "sha256": sha(b"other"), "bytes": 5}])]),
             "ambiguous")
         # Unsafe manifest path.
         expect_refusal(
             "unsafe path",
             lambda: verify(root, [write_manifest(
                 "unsafe.json",
-                [{"file": "../a.flac", "sha256": sha(b"x")}])]),
+                [{"file": "../a.flac", "sha256": sha(b"x"), "bytes": 1}])]),
             "unsafe path")
         # Mapping missing a key (unmapped track).
         expect_refusal(
@@ -533,6 +567,46 @@ def self_test():
                    os.path.join(link_root, "b.flac"))
         expect_refusal("symlink target",
                        lambda: verify(link_root, [good]), "symlink")
+        # Root itself a symlink.
+        root_link = os.path.join(tmp, "rootlink")
+        os.symlink(root, root_link)
+        expect_refusal("root symlink",
+                       lambda: verify(root_link, [good],
+                                      expect_tracks=2),
+                       "root is a symlink")
+        # Manifest / mapping via symlink.
+        man_link = os.path.join(tmp, "manlink.json")
+        os.symlink(good, man_link)
+        expect_refusal("manifest symlink",
+                       lambda: verify(root, [man_link],
+                                      expect_tracks=2),
+                       "cannot read")
+        map_link = os.path.join(tmp, "maplink.json")
+        os.symlink(mapping_path, map_link)
+        expect_refusal("mapping symlink",
+                       lambda: verify(mapped_root, [good], map_link,
+                                      expect_tracks=2),
+                       "cannot read")
+        # Manifest entry without bytes.
+        expect_refusal(
+            "bytes missing",
+            lambda: verify(root, [write_manifest(
+                "nobytes.json",
+                [{"file": "a.flac", "sha256": sha(payload["a.flac"])},
+                 track("b.flac")])], expect_tracks=2),
+            "bytes missing")
+        # Hardlinked audio (alias outside the dedicated root).
+        if hasattr(os, "link"):
+            hl_root = os.path.join(tmp, "hardlinks")
+            os.mkdir(hl_root)
+            os.link(os.path.join(root, "a.flac"),
+                    os.path.join(hl_root, "a.flac"))
+            with open(os.path.join(hl_root, "b.flac"), "wb") as fh:
+                fh.write(payload["b.flac"])
+            expect_refusal("hardlink target",
+                           lambda: verify(hl_root, [good],
+                                          expect_tracks=2),
+                           "hardlink")
         # Wrong expected count and missing root.
         expect_refusal("expect-tracks",
                        lambda: verify(root, [good], expect_tracks=449),
@@ -596,6 +670,10 @@ def main(argv):
         return 0
     if not args.root or not args.manifests:
         parser.error("--root DIR and at least one manifest required")
+    if args.expect_tracks is None:
+        parser.error("--expect-tracks N is required (449 for the "
+                     "frozen corpus); a subset must not print the "
+                     "same OK as the full corpus")
     if args.expect_tracks is not None and args.expect_tracks <= 0:
         parser.error("--expect-tracks must be positive")
     if args.max_report is None:

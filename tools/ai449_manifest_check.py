@@ -19,8 +19,22 @@ machinery. corpus_splits.py is left byte-identical (the freeze
 pins its output format and line semantics).
 
 Usage:
-  ai449_manifest_check.py [--expect-449] docs/corpus/*-manifest.json
+  ai449_manifest_check.py --expect-449 docs/corpus/*-manifest.json
+  ai449_manifest_check.py --allow-subset <manifest.json>...
   ai449_manifest_check.py --self-test
+
+Exactly one of --expect-449 / --allow-subset is required: a bare
+invocation must never print OK for a subset of the frozen corpus
+(the operator forgetting --expect-449 was indistinguishable from a
+full pass). --allow-subset is for synthetic/preflight use only and
+its OK line says SUBSET. Manifest paths must be regular files, not
+symlinks. Metadata is checked for internal consistency (plausible
+ranges, WAV bytes ~= duration*rate*channels*bits/8, FLAC bytes
+within generous bounds of the raw PCM size, wasted_bits < bits,
+duplicate sha256, performer/artist agreement, NFC performer so the
+split hash cannot straddle one performer across splits); that is
+not metadata truth -- only the B2 audio check can prove the values
+describe the actual audio.
 """
 import hashlib
 import json
@@ -59,15 +73,24 @@ def _strict_loads(raw, path):
                       parse_constant=no_const)
 
 
+_MAX_MANIFEST_BYTES = 16 * 1024 * 1024  # frozen manifests are <100 KiB
+
+
 def _read_regular(path):
-    """Read a regular file; refuse FIFO/device (would hang)."""
+    """Read a regular non-symlink file; refuse FIFO/device/symlink."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) \
+        | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(path, flags)
     except OSError as exc:
         raise CheckError("cannot read %s: %s" % (path, exc))
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
             raise CheckError("%s: not a regular file" % path)
+        if st.st_size > _MAX_MANIFEST_BYTES:
+            raise CheckError("%s: manifest over %d bytes"
+                             % (path, _MAX_MANIFEST_BYTES))
         chunks = []
         while True:
             chunk = os.read(fd, 1 << 20)
@@ -80,10 +103,21 @@ def _read_regular(path):
         os.close(fd)
 
 
+_RESERVED_STEMS = {"con", "prn", "aux", "nul"} | \
+    {"com%d" % i for i in range(1, 10)} | \
+    {"lpt%d" % i for i in range(1, 10)}
+
+
 def _bare_name_ok(name):
-    return (name == name.strip() and name not in (".", "..")
-            and "/" not in name and "\\" not in name and ":" not in name
-            and not any(ord(c) < 32 or ord(c) == 127 for c in name))
+    if (name != name.strip() or name in (".", "..")
+            or "/" in name or "\\" in name or ":" in name
+            or name.startswith(".")
+            or any(ord(c) < 32 or ord(c) == 127 for c in name)):
+        return False
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    if not stem or stem.endswith(".") or stem.endswith(" "):
+        return False
+    return stem.split(".")[0].casefold() not in _RESERVED_STEMS
 
 
 def split_for(performer):
@@ -102,6 +136,8 @@ def check(paths, expect_449=False):
         raise CheckError("duplicate manifest path given")
     splits = {}
     folded = {}
+    seen_sha = {}
+    seen_performer = {}
     concat = hashlib.sha256()
     for path in sorted(paths):
         raw = _read_regular(path)
@@ -143,10 +179,46 @@ def check(paths, expect_449=False):
             if not isinstance(sha, str) or not _SHA256_RE.match(sha):
                 raise CheckError(
                     "%s: %s sha256 missing/malformed" % (path, name))
+            if sha in seen_sha:
+                raise CheckError(
+                    "duplicate sha256 for %r and %r (ambiguous)"
+                    % (seen_sha[sha], name))
+            seen_sha[sha] = name
+            url = track["licence_url"]
+            if (not (url.startswith("http://")
+                     or url.startswith("https://"))
+                    or any(c.isspace() or ord(c) < 32 or ord(c) == 127
+                           for c in url)):
+                raise CheckError(
+                    "%s: %s licence_url not an http(s) URL"
+                    % (path, name))
             performer = track.get("performer") or track.get("artist")
             if not isinstance(performer, str) or not performer.strip():
                 raise CheckError(
                     "%s: %s missing performer/artist" % (path, name))
+            # Both fields present but disagreeing: split_for would
+            # silently use performer and could mis-split the track.
+            artist = track.get("artist")
+            if (artist is not None
+                    and (not isinstance(artist, str)
+                         or unicodedata.normalize("NFC", artist)
+                         .strip().casefold()
+                         != unicodedata.normalize("NFC", performer)
+                         .strip().casefold())):
+                raise CheckError(
+                    "%s: %s performer/artist disagree" % (path, name))
+            # One performer under two raw spellings (NFC/NFD, case)
+            # hashes to possibly two splits: refuse the ambiguity
+            # rather than leak a performer across splits.
+            pfold = unicodedata.normalize(
+                "NFC", performer).strip().casefold()
+            if pfold in seen_performer \
+                    and seen_performer[pfold] != performer:
+                raise CheckError(
+                    "performer spelling variants %r vs %r "
+                    "(split ambiguity)"
+                    % (seen_performer[pfold], performer))
+            seen_performer[pfold] = performer
             # Frozen metadata must be present and well-typed so
             # the B2 crop/decode step can check it against the
             # audio; byte-identity alone does not prove it true.
@@ -159,11 +231,14 @@ def check(paths, expect_449=False):
                         "%s: %s %s missing/not a positive integer"
                         % (path, name, field))
             duration = track.get("duration_s")
+            # Bound before isfinite: math.isfinite(10**400) raises
+            # OverflowError (traceback, not a clean refusal).
             if (isinstance(duration, bool)
                     or not isinstance(duration, (int, float))
-                    or not math.isfinite(duration) or duration <= 0):
+                    or not 0 < duration <= 86400
+                    or not math.isfinite(duration)):
                 raise CheckError(
-                    "%s: %s duration_s missing/not positive"
+                    "%s: %s duration_s missing/not in (0, 86400]"
                     % (path, name))
             fmt = track.get("format")
             if fmt not in ("FLAC", "WAV"):
@@ -174,6 +249,43 @@ def check(paths, expect_449=False):
                 raise CheckError(
                     "%s: %s extension does not match format %s"
                     % (path, name, fmt))
+            # Internal consistency, generous bounds (frozen corpus:
+            # rate 16000..192000, channels 1..2, bits 16/24,
+            # bytes/raw-PCM 0.12..1.02). Catches metadata that
+            # cannot describe any real file of the stated format;
+            # cannot prove metadata true (that is B2's audio check).
+            if not 1000 <= track["sample_rate"] <= 768000:
+                raise CheckError("%s: %s sample_rate implausible"
+                                 % (path, name))
+            if not 1 <= track["channels"] <= 8:
+                raise CheckError("%s: %s channels implausible"
+                                 % (path, name))
+            if not 4 <= track["bits"] <= 32:
+                raise CheckError("%s: %s bits implausible"
+                                 % (path, name))
+            wasted = track.get("wasted_bits")
+            if wasted is not None and (isinstance(wasted, bool)
+                    or not isinstance(wasted, int)
+                    or not 0 <= wasted < track["bits"]):
+                raise CheckError(
+                    "%s: %s wasted_bits not in [0, bits)"
+                    % (path, name))
+            raw_pcm = (float(duration) * track["sample_rate"]
+                       * track["channels"] * track["bits"] / 8.0)
+            nbytes = track["bytes"]
+            if fmt == "WAV":
+                if abs(nbytes - raw_pcm) > max(65536.0,
+                                               0.02 * raw_pcm):
+                    raise CheckError(
+                        "%s: %s WAV bytes %d inconsistent with "
+                        "duration/rate/channels/bits (raw %.0f)"
+                        % (path, name, nbytes, raw_pcm))
+            elif not raw_pcm / 100000.0 <= nbytes \
+                    <= raw_pcm * 1.10 + 65536.0:
+                raise CheckError(
+                    "%s: %s FLAC bytes %d inconsistent with "
+                    "duration/rate/channels/bits (raw %.0f)"
+                    % (path, name, nbytes, raw_pcm))
             splits[name] = {"performer": performer,
                             "split": split_for(performer)}
     counts = {"train": 0, "validation": 0, "heldout": 0}
@@ -205,7 +317,7 @@ def self_test():
     import tempfile
     good = {"file": "a.flac", "performer": "X", "licence": "CC0 1.0",
             "licence_url": "https://example.invalid/cc0",
-            "sha256": "0" * 64, "bytes": 100, "sample_rate": 44100,
+            "sha256": "0" * 64, "bytes": 100000, "sample_rate": 44100,
             "channels": 2, "bits": 16, "duration_s": 1.0,
             "format": "FLAC"}
     with tempfile.TemporaryDirectory() as tmp:
@@ -235,11 +347,44 @@ def self_test():
                    [{k: v for k, v in good.items()
                      if k != "sample_rate"}])],
             [write("badfmt.json", [dict(good, format="WAV")])],
+            [write("dupsha.json",
+                   [good, dict(good, file="b.flac", performer="Y")])],
+            [write("badbits.json", [dict(good, bits=999)])],
+            [write("badchan.json", [dict(good, channels=999)])],
+            [write("badrate.json", [dict(good, sample_rate=1)])],
+            [write("tinyflac.json",
+                   [dict(good, bytes=1, duration_s=3600.0)])],
+            [write("hugeflac.json",
+                   [dict(good, bytes=10 ** 12, duration_s=1.0)])],
+            [write("badwav.json",
+                   [dict(good, file="a.wav", format="WAV",
+                         bytes=1000, duration_s=10.0)])],
+            [write("hugedur.json", [dict(good, duration_s=10 ** 400)])],
+            [write("badwasted.json", [dict(good, wasted_bits=16)])],
+            [write("perfartist.json",
+                   [dict(good, artist="Someone Else")])],
+            [write("badurl.json",
+                   [dict(good, licence_url="not a url")])],
+            [write("emptystem.json", [dict(good, file=".flac")])],
+            [write("reserved.json", [dict(good, file="CON.flac")])],
+            [write("traildot.json", [dict(good, file="a..flac")])],
         ]
         dup_path = os.path.join(tmp, "dupkey.json")
         with open(dup_path, "w") as fh:
             fh.write('{"tracks": [], "tracks": []}')
         bad_cases.append([dup_path])
+        # Performer NFC/NFD spelling variants (split ambiguity).
+        nfc = unicodedata.normalize("NFC", "Bj\u00f6rk")
+        nfd = unicodedata.normalize("NFD", "Bj\u00f6rk")
+        bad_cases.append([write("perfnfd.json", [
+            dict(good, performer=nfc),
+            dict(good, file="b.flac", performer=nfd,
+                 sha256="2" * 64)])])
+        # Manifest reached through a symlink is refused.
+        if hasattr(os, "symlink"):
+            link = os.path.join(tmp, "link.json")
+            os.symlink(os.path.join(tmp, "m.json"), link)
+            bad_cases.append([link])
         if hasattr(os, "mkfifo"):
             fifo_path = os.path.join(tmp, "fifo.json")
             os.mkfifo(fifo_path)
@@ -267,19 +412,26 @@ def main(argv):
         self_test()
         return 0
     expect_449 = "--expect-449" in argv
-    paths = [a for a in argv if a != "--expect-449"]
-    if any(a.startswith("--") for a in paths):
-        sys.exit("usage: ai449_manifest_check.py [--expect-449] "
+    allow_subset = "--allow-subset" in argv
+    paths = [a for a in argv
+             if a not in ("--expect-449", "--allow-subset")]
+    if any(a.startswith("--") for a in paths) \
+            or expect_449 == allow_subset:
+        sys.exit("usage: ai449_manifest_check.py "
+                 "(--expect-449 | --allow-subset) "
                  "<manifest.json>... | --self-test")
     try:
         counts, splits_sha, manifests_sha = check(paths, expect_449)
     except CheckError as exc:
         print("ai449_manifest_check: FAIL: %s" % exc, file=sys.stderr)
         return 1
-    print("ai449_manifest_check: OK tracks=%d train=%d validation=%d "
-          "heldout=%d splits_sha256=%s manifests_sha256=%s"
-          % (sum(counts.values()), counts["train"], counts["validation"],
-             counts["heldout"], splits_sha, manifests_sha))
+    print("ai449_manifest_check: OK%s tracks=%d train=%d "
+          "validation=%d heldout=%d splits_sha256=%s "
+          "manifests_sha256=%s"
+          % ("" if expect_449 else " SUBSET (not the frozen 449)",
+             sum(counts.values()), counts["train"],
+             counts["validation"], counts["heldout"],
+             splits_sha, manifests_sha))
     return 0
 
 

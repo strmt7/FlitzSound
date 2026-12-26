@@ -58,6 +58,16 @@ ROW_FIELDS = [
     "delta_vs_off", "decode_sha256_ok", "lane_leaves_emitted",
     "encode_wall_s", "on_off_time_ratio", "counters",
 ]
+# Frozen sub-object shapes, exact like header/row fields: an
+# unchecked extra key (a verdict "decision"/"wins" claim, an
+# arbitrary counter) is a second, unvalidated record inside
+# the validated one. The only D7/D4 counter is the lane-leaf
+# count (picker counters are D5-only, checklist counter
+# scope); richer verdict/counter content needs a schema
+# amendment before the gate, never an ad-hoc extra key.
+VERDICT_FIELDS = ["type", "lanes"]
+CLAIM_FIELDS = ["saving", "threshold", "pass"]
+COUNTER_FIELDS = ["lane_leaves_emitted"]
 
 
 def ceil_div(a, b):
@@ -325,10 +335,11 @@ def validate(lines, manifest, complete=False):
                     "a finite non-negative number")
         counters = row["counters"]
         if (not isinstance(counters, dict)
-                or any(not isinstance(k, str) or not is_int(v)
-                       or v < 0 for k, v in counters.items())):
-            err(f"{track}/{row['variant']}: counters must map "
-                "names to non-negative integers")
+                or set(counters) != set(COUNTER_FIELDS)
+                or not is_int(counters.get("lane_leaves_emitted"))
+                or counters["lane_leaves_emitted"] < 0):
+            err(f"{track}/{row['variant']}: counters must be "
+                "exactly {lane_leaves_emitted: non-negative int}")
         if row["source_pcm_sha256"] != info["pcm_sha256"]:
             err(f"{track}: source_pcm_sha256 != manifest")
         if row["decode_sha256_ok"] is not True:
@@ -340,6 +351,11 @@ def validate(lines, manifest, complete=False):
             err(f"{track}/{row['variant']}: lane_leaves_emitted >= 0")
         if row["variant"] == "off" and row["lane_leaves_emitted"] != 0:
             err(f"{track}/off: lane leaves emitted with lanes off")
+        if (isinstance(counters, dict)
+                and counters.get("lane_leaves_emitted")
+                != row["lane_leaves_emitted"]):
+            err(f"{track}/{row['variant']}: counters."
+                "lane_leaves_emitted != lane_leaves_emitted field")
         rows[key] = row
     if errors:
         return errors, {}
@@ -415,17 +431,29 @@ def validate(lines, manifest, complete=False):
         err("verdict block on incomplete record "
             f"({len(missing)} rows missing)")
     if verdict is not None:
+        if set(verdict) != set(VERDICT_FIELDS):
+            err("verdict must have exactly the frozen fields "
+                f"{VERDICT_FIELDS} (extra: "
+                f"{sorted(set(verdict) - set(VERDICT_FIELDS))}, "
+                f"missing: "
+                f"{sorted(set(VERDICT_FIELDS) - set(verdict))})")
         v_lanes = verdict.get("lanes")
         if not isinstance(v_lanes, dict) or not v_lanes:
             err("verdict.lanes must be a non-empty object")
         else:
-            extra = sorted(set(v_lanes) - set(lanes))
-            if extra:
-                err(f"verdict lanes {extra} not in header lanes")
+            if set(v_lanes) != set(lanes):
+                err(f"verdict lanes {sorted(v_lanes)} must be "
+                    f"exactly the header lanes {sorted(lanes)}")
             for lane, claim in v_lanes.items():
                 if not isinstance(claim, dict):
                     err(f"verdict.{lane} must be an object")
                     continue
+                if set(claim) != set(CLAIM_FIELDS):
+                    err(f"verdict.{lane} must have exactly the "
+                        f"frozen fields {CLAIM_FIELDS} (extra: "
+                        f"{sorted(set(claim) - set(CLAIM_FIELDS))}, "
+                        f"missing: "
+                        f"{sorted(set(CLAIM_FIELDS) - set(claim))})")
                 if not is_int(claim.get("saving")) \
                         or not is_int(claim.get("threshold")) \
                         or not isinstance(claim.get("pass"), bool):
@@ -525,7 +553,8 @@ def synth_record(manifest, stage="stage1", lanes=("d7", "d4"),
                     "delta_vs_off": delta, "decode_sha256_ok": True,
                     "lane_leaves_emitted": 0 if variant == "off" else 3,
                     "encode_wall_s": 1.0, "on_off_time_ratio": 1.0,
-                    "counters": {},
+                    "counters": {"lane_leaves_emitted":
+                                 0 if variant == "off" else 3},
                 }
                 lines.append(json.dumps(row))
     binding = {"stage0": PRIMARY12 + EXTRA76,
@@ -587,6 +616,7 @@ def self_test(manifest):
     def silent_saving(lines):
         row = json.loads(lines[2])
         row["lane_leaves_emitted"] = 0
+        row["counters"] = {"lane_leaves_emitted": 0}
         lines[2] = json.dumps(row)
         return lines
     case("saving without emission refused",
@@ -664,6 +694,57 @@ def self_test(manifest):
         return lines
     case("non-string lanes refused without crash",
          synth_record(manifest, mutate=bad_lanes_type), False)
+
+    def verdict_extra_field(lines):
+        verdict = json.loads(lines[-1])
+        verdict["decision"] = "integrate"
+        lines[-1] = json.dumps(verdict)
+        return lines
+    case("verdict extra top-level field refused",
+         synth_record(manifest, mutate=verdict_extra_field), False)
+
+    def verdict_extra_claim(lines):
+        verdict = json.loads(lines[-1])
+        verdict["lanes"]["d7"]["wins"] = 0
+        lines[-1] = json.dumps(verdict)
+        return lines
+    case("verdict claim extra field refused",
+         synth_record(manifest, mutate=verdict_extra_claim), False)
+
+    def verdict_missing_lane(lines):
+        verdict = json.loads(lines[-1])
+        del verdict["lanes"]["d4"]
+        lines[-1] = json.dumps(verdict)
+        return lines
+    case("verdict missing a header lane refused",
+         synth_record(manifest, mutate=verdict_missing_lane), False)
+
+    def counters_contradict(lines):
+        row = json.loads(lines[2])  # lanes-on, emitted 3
+        row["counters"] = {"lane_leaves_emitted": 999}
+        lines[2] = json.dumps(row)
+        off = json.loads(lines[1])
+        off["counters"] = {"lane_leaves_emitted": 50}
+        lines[1] = json.dumps(off)
+        return lines
+    case("counters contradicting lane_leaves_emitted refused",
+         synth_record(manifest, mutate=counters_contradict), False)
+
+    def counters_empty(lines):
+        row = json.loads(lines[2])
+        row["counters"] = {}
+        lines[2] = json.dumps(row)
+        return lines
+    case("empty counters refused",
+         synth_record(manifest, mutate=counters_empty), False)
+
+    def counters_extra_name(lines):
+        row = json.loads(lines[2])
+        row["counters"]["picker_invocations"] = 12345
+        lines[2] = json.dumps(row)
+        return lines
+    case("non-D7/D4 counter name refused",
+         synth_record(manifest, mutate=counters_extra_name), False)
 
     failed = 0
     for name, ok, errors, report in cases:
