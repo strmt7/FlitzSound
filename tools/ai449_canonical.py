@@ -37,7 +37,9 @@ def canonical_bytes(value):
     Integers only (int64, no bool-as-int, no floats); object keys
     sorted lexicographically by UTF-8 bytes, recursively.
     """
-    def enc(v):
+    def enc(v, depth=0):
+        if depth > 200:
+            raise ValueError("canonical value nested too deep")
         if v is None:
             return "null"
         if v is True:
@@ -51,12 +53,13 @@ def canonical_bytes(value):
         if isinstance(v, str):
             return _encode_str(v)
         if isinstance(v, (list, tuple)):
-            return "[" + ",".join(enc(x) for x in v) + "]"
+            return "[" + ",".join(enc(x, depth + 1) for x in v) + "]"
         if isinstance(v, dict):
             if any(not isinstance(k, str) for k in v):
                 raise ValueError("object keys must be strings")
             items = sorted(v.items(), key=lambda kv: kv[0].encode("utf-8"))
-            return "{" + ",".join(_encode_str(k) + ":" + enc(val)
+            return "{" + ",".join(_encode_str(k) + ":"
+                                  + enc(val, depth + 1)
                                   for k, val in items) + "}"
         raise ValueError("non-canonical value type: %r" % type(v).__name__)
     return (enc(value) + "\n").encode("utf-8")
@@ -161,13 +164,19 @@ def self_test():
             b"2000000,2000000,2000000,2000000\n")
     assert sha256_hex(rows) == \
         "4de391b2423cce3ded36e3e48fcc4833a7c5d3d29816f34e1b999878052afa5c"
+    deep = cur = []
+    for _ in range(300):
+        nxt = []
+        cur.append(nxt)
+        cur = nxt
     # Closed-schema and type refusals.
     check_closed({"a": 1, "b": None}, ["a", "b"], nullable_keys=["b"])
     for bad in (lambda: check_closed({"a": 1, "x": 2}, ["a"]),
                 lambda: check_closed({"a": None}, ["a"]),
                 lambda: canonical_bytes(1.5),
                 lambda: canonical_bytes(1 << 63),
-                lambda: canonical_bytes({1: "a"})):
+                lambda: canonical_bytes({1: "a"}),
+                lambda: canonical_bytes(deep)):
         try:
             bad()
         except ValueError:

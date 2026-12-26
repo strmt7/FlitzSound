@@ -4,7 +4,7 @@ Development is main-only. No release, tag or publication without the
 owner's explicit permission. Each milestone is done when its evidence
 exists, not when its code exists.
 
-State as of 2026-12-24 (wave 115) (all numbers bit-exact, complete file bytes,
+State as of 2026-12-26 (wave 199) (all numbers bit-exact, complete file bytes,
 20 s excerpts; methodology and receipts in BENCHMARKS.md):
 
 - 9-excerpt real-music set, effort 6: 23,000,178 bytes, **-4.19% vs
@@ -16,10 +16,11 @@ State as of 2026-12-24 (wave 115) (all numbers bit-exact, complete file bytes,
 - Frozen performer-disjoint held-out split, 33 tracks, effort 5:
   **-2.28% vs FLAC-8, -0.05% vs WavPack-5** — the honest
   generalization estimate. Corpus 449 licence-verified tracks (rounds 1-10 manifests in docs/corpus/, frozen performer-disjoint splits; audio local only).
-- Frozen held-out 33, e8 (2026-12-19): -4.99% vs FLAC-8 (33/33),
-  -0.61% vs Monkey's -c5000, +1.54% vs OptimFROG max, Sac --high
-  -13.33% vs FLAC-8 on the 16-bit slice -- not SOTA. Cumulative
-  e8 re-measure pin `2c671d4` (pre-h48) partial, 26/33 verified at wave-115 audit, runner stopped, remaining 7 blocked (BENCHMARKS); Mode 3 h48
+- Frozen held-out 33, cumulative e8 re-measure pin `2c671d4`
+  (pre-h48, complete 33/33 2026-12-26): 90,411,667 B, -5.36%
+  vs FLAC-8 (33/33), -0.99% vs Monkey's -c5000 (28/33), +1.15%
+  vs OptimFROG max (5/33), Sac --high -13.33% vs FLAC-8 on the
+  16-bit slice -- not SOTA (BENCHMARKS); Mode 3 h48
   -0.3203% exact held-out leaf-admission bits 111/111 e5 hybrid crops (whole-file unmeasured); h64 gate
   FAILED 2026-12-22, mlp48 kept (docs/WAVE21_AUDIT.md).
 - File extension is `.fls` (players also accept legacy `.flsound`).
@@ -99,15 +100,15 @@ exact-head workflow run for that head; nothing here claims it.
 - [x] Streaming encode/decode API (unknown length) in C++ and C ABI,
       sample-accurate seek API, stable C ABI v1
 - [x] Parallel frame decode
-- [x] Beat FLAC-8 on held-out music (33 tracks, e8 -4.99%, 33/33);
+- [x] Beat FLAC-8 on held-out music (33 tracks, cumulative e8 -5.36%, 33/33);
       receipts in BENCHMARKS.md
 - [x] Matched comparison head-to-head (e8, binary pin
       `5ae8512`, 2026-12-19; cumulative re-measure partial):
       beats Monkey's `-c5000` by 0.61%, behind OptimFROG max
       by 1.54%, Sac `--high` -13.33% on 16-bit; TAK/ALS still
       unmeasured (licence terms)
-- [ ] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
-      26/33 verified partial at wave-115 audit) and full-excerpt e9 (crops 11/11
+- [x] Cumulative-stack held-out re-measure (e8 pin `2c671d4`,
+      complete 33/33 2026-12-26, 90,411,667 B); full-excerpt e9 still owed (crops 11/11
       exact, -0.933% vs e8, crop scope only)
 - [x] AI rounds (docs/NEURAL.md): tiny MLP loses cross-artist as a
       standalone model and adaptive mixer weights lose to fixed mix

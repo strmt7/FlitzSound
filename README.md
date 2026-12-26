@@ -8,11 +8,11 @@ player for **Windows 11** and **Android**, from the Flitz family
 
 **Status: working codec and basic players, pre-release (format 0.1,
 extension `.fls`).** Bit-exact, complete file bytes on 20 s
-excerpts: frozen held-out 33 at effort 8 (2026-12-19) is
-**-4.99% vs FLAC-8** (33/33 wins), beats Monkey's `-c5000` by
-0.61% overall, still behind OptimFROG max by 1.54% and Sac
-`--high` far ahead on 16-bit — not SOTA. Cumulative-stack e8
-re-measure (pin `2c671d4`, pre-h48) is partial, 26/33 verified at wave-115 audit (docs/WAVE115_AUDIT.md, not a total); e9 16384-sample crops are 11/11
+excerpts: frozen held-out 33 cumulative-stack e8 re-measure
+(pin `2c671d4`, pre-h48, complete 33/33 on 2026-12-26) is
+90,411,667 B, **-5.36% vs FLAC-8** (33/33 wins), -0.99% vs
+Monkey's `-c5000` (28/33), still behind OptimFROG max by
+1.15% (5/33) and Sac `--high` far ahead on 16-bit — not SOTA; e9 16384-sample crops are 11/11
 exact at -0.933% vs e8 (crop scope, pre-h48 pin); Mode 3 h48
 is integrated at -0.3203% exact held-out **leaf-admission bits**, e5 hybrid crops
 (111/111, whole-file gain unmeasured); h64 guarded gate
@@ -21,7 +21,7 @@ bits, mlp48 kept). Corpus: 449 licence-verified tracks, no corpus-449 model trai
 Pool/library closed negative through N=141
 (carrier/same-album-full-track revisit only);
 component/pattern negative except bar-template/B12
-lanes (B12 full-track unmeasured).
+lanes (B12 full-track 1/699 frames on disk, used_section:false — search asymmetry, not a copy win).
 The encoder is archival-slow at high effort, and no release
 exists yet. Receipts: docs/BENCHMARKS.md. Both players play `.fls`
 end-to-end at a basic level (Android library/queue/now-playing,

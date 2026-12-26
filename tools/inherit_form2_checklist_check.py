@@ -36,11 +36,14 @@ def amendment_section():
 def wrapper_constants():
     path = os.path.join(ROOT, "tools", "inherit_form2_wrapper.py")
     tree = ast.parse(open(path).read())
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and \
-                getattr(node.targets[0], "id", "") == "CONSTANTS":
-            return ast.literal_eval(node.value), open(path).read()
-    raise ValueError("CONSTANTS not found in wrapper")
+    found = [node for node in tree.body
+             if isinstance(node, ast.Assign) and
+             getattr(node.targets[0], "id", "") == "CONSTANTS"]
+    if len(found) != 1:
+        # Runtime uses the LAST assignment; reading the first
+        # would check constants the wrapper never runs with.
+        raise ValueError(f"CONSTANTS assigned {len(found)} times")
+    return ast.literal_eval(found[0].value), open(path).read()
 
 
 def main():
@@ -48,7 +51,11 @@ def main():
         print(__doc__, file=sys.stderr)
         return 2
     sec = amendment_section()
-    consts, wrapper = wrapper_constants()
+    try:
+        consts, wrapper = wrapper_constants()
+    except ValueError as e:
+        print(f"FAIL  wrapper constants: {e}")
+        return 3
     checks, blockers = [], []
 
     def check(name, ok, detail=""):

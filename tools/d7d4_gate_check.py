@@ -239,12 +239,18 @@ def validate(lines, manifest, complete=False):
             low = token.lower()
             if (low.startswith("-ffp-contract=")
                     and low != "-ffp-contract=off") \
+                    or (low.startswith("-ffp-model=")
+                        and low != "-ffp-model=strict") \
+                    or low == "-ffp-exception-behavior=ignore" \
                     or (low.startswith("/fp:")
                         and low != "/fp:strict") \
                     or low.lstrip("-").startswith(
-                        ("ffast-math", "funsafe-math")) \
-                    or low in ("-ofast", "-ffinite-math-only",
-                               "-fno-signed-zeros"):
+                        ("ffast-math", "funsafe-math",
+                         "freciprocal-math", "fassociative-math",
+                         "ffinite-math-only", "fno-signed-zeros",
+                         "fno-trapping-math", "fno-math-errno",
+                         "fapprox-func")) \
+                    or low == "-ofast":
                 err("compiler_flags contradicts the FP pin / "
                     f"enables fast-math: {token!r}")
     screen = header["estimate_screen"]
@@ -782,6 +788,25 @@ def self_test(manifest):
         return lines
     case("FP pin overridden by later flag refused",
          synth_record(manifest, mutate=flags_override), False)
+
+    def fp_model_fast(lines):
+        header = json.loads(lines[0])
+        header["compiler_flags"] = ("-ffp-contract=off "
+                                    "-ffp-model=fast")
+        lines[0] = json.dumps(header)
+        return lines
+    case("FP model fast after pin refused",
+         synth_record(manifest, mutate=fp_model_fast), False)
+
+    def fast_math_components(lines):
+        header = json.loads(lines[0])
+        header["compiler_flags"] = ("-ffp-contract=off "
+                                    "-freciprocal-math "
+                                    "-fassociative-math")
+        lines[0] = json.dumps(header)
+        return lines
+    case("fast-math component flags refused",
+         synth_record(manifest, mutate=fast_math_components), False)
 
     def huge_wall(lines):
         row = json.loads(lines[2])

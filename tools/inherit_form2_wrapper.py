@@ -1046,7 +1046,8 @@ def parse_splits(raw, expected_flac=EXPECTED_HELDOUT_FLAC,
 
 def _hash_file(path_bytes, expect_size, expect_ino):
     h = hashlib.sha256()
-    fd = os.open(path_bytes, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = os.open(path_bytes, os.O_RDONLY | os.O_NOFOLLOW
+                 | getattr(os, "O_NONBLOCK", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_ino != expect_ino \
@@ -1213,7 +1214,8 @@ META_FIELDS = ["schema","stage","created_utc","pinned_commit",
                "binary_sha256","compiler_version","compile_flags",
                "python_version","splits_label","splits_sha256",
                "dumpdir_label","dump_set_sha256","dump_count",
-               "dump_effort","wrapper_sha256","git_status_porcelain"]
+               "dump_effort","wrapper_sha256","git_status_porcelain",
+               "attempt_valid"]
 # compile? inserted before probe; then probe, analyzer (DESIGN s7.4)
 INVOCATION_FIELDS = ["argv","env","exit_code","wall_s","peak_rss_kib",
                      "peak_rss_method"]
@@ -1529,6 +1531,8 @@ def check_meta(obj, text=None):
               "git_status_porcelain"):
         if type(obj[f]) is not str:
             raise Abort(f"meta.{f}: not str")
+    if type(obj["attempt_valid"]) is not bool:
+        raise Abort("meta.attempt_valid: not bool")
     check_label(obj["splits_label"], "meta.splits_label")
     check_label(obj["dumpdir_label"], "meta.dumpdir_label")
     if not is_int(obj["dump_count"]) or obj["dump_count"] < 0:
@@ -1602,7 +1606,8 @@ HEADER_LINE_CAP = 1 << 20  # [PROPOSED] bound; genuine header ~200 B
 
 def _open_regular(path):
     try:
-        fd = os.open(os.fsencode(path), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(os.fsencode(path), os.O_RDONLY | os.O_NOFOLLOW
+                     | getattr(os, "O_NONBLOCK", 0))
     except OSError as e:
         raise Abort(f"dump open (symlink/missing?): {e.strerror or e}")
     st = os.fstat(fd)
@@ -1780,6 +1785,21 @@ def validity_checklist(stage, stdout_rec, rows, analyzer_rec, meta,
             reasons.append("meta.stage != stage")
         if meta.get("git_status_porcelain") != "":
             reasons.append("meta.git_status_porcelain != ''")
+        # Wave199: an attempt the parent declared invalid (post-
+        # invocation drift, validator-count mismatch -- reasons not
+        # re-derivable from artefacts) records attempt_valid=false
+        # and must never resurrect as a valid prior (precalib twin,
+        # wave195). Only JSON true counts.
+        if meta.get("attempt_valid") is not True:
+            reasons.append("meta.attempt_valid is not true")
+        if meta.get("compile_flags") != COMPILE_FLAGS:
+            reasons.append("meta.compile_flags != pinned flags")
+        if not (type(meta.get("binary_sha256")) is str and
+                re.fullmatch(r'[0-9a-f]{64}', meta["binary_sha256"])):
+            reasons.append("meta.binary_sha256 not 64 hex")
+        if not meta.get("compiler_version") or \
+                not meta.get("python_version"):
+            reasons.append("meta compiler/python version empty")
         if constants is not None:
             for mf, cf in (("pinned_commit","pinned_commit"),
                            ("splits_label","splits_label"),
@@ -2063,7 +2083,11 @@ def assemble_stderr(compile_bytes, pointer_attempt, probe_bytes,
 
 def sha256_file(path):
     h = hashlib.sha256()
-    fd = os.open(os.fsencode(path), os.O_RDONLY | os.O_NOFOLLOW)
+    fd = os.open(os.fsencode(path), os.O_RDONLY | os.O_NOFOLLOW
+                 | getattr(os, "O_NONBLOCK", 0))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Abort(f"sha256_file: not regular: {path}")
     try:
         while True:
             chunk = os.read(fd, 1 << 20)
@@ -2113,9 +2137,23 @@ def measure_child(spec):
             [f"{k}={v}" for k, v in spec.get("env", {}).items()]:
         if "checkpoint" in str(tok).lower():
             raise Abort("checkpointing prohibited in form-2 stages")
-    stdout_fh = open(spec["stdout_path"], "wb") \
-        if spec.get("stdout_path") else subprocess.DEVNULL
-    stderr_fh = open(spec["stderr_path"], "wb")
+    # Artefact opens must not follow a planted symlink (protocol:
+    # stage files O_EXCL, symlinks abort): stdout is created
+    # exclusively, stderr (mkstemp capture) is NOFOLLOW+regular.
+    if spec.get("stdout_path"):
+        _fd = os.open(spec["stdout_path"],
+                      os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                      | os.O_NOFOLLOW, 0o644)
+        stdout_fh = os.fdopen(_fd, "wb")
+    else:
+        stdout_fh = subprocess.DEVNULL
+    _fd = os.open(spec["stderr_path"],
+                  os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+                  | os.O_TRUNC, 0o644)
+    if not stat.S_ISREG(os.fstat(_fd).st_mode):
+        os.close(_fd)
+        raise Abort("stderr_path: not regular file")
+    stderr_fh = os.fdopen(_fd, "wb")
     t0 = time.monotonic()
     child = subprocess.Popen(spec["argv"], env=spec["env"],
                              cwd=spec["cwd"], stdout=stdout_fh,
@@ -2195,7 +2233,7 @@ def measure_via_subprocess(wrapper_path, spec):
     proc = subprocess.run(
         [sys.executable, wrapper_path, "--measure"],
         input=json.dumps(spec).encode(), stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE)
+        stderr=subprocess.PIPE, env=env_analyzer())
     if proc.returncode != 0:
         raise Abort(f"measurement child failed: "
                     f"{proc.stderr.decode(errors='replace')[:500]}")
@@ -2228,6 +2266,14 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
             if os.path.lexists(p):
                 raise Abort(f"pre-existing stage file {p}")
         attempt_name = f"{stage}-a{attempt_n}"
+        # Wave199: a valid attempt of THIS stage already binds
+        # (protocol: first valid gate run is the verdict, no repeat
+        # valid run without re-registration). Refuse repeats of
+        # calib3/gate-topk3/gate-topk8 alike; invalid attempts
+        # (attempt_valid=false) do not block retry.
+        if deps["prior_fn"](stage) is not None:
+            raise Abort(f"valid {stage} attempt already exists; "
+                        "first valid binds, re-registration required")
         # sequencing guards (pre-invocation, exit 4)
         prior_calib = prior_gate = None
         if stage in ("gate-topk3", "gate-topk8"):
@@ -2348,7 +2394,7 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                 "peak_rss_kib": result["peak_rss_kib"],
                 "peak_rss_method": result["peak_rss_method"]}
 
-    def write_meta():
+    def write_meta(valid=False):
         meta = {"schema": 1, "stage": stage,
                 "created_utc": datetime.now(timezone.utc).strftime(
                     "%Y-%m-%dT%H:%M:%SZ"),
@@ -2364,7 +2410,8 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                 "dump_count": constants["dump_count"],
                 "dump_effort": constants["dump_effort"],
                 "wrapper_sha256": deps["wrapper_sha256"],
-                "git_status_porcelain": porcelain}
+                "git_status_porcelain": porcelain,
+                "attempt_valid": valid}
         if "compile" in invocations:
             meta["compile"] = invocations["compile"]
         meta["probe"] = invocations.get("probe")
@@ -2462,7 +2509,8 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                     "dump_count": constants["dump_count"],
                     "dump_effort": constants["dump_effort"],
                     "wrapper_sha256": deps["wrapper_sha256"],
-                    "git_status_porcelain": porcelain}
+                    "git_status_porcelain": porcelain,
+                    "attempt_valid": True}  # provisional; final meta records actual
             if "compile" in invocations:
                 prov["compile"] = invocations["compile"]
             prov["probe"] = invocations.get("probe")
@@ -2497,7 +2545,7 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                 reasons.append("tree drift after invocation: "
                                + post_porcelain)
         finish_stderr()
-        write_meta()
+        write_meta(valid=not reasons)
         if reasons:
             log(f"invalid attempt {attempt_name}: {reasons}")
             return 3
@@ -2517,7 +2565,7 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
 def validate_all(abs_splits, abs_dumpdir, constants):
     """Population + hashes + uniform effort + streaming partition."""
     fd = os.open(os.fsencode(abs_splits),
-                 os.O_RDONLY | os.O_NOFOLLOW)
+                 os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise Abort("splits not regular file")
@@ -2574,15 +2622,58 @@ def _prior_factory(stage_dir, constants, wrapper_sha256=None):
             paths = {k: os.path.join(stage_dir, v)
                      for k, v in names.items()}
             try:
-                with open(paths["meta"], "rb") as fh:
-                    meta = check_meta_text(fh.read())
-                with open(paths["stdout"], "rb") as fh:
-                    stdout_rec = check_probe_stdout(fh.read())
-                with open(paths["per_leaf"], "rb") as fh:
-                    rows = check_per_leaf_text(fh.read())
-                with open(paths["analyzer"], "rb") as fh:
-                    analyzer_rec = check_analyzer_text(fh.read())
-            except (Abort, OSError):
+                # Wave199: artefacts must be regular, non-symlink,
+                # single-link files (allowlisted names alone do not
+                # bind content: a symlink/hardlink target outside
+                # the tree is mutable after validation), stderr
+                # included; reads are O_NOFOLLOW via
+                # _read_regular_bytes (FIFO cannot hang the guard).
+                for pth in paths.values():
+                    st = os.lstat(pth)
+                    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                        raise Abort("prior artefact symlink/non-"
+                                    "regular/hardlink")
+                meta = check_meta_text(
+                    _read_regular_bytes(paths["meta"], "prior meta"))
+                stdout_rec = check_probe_stdout(_read_regular_bytes(
+                    paths["stdout"], "prior stdout"))
+                rows = check_per_leaf_text(_read_regular_bytes(
+                    paths["per_leaf"], "prior per-leaf"))
+                analyzer_rec = check_analyzer_text(
+                    _read_regular_bytes(paths["analyzer"],
+                                        "prior analyzer"))
+                _check_precalib_stderr(_read_regular_bytes(
+                    paths["stderr"], "prior stderr"))
+                # Exact invocation binding (precalib twin): argv/env
+                # recorded in meta must be the pinned ones for this
+                # stage/attempt, not merely well-shaped.
+                per_leaf_rel = meta["probe"]["argv"][6] \
+                    if meta.get("probe") else None
+                if not (type(per_leaf_rel) is str and
+                        not per_leaf_rel.startswith("/") and
+                        ".." not in per_leaf_rel.split("/") and
+                        per_leaf_rel.rsplit("/", 1)[-1] ==
+                        names["per_leaf"]):
+                    raise Abort("prior probe per-leaf path")
+                expect = {
+                    "compile": (compile_argv(pinned7), env_compile(),
+                                constants["compile_rss_method"]),
+                    "probe": (meta_probe_argv(pinned7, stage,
+                                              per_leaf_rel),
+                              env_probe(), "rusage_children"),
+                    "analyzer": (analyzer_argv(per_leaf_rel),
+                                 env_analyzer(), "rusage_children")}
+                for who, (argv, env, method) in expect.items():
+                    if who not in meta:
+                        continue
+                    inv = meta[who]
+                    if inv is None or inv["argv"] != argv or \
+                            inv["env"] != env or \
+                            inv["exit_code"] != 0 or \
+                            inv["peak_rss_method"] != method:
+                        raise Abort(f"prior meta.{who} argv/env/"
+                                    "exit/method binding")
+            except (Abort, OSError, KeyError, IndexError, TypeError):
                 continue
             if meta["probe"] is None or meta["analyzer"] is None:
                 continue
@@ -2594,7 +2685,7 @@ def _prior_factory(stage_dir, constants, wrapper_sha256=None):
                 constants=constants,
                 exit_codes={"probe": meta["probe"]["exit_code"],
                             "analyzer": meta["analyzer"]["exit_code"]})
-            if valid and (best is None or attempt_n > best[0]):
+            if valid and (best is None or attempt_n < best[0]):  # earliest valid binds
                 best = (attempt_n,
                         {"attempt_name": f"{stage}-a{attempt_n}",
                          "meta": meta, "stdout": stdout_rec,
@@ -2686,6 +2777,19 @@ def _real_deps(repo_root, stage_dir):
                     or ("/" not in path and path.endswith(".py")))
         for path in others:
             if allowed(path):
+                # Name alone does not bind content: symlink/FIFO/
+                # hardlink artefacts point outside the tree and
+                # stay mutable after validation.
+                try:
+                    st = os.lstat(os.path.join(repo_root, path))
+                    if not stat.S_ISREG(st.st_mode) or \
+                            st.st_nlink != 1:
+                        offenders.append("!! " + path +
+                                         " (allowlisted but "
+                                         "symlink/non-regular/"
+                                         "hardlink)")
+                except OSError:
+                    offenders.append("!! " + path + " (lstat failed)")
                 continue
             if path in untracked:
                 offenders.append("?? " + path)
@@ -2697,6 +2801,79 @@ def _real_deps(repo_root, stage_dir):
                 errors="surrogateescape").split("\0"):
             if entry and entry[0] != "H":
                 offenders.append(entry + " (index flag)")
+        # Git lists neither FIFOs nor sockets/devices in porcelain
+        # or ls-files --others, so a FIFO shadow (tools/<mod>.py,
+        # core/include/<hdr>) or FIFO artefact is invisible above
+        # and hangs the importer/compiler instead of aborting.
+        # Scan shadow-capable zones on the filesystem for
+        # non-regular, non-dir, non-symlink entries (symlinks are
+        # already listed by git; tracked ones are byte-bound
+        # below). __pycache__ cannot be imported from directly.
+        def _scan(rel):
+            full = os.path.join(repo_root, rel) if rel else repo_root
+            try:
+                entries = list(os.scandir(full))
+            except OSError:
+                return
+            for de in entries:
+                r = f"{rel}/{de.name}" if rel else de.name
+                try:
+                    st = de.stat(follow_symlinks=False)
+                except OSError:
+                    offenders.append(r + " (lstat failed)")
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    if de.name != "__pycache__" and rel:
+                        _scan(r)
+                elif not (stat.S_ISREG(st.st_mode) or
+                          stat.S_ISLNK(st.st_mode)):
+                    if rel or de.name.endswith(".py") or                             de.name.startswith("inherit-form2-"):
+                        offenders.append(r + " (non-regular entry; "
+                                         "invisible to git)")
+        for _zone in ("tools", "core", "FlitzSound", stage_rel, ""):
+            _scan(_zone)
+        # Tracked-input byte binding: porcelain trusts the index
+        # stat cache and clean filters (.git/config/attributes),
+        # either of which can hide a modified worktree input the
+        # compiler/analyzer then reads. Hash every tracked code
+        # input (core/**, tools/*.py|*.cpp|*.hpp|*.h|*.c) against
+        # its HEAD blob; ~106 files / few MiB, trivial vs compile.
+        # (A checkout with CRLF conversion would false-offend:
+        # execution is the pinned Linux tree, LF as committed.)
+        import hashlib as _hl
+        for rec in run("ls-tree", "-r", "-z", "HEAD").decode(
+                errors="surrogateescape").split("\0"):
+            if not rec or "\t" not in rec:
+                continue
+            meta_part, path = rec.split("\t", 1)
+            fields = meta_part.split()
+            if len(fields) != 3 or fields[1] != "blob":
+                continue
+            if not (path.startswith("core/") or
+                    (path.startswith("tools/") and path.rsplit(
+                        ".", 1)[-1] in ("py", "cpp", "hpp", "h", "c"))):
+                continue
+            blob = run("cat-file", "blob", fields[2])
+            full = os.path.join(repo_root, path)
+            try:
+                st = os.lstat(full)
+                if stat.S_ISLNK(st.st_mode):
+                    actual = os.readlink(full).encode(
+                        errors="surrogateescape")
+                elif stat.S_ISREG(st.st_mode):
+                    with open(full, "rb") as fh:
+                        actual = fh.read()
+                else:
+                    offenders.append(path + " (tracked input "
+                                     "non-regular)")
+                    continue
+            except OSError:
+                offenders.append(path + " (tracked input unreadable)")
+                continue
+            if _hl.sha256(actual).digest() != \
+                    _hl.sha256(blob).digest():
+                offenders.append(path + " (worktree bytes != HEAD "
+                                 "blob; filter/stat-cache hidden?)")
         return head, "\n".join(offenders)
     def versions_fn():
         compiler = subprocess.run(["g++", "--version"], cwd=repo_root,

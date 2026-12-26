@@ -111,8 +111,10 @@ def _read_regular(path):
                                  % (path, _MAX_MANIFEST_BYTES))
             chunks.append(chunk)
         after = os.fstat(fd)
-        if (after.st_size, after.st_mtime_ns) != \
-                (st.st_size, st.st_mtime_ns):
+        if (after.st_ino, after.st_size, after.st_mtime_ns,
+                after.st_ctime_ns) != \
+                (st.st_ino, st.st_size, st.st_mtime_ns,
+                 st.st_ctime_ns):
             raise CheckError("%s: changed while reading" % path)
         return b"".join(chunks)
     except OSError as exc:
@@ -131,6 +133,8 @@ def _bare_name_ok(name):
     # surrogates spoof/collide names downstream; >255 UTF-8
     # bytes cannot exist on ext4/NTFS at all.
     if any(unicodedata.category(c) == "Cf"
+           or 0xFE00 <= ord(c) <= 0xFE0F
+           or 0xE0100 <= ord(c) <= 0xE01EF
            or 0xD800 <= ord(c) <= 0xDFFF for c in name):
         return False
     if len(name.encode("utf-8")) > 255:
@@ -199,17 +203,20 @@ def check(paths, expect_449=False):
             if not _bare_name_ok(name):
                 raise CheckError(
                     "%s: file %r is not a bare filename" % (path, name))
-            fold = unicodedata.normalize("NFC", name).casefold()
+            fold = unicodedata.normalize("NFKC", name).casefold()
             if fold in folded and folded[fold] != name:
                 raise CheckError(
-                    "filename collision under case/NFC folding: "
+                    "filename collision under case/NFKC folding: "
                     "%r vs %r" % (folded[fold], name))
             folded[fold] = name
             if name in splits:
                 raise CheckError("duplicate file %r (%s)" % (name, path))
             for field in ("licence", "licence_url"):
                 value = track.get(field)
-                if not isinstance(value, str) or not value.strip():
+                if not isinstance(value, str) or not value.strip() \
+                        or any(unicodedata.category(c) in ("Cc", "Cf")
+                               or 0xD800 <= ord(c) <= 0xDFFF
+                               for c in value):
                     raise CheckError(
                         "%s: %s missing/empty %s" % (path, name, field))
             sha = track.get("sha256")
@@ -235,7 +242,7 @@ def check(paths, expect_449=False):
             performer = track["performer"] if "performer" in track \
                 else track.get("artist")
             if not isinstance(performer, str) or not performer.strip() \
-                    or any(unicodedata.category(c) == "Cf"
+                    or any(unicodedata.category(c) in ("Cc", "Cf")
                            or 0xD800 <= ord(c) <= 0xDFFF
                            for c in performer):
                 raise CheckError(
@@ -447,11 +454,20 @@ def self_test():
         bad_cases.append([write("bidi.json",
                                 [dict(good,
                                       file="a\u202egnp.flac")])])
+        bad_cases.append([write("nbsppair.json", [
+            dict(good, file="a b.flac"),
+            dict(good, file="a\u00a0b.flac", performer="Y",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("perfnewline.json",
+                                [dict(good,
+                                      performer="X\nheldout")])])
+        bad_cases.append([write("licsurrogate.json",
+                                [dict(good, licence="CC0\ud800")])])
         utf16 = os.path.join(tmp, "utf16.json")
         with open(utf16, "wb") as fh:
             fh.write(json.dumps({"tracks": [good]}).encode("utf-16"))
         bad_cases.append([utf16])
-        for paths in bad_cases[-4:]:
+        for paths in bad_cases[-7:]:
             try:
                 check(paths)
             except CheckError:

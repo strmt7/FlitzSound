@@ -195,26 +195,14 @@ public sealed partial class MainWindow : Window
                     byte[]? header = await ReadFlitzHeaderAsync(file);
                     if (header != null)
                     {
-                        foreach (string tag in FlitzSoundNative.ReadAllTags(header))
-                        {
-                            int eq = tag.IndexOf('=');
-                            if (eq <= 0) continue;
-                            string name = tag[..eq];
-                            string value = tag[(eq + 1)..];
-                            if (name.Equals("TITLE", StringComparison.OrdinalIgnoreCase) &&
-                                value.Length > 0)
-                                title = value;
-                            else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
-                                artist = value;
-                            else if (name.Equals("ALBUM", StringComparison.OrdinalIgnoreCase))
-                                album = value;
-                            else if (name.Equals("ALBUMARTIST", StringComparison.OrdinalIgnoreCase))
-                                albumArtist = value;
-                            else if (name.Equals("TRACKNUMBER", StringComparison.OrdinalIgnoreCase))
-                                trackNumber = LibraryGrouping.ParseNumberTag(value);
-                            else if (name.Equals("DISCNUMBER", StringComparison.OrdinalIgnoreCase))
-                                discNumber = LibraryGrouping.ParseNumberTag(value);
-                        }
+                        FlitzTags tags = FlitzTags.Parse(
+                            FlitzSoundNative.ReadAllTags(header), title);
+                        title = tags.Title;
+                        artist = tags.Artist;
+                        album = tags.Album;
+                        albumArtist = tags.AlbumArtist;
+                        trackNumber = tags.TrackNumber;
+                        discNumber = tags.DiscNumber;
                     }
                 }
                 else
@@ -496,8 +484,6 @@ public sealed partial class MainWindow : Window
         StorageFile file = _queue[index];
         string title = Path.GetFileNameWithoutExtension(file.Name);
         string artist = "";
-        string album = "";
-        int trackNumber = 0;
         try
         {
             if (!file.Name.EndsWith(".fls", StringComparison.OrdinalIgnoreCase) &&
@@ -524,22 +510,10 @@ public sealed partial class MainWindow : Window
                          $"({FlitzSoundNative.LastError()})");
                 return null;
             }
-            foreach (string tag in FlitzSoundNative.ReadAllTags(bytes))
-            {
-                int eq = tag.IndexOf('=');
-                if (eq <= 0) continue;
-                string name = tag[..eq];
-                string value = tag[(eq + 1)..];
-                if (name.Equals("TITLE", StringComparison.OrdinalIgnoreCase) &&
-                    value.Length > 0)
-                    title = value;
-                else if (name.Equals("ARTIST", StringComparison.OrdinalIgnoreCase))
-                    artist = value;
-                else if (name.Equals("ALBUM", StringComparison.OrdinalIgnoreCase))
-                    album = value;
-                else if (name.Equals("TRACKNUMBER", StringComparison.OrdinalIgnoreCase))
-                    trackNumber = LibraryGrouping.ParseNumberTag(value);
-            }
+            FlitzTags tags = FlitzTags.Parse(
+                FlitzSoundNative.ReadAllTags(bytes), title);
+            title = tags.Title;
+            artist = tags.Artist;
             byte[]? picture = null;
             if (FlitzSoundNative.TryReadPicture(bytes, out byte[] embedded))
                 picture = embedded;
@@ -569,6 +543,10 @@ public sealed partial class MainWindow : Window
                 StreamSource = streamSource,
                 Title = title,
                 Artist = artist,
+                // Parsed but never assigned before the FlitzTags
+                // extraction: SMTC album/track were always blank.
+                Album = tags.Album,
+                TrackNumber = tags.TrackNumber,
                 Picture = picture,
                 Status = statusLine,
                 SampleRate = info.SampleRate,

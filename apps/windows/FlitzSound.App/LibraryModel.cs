@@ -118,12 +118,4 @@ internal static class LibraryGrouping
             a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
         return groups;
     }
-
-    /// <summary>Parses "3", "3/12", " 03 " tag values; 0 if absent.</summary>
-    internal static int ParseNumberTag(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return 0;
-        string head = value.Split('/')[0].Trim();
-        return int.TryParse(head, out int parsed) && parsed > 0 ? parsed : 0;
-    }
 }
