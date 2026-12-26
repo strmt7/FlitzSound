@@ -606,6 +606,96 @@ void test_checkpoint() {
     flitzsound::EncodeOptions mismatched = options;
     mismatched.effort = 6;
     CHECK_THROWS(flitzsound::encode(audio, mismatched));
+    // Manifest v2 (wave 193) binds format version, encoder-search
+    // version and the D7/D4 lane flags (try_echo/try_phase4), so a
+    // checkpoint can never resume under a different search or
+    // lane-flag gate arm and silently mix frame payloads.
+    {
+        const std::string manifest = read_text(dir + "/manifest.txt");
+        CHECK(manifest.rfind("flitzsound-checkpoint-v2\n", 0) == 0);
+        CHECK(manifest.find("\nformat_major=") != std::string::npos);
+        CHECK(manifest.find("\nformat_minor=") != std::string::npos);
+        CHECK(manifest.find("\nencoder_search_version=") !=
+              std::string::npos);
+        CHECK(manifest.find("\ntry_echo=0\n") != std::string::npos);
+        CHECK(manifest.find("\ntry_phase4=0\n") != std::string::npos);
+        // Flipping either lane flag (or both) on resume fails
+        // closed, even though the lane code has not landed and the
+        // flags cannot change output bytes yet: the binding must
+        // already be in place before gate runs rely on it.
+        flitzsound::EncodeOptions lane = options;
+        lane.try_echo = true;
+        CHECK_THROWS(flitzsound::encode(audio, lane));
+        lane = options;
+        lane.try_phase4 = true;
+        CHECK_THROWS(flitzsound::encode(audio, lane));
+        lane.try_echo = true;
+        CHECK_THROWS(flitzsound::encode(audio, lane));
+        // A manifest from another format/search version (simulated
+        // by editing the bound fields, as a newer encoder would
+        // write them) and a pre-v2 manifest all fail closed.
+        auto with_field = [](std::string text, const std::string& key,
+                             const std::string& value) {
+            const size_t begin = text.find(key);
+            CHECK(begin != std::string::npos);
+            const size_t value_begin = begin + key.size();
+            const size_t value_end = text.find('\n', value_begin);
+            CHECK(value_end != std::string::npos);
+            text.replace(value_begin, value_end - value_begin, value);
+            return text;
+        };
+        write_text(dir + "/manifest.txt",
+                   with_field(manifest, "\nencoder_search_version=",
+                              "999999"));
+        CHECK_THROWS(flitzsound::encode(audio, options));
+        write_text(dir + "/manifest.txt",
+                   with_field(manifest, "\nformat_minor=", "999999"));
+        CHECK_THROWS(flitzsound::encode(audio, options));
+        std::string v1_manifest = manifest;
+        v1_manifest.replace(0, std::string("flitzsound-checkpoint-v2").size(),
+                            "flitzsound-checkpoint-v1");
+        write_text(dir + "/manifest.txt", v1_manifest);
+        CHECK_THROWS(flitzsound::encode(audio, options));
+        // Restoring the exact manifest resumes unchanged: the
+        // rejected attempts neither adopted nor corrupted frames.
+        write_text(dir + "/manifest.txt", manifest);
+        CHECK(flitzsound::encode(audio, options) == expected);
+        // Flag-on checkpoint in a fresh dir: the fingerprint
+        // differs from the flags-off one for identical audio and
+        // options, interrupted + resumed output is byte-identical
+        // (no lane code yet), and a flags-off resume into the
+        // flag-on dir fails closed.
+        const std::string lane_dir = "checkpoint_lane_test_dir";
+        remove_dir(lane_dir);
+        flitzsound::EncodeOptions lane_options = plain;
+        lane_options.try_echo = true;
+        lane_options.try_phase4 = true;
+        lane_options.checkpoint_dir = lane_dir;
+        lane_options.checkpoint_frame_limit = 1;
+        bool lane_incomplete = false;
+        try {
+            flitzsound::encode(audio, lane_options);
+        } catch (const flitzsound::CheckpointIncomplete&) {
+            lane_incomplete = true;
+        }
+        CHECK(lane_incomplete);
+        const std::string lane_manifest =
+            read_text(lane_dir + "/manifest.txt");
+        CHECK(lane_manifest != manifest);
+        CHECK(lane_manifest.find("\ntry_echo=1\n") != std::string::npos);
+        CHECK(lane_manifest.find("\ntry_phase4=1\n") !=
+              std::string::npos);
+        flitzsound::EncodeOptions lane_off = lane_options;
+        lane_off.try_echo = false;
+        lane_off.try_phase4 = false;
+        lane_off.checkpoint_frame_limit = 0;
+        CHECK_THROWS(flitzsound::encode(audio, lane_off));
+        lane_options.checkpoint_frame_limit = 0;
+        CHECK(flitzsound::encode(audio, lane_options) == expected);
+        CHECK_THROWS(flitzsound::encode(audio, lane_off));
+        CHECK(flitzsound::encode(audio, lane_options) == expected);
+        remove_dir(lane_dir);
+    }
     // Corrupt one frame payload: hash mismatch discards and
     // re-encodes that frame, output still byte-identical.
     corrupt_first_byte(dir + "/frame-000001.bin");

@@ -32,11 +32,14 @@ command to resume).
   format and produced bytes are unchanged; checkpoint files are
   encoder scratch, never part of the output.
 - `manifest.txt` fingerprints everything that can change output
-  bytes: effort, resolved frame_samples, epoch-trial flag, total,
+  bytes: format major/minor, encoder-search version, D7/D4 lane
+  flags (`try_echo`/`try_phase4`, manifest v2, wave 193 below),
+  effort, resolved frame_samples, epoch-trial flag, total,
   rate/channels/bits/mask, section_history, canonical PCM
   SHA-256, tags SHA-256, picture SHA-256 + mime, and the full
   planned-frame geometry. A mismatch on resume throws (fail
-  closed); it never silently mixes audio or options.
+  closed); it never silently mixes audio, options, lane-flag
+  gate arms or encoder searches.
 - Each finished frame is persisted atomically (tmp + rename):
   `frame-%06zu.bin` payload, then `frame-%06zu.meta`
   (size, bound SHA-256, used_section flag; wave-145 binding
@@ -57,20 +60,25 @@ command to resume).
 - Frames are adopted only under a pre-existing manifest matching
   the fingerprint (wave 120). Wave-145 metas bind fingerprint +
   frame index + used_section flag, but the manifest gate is
-  retained as defence in depth (dir reuse; same-fingerprint files
-  from another encoder version, which the fingerprint cannot
-  distinguish), so frame files found without a manifest (crash
+  retained as defence in depth (dir reuse; at wave 120,
+  same-fingerprint files from another encoder version, which the
+  v1 fingerprint could not distinguish -- v2 binds the search
+  version, wave 193 below), so frame files found without a
+  manifest (crash
   lost the manifest rename, dir reused for other audio) are
   ignored and overwritten as their frames re-encode, never
   silently adopted.
 - Known limitations (wave 120 audit): Windows rename is
   remove-then-rename, not `MoveFileEx(WRITE_THROUGH)`; no
   inter-process lock on a checkpoint dir (one encoder per dir);
-  the fingerprint has no encoder-version field, so resuming across
-  an encoder-search change can mix frame payloads (still lossless,
-  byte-identical to neither version -- pin the binary, as the
-  held-out runner does); the CLI's final `.fls` write is not yet
-  tmp+rename+fsync.
+  ~~the fingerprint has no encoder-version field, so resuming
+  across an encoder-search change can mix frame payloads~~
+  (closed by manifest v2, wave 193 below, subject to the
+  `kEncoderSearchVersion` bump discipline documented in
+  `core/src/codec.cpp` -- a search change that forgets the bump
+  keeps the old hole, so pinning the binary for a measurement
+  run remains good practice); the CLI's final `.fls` write is
+  not yet tmp+rename+fsync.
 - `checkpoint_frame_limit` bounds new frames per call (already
   checkpointed frames do not count), so one run fits a time
   window; `CheckpointIncomplete` is thrown while frames remain.
@@ -459,10 +467,10 @@ value, `SIZE_MAX` vs `SIZE_MAX-2..SIZE_MAX`, but abandonment
 behaviour is identical in every reachable state, so admission and
 output bytes are unchanged). Binding is integrity against
 corruption/transplant, not authentication: a writer who can read
-`manifest.txt` can forge a hash-valid payload, and the fingerprint
-still has no encoder-version field (limitation above), so a
+`manifest.txt` can forge a hash-valid payload. (At wave 145 the
+fingerprint still had no encoder-version field, so a
 same-fingerprint checkpoint from another encoder version still
-adopts. The v2 domain strings are not length-prefixed; that is
+adopted; manifest v2, wave 193 below, closes that.) The v2 domain strings are not length-prefixed; that is
 safe only because every field is machine-generated from a fixed
 alphabet (hex binding, decimal indices, fixed-format
 prefix/descriptor, one flag char) -- revisit if a field ever
@@ -477,3 +485,52 @@ byte-identical pre/post patch (271,737 bytes, SHA-256
 a7c1d9d2dafdccb434bac2628edfb058836e67e3d25833646e68691acaa77eb2
 both sides). Exact-head CI for the landing commit is reported by
 supervision, not claimed here.
+
+## Wave 193: manifest v2 -- lane-flag + version binding (pre-S1)
+
+Gap: D7+D4 are S0-ready (`docs/D7D4_CHECKLIST.md`), but the v1
+manifest fingerprint bound neither the D7/D4 lane flags (which did
+not exist in `EncodeOptions` yet) nor any format/encoder version.
+Once S1/S3/S5 land, a checkpoint written by one gate arm
+(off / D7-only / D4-only / both) or by an older encoder search
+would have resumed under another arm/search with identical
+audio/options, silently mixing frame payloads -- lossless, but
+byte-identical to no single arm, which would corrupt a gate
+measurement. This had to close before S1 gate runs use
+checkpointing.
+
+Fix (binding, not forbidding checkpointing under lane flags --
+the fingerprint is a plain text field list in `encode()`, so
+binding is clean and keeps checkpointing available to gate runs):
+
+- `EncodeOptions.try_echo` / `try_phase4` (the checklist S1
+  names) plus CLI `--try-echo` / `--try-phase4`. Lane code has
+  not landed (S3/S5) and S1 propagation into the frame search is
+  not wired here, so either flag leaves encoded bytes unchanged
+  today -- the S1 flag-on/no-lane-code byte-identity criterion.
+  C API exposure: none, as frozen.
+- Manifest v2 (`flitzsound-checkpoint-v2`) additionally binds
+  `format_major`, `format_minor`, `encoder_search_version`
+  (`kEncoderSearchVersion` in `core/src/codec.cpp`; bump it on
+  any search change that can move output bytes for identical
+  audio/options -- discipline, not detection) and
+  `try_echo`/`try_phase4` as requested (mirroring
+  `section_history`: stricter than the effort >= 6 effective
+  value, so toggling at any effort fails closed). Frame/trial
+  meta hashes already bind the fingerprint via its SHA-256, so
+  they inherit the stronger binding unchanged.
+- Old v1 manifests never match a v2 fingerprint: resume fails
+  closed with the manifest-mismatch error instead of adopting
+  frames under the weaker binding. Delete the checkpoint dir to
+  restart such an encode. Do not port this into a pinned
+  in-flight checkpoint dir mid-file (none is in flight: held-out
+  reached 33/33 at wave 187). Non-checkpoint encode output is
+  untouched: no format or search change.
+- Tests (`checkpoint` group): v2 manifest carries the new fields;
+  flipping either/both lane flags on resume throws; edited
+  `encoder_search_version`/`format_minor` and a v1 header throw;
+  restoring the exact manifest resumes byte-identical; a flag-on
+  fresh-dir checkpoint has a different fingerprint than flags-off
+  for identical audio/options, steps/resumes byte-identical, and
+  rejects a flags-off resume. Not run in the wave-193 track
+  (RAM-gated, no builds); coordinator builds/tests on integration.

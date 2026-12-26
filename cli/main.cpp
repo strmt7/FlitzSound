@@ -42,7 +42,11 @@ void usage() {
     std::cerr
         << "FlitzSound - completely lossless sound compression\n"
         << "Usage:\n"
-        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] [--checkpoint-dir <dir> [--checkpoint-limit-frames N] [--checkpoint-limit-trials N]] <in.wav> <out.fls>\n"
+        << "  flitzsound encode [--effort 0..10] [--frame-samples N] [--tag NAME=value]... [--picture <cover.jpg|png|webp>] [--dump-residuals <dump.jsonl>] [--gpu] [--no-section-history] [--try-echo] [--try-phase4] [--checkpoint-dir <dir> [--checkpoint-limit-frames N] [--checkpoint-limit-trials N]] <in.wav> <out.fls>\n"
+        << "    --try-echo / --try-phase4: D7/D4 exact-trial lane gates\n"
+        << "    (docs/D7D4_CHECKLIST.md); lane code not landed yet, so output\n"
+        << "    is unchanged today, but the flags bind into any checkpoint\n"
+        << "    manifest so gate arms never share checkpoint payloads;\n"
         << "    --checkpoint-dir: persist per-frame payloads under <dir> and resume\n"
         << "    missing frames on a later identical run (byte-identical output);\n"
         << "    --checkpoint-limit-frames N encodes at most N new frames, then\n"
@@ -96,6 +100,10 @@ int main(int argc, char** argv) {
                         static_cast<uint32_t>(std::stoul(argv[++i]));
                 } else if (arg == "--no-section-history") {
                     options.section_history = false;
+                } else if (arg == "--try-echo") {
+                    options.try_echo = true;
+                } else if (arg == "--try-phase4") {
+                    options.try_phase4 = true;
                 } else if (arg == "--gpu") {
                     use_gpu = true;
                 } else if (arg == "--tag" && i + 1 < argc) {

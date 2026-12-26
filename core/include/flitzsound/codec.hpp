@@ -106,6 +106,19 @@ struct EncodeOptions {
     // keep the independent-frame guarantee. Streaming
     // encodes never use section history.
     bool section_history = true;
+    // D7/D4 exact-trial lane gates (docs/D7D4_EXACT_TRIAL_DESIGN.md,
+    // docs/D7D4_CHECKLIST.md S1): try_echo gates the D7 echo-tap
+    // lane, try_phase4 the D4 phase-4 entropy lane, both effective
+    // only at effort >= 6. The lane code itself has not landed yet
+    // (checklist S3/S5), so today either flag leaves the encoded
+    // bytes unchanged (the S1 flag-on/no-lane-code byte-identity
+    // criterion); S1 wires propagation into the frame search. The
+    // flags exist now so checkpoint manifests can bind them before
+    // any gate run: a checkpoint written under one lane-flag state
+    // must never resume under another and silently mix frame
+    // payloads from different gate arms (see checkpoint_dir).
+    bool try_echo = false;
+    bool try_phase4 = false;
     // Encoder-side training-data dump (AI round 0, docs/NEURAL.md):
     // when non-empty, encode() also writes a JSONL file at this path
     // with one record per chosen segment leaf: coded residuals (the
@@ -126,8 +139,10 @@ struct EncodeOptions {
     // When non-empty, each planned frame's exact payload is persisted
     // under this directory (atomic rename, SHA-256 in per-frame meta)
     // as soon as it is encoded, under a manifest fingerprinting the
-    // canonical PCM, resolved frame geometry and every option that
-    // can change output bytes. A later encode() with identical audio
+    // canonical PCM, resolved frame geometry, the format and
+    // encoder-search versions, the D7/D4 lane flags (try_echo /
+    // try_phase4) and every other option that can change output
+    // bytes. A later encode() with identical audio
     // and options loads verified frame payloads and encodes only the
     // missing frames, assembling byte-identical output to an
     // uninterrupted encode (frame payloads depend only on the input

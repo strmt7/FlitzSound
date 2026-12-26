@@ -55,6 +55,20 @@ namespace {
 constexpr char kMagic[8] = {'F', 'L', 'S', 'N', 'D', 0, 0, 1};
 constexpr uint16_t kFormatMajor = 0; // Pre-1.0: format may still change.
 constexpr uint16_t kFormatMinor = 1;
+// Encoder-search version, bound into the checkpoint manifest
+// fingerprint (see encode()). Bump this whenever a change to the
+// encoder search can change output bytes for identical audio and
+// options -- a new/changed lane, trial order, admission gate or
+// trained table -- even when the format version does not move.
+// Without the bump, resuming a checkpoint written by the older
+// search would silently mix frame payloads from two searches
+// (still lossless, byte-identical to neither); with it, the
+// manifest mismatch fails closed and the encode restarts cleanly.
+// This is a discipline, not a detection mechanism: nothing hashes
+// the search code, so a search change that forgets the bump keeps
+// the old hole. Format-version changes need no bump here; the
+// fingerprint binds kFormatMajor/kFormatMinor separately.
+constexpr uint32_t kEncoderSearchVersion = 1;
 constexpr uint32_t kMaxChannels = 8;
 constexpr uint32_t kMaxFrameSamples = 1u << 20;
 constexpr int kMaxLpcOrder = 32;
@@ -9253,9 +9267,12 @@ std::filesystem::path checkpoint_frame_path(const std::string& dir, size_t index
 // alphabet (64-hex binding, decimal index, one flag char) -- revisit
 // if a field ever embeds user input or newlines. Binding is
 // integrity against corruption/transplant, not authentication: a
-// writer who can read manifest.txt can forge a hash-valid payload,
-// and the fingerprint has no encoder-version field, so a
-// same-fingerprint file from another encoder version still adopts.
+// writer who can read manifest.txt can forge a hash-valid payload.
+// Since manifest v2 (wave 193) the fingerprint binds the format
+// and encoder-search versions and the D7/D4 lane flags, so a
+// checkpoint from another search version or lane-flag state fails
+// the manifest comparison before any frame is adopted -- provided
+// search changes bump kEncoderSearchVersion as documented there.
 std::string checkpoint_frame_hash(const std::string& binding, size_t index,
                                   bool used_section,
                                   const std::vector<uint8_t>& payload) {
@@ -11269,7 +11286,28 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
             throw std::runtime_error("checkpoint: cannot create " +
                                      options.checkpoint_dir);
         const std::vector<uint8_t> pcm = canonical_pcm_bytes(audio);
-        std::string fingerprint = "flitzsound-checkpoint-v1\n";
+        // Manifest v2 (wave 193): binds the format version, the
+        // encoder-search version and the D7/D4 lane flags, closing
+        // the v1 hole where a same-options checkpoint from another
+        // encoder search (or, once S3/S5 land, another lane-flag
+        // gate arm) resumed silently and mixed frame payloads.
+        // Lane flags bind as requested, mirroring section_history
+        // below: stricter than the effective (effort >= 6) value,
+        // so toggling a flag at any effort fails closed rather
+        // than depending on the effective-value rule staying put.
+        // A v1 manifest never equals a v2 fingerprint, so old
+        // checkpoints fail closed on resume (manifest mismatch)
+        // instead of adopting frames under the weaker binding;
+        // delete the checkpoint dir to restart such an encode.
+        std::string fingerprint = "flitzsound-checkpoint-v2\n";
+        fingerprint += "format_major=" + std::to_string(kFormatMajor) + "\n";
+        fingerprint += "format_minor=" + std::to_string(kFormatMinor) + "\n";
+        fingerprint += "encoder_search_version=" +
+                       std::to_string(kEncoderSearchVersion) + "\n";
+        fingerprint +=
+            "try_echo=" + std::to_string(options.try_echo ? 1 : 0) + "\n";
+        fingerprint +=
+            "try_phase4=" + std::to_string(options.try_phase4 ? 1 : 0) + "\n";
         fingerprint += "effort=" + std::to_string(effort) + "\n";
         fingerprint += "frame_samples=" + std::to_string(frame_samples) + "\n";
         fingerprint += "epoch_trial=" + std::to_string(epoch_trial ? 1 : 0) + "\n";
@@ -11337,11 +11375,12 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         // Frames are adopted only under a pre-existing manifest that
         // matched the fingerprint. Wave-145 metas bind fingerprint +
         // frame index + used_section flag, but the wave-120 manifest
-        // gate is retained as defence in depth (dir reuse, and
-        // same-fingerprint files from another encoder version, which
-        // the fingerprint cannot distinguish): frame files found
-        // without a manifest (crash lost the manifest rename, or the
-        // dir was reused) must never be adopted silently; they are
+        // gate is retained as defence in depth (dir reuse; and the
+        // v2 fingerprint's encoder-search version only distinguishes
+        // searches whose authors bumped kEncoderSearchVersion):
+        // frame files found without a manifest (crash lost the
+        // manifest rename, or the dir was reused) must never be
+        // adopted silently; they are
         // ignored and overwritten as their frames are re-encoded.
         for (size_t i = 0; checkpoint_manifest_existed && i < planned.size(); ++i) {
             if (auto loaded = checkpoint_load_frame(options.checkpoint_dir, i,
