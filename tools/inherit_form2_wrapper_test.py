@@ -7,6 +7,7 @@ refusal, precalib-before-held-out guard, proc_poll measurement,
 checkpoint prohibition, performer-escape disposition, staging
 byte-identity + overwrite refusal. Exit 0 pass, 1 fail.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -22,6 +23,173 @@ def load(name):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _agg(scope, leaves):
+    return {"scope": scope, "denom_bits": 1000, "form0_bits": 990,
+            "union_bits": 980, "incremental_bits": 10,
+            "incremental_pct": 1.0, "form0_pct": 1.0,
+            "leaves": leaves, "inherit_applicable": leaves,
+            "codebook_applicable": 0, "codebook_admitted": 0,
+            "codebook_wins_base": 0, "age_hist": [0] * 31,
+            "best_age_hist": [0] * 31}
+
+
+def _stdout_text(dump_count, tracks_done=3, scored=3):
+    hdr = {"split": "validation", "stride": 1, "topk": 3,
+           "threads": 2, "split_entries": dump_count,
+           "dumps_present": dump_count, "tracks_to_run": 3,
+           "gate_labelled": False}
+    counts = {"tracks_done": tracks_done, "usable_leaves": scored,
+              "scored_usable": scored, "primary_mismatch": 0,
+              "replay_mismatch": 0, "excluded_guard": 0,
+              "dump_order_violations": 0, "candidate_skips": 0,
+              "header_version_bad": 0}
+    gate = {"gate": "frame_incremental_pct>=0.03",
+            "frame_incremental_pct": 1.0, "pass": True,
+            "note": "pass authorises whole-file 20s trial only"}
+    lines = [json.dumps(x, separators=(",", ":")) for x in
+             (hdr, counts, _agg("frame", scored),
+              _agg("track", scored))]
+    # %.6f raw text for pct fields (schema check)
+    lines = [ln.replace('"incremental_pct":1.0',
+                        '"incremental_pct":1.000000')
+               .replace('"form0_pct":1.0', '"form0_pct":1.000000')
+             for ln in lines]
+    lines.append(json.dumps(gate, separators=(",", ":")).replace(
+        '"frame_incremental_pct":1.0',
+        '"frame_incremental_pct":1.000000'))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def _row(track):
+    return {"track": track, "frame": 0, "stream": 0, "seg_off": 0,
+            "seg_len": 1024, "frame_samples": 4096,
+            "header_frame_samples": 4096, "order": 8, "shift": 12,
+            "n_primary": 1000, "base_bits": 500,
+            "inherit_frame_bits": 490, "codebook_frame_bits": None,
+            "codebook_frame_age": None, "inherit_track_bits": 490,
+            "codebook_track_bits": None, "codebook_track_age": None,
+            "union_frame_bits": 490, "union_track_bits": 490,
+            "incr_frame_bits": 0, "incr_track_bits": 0}
+
+
+def _analyzer_text(empty=False):
+    if empty:
+        fin = {k: v for k, v in _agg("frame", 0).items()
+               if k != "scope"}
+        fin.update(denom_bits=0, form0_bits=0, union_bits=0,
+                   incremental_bits=0, incremental_pct=0.0,
+                   form0_pct=0.0, inherit_applicable=0)
+        obj = {"rows": 0, "frame": fin, "track": dict(fin),
+               "tracks_with_incr_gt0": 0, "tracks_total": 0,
+               "max_track_share_of_incr": 0.0, "top_tracks": [],
+               "strata_by_header_frame_samples": {},
+               "strata_by_frame_samples": {},
+               "gate_frame_pct": 0.0,
+               "gate_pass_ge_0.03pct": False}
+    else:
+        fin = {k: v for k, v in _agg("frame", 3).items()
+               if k != "scope"}
+        obj = {"rows": 3, "frame": fin, "track": dict(fin),
+               "tracks_with_incr_gt0": 0, "tracks_total": 3,
+               "max_track_share_of_incr": 0.0,
+               "top_tracks": [
+                   {"track": t, "incr_frame_bits": 0,
+                    "denom_bits": 1000, "share_of_incr": 0.0}
+                   for t in ("v_a", "v_b", "v_c")],
+               "strata_by_header_frame_samples": {},
+               "strata_by_frame_samples": {},
+               "gate_frame_pct": 1.0, "gate_pass_ge_0.03pct": True}
+    return (json.dumps(obj) + "\n").encode()
+
+
+def _precalib_fixture(w, base_constants, td):
+    """Synthetic pinned splits (105/6 heldout + 4 validation
+    .flac), staged validation dumps, staging manifest, mock
+    measure_fn. No real dumps, no probe compile/run."""
+    entries = {}
+    for i in range(105):
+        entries[f"h{i:03d}.flac"] = {"performer": "P",
+                                     "split": "heldout"}
+    for i in range(6):
+        entries[f"w{i}.wav"] = {"performer": "P",
+                                "split": "heldout"}
+    for b in ("v_a", "v_b", "v_c", "v_d"):
+        entries[b + ".flac"] = {"performer": "P",
+                                "split": "validation"}
+    splits_raw = (json.dumps(entries, indent=1) + "\n").encode()
+    splits = os.path.join(td, "splits.json")
+    with open(splits, "wb") as fh:
+        fh.write(splits_raw)
+    splits_sha = hashlib.sha256(splits_raw).hexdigest()
+    dumpdir = os.path.join(td, "dumps")
+    os.makedirs(dumpdir)
+    manifest_entries = []
+    for b in ("v_a", "v_b", "v_c", "v_d"):
+        data = (b'{"x":1}\n' * (10 + len(b)))
+        with open(os.path.join(dumpdir, b + ".jsonl"), "wb") as fh:
+            fh.write(data)
+        manifest_entries.append(
+            {"filename": b + ".jsonl", "size": len(data),
+             "sha256": hashlib.sha256(data).hexdigest()})
+    manifest = {"split": "validation", "splits_sha256": splits_sha,
+                "dump_set_sha256": w.dump_set_sha256(
+                    manifest_entries),
+                "total_dump_bytes": sum(
+                    e["size"] for e in manifest_entries),
+                "entries": manifest_entries}
+    manifest_path = os.path.join(td, "manifest.json")
+    with open(manifest_path, "w") as fh:
+        json.dump(manifest, fh)
+    constants = dict(base_constants, splits_sha256=splits_sha)
+    state = {"calls": [], "tracks_done": 3, "scored": 3,
+             "analyzer_empty": False}
+    repo_root = os.path.join(td, "repo")
+    stage_dir = os.path.join(td, "stage")
+    os.makedirs(repo_root)
+    os.makedirs(stage_dir)
+
+    def measure(spec):
+        argv = spec["argv"]
+        state["calls"].append(argv)
+        result = {"exit_code": 0, "wall_s_micro": 1000,
+                  "peak_rss_kib": 1024,
+                  "peak_rss_method": spec["rss_method"],
+                  "stderr_bytes": b""}
+        if argv[0] == "g++":
+            binary = os.path.join(repo_root, argv[-1])
+            with open(binary, "wb") as fh:
+                fh.write(b"fake-binary")
+            os.chmod(binary, 0o755)
+        elif argv[0].endswith("inherit-form2-aaaaaaa"):
+            with open(spec["stdout_path"], "wb") as fh:
+                fh.write(_stdout_text(4, state["tracks_done"],
+                                      state["scored"]))
+            rows = "".join(json.dumps(_row(t)) + "\n"
+                           for t in ("v_a", "v_b", "v_c"))
+            with open(os.path.join(repo_root, argv[5]), "w") as fh:
+                fh.write(rows if state["scored"] else "")
+        elif "inherit_extended_analyze.py" in argv[1]:
+            with open(spec["stdout_path"], "wb") as fh:
+                fh.write(_analyzer_text(state["analyzer_empty"]))
+        return result
+
+    deps = {"constants": constants, "repo_root": repo_root,
+            "stage_dir": stage_dir,
+            "validator_fn": lambda *a: (_ for _ in ()).throw(
+                AssertionError("validator must not run")),
+            "measure_fn": measure,
+            "mem_reader": lambda: 4 << 30,
+            "head_fn": lambda: ("a" * 40, ""),
+            "versions_fn": lambda: ("g++ x", "Python x"),
+            "wrapper_sha256": "0" * 64,
+            "prior_fn": lambda stage: None,
+            "log": lambda m: None}
+    return {"splits": splits, "dumpdir": dumpdir,
+            "manifest": manifest_path, "manifest_obj": manifest,
+            "constants": constants, "deps": deps, "state": state,
+            "repo_root": repo_root, "stage_dir": stage_dir}
 
 
 def main():
@@ -67,7 +235,8 @@ def main():
         rc = w.parent("calib3", "/splits", "/dumps", deps)
         ok(rc == 4 and os.listdir(td) == [],
            "held-out refused without precalib, no files")
-        # with a valid precalib meta present, RAM floor refuses
+        # A bare meta claiming exit 0 is NOT a valid precalib
+        # record (wave194: meta alone never trusted).
         meta = {"stage": "precalib",
                 "probe": {"exit_code": 0},
                 "analyzer": {"exit_code": 0},
@@ -76,12 +245,10 @@ def main():
                 td, "inherit-form2-precalib-a1-aaaaaaa.meta.json"),
                 "w") as fh:
             json.dump(meta, fh)
+        ok(not w._valid_precalib_exists(td, c, "0" * 64, td),
+           "bare precalib meta not trusted")
         rc = w.parent("calib3", "/splits", "/dumps", deps)
-        ok(rc == 4, "RAM floor refusal after precalib guard")
-        ok(w._valid_precalib_exists(td, "aaaaaaa"),
-           "precalib meta recognised")
-        ok(not w._valid_precalib_exists(td, "bbbbbbb"),
-           "precalib meta pin-bound")
+        ok(rc == 4, "held-out refused with bare precalib meta")
 
         # 4. proc_poll measurement on a tiny child
         err = os.path.join(td, "err.txt")
@@ -150,6 +317,156 @@ def main():
             raise AssertionError("overwrite should refuse")
         except ValueError:
             ok(True, "staging overwrite refused")
+
+    # 8. Precalib non-vacuity + manifest binding + provenance
+    #    (wave194 audit), full synthetic fixture, mock children.
+    with tempfile.TemporaryDirectory() as td:
+        fx = _precalib_fixture(w, c, td)
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        ok(rc == 0, "precalib synthetic valid run exit 0")
+        ok(w._valid_precalib_exists(fx["stage_dir"],
+                                    fx["constants"], "0" * 64,
+                                    fx["repo_root"]),
+           "valid precalib record recognised (bound meta+"
+           "artefacts)")
+        ok(not w._valid_precalib_exists(
+            fx["stage_dir"],
+            dict(fx["constants"], pinned_commit="b" * 40),
+            "0" * 64, fx["repo_root"]),
+           "precalib record pin-bound (full commit)")
+        ok(not w._valid_precalib_exists(fx["stage_dir"],
+                                        fx["constants"],
+                                        "1" * 64, fx["repo_root"]),
+           "precalib record wrapper-SHA-bound")
+        # Held-out guard passes with valid precalib; RAM floor
+        # then refuses (mem=0), validator never runs.
+        deps0 = dict(fx["deps"], mem_reader=lambda: 0)
+        rc = w.parent("calib3", "/splits", "/dumps", deps0)
+        ok(rc == 4, "RAM floor refusal after valid precalib")
+        # Second precalib reuses binary only via provenance.
+        fx["state"]["calls"] = []
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        ok(rc == 0 and not any(a[0] == "g++"
+                               for a in fx["state"]["calls"]),
+           "precalib binary reuse with provenance, no recompile")
+        # Tampered binary: provenance SHA mismatch -> exit 4.
+        with open(os.path.join(fx["repo_root"],
+                               "inherit-form2-aaaaaaa"), "ab") as fh:
+            fh.write(b"x")
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        ok(rc == 4, "precalib tampered binary refused exit 4")
+        # Missing artefact invalidates the record.
+        os.unlink(os.path.join(
+            fx["stage_dir"],
+            "inherit-form2-precalib-a2-aaaaaaa.analyzer.json"))
+        os.unlink(os.path.join(
+            fx["stage_dir"],
+            "inherit-form2-precalib-a1-aaaaaaa.analyzer.json"))
+        ok(not w._valid_precalib_exists(fx["stage_dir"],
+                                        fx["constants"],
+                                        "0" * 64, fx["repo_root"]),
+           "precalib record artefact-bound")
+
+    # 9. Vacuous precalib refused: probe exit 0 / tracks_done 0,
+    #    and analyzer exit 0 on empty rows, both invalid (3).
+    for label, mutate in (
+            ("vacuous probe tracks_done=0 refused exit 3",
+             {"tracks_done": 0, "scored": 0}),
+            ("empty analyzer rows refused exit 3",
+             {"analyzer_empty": True})):
+        with tempfile.TemporaryDirectory() as td:
+            fx = _precalib_fixture(w, c, td)
+            fx["state"].update(mutate)
+            rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                                   fx["manifest"], fx["deps"])
+            ok(rc == 3 and not w._valid_precalib_exists(
+                fx["stage_dir"], fx["constants"], "0" * 64,
+                fx["repo_root"]), label)
+
+    # 10. Malformed/wrong manifest: exit 4 pre-invocation, no
+    #     stage files, measure never called.
+    def manifest_case(label, content, dumpdir=None):
+        with tempfile.TemporaryDirectory() as td:
+            fx = _precalib_fixture(w, c, td)
+            path = os.path.join(td, "bad-manifest.json")
+            with open(path, "w") as fh:
+                fh.write(content(fx) if callable(content)
+                         else content)
+            rc = w.precalib_parent(
+                fx["splits"], dumpdir(fx) if dumpdir else
+                fx["dumpdir"], path, fx["deps"])
+            ok(rc == 4 and fx["state"]["calls"] == [] and
+               os.listdir(fx["stage_dir"]) == [], label)
+
+    manifest_case("non-dict manifest exit 4 pre-invocation", "[]")
+    manifest_case(
+        "manifest missing dump_set_sha256 exit 4",
+        lambda fx: json.dumps({k: v for k, v in
+                               fx["manifest_obj"].items()
+                               if k != "dump_set_sha256"}))
+    manifest_case(
+        "manifest wrong dump_set_sha256 exit 4",
+        lambda fx: json.dumps(dict(fx["manifest_obj"],
+                                   dump_set_sha256="f" * 64)))
+    manifest_case(
+        "manifest wrong splits_sha256 exit 4",
+        lambda fx: json.dumps(dict(fx["manifest_obj"],
+                                   splits_sha256="f" * 64)))
+    # Entries = only first 3, dumpdir matching them exactly:
+    # still not the validation population -> exit 4.
+    def subset_manifest(fx):
+        m = dict(fx["manifest_obj"])
+        m["entries"] = m["entries"][:3]
+        m["dump_set_sha256"] = w.dump_set_sha256(m["entries"])
+        m["total_dump_bytes"] = sum(e["size"]
+                                    for e in m["entries"])
+        return json.dumps(m)
+
+    def subset_dumpdir(fx):
+        sub = os.path.join(os.path.dirname(fx["dumpdir"]), "sub")
+        os.makedirs(sub)
+        for e in fx["manifest_obj"]["entries"][:3]:
+            with open(os.path.join(fx["dumpdir"], e["filename"]),
+                      "rb") as src, \
+                    open(os.path.join(sub, e["filename"]),
+                         "wb") as dst:
+                dst.write(src.read())
+        return sub
+
+    manifest_case("manifest subset of validation population "
+                  "exit 4", subset_manifest, subset_dumpdir)
+    # Pre-existing binary with no provenance -> exit 4.
+    with tempfile.TemporaryDirectory() as td:
+        fx = _precalib_fixture(w, c, td)
+        binary = os.path.join(fx["repo_root"],
+                              "inherit-form2-aaaaaaa")
+        with open(binary, "wb") as fh:
+            fh.write(b"unprovenanced")
+        os.chmod(binary, 0o755)
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        ok(rc == 4 and fx["state"]["calls"] == [],
+           "unprovenanced pre-existing binary refused exit 4")
+
+    # 11. _write_excl loops over partial writes.
+    with tempfile.TemporaryDirectory() as td:
+        real_write = os.write
+
+        def partial(fd, data):
+            return real_write(fd, bytes(data[:3]))
+
+        w.os.write = partial
+        try:
+            path = os.path.join(td, "out.bin")
+            w._write_excl(path, b"0123456789abcdef")
+        finally:
+            w.os.write = real_write
+        with open(path, "rb") as fh:
+            ok(fh.read() == b"0123456789abcdef",
+               "_write_excl partial-write loop")
 
     print(f"inherit_form2_wrapper_test: PASS ({n} checks, "
           f"synthetic only, no gate reading)")

@@ -44,7 +44,7 @@ independence.
    no fallback). Checkpointing prohibited: exact argv/env
    whitelists plus a checkpoint-token abort in the measurement
    child. Synthetic test: `tools/inherit_form2_wrapper_test.py`
-   (14 checks) + CI core-shard step; probe syntax-check only in
+   (30 checks) + CI core-shard step; probe syntax-check only in
    CI, never run.
 2. **Independent consolidated-checklist check** — mechanical
    checker above (25/25) plus this record. Human/agent
@@ -58,7 +58,18 @@ independence.
    before any invocation, same pin/clean/2 GiB floors, outputs
    `docs/corpus/inherit-form2-precalib-a<N>-<pinned7>.*`).
    Held-out stages refuse (exit 4, no files) until a valid
-   precalib meta exists at the pin. Staged wave 193 (scratch,
+   precalib record exists at the pin. Wave-194 audit hardening:
+   precalib success is never vacuous — manifest entries must
+   equal the validation population re-derived from the pinned
+   splits, dump-set/splits SHA-256 are recomputed/bound,
+   malformed manifests abort exit 4 pre-invocation, a
+   pre-existing binary is reused only with bound precalib
+   provenance (else exit 4; fresh compile only in its absence),
+   success requires `tracks_done == 3` with scored rows > 0 and
+   probe/per-leaf/analyzer agreement, and the held-out guard
+   re-parses all precalib artefacts with meta fully bound
+   (full pin, wrapper/binary/manifest SHAs, exact argv/env)
+   instead of trusting meta alone. Staged wave 193 (scratch,
    not committed): 61 validation `.flac` dumps, 55372758
    bytes, dump-set SHA-256
    `d8af25b32ad685e1e78690f7ae0226d9d11b9abbbcdac99bb24a6bb2cc428b42`,

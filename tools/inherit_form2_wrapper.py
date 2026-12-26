@@ -2047,9 +2047,16 @@ def sha256_file(path):
     return h.hexdigest()
 
 def _write_excl(path, data):
+    # os.write may write partially; loop until all bytes are out
+    # (a single call silently truncated artefacts on short write).
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            n = os.write(fd, view)
+            if n <= 0:
+                raise OSError("short write (0 bytes) on " + str(path))
+            view = view[n:]
     finally:
         os.close(fd)
 
@@ -2215,8 +2222,12 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                                   f["denom_bits"]) != "near_miss":
                 raise Abort("topk8 refused: gate verdict not near-miss")
         # Amendment: non-held-out precalib before ANY held-out
-        # invocation. Require a valid precalib meta at this pin.
-        if not _valid_precalib_exists(stage_dir, pinned7):
+        # invocation. Require a fully bound valid precalib record
+        # at this pin (meta + artefacts + non-vacuous outputs).
+        precalib_rec = _valid_precalib_record(
+            stage_dir, constants, deps["wrapper_sha256"],
+            deps["repo_root"])
+        if precalib_rec is None:
             raise Abort("held-out stage refused: no valid precalib "
                         "attempt at this pin (run precalib first)")
         head, porcelain = deps["head_fn"]()
@@ -2256,6 +2267,13 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                 if pc is not None:
                     prior_binary_sha = pc["meta"]["binary_sha256"]
                     pointer_attempt = pc["attempt_name"]
+            if prior_binary_sha is None:
+                # First held-out stage reusing the binary the valid
+                # precalib stage compiled/recorded: provenance is
+                # the bound precalib meta, SHA re-verified below.
+                prior_binary_sha = \
+                    precalib_rec["meta"]["binary_sha256"]
+                pointer_attempt = precalib_rec["attempt_name"]
             if prior_binary_sha is None:
                 raise Abort("binary exists with no recorded provenance; "
                             "never overwrite/reuse silently")
@@ -2574,36 +2592,298 @@ def _real_deps(repo_root, stage_dir):
             "wrapper_sha256": sha256_file(os.path.abspath(__file__)),
             "prior_fn": _prior_factory(stage_dir, CONSTANTS)}
 
-def _valid_precalib_exists(stage_dir, pinned7):
-    """True iff a precalib meta at this pin records probe exit 0
-    and analyzer exit 0. Malformed/absent = False (fail closed)."""
+PRECALIB_TRACKS = 3  # --max-tracks 3 (amendment Execution pins)
+_PRECALIB_META_FIELDS = [
+    "schema", "stage", "created_utc", "pinned_commit",
+    "binary_sha256", "compiler_version", "compile_flags",
+    "python_version", "splits_label", "splits_sha256",
+    "dumpdir_label", "dump_set_sha256", "dump_count",
+    "dump_effort", "wrapper_sha256", "git_status_porcelain",
+    "synthetic_logic_test_exit", "precalib_manifest_sha256"]
+_HEX64 = re.compile(r'[0-9a-f]{64}')
+
+
+def _read_regular_bytes(path, what):
+    fd = os.open(os.fsencode(path), os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Abort(f"{what}: not a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks)
+
+
+def _check_precalib_outputs(stdout_rec, rows, analyzer_rec,
+                            dump_count):
+    """Non-vacuity of a precalib smoke run (wave194 audit): exit 0
+    alone proves nothing -- the probe exits 0 with zero jobs and
+    the analyzer exits 0 on zero rows. Require the exact
+    validation population in the header, exactly PRECALIB_TRACKS
+    tracks run and done, scored leaves > 0, and probe/per-leaf/
+    analyzer counts and aggregates in exact agreement."""
+    hdr, counts = stdout_rec["header"], stdout_rec["counts"]
+    if hdr["split"] != "validation" or hdr["stride"] != 1 or \
+            hdr["topk"] != 3 or hdr["threads"] != 2 or \
+            hdr["gate_labelled"] is not False:
+        raise Abort("precalib stdout header split/stride/topk/"
+                    "threads/gate_labelled")
+    if hdr["split_entries"] != dump_count or \
+            hdr["dumps_present"] != dump_count:
+        raise Abort("precalib stdout split_entries/dumps_present "
+                    "!= validation population")
+    if hdr["tracks_to_run"] != PRECALIB_TRACKS or \
+            counts["tracks_done"] != PRECALIB_TRACKS:
+        raise Abort("precalib tracks_to_run/done != 3 (vacuous?)")
+    for f in ("header_version_bad", "primary_mismatch",
+              "dump_order_violations"):
+        if counts[f] != 0:
+            raise Abort(f"precalib counts.{f} != 0")
+    if counts["usable_leaves"] != counts["scored_usable"] or \
+            counts["scored_usable"] <= 0:
+        raise Abort("precalib usable/scored leaves vacuous/drift")
+    frame, track = stdout_rec["frame"], stdout_rec["track"]
+    if frame["denom_bits"] <= 0:
+        raise Abort("precalib frame denom_bits <= 0")
+    if not rows or len(rows) != counts["scored_usable"] or \
+            analyzer_rec["rows"] != len(rows) or \
+            frame["leaves"] != len(rows) or \
+            track["leaves"] != len(rows):
+        raise Abort("precalib rows/scored/analyzer/leaves drift "
+                    "(empty analyzer/per-leaf?)")
+    tracks = {r["track"] for r in rows}
+    if not (1 <= len(tracks) <= PRECALIB_TRACKS) or \
+            analyzer_rec["tracks_total"] != len(tracks):
+        raise Abort("precalib row tracks / analyzer tracks_total")
+    for scope, agg in (("frame", frame), ("track", track)):
+        for f in _AGG_CMP:
+            if analyzer_rec[scope][f] != agg[f]:
+                raise Abort(f"precalib analyzer.{scope}.{f} "
+                            f"!= probe")
+    return True
+
+
+def _check_precalib_meta(meta, constants, wrapper_sha256,
+                         attempt_n, repo_root, stage_dir):
+    """Bind every precalib meta field to the pin/constants/this
+    wrapper and to the exact invocation argv/env. Raises Abort."""
+    pinned7 = constants["pinned_commit"][:7]
+    keys = list(meta) if type(meta) is dict else []
+    want = [_PRECALIB_META_FIELDS + ["probe", "analyzer"],
+            _PRECALIB_META_FIELDS + ["compile", "probe",
+                                     "analyzer"]]
+    if keys not in want:
+        raise Abort("precalib meta: key set/order != schema")
+    if meta["schema"] != 1 or not is_int(meta["schema"]) or \
+            meta["stage"] != "precalib":
+        raise Abort("precalib meta schema/stage")
+    ts = meta["created_utc"]
+    if type(ts) is not str or not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', ts):
+        raise Abort("precalib meta created_utc")
+    try:
+        datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc)
+    except ValueError:
+        raise Abort("precalib meta created_utc invalid date")
+    if meta["pinned_commit"] != constants["pinned_commit"]:
+        raise Abort("precalib meta pinned_commit != constants")
+    if type(meta["binary_sha256"]) is not str or \
+            not _HEX64.fullmatch(meta["binary_sha256"]):
+        raise Abort("precalib meta binary_sha256")
+    if meta["compile_flags"] != COMPILE_FLAGS or \
+            type(meta["compiler_version"]) is not str or \
+            not meta["compiler_version"] or \
+            type(meta["python_version"]) is not str or \
+            not meta["python_version"]:
+        raise Abort("precalib meta compiler/flags/python")
+    if meta["splits_label"] != constants["splits_label"] or \
+            meta["splits_sha256"] != constants["splits_sha256"] or \
+            meta["dumpdir_label"] != \
+            "precalib-validation-staged-dumps" or \
+            meta["dump_effort"] != constants["dump_effort"] or \
+            meta["wrapper_sha256"] != wrapper_sha256 or \
+            meta["git_status_porcelain"] != "":
+        raise Abort("precalib meta splits/dumpdir/effort/wrapper/"
+                    "porcelain binding")
+    if type(meta["dump_set_sha256"]) is not str or \
+            not _HEX64.fullmatch(meta["dump_set_sha256"]) or \
+            type(meta["precalib_manifest_sha256"]) is not str or \
+            not _HEX64.fullmatch(meta["precalib_manifest_sha256"]):
+        raise Abort("precalib meta dump-set/manifest SHA-256")
+    if not is_int(meta["dump_count"]) or \
+            meta["dump_count"] < PRECALIB_TRACKS:
+        raise Abort("precalib meta dump_count")
+    if not is_int(meta["synthetic_logic_test_exit"]) or \
+            meta["synthetic_logic_test_exit"] != 0:
+        raise Abort("precalib meta synthetic_logic_test_exit")
+    names = stage_filenames("precalib", attempt_n, pinned7)
+    per_leaf_rel = os.path.relpath(
+        os.path.join(stage_dir, names["per_leaf"]), repo_root)
+    expect = {
+        "compile": (compile_argv(pinned7), env_compile()),
+        "probe": (["env:OMP_NUM_THREADS=2",
+                   f"inherit-form2-{pinned7}", "<splits>",
+                   "<dumpdir>", "validation", "1", per_leaf_rel,
+                   "--inherit-only", "--topk", "3",
+                   "--max-tracks", "3"], env_probe()),
+        "analyzer": (analyzer_argv(per_leaf_rel), env_analyzer()),
+    }
+    for who in ("compile", "probe", "analyzer"):
+        if who not in meta:
+            continue  # compile only: binary reuse, provenance below
+        inv = meta[who]
+        if inv is None:
+            raise Abort(f"precalib meta.{who} is null")
+        _check_invocation(inv, f"precalib meta.{who}")
+        argv, env = expect[who]
+        if inv["argv"] != argv or inv["env"] != env or \
+                inv["exit_code"] != 0:
+            raise Abort(f"precalib meta.{who} argv/env/exit")
+        want_method = constants["compile_rss_method"] \
+            if who == "compile" else "rusage_children"
+        if inv["peak_rss_method"] != want_method:
+            raise Abort(f"precalib meta.{who} rss method")
+    return True
+
+
+def _valid_precalib_record(stage_dir, constants, wrapper_sha256,
+                           repo_root):
+    """Latest fully valid precalib record at this pin, or None.
+
+    Meta alone is never trusted (wave194 audit): full pinned
+    commit, wrapper/binary/manifest/dump-set SHAs, exact argv/env,
+    all five artefacts present as regular non-symlink files, and
+    stdout/per-leaf/analyzer re-parsed and non-vacuous
+    (_check_precalib_outputs). Malformed/absent = None."""
     if not os.path.isdir(stage_dir):
-        return False
-    pat = re.compile(r"^inherit-form2-precalib-a[1-9]\d*-%s"
+        return None
+    pinned7 = constants["pinned_commit"][:7]
+    pat = re.compile(r"^inherit-form2-precalib-a([1-9]\d*)-%s"
                      r"\.meta\.json$" % re.escape(pinned7))
+    best = None
     for name in os.listdir(stage_dir):
-        if not pat.match(name):
+        m = pat.match(name)
+        if not m:
             continue
+        attempt_n = int(m.group(1))
+        names = stage_filenames("precalib", attempt_n, pinned7)
+        paths = {k: os.path.join(stage_dir, v)
+                 for k, v in names.items()}
         try:
-            with open(os.path.join(stage_dir, name)) as fh:
-                meta = json.load(fh)
-            if meta.get("stage") == "precalib" and \
-                    meta["probe"]["exit_code"] == 0 and \
-                    meta["analyzer"]["exit_code"] == 0 and \
-                    meta.get("synthetic_logic_test_exit") == 0:
-                return True
-        except (OSError, ValueError, KeyError, TypeError):
+            for pth in paths.values():
+                if os.path.islink(pth) or not os.path.isfile(pth):
+                    raise Abort("precalib artefact missing/symlink")
+            meta = strict_loads(
+                _read_regular_bytes(paths["meta"],
+                                    "precalib meta").decode("utf-8"))
+            _check_precalib_meta(meta, constants, wrapper_sha256,
+                                 attempt_n, repo_root, stage_dir)
+            stdout_rec = check_probe_stdout(
+                _read_regular_bytes(paths["stdout"],
+                                    "precalib stdout"))
+            rows = check_per_leaf_text(
+                _read_regular_bytes(paths["per_leaf"],
+                                    "precalib per-leaf"))
+            analyzer_rec = check_analyzer_text(
+                _read_regular_bytes(paths["analyzer"],
+                                    "precalib analyzer"))
+            _check_precalib_outputs(stdout_rec, rows, analyzer_rec,
+                                    meta["dump_count"])
+        except (Abort, OSError, UnicodeDecodeError):
             continue
-    return False
+        if best is None or attempt_n > best[0]:
+            best = (attempt_n,
+                    {"attempt_name": f"precalib-a{attempt_n}",
+                     "meta": meta, "stdout": stdout_rec,
+                     "rows": rows, "analyzer": analyzer_rec})
+    return best[1] if best else None
+
+
+def _valid_precalib_exists(stage_dir, constants, wrapper_sha256,
+                           repo_root):
+    return _valid_precalib_record(stage_dir, constants,
+                                  wrapper_sha256,
+                                  repo_root) is not None
+
+
+def _check_precalib_manifest(manifest, constants, validation_bases,
+                             dump_entries):
+    """Staging manifest must describe exactly the validation
+    population of the pinned splits, with recomputed dump-set
+    SHA-256 and splits SHA-256 bound (wave194 audit). The
+    operator manifest alone is never trusted. Raises Abort;
+    returns the recomputed dump-set SHA-256."""
+    if type(manifest) is not dict:
+        raise Abort("precalib manifest: not a JSON object")
+    if set(manifest) != {"split", "splits_sha256",
+                         "dump_set_sha256", "total_dump_bytes",
+                         "entries"}:
+        raise Abort("precalib manifest: field set != staging "
+                    "schema (missing/extra field)")
+    if manifest["split"] != "validation":
+        raise Abort("precalib manifest: split != validation")
+    if manifest["splits_sha256"] != constants["splits_sha256"]:
+        raise Abort("precalib manifest: splits_sha256 != "
+                    "constants")
+    entries = manifest["entries"]
+    if type(entries) is not list or not entries:
+        raise Abort("precalib manifest: entries not non-empty list")
+    seen = {}
+    for e in entries:
+        if type(e) is not dict or \
+                set(e) != {"filename", "size", "sha256"}:
+            raise Abort("precalib manifest entry: field set")
+        if type(e["filename"]) is not str or \
+                not is_int(e["size"]) or e["size"] < 0 or \
+                type(e["sha256"]) is not str or \
+                not _HEX64.fullmatch(e["sha256"]):
+            raise Abort("precalib manifest entry: types/values")
+        if e["filename"] in seen:
+            raise Abort("precalib manifest: duplicate filename")
+        seen[e["filename"]] = e
+    want_names = {b + ".jsonl" for b in validation_bases}
+    if set(seen) != want_names:
+        raise Abort("precalib manifest entries != validation "
+                    "population of pinned splits")
+    if not is_int(manifest["total_dump_bytes"]) or \
+            manifest["total_dump_bytes"] != \
+            sum(e["size"] for e in entries):
+        raise Abort("precalib manifest: total_dump_bytes")
+    recomputed = dump_set_sha256(entries)
+    if manifest["dump_set_sha256"] != recomputed:
+        raise Abort("precalib manifest: dump_set_sha256 != "
+                    "recomputed from entries")
+    on_disk = {e["filename"]: e for e in dump_entries}
+    if set(on_disk) != want_names or any(
+            on_disk[n]["size"] != seen[n]["size"] or
+            on_disk[n]["sha256"] != seen[n]["sha256"]
+            for n in want_names):
+        raise Abort("precalib staged dumps != manifest entries")
+    if dump_set_sha256(dump_entries) != recomputed:
+        raise Abort("precalib staged dump-set SHA-256 mismatch")
+    return recomputed
+
 
 def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
     """Non-held-out calibration (amendment Execution pins): synthetic
     logic test + one probe run, validation split, --max-tracks 3,
-    topk 3, on dumps staged byte-identically (manifest hashes
-    verified here before any invocation). Smoke only: outputs are
-    committed as precalib artefacts, never gate tuning. Same pin /
-    clean-tree / 2 GiB compile+probe floors / env whitelists /
-    never-overwrite rules as held-out stages. Exit 0|3|4."""
+    topk 3, on dumps staged byte-identically. The staged
+    population is re-derived from the pinned splits (never the
+    operator manifest alone), dump-set/splits SHAs recomputed,
+    a pre-existing binary reused only with bound precalib
+    provenance, and success requires non-vacuous outputs
+    (tracks_done == 3, scored rows > 0, analyzer agreement) --
+    probe/analyzer exit 0 alone is never success (wave194).
+    Smoke only: outputs are committed as precalib artefacts,
+    never gate tuning. Same pin / clean-tree / 2 GiB compile+
+    probe floors / env whitelists / never-overwrite rules as
+    held-out stages. Exit 0|3|4 (2 usage in main)."""
     log = deps.get("log", lambda m: print(m, flush=True))
     constants = deps["constants"]
     try:
@@ -2627,47 +2907,78 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
             raise Abort("HEAD != pinned_commit")
         if porcelain != "":
             raise Abort("tracked tree not clean")
-        # splits identity is the pinned file even for precalib
-        if sha256_file(abs_splits) != constants["splits_sha256"]:
+        # Splits identity + validation population from the pinned
+        # file itself, parsed from the same bytes that are hashed.
+        splits_raw = _read_regular_bytes(abs_splits, "splits")
+        if hashlib.sha256(splits_raw).hexdigest() != \
+                constants["splits_sha256"]:
             raise Abort("precalib splits SHA-256 != constants")
-        # staging manifest: exact validation population, hashes match
-        with open(abs_manifest) as fh:
-            manifest = json.load(fh)
-        entries = manifest.get("entries")
-        if manifest.get("split") != "validation" or \
-                type(entries) is not list or not entries:
-            raise Abort("precalib manifest: split/entries")
-        for e in entries:
-            fpath = os.path.join(abs_dumpdir, e["filename"])
-            if os.path.islink(fpath) or not os.path.isfile(fpath):
-                raise Abort(f"precalib dump missing/symlink {e}")
-            if os.path.getsize(fpath) != e["size"] or \
-                    sha256_file(fpath) != e["sha256"]:
-                raise Abort(f"precalib dump hash mismatch {e}")
-        on_disk = sorted(os.listdir(abs_dumpdir))
-        if on_disk != sorted(e["filename"] for e in entries):
-            raise Abort("precalib dumpdir != manifest population")
+        parsed = parse_splits(splits_raw)["entries"]
+        validation_bases = sorted(
+            (k[:-5] for k, v in parsed.items()
+             if v["split"] == "validation" and k.endswith(".flac")),
+            key=lambda b: b.encode())
+        if len(validation_bases) < PRECALIB_TRACKS:
+            raise Abort("precalib validation population < 3")
+        # Manifest: strict JSON object, exact schema, bound to
+        # the validation population and to the staged bytes.
+        # Any malformation aborts here, pre-invocation (exit 4).
+        manifest_raw = _read_regular_bytes(abs_manifest,
+                                           "precalib manifest")
+        manifest_sha256 = hashlib.sha256(manifest_raw).hexdigest()
+        try:
+            manifest_text = manifest_raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Abort("precalib manifest: not UTF-8")
+        manifest = strict_loads(manifest_text)
+        dump_entries = enumerate_dumpdir(abs_dumpdir,
+                                         validation_bases)
+        dump_set = _check_precalib_manifest(
+            manifest, constants, validation_bases, dump_entries)
+        # Probe job order: bytewise filenames, first 3.
+        first3_bases = [e["base"] for e in sorted(
+            dump_entries, key=lambda e: e["filename"].encode())
+            [:PRECALIB_TRACKS]]
         compiler_version, python_version = deps["versions_fn"]()
         binary_rel = f"inherit-form2-{pinned7}"
         binary = os.path.join(deps["repo_root"], binary_rel)
         need_compile = not os.path.lexists(binary)
-        if not need_compile and (os.path.islink(binary) or
-                                 not os.path.isfile(binary)):
-            raise Abort("binary is symlink/non-regular; abort")
+        binary_sha = None
+        if not need_compile:
+            if os.path.islink(binary) or not os.path.isfile(binary) \
+                    or not os.access(binary, os.X_OK):
+                raise Abort("binary is symlink/non-regular/"
+                            "non-executable; abort")
+            # Reuse only with provenance: a fully valid prior
+            # precalib record at this pin binding this exact
+            # binary SHA. Otherwise abort; never reuse silently
+            # and never overwrite/delete (operator removes it or
+            # a fresh compile happens in its absence).
+            prior = _valid_precalib_record(
+                stage_dir, constants, deps["wrapper_sha256"],
+                deps["repo_root"])
+            if prior is None:
+                raise Abort("binary exists with no valid precalib "
+                            "provenance; abort (never reuse "
+                            "silently)")
+            binary_sha = sha256_file(binary)
+            if binary_sha != prior["meta"]["binary_sha256"]:
+                raise Abort("binary SHA != valid precalib "
+                            "provenance; abort")
         if need_compile:
             check_floor(deps["mem_reader"](), 2 * GIB, "compile")
         check_floor(deps["mem_reader"](), 2 * GIB, "precalib probe")
     except Abort as e:
         log(f"pre-invocation abort: {e}")
         return 4
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as e:
         log(f"pre-invocation abort: manifest/io {e!r}")
         return 4
     replacements = [(abs_splits, constants["splits_label"]),
                     (abs_dumpdir, "precalib-validation-staged-dumps"),
                     (deps["repo_root"], "."), (binary, binary_rel)]
     invocations, stderr_parts = {}, {}
-    binary_sha = sha256_file(binary) if not need_compile else None
     per_leaf_rel = os.path.relpath(paths["per_leaf"],
                                    deps["repo_root"])
     synth_exit = None
@@ -2696,14 +3007,13 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
                 "splits_label": constants["splits_label"],
                 "splits_sha256": constants["splits_sha256"],
                 "dumpdir_label": "precalib-validation-staged-dumps",
-                "dump_set_sha256": manifest["dump_set_sha256"],
-                "dump_count": len(entries),
+                "dump_set_sha256": dump_set,
+                "dump_count": len(validation_bases),
                 "dump_effort": constants["dump_effort"],
                 "wrapper_sha256": deps["wrapper_sha256"],
                 "git_status_porcelain": porcelain,
                 "synthetic_logic_test_exit": synth_exit,
-                "precalib_manifest_sha256":
-                    sha256_file(abs_manifest)}
+                "precalib_manifest_sha256": manifest_sha256}
         if "compile" in invocations:
             meta["compile"] = invocations["compile"]
         meta["probe"] = invocations.get("probe")
@@ -2755,6 +3065,26 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
              "--inherit-only", "--topk", "3", "--max-tracks", "3"])
         if result["exit_code"] != 0:
             return finish(3)
+        # Non-vacuity gate before the analyzer: probe exit 0 with
+        # zero/wrong jobs is an invalid attempt, never success.
+        try:
+            stdout_rec = check_probe_stdout(
+                _read_regular_bytes(paths["stdout"],
+                                    "precalib stdout"))
+            hdr, counts = stdout_rec["header"], \
+                stdout_rec["counts"]
+            if hdr["split"] != "validation" or \
+                    hdr["split_entries"] != len(validation_bases) \
+                    or hdr["dumps_present"] != \
+                    len(validation_bases) or \
+                    hdr["tracks_to_run"] != PRECALIB_TRACKS or \
+                    counts["tracks_done"] != PRECALIB_TRACKS or \
+                    counts["scored_usable"] <= 0:
+                raise Abort("precalib probe stdout vacuous/"
+                            "population mismatch")
+        except (Abort, OSError) as e:
+            log(f"precalib invalid attempt: {e}")
+            return finish(3)
         spec = {"argv": analyzer_argv(per_leaf_rel),
                 "env": env_analyzer(), "cwd": deps["repo_root"],
                 "stdout_path": paths["analyzer"],
@@ -2763,9 +3093,37 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
         stderr_parts["analyzer"] = result.get("stderr_bytes", b"")
         invocations["analyzer"] = record(
             spec, result, analyzer_argv(per_leaf_rel))
-        return finish(0 if result["exit_code"] == 0 else 3)
+        if result["exit_code"] != 0:
+            return finish(3)
+        # Full non-vacuity + agreement re-check; analyzer exit 0
+        # on empty rows, drift, or binary/HEAD movement = invalid.
+        try:
+            rows = check_per_leaf_text(
+                _read_regular_bytes(paths["per_leaf"],
+                                    "precalib per-leaf"))
+            analyzer_rec = check_analyzer_text(
+                _read_regular_bytes(paths["analyzer"],
+                                    "precalib analyzer"))
+            _check_precalib_outputs(stdout_rec, rows, analyzer_rec,
+                                    len(validation_bases))
+            if not {r["track"] for r in rows} <= set(first3_bases):
+                raise Abort("precalib rows outside first-3 "
+                            "validation tracks")
+            if sha256_file(binary) != binary_sha:
+                raise Abort("precalib binary drift after invocation")
+            if deps["head_fn"]()[0] != constants["pinned_commit"]:
+                raise Abort("precalib HEAD drift after invocation")
+        except (Abort, OSError) as e:
+            log(f"precalib invalid attempt: {e}")
+            return finish(3)
+        return finish(0)
     except Abort as e:
         log(f"abort after attempt consumed: {e}")
+        return 3
+    except OSError as e:
+        # Artefact write/io failure after attempt consumed: meta
+        # may be absent, so _valid_precalib_record stays False.
+        log(f"io failure after attempt consumed: {e!r}")
         return 3
 
 def dry_run():
