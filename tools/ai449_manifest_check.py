@@ -69,8 +69,17 @@ def _strict_loads(raw, path):
         return obj
     def no_const(name):
         raise CheckError("%s: non-finite constant %s" % (path, name))
-    return json.loads(raw, object_pairs_hook=no_dup,
-                      parse_constant=no_const)
+    # UTF-8 only: json.loads(bytes) silently accepts UTF-16 and
+    # BOM-prefixed input, neither of which is the frozen format.
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CheckError("%s: manifest is not UTF-8: %s" % (path, exc))
+    try:
+        return json.loads(text, object_pairs_hook=no_dup,
+                          parse_constant=no_const)
+    except RecursionError:
+        raise CheckError("%s: JSON nesting too deep" % path)
 
 
 _MAX_MANIFEST_BYTES = 16 * 1024 * 1024  # frozen manifests are <100 KiB
@@ -91,12 +100,21 @@ def _read_regular(path):
         if st.st_size > _MAX_MANIFEST_BYTES:
             raise CheckError("%s: manifest over %d bytes"
                              % (path, _MAX_MANIFEST_BYTES))
-        chunks = []
+        chunks, total = [], 0
         while True:
             chunk = os.read(fd, 1 << 20)
             if not chunk:
-                return b"".join(chunks)
+                break
+            total += len(chunk)
+            if total > _MAX_MANIFEST_BYTES:
+                raise CheckError("%s: manifest over %d bytes"
+                                 % (path, _MAX_MANIFEST_BYTES))
             chunks.append(chunk)
+        after = os.fstat(fd)
+        if (after.st_size, after.st_mtime_ns) != \
+                (st.st_size, st.st_mtime_ns):
+            raise CheckError("%s: changed while reading" % path)
+        return b"".join(chunks)
     except OSError as exc:
         raise CheckError("cannot read %s: %s" % (path, exc))
     finally:
@@ -109,6 +127,14 @@ _RESERVED_STEMS = {"con", "prn", "aux", "nul"} | \
 
 
 def _bare_name_ok(name):
+    # Format chars (bidi overrides, zero-width) and lone
+    # surrogates spoof/collide names downstream; >255 UTF-8
+    # bytes cannot exist on ext4/NTFS at all.
+    if any(unicodedata.category(c) == "Cf"
+           or 0xD800 <= ord(c) <= 0xDFFF for c in name):
+        return False
+    if len(name.encode("utf-8")) > 255:
+        return False
     if (name != name.strip() or name in (".", "..")
             or "/" in name or "\\" in name or ":" in name
             or name.startswith(".")
@@ -118,6 +144,17 @@ def _bare_name_ok(name):
     if not stem or stem.endswith(".") or stem.endswith(" "):
         return False
     return stem.split(".")[0].casefold() not in _RESERVED_STEMS
+
+
+def _performer_fold(performer):
+    # Identity fold for variant detection only (split_for stays
+    # frozen): whitespace runs and format chars must not let one
+    # performer straddle splits ("John Smith" vs "John  Smith"
+    # hashed to different splits).
+    text = unicodedata.normalize("NFKC", performer)
+    text = "".join(c for c in text
+                   if unicodedata.category(c) != "Cf")
+    return " ".join(text.casefold().split())
 
 
 def split_for(performer):
@@ -187,13 +224,20 @@ def check(paths, expect_449=False):
             url = track["licence_url"]
             if (not (url.startswith("http://")
                      or url.startswith("https://"))
+                    or not url.split("://", 1)[1].split("/")[0]
                     or any(c.isspace() or ord(c) < 32 or ord(c) == 127
                            for c in url)):
                 raise CheckError(
                     "%s: %s licence_url not an http(s) URL"
                     % (path, name))
-            performer = track.get("performer") or track.get("artist")
-            if not isinstance(performer, str) or not performer.strip():
+            # A present-but-malformed performer ("" / [] / 0) must
+            # refuse, not silently fall back to artist.
+            performer = track["performer"] if "performer" in track \
+                else track.get("artist")
+            if not isinstance(performer, str) or not performer.strip() \
+                    or any(unicodedata.category(c) == "Cf"
+                           or 0xD800 <= ord(c) <= 0xDFFF
+                           for c in performer):
                 raise CheckError(
                     "%s: %s missing performer/artist" % (path, name))
             # Both fields present but disagreeing: split_for would
@@ -201,17 +245,14 @@ def check(paths, expect_449=False):
             artist = track.get("artist")
             if (artist is not None
                     and (not isinstance(artist, str)
-                         or unicodedata.normalize("NFC", artist)
-                         .strip().casefold()
-                         != unicodedata.normalize("NFC", performer)
-                         .strip().casefold())):
+                         or _performer_fold(artist)
+                         != _performer_fold(performer))):
                 raise CheckError(
                     "%s: %s performer/artist disagree" % (path, name))
             # One performer under two raw spellings (NFC/NFD, case)
             # hashes to possibly two splits: refuse the ambiguity
             # rather than leak a performer across splits.
-            pfold = unicodedata.normalize(
-                "NFC", performer).strip().casefold()
+            pfold = _performer_fold(performer)
             if pfold in seen_performer \
                     and seen_performer[pfold] != performer:
                 raise CheckError(
@@ -390,6 +431,27 @@ def self_test():
             os.mkfifo(fifo_path)
             bad_cases.append([fifo_path])
         for paths in bad_cases:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError("expected CheckError: %r" % (paths,))
+        bad_cases.append([write("emptyperf.json",
+                                [dict(good, performer="",
+                                      artist="Y")])])
+        bad_cases.append([write("dblspace.json", [
+            dict(good, performer="John Smith"),
+            dict(good, file="b.flac", performer="John  Smith",
+                 sha256="2" * 64)])])
+        bad_cases.append([write("bidi.json",
+                                [dict(good,
+                                      file="a\u202egnp.flac")])])
+        utf16 = os.path.join(tmp, "utf16.json")
+        with open(utf16, "wb") as fh:
+            fh.write(json.dumps({"tracks": [good]}).encode("utf-16"))
+        bad_cases.append([utf16])
+        for paths in bad_cases[-4:]:
             try:
                 check(paths)
             except CheckError:

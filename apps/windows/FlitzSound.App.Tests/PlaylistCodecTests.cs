@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+
+namespace FlitzSound.App.Tests;
+
+/// <summary>
+/// PlaylistCodec pure-logic tests: the PlaylistsV1
+/// LocalSettings wire format (length-prefixed fields), its
+/// round-trip through separator/unicode content, absent vs
+/// malformed input (empty list vs null, never partial), and
+/// the overflow-safe field-length bounds check, mirroring
+/// the Android QueueStateCodec tests for the same format
+/// family. Persistence itself (LocalSettings read/write in
+/// MainWindow) is not exercised here.
+/// </summary>
+internal static class PlaylistCodecTests
+{
+    public static void Register(
+        List<(string Name, Action Run)> tests)
+    {
+        tests.Add(("playlists/wire-format-pinned", WireFormat));
+        tests.Add(("playlists/round-trip-separators",
+                   RoundTripSeparators));
+        tests.Add(("playlists/round-trip-empty-parts",
+                   RoundTripEmptyParts));
+        tests.Add(("playlists/absent-decodes-empty",
+                   AbsentDecodesEmpty));
+        tests.Add(("playlists/malformed-decodes-null",
+                   MalformedDecodesNull));
+        tests.Add(("playlists/count-mismatch-decodes-null",
+                   CountMismatch));
+        tests.Add(("playlists/overflowing-length-decodes-null",
+                   OverflowingLength));
+        tests.Add(("playlists/unicode-round-trip",
+                   UnicodeRoundTrip));
+    }
+
+    // Playlist record equality compares Paths by reference,
+    // so compare name and paths element by element.
+    private static void CheckPlaylists(
+        IReadOnlyList<Playlist> expected,
+        List<Playlist>? actual, string what)
+    {
+        Check.True(actual != null, $"{what}: decode not null");
+        Check.Equal(expected.Count, actual!.Count,
+                    $"{what}: playlist count");
+        for (int i = 0; i < expected.Count; i++)
+        {
+            Check.Equal(expected[i].Name, actual[i].Name,
+                        $"{what}: name[{i}]");
+            Check.Equal(expected[i].Paths.Count,
+                        actual[i].Paths.Count,
+                        $"{what}: path count[{i}]");
+            for (int j = 0; j < expected[i].Paths.Count; j++)
+                Check.Equal(expected[i].Paths[j],
+                            actual[i].Paths[j],
+                            $"{what}: path[{i}][{j}]");
+        }
+    }
+
+    private static void WireFormat()
+    {
+        // Pins the stored PlaylistsV1 format byte for byte:
+        // count, then per playlist name, path count, paths,
+        // each as "<length>:<chars>".
+        var playlists = new List<Playlist>
+        {
+            new("A", new[] { "x", "yy" }),
+        };
+        Check.Equal("1:11:A1:21:x2:yy",
+                    PlaylistCodec.Encode(playlists),
+                    "encoded form");
+        Check.Equal("1:0",
+                    PlaylistCodec.Encode(new List<Playlist>()),
+                    "empty encoded form");
+    }
+
+    private static void RoundTripSeparators()
+    {
+        var playlists = new List<Playlist>
+        {
+            new("Mix: 1\n2", new[]
+            {
+                @"C:\Music\a:b.fls",
+                "3:not-a-field",
+                "line1\nline2",
+            }),
+            new("Second", new[] { "only.fls" }),
+        };
+        CheckPlaylists(playlists,
+            PlaylistCodec.Decode(PlaylistCodec.Encode(playlists)),
+            "separator round-trip");
+    }
+
+    private static void RoundTripEmptyParts()
+    {
+        var playlists = new List<Playlist>
+        {
+            new("", new string[0]),
+            new("Named", new[] { "" }),
+        };
+        CheckPlaylists(playlists,
+            PlaylistCodec.Decode(PlaylistCodec.Encode(playlists)),
+            "empty name/paths round-trip");
+    }
+
+    private static void AbsentDecodesEmpty()
+    {
+        // No stored value (first run) is an empty library,
+        // not corruption: Decode returns an empty list, and
+        // only malformed non-empty input returns null.
+        CheckPlaylists(new List<Playlist>(),
+                       PlaylistCodec.Decode(null), "null input");
+        CheckPlaylists(new List<Playlist>(),
+                       PlaylistCodec.Decode(""), "empty input");
+        CheckPlaylists(new List<Playlist>(),
+                       PlaylistCodec.Decode("1:0"), "stored empty");
+    }
+
+    private static void MalformedDecodesNull()
+    {
+        string good = PlaylistCodec.Encode(new List<Playlist>
+        {
+            new("A", new[] { "x" }),
+        });
+        string[] malformed =
+        {
+            "garbage",          // no length prefix
+            "1:x",              // count not a number
+            "2:-1",             // negative count
+            "-1:x",             // negative field length
+            "3:1.5",            // non-integer count
+            good.Substring(0, good.Length - 2), // truncated
+            good + "1:x",       // trailing junk
+        };
+        foreach (string input in malformed)
+        {
+            Check.True(PlaylistCodec.Decode(input) == null,
+                       $"malformed decodes null: {input}");
+        }
+    }
+
+    private static void CountMismatch()
+    {
+        // Header counts that the fields do not satisfy must
+        // not yield a partial list.
+        Check.True(PlaylistCodec.Decode("1:2") == null,
+                   "two playlists claimed, none present");
+        Check.True(PlaylistCodec.Decode("1:11:A1:2") == null,
+                   "two paths claimed, none present");
+        Check.True(
+            PlaylistCodec.Decode("1:11:A1:11:x1:y") == null,
+            "extra field after one complete playlist");
+    }
+
+    private static void OverflowingLength()
+    {
+        // Int32.MaxValue field length must not overflow the
+        // bounds check (colon + 1 + length wraps negative in
+        // unchecked arithmetic and Substring would throw);
+        // malformed input decodes to null per the contract.
+        Check.True(
+            PlaylistCodec.Decode("2147483647:x") == null,
+            "overflowing first field length");
+        Check.True(
+            PlaylistCodec.Decode("1:11:A2147483647:x") == null,
+            "overflowing nested field length");
+    }
+
+    private static void UnicodeRoundTrip()
+    {
+        // Lengths are UTF-16 code units: a surrogate pair
+        // counts as 2 and must survive intact.
+        var playlists = new List<Playlist>
+        {
+            new("Caf\u00E9 \U0001F600",
+                new[] { "caf\u00E9-\U0001F600.fls" }),
+        };
+        CheckPlaylists(playlists,
+            PlaylistCodec.Decode(PlaylistCodec.Encode(playlists)),
+            "unicode round-trip");
+    }
+}

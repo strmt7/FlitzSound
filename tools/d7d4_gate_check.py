@@ -138,7 +138,7 @@ def validate(lines, manifest, complete=False):
         return ["empty record"], {}
     try:
         header = strict_loads(lines[0])
-    except ValueError:
+    except (ValueError, RecursionError):
         return ["line 1 is not JSON"], {}
     if not isinstance(header, dict):
         return ["header is not an object"], {}
@@ -202,6 +202,11 @@ def validate(lines, manifest, complete=False):
             and _HEX64.match(header["binary_sha256"])):
         err("binary_sha256 must be 64 lowercase hex")
     try:
+        # strptime alone accepts single-digit fields; the frozen
+        # format is fixed-width, so pin the shape first.
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",
+                            header["created_utc"]):
+            raise ValueError("shape")
         datetime.datetime.strptime(header["created_utc"],
                                    "%Y-%m-%dT%H:%M:%SZ")
     except (TypeError, ValueError):
@@ -211,6 +216,12 @@ def validate(lines, manifest, complete=False):
         if not (isinstance(header[field], str)
                 and header[field].strip()):
             err(f"{field} must be a non-empty string")
+        else:
+            try:
+                header[field].encode("utf-8")
+            except UnicodeEncodeError:
+                err(f"{field} must be valid Unicode "
+                    "(no lone surrogates)")
     flags_str = header["compiler_flags"]
     if not isinstance(flags_str, str) or not flags_str.strip():
         err("compiler_flags must be a non-empty string")
@@ -220,8 +231,22 @@ def validate(lines, manifest, complete=False):
                    for t in tokens):
             err("compiler_flags must pin FP contraction off "
                 "(-ffp-contract=off or /fp:strict)")
-        if any(t in _FAST_MATH for t in tokens):
-            err("compiler_flags must not enable fast-math")
+        # A later flag overrides the pin in real compilers, and
+        # fast-math has spellings beyond the exact tokens
+        # (-ffast-math=on, --ffast-math, its component flags):
+        # refuse any contradiction, not just exact matches.
+        for token in tokens:
+            low = token.lower()
+            if (low.startswith("-ffp-contract=")
+                    and low != "-ffp-contract=off") \
+                    or (low.startswith("/fp:")
+                        and low != "/fp:strict") \
+                    or low.lstrip("-").startswith(
+                        ("ffast-math", "funsafe-math")) \
+                    or low in ("-ofast", "-ffinite-math-only",
+                               "-fno-signed-zeros"):
+                err("compiler_flags contradicts the FP pin / "
+                    f"enables fast-math: {token!r}")
     screen = header["estimate_screen"]
     if not isinstance(screen, dict) or set(screen) != {"d7", "d4"}:
         err("estimate_screen must have exactly d7 and d4 keys")
@@ -268,7 +293,7 @@ def validate(lines, manifest, complete=False):
             continue
         try:
             row = strict_loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             err(f"line {lineno}: not JSON")
             continue
         if isinstance(row, dict) and row.get("type") == "verdict":
@@ -328,9 +353,12 @@ def validate(lines, manifest, complete=False):
                 "be an integer")
         for field in ("encode_wall_s", "on_off_time_ratio"):
             value = row[field]
+            # Bound before isfinite: isfinite(10**400) raises
+            # OverflowError instead of refusing cleanly.
             if (isinstance(value, bool)
                     or not isinstance(value, (int, float))
-                    or not math.isfinite(value) or value < 0):
+                    or value < 0 or value > 10 ** 12
+                    or not math.isfinite(value)):
                 err(f"{track}/{row['variant']}: {field} must be "
                     "a finite non-negative number")
         counters = row["counters"]
@@ -746,6 +774,31 @@ def self_test(manifest):
     case("non-D7/D4 counter name refused",
          synth_record(manifest, mutate=counters_extra_name), False)
 
+    def flags_override(lines):
+        header = json.loads(lines[0])
+        header["compiler_flags"] = ("-ffp-contract=off "
+                                    "-ffp-contract=on")
+        lines[0] = json.dumps(header)
+        return lines
+    case("FP pin overridden by later flag refused",
+         synth_record(manifest, mutate=flags_override), False)
+
+    def huge_wall(lines):
+        row = json.loads(lines[2])
+        row["encode_wall_s"] = 10 ** 400
+        lines[2] = json.dumps(row)
+        return lines
+    case("huge-int encode_wall_s refused without crash",
+         synth_record(manifest, mutate=huge_wall), False)
+
+    def sloppy_date(lines):
+        header = json.loads(lines[0])
+        header["created_utc"] = "2026-1-1T0:0:0Z"
+        lines[0] = json.dumps(header)
+        return lines
+    case("single-digit created_utc refused",
+         synth_record(manifest, mutate=sloppy_date), False)
+
     failed = 0
     for name, ok, errors, report in cases:
         print(f"{'ok  ' if ok else 'FAIL'} {name}"
@@ -769,9 +822,32 @@ def main(argv):
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 2
+    # Same discipline as the ai449 tools: no symlink/FIFO record
+    # (a FIFO hangs open(), a symlink silently substitutes the
+    # record), bounded size, strict UTF-8.
+    import stat as _stat
     try:
-        with open(args[0]) as fh:
-            lines = fh.read().splitlines()
+        fd = os.open(args[0], os.O_RDONLY
+                     | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("not a regular file")
+            chunks, total = [], 0
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 16 * 1024 * 1024:
+                    raise OSError("record over 16 MiB")
+                chunks.append(chunk)
+        finally:
+            os.close(fd)
+        lines = b"".join(chunks).decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        print(f"INVALID: record is not UTF-8: {exc}", file=sys.stderr)
+        return 3
     except OSError as exc:
         print(f"cannot read record: {exc}", file=sys.stderr)
         return 2

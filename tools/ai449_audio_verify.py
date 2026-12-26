@@ -116,9 +116,21 @@ def _load_json(path, what):
                               % (what, path))
         if st.st_size > 16 * 1024 * 1024:
             raise VerifyError("%s %s: over 16 MiB" % (what, path))
-        with os.fdopen(fd, "rb") as fh:
-            fd = None
-            raw = fh.read()
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > 16 * 1024 * 1024:
+                raise VerifyError("%s %s: over 16 MiB" % (what, path))
+            chunks.append(chunk)
+        after = os.fstat(fd)
+        if (after.st_size, after.st_mtime_ns) != \
+                (st.st_size, st.st_mtime_ns):
+            raise VerifyError("%s %s: changed while reading"
+                              % (what, path))
+        raw = b"".join(chunks)
     except OSError as exc:
         raise VerifyError("cannot read %s %s: %s" % (what, path, exc))
     finally:
@@ -128,10 +140,17 @@ def _load_json(path, what):
         raise VerifyError("%s %s: non-finite constant %s"
                           % (what, path, name))
     try:
-        return json.loads(raw, object_pairs_hook=_no_dup_keys,
+        text = raw.decode("utf-8")  # not UTF-16/BOM (json bytes)
+    except UnicodeDecodeError as exc:
+        raise VerifyError("%s %s: not UTF-8: %s" % (what, path, exc))
+    try:
+        return json.loads(text, object_pairs_hook=_no_dup_keys,
                           parse_constant=no_const)
     except VerifyError:
         raise
+    except RecursionError:
+        raise VerifyError("%s %s: JSON nesting too deep"
+                          % (what, path))
     except ValueError as exc:
         raise VerifyError("%s %s: invalid JSON: %s" % (what, path, exc))
 
@@ -147,6 +166,20 @@ def _check_relpath(value, what):
     parts = value.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise VerifyError("%s: unsafe path %r" % (what, value))
+    # Windows-alias components (reserved stems, trailing dot/
+    # space, ADS colon) and format-char spoofs: distinct on
+    # Linux, the same target on Windows -- the ambiguity class
+    # the case/NFC collision check already refuses.
+    for part in parts:
+        if (":" in part or part.endswith((".", " "))
+                or len(part.encode("utf-8", "surrogatepass")) > 255
+                or any(unicodedata.category(c) == "Cf"
+                       or 0xD800 <= ord(c) <= 0xDFFF for c in part)
+                or part.split(".")[0].casefold() in
+                ({"con", "prn", "aux", "nul"}
+                 | {"com%d" % i for i in range(1, 10)}
+                 | {"lpt%d" % i for i in range(1, 10)})):
+            raise VerifyError("%s: unsafe path %r" % (what, value))
     return value
 
 
@@ -607,6 +640,17 @@ def self_test():
                            lambda: verify(hl_root, [good],
                                           expect_tracks=2),
                            "hardlink")
+        # Windows-alias mapping targets.
+        for label, target in (("reserved target", "CON.flac"),
+                              ("trailing-dot target", "a.flac.")):
+            expect_refusal(
+                label,
+                lambda t=target: verify(
+                    mapped_root, [good], write_mapping(
+                        "alias.json",
+                        {"a.flac": t, "b.flac": "disc1/b.flac"}),
+                    expect_tracks=2),
+                "unsafe path")
         # Wrong expected count and missing root.
         expect_refusal("expect-tracks",
                        lambda: verify(root, [good], expect_tracks=449),

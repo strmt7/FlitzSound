@@ -26,6 +26,32 @@ Usage: inherit_form2_wrapper.py <calib3|gate-topk3|gate-topk8>
        inherit_form2_wrapper.py --dry-run
 Internal: --measure (spec JSON on stdin, one JSON line out).
 """
+# Untracked-shadowing guard (wave198): this file's directory is
+# sys.path[0] when run as a script, so an untracked tools/<name>.py
+# (or package) would shadow the stdlib module of the same name
+# before any clean-tree check could run, and wrapper_sha256 would
+# still record this file alone. Refuse before importing anything:
+# builtins only (every import below is itself shadowable). The
+# head_fn clean-tree check separately rejects any other untracked
+# file under tools/ before the analyzer/synthetic-test children run.
+for _shadow_name in ("hashlib", "json", "os", "re", "resource",
+                     "signal", "stat", "subprocess", "tempfile",
+                     "time", "collections", "datetime", "copy"):
+    _shadow_dir = (__file__.rsplit("/", 1)[0]
+                   if "/" in __file__ else ".")
+    for _shadow_rel in (_shadow_name + ".py",
+                        _shadow_name + "/__init__.py",
+                        _shadow_name + ".so"):
+        try:
+            with open(_shadow_dir + "/" + _shadow_rel, "rb"):
+                pass
+        except OSError:
+            continue
+        raise SystemExit(
+            "refusing to run: untracked stdlib shadow "
+            + _shadow_dir + "/" + _shadow_rel
+            + " beside wrapper (remove it; clean tree required)")
+del _shadow_name, _shadow_dir, _shadow_rel
 import hashlib, json, os, re, resource, signal, stat, subprocess
 import sys, tempfile, time
 from collections import Counter
@@ -1752,6 +1778,8 @@ def validity_checklist(stage, stdout_rec, rows, analyzer_rec, meta,
             reasons.append(f"meta: {e}")
         if meta.get("stage") != stage:
             reasons.append("meta.stage != stage")
+        if meta.get("git_status_porcelain") != "":
+            reasons.append("meta.git_status_porcelain != ''")
         if constants is not None:
             for mf, cf in (("pinned_commit","pinned_commit"),
                            ("splits_label","splits_label"),
@@ -2238,7 +2266,8 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
         if head != constants["pinned_commit"]:
             raise Abort("HEAD != pinned_commit")
         if porcelain != "":
-            raise Abort("tracked tree not clean")
+            raise Abort("tree not clean (tracked/untracked/"
+                        f"shadow): {porcelain}")
         compiler_version, python_version = deps["versions_fn"]()
         check_floor(deps["mem_reader"](), GIB, "validator")
         v = deps["validator_fn"](abs_splits, abs_dumpdir, constants)
@@ -2456,11 +2485,17 @@ def parent(stage, abs_splits, abs_dumpdir, deps):
                 ok, why = cross_stage_consistency(
                     calib=prior_calib, gate=prior_gate, topk8=cur)
                 reasons += why
-            # stability re-verify: binary + HEAD
+            # stability re-verify: binary + HEAD + clean tree
+            # (protocol: mismatch after = invalid; stage artefacts
+            # and the pinned binary are allowlisted in head_fn)
             if sha256_file(binary) != binary_sha:
                 reasons.append("binary drift after invocation")
-            if deps["head_fn"]()[0] != constants["pinned_commit"]:
+            post_head, post_porcelain = deps["head_fn"]()
+            if post_head != constants["pinned_commit"]:
                 reasons.append("HEAD drift after invocation")
+            if post_porcelain != "":
+                reasons.append("tree drift after invocation: "
+                               + post_porcelain)
         finish_stderr()
         write_meta()
         if reasons:
@@ -2512,13 +2547,15 @@ def validate_all(abs_splits, abs_dumpdir, constants):
             "calib3": pop["calib3"], "dump_effort": effort,
             "counts": counts}
 
-def _prior_factory(stage_dir, constants):
+def _prior_factory(stage_dir, constants, wrapper_sha256=None):
     """Latest valid prior attempt of a stage, or None.
 
     Re-derives validity from committed stage files (schemas +
     checklist without validator counts: counts are not stored in
     meta; equality was checked when that stage ran. Flagged gap:
-    a tampered-but-self-consistent prior set is not detected here;
+    a tampered-but-self-consistent prior set is not detected here
+    (wrapper_sha256 binding below stops stale-pin reuse, not
+    forgery -- the hash is recorded, hence copyable);
     cross-stage/meta equality in parent() still applies.)
     """
     def prior_fn(stage):
@@ -2549,6 +2586,9 @@ def _prior_factory(stage_dir, constants):
                 continue
             if meta["probe"] is None or meta["analyzer"] is None:
                 continue
+            if wrapper_sha256 is not None and \
+                    meta.get("wrapper_sha256") != wrapper_sha256:
+                continue
             valid, _, _ = validity_checklist(
                 stage, stdout_rec, rows, analyzer_rec, meta,
                 constants=constants,
@@ -2577,17 +2617,87 @@ def _real_deps(repo_root, stage_dir):
         finally:
             os.unlink(stderr_path)
     def head_fn():
-        head = subprocess.run(["git", "rev-parse", "HEAD"],
-                              cwd=repo_root, env=env_compile(),
-                              stdout=subprocess.PIPE,
-                              check=True).stdout.decode().strip()
-        porcelain = subprocess.run(
-            ["git", "status", "--porcelain"], cwd=repo_root,
-            env=env_compile(), stdout=subprocess.PIPE,
-            check=True).stdout.decode()
-        tracked = [ln for ln in porcelain.splitlines()
-                   if not ln.startswith("??")]
-        return head, "\n".join(tracked)
+        # Clean-tree check, fail-closed (wave198 untracked-
+        # shadowing fix). Protocol stability clause: tracked tree
+        # clean except untracked stage files created in this
+        # sequence, no other untracked file. The previous version
+        # stripped every "??" line, so an untracked file could
+        # shadow tracked code while meta recorded porcelain "":
+        # FlitzSound/core/src/codec.cpp (probe __has_include first
+        # branch, tools/inherit_extended_probe.cpp), core/include/
+        # <stdlib-name> (-I core/include precedes system paths),
+        # core/src/flitzsound/*.hpp (quote-include dir-of-file),
+        # tools/<stdlib>.py (analyzer/wrapper sys.path[0]).
+        # Now: the ONLY untracked paths allowed are the pinned
+        # binary and this sequence's stage artefacts (exact stage/
+        # attempt/pin/extension pattern in stage_dir); every other
+        # non-ignored untracked path anywhere is an offender, and
+        # ignored/exclude-hidden paths (invisible to porcelain;
+        # .git/info/exclude, .gitignore) are offenders in shadow-
+        # capable zones. Ignored files elsewhere (build*/,
+        # tools/__pycache__/, *.fls) cannot be picked up by the
+        # pinned compile/probe/analyzer argv+env and stay allowed.
+        # Returns (head, "") iff clean; else (head, offenders).
+        git = ["git", "--no-replace-objects",
+               "-c", "core.fsmonitor=",
+               "-c", "core.untrackedCache=false",
+               "-c", "status.showUntrackedFiles=all"]
+        def run(*args):
+            return subprocess.run(
+                git + list(args), cwd=repo_root, env=env_compile(),
+                stdout=subprocess.PIPE, check=True).stdout
+        head = run("rev-parse", "HEAD").decode().strip()
+        offenders = []
+        porcelain = run("status", "--porcelain=v1",
+                        "--untracked-files=all").decode(
+                            errors="surrogateescape")
+        offenders += [ln for ln in porcelain.splitlines()
+                      if not ln.startswith("??")]
+        # ls-files --others without --exclude-standard lists ALL
+        # untracked paths incl. ignored and exclude-hidden ones;
+        # with --exclude-standard, only non-ignored untracked.
+        others = [p for p in run("ls-files", "--others", "-z")
+                  .decode(errors="surrogateescape").split("\0") if p]
+        untracked = set(p for p in run(
+            "ls-files", "--others", "--exclude-standard", "-z")
+            .decode(errors="surrogateescape").split("\0") if p)
+        pinned = CONSTANTS.get("pinned_commit")
+        pin7 = pinned[:7] if type(pinned) is str and \
+            re.fullmatch(r'[0-9a-f]{40}', pinned) else None
+        stage_rel = os.path.relpath(stage_dir, repo_root) \
+            .replace(os.sep, "/")
+        artefact = re.compile(
+            r'^%s/inherit-form2-(?:precalib|calib3|gate-topk3|'
+            r'gate-topk8)-a[1-9]\d*-%s\.(?:stdout\.jsonl|'
+            r'per-leaf\.jsonl|analyzer\.json|stderr\.txt|'
+            r'meta\.json)$' % (re.escape(stage_rel),
+                               re.escape(pin7 or "\0")))
+        def allowed(path):
+            return pin7 is not None and (
+                path == f"inherit-form2-{pin7}"
+                or artefact.match(path) is not None)
+        def shadow_zone(path):
+            return (path == "FlitzSound"
+                    or path.startswith("FlitzSound/")
+                    or path.startswith("core/")
+                    or (path.startswith("tools/")
+                        and not path.startswith("tools/__pycache__/"))
+                    or path.startswith(stage_rel + "/")
+                    or ("/" not in path and path.endswith(".py")))
+        for path in others:
+            if allowed(path):
+                continue
+            if path in untracked:
+                offenders.append("?? " + path)
+            elif shadow_zone(path):
+                offenders.append("!! " + path)
+        # skip-worktree (S) / assume-unchanged (lowercase) index
+        # flags hide tracked modifications from porcelain/diff.
+        for entry in run("ls-files", "-v", "-z").decode(
+                errors="surrogateescape").split("\0"):
+            if entry and entry[0] != "H":
+                offenders.append(entry + " (index flag)")
+        return head, "\n".join(offenders)
     def versions_fn():
         compiler = subprocess.run(["g++", "--version"], cwd=repo_root,
                                   env=env_compile(),
@@ -2595,13 +2705,15 @@ def _real_deps(repo_root, stage_dir):
                                   check=True).stdout.decode(
                                       ).splitlines()[0]
         return compiler, "Python " + sys.version.split()[0]
+    _wrapper_sha = sha256_file(os.path.abspath(__file__))
     return {"constants": CONSTANTS, "repo_root": repo_root,
             "stage_dir": stage_dir, "validator_fn": validate_all,
             "measure_fn": measure_fn,
             "mem_reader": read_memavailable_bytes,
             "head_fn": head_fn, "versions_fn": versions_fn,
-            "wrapper_sha256": sha256_file(os.path.abspath(__file__)),
-            "prior_fn": _prior_factory(stage_dir, CONSTANTS)}
+            "wrapper_sha256": _wrapper_sha,
+            "prior_fn": _prior_factory(stage_dir, CONSTANTS,
+                                       _wrapper_sha)}
 
 PRECALIB_TRACKS = 3  # --max-tracks 3 (amendment Execution pins)
 _PRECALIB_META_FIELDS = [
@@ -3006,7 +3118,8 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
         if head != constants["pinned_commit"]:
             raise Abort("HEAD != pinned_commit")
         if porcelain != "":
-            raise Abort("tracked tree not clean")
+            raise Abort("tree not clean (tracked/untracked/"
+                        f"shadow): {porcelain}")
         # Splits identity + validation population from the pinned
         # file itself, parsed from the same bytes that are hashed.
         validation_bases = _validation_bases(abs_splits, constants)
@@ -3203,8 +3316,12 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
                                     first3_bases)
             if sha256_file(binary) != binary_sha:
                 raise Abort("precalib binary drift after invocation")
-            if deps["head_fn"]()[0] != constants["pinned_commit"]:
+            post_head, post_porcelain = deps["head_fn"]()
+            if post_head != constants["pinned_commit"]:
                 raise Abort("precalib HEAD drift after invocation")
+            if post_porcelain != "":
+                raise Abort("precalib tree drift after invocation: "
+                            + post_porcelain)
         except (Abort, OSError,
                 subprocess.CalledProcessError) as e:
             log(f"precalib invalid attempt: {e}")
@@ -3219,14 +3336,26 @@ def precalib_parent(abs_splits, abs_dumpdir, abs_manifest, deps):
         log(f"io failure after attempt consumed: {e!r}")
         return 3
 
-def dry_run():
-    """No files, no invocation: report constants/pin/RAM refusal
-    state. Exit 0 only if a stage could start; else 4."""
+def dry_run(repo_root=None, stage_dir=None):
+    """No files, no invocation: report constants/pin/RAM/tree
+    refusal state. Exit 0 only if a stage could start; else 4."""
     reasons = []
     try:
         check_constants_complete(CONSTANTS)
     except Abort as e:
         reasons.append(str(e))
+    if repo_root is not None and not reasons:
+        try:
+            head, porcelain = _real_deps(
+                repo_root, stage_dir)["head_fn"]()
+            if head != CONSTANTS["pinned_commit"]:
+                reasons.append("HEAD != pinned_commit")
+            if porcelain != "":
+                reasons.append("tree not clean (tracked/untracked/"
+                               f"shadow): {porcelain}")
+        except (Abort, OSError,
+                subprocess.CalledProcessError) as e:
+            reasons.append(f"tree check failed: {e!r}")
     mem = read_memavailable_bytes()
     if mem < 2 * GIB:
         reasons.append(f"MemAvailable {mem} < 2 GiB compile/calib "
@@ -3247,7 +3376,7 @@ def main(argv):
         os.path.abspath(__file__)))
     stage_dir = os.path.join(repo_root, "docs", "corpus")
     if argv == ["--dry-run"]:
-        return dry_run()
+        return dry_run(repo_root, stage_dir)
     if len(argv) == 4 and argv[0] == "precalib":
         return precalib_parent(argv[1], argv[2], argv[3],
                                _real_deps(repo_root, stage_dir))

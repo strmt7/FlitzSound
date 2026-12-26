@@ -1,21 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Unit tests for the dependency-light Windows logic file
+    Unit tests for the dependency-light Windows logic files
     WasapiFormatCandidates.cs (patch 04; wording helper from
-    patch 07). Candidate-only split of patch 06: the SMTC
+    patch 07) and PlaylistCodec.cs (extracted verbatim from
+    LibraryModel.cs, whose LibraryEntry carries a
+    Windows.Storage.StorageFile and so cannot link-compile
+    here). Candidate-only split of patch 06: the SMTC
     arbiter half (patch 05, still unwired) is deliberately not
     included yet; when it lands, its tests join this project
     and the target framework gains the Windows TFM its
     Windows.Media dependency needs.
 
-    The logic file is link-compiled into this project instead
+    The logic files are link-compiled into this project instead
     of referencing the WinUI/MSIX app project, so the tests run
     as a plain console process: no WinUI, no packaging, no
-    device, no COM. If the file gains a dependency on app/UI
+    device, no COM. If a file gains a dependency on app/UI
     types this build breaks, which is the intended tripwire
     keeping the logic testable. Plain net8.0 (not the app's
-    Windows TFM) because WasapiFormatCandidates.cs depends
-    only on System.* -- verified by reading its usings.
+    Windows TFM) because both logic files depend only on
+    System.* : verified by reading their usings.
 
     Zero NuGet packages by design: the harness in Program.cs is
     a plain assert runner whose exit code is the verdict, so CI
@@ -37,5 +40,7 @@
   <ItemGroup>
     <Compile Include="..\FlitzSound.App\WasapiFormatCandidates.cs"
              Link="WasapiFormatCandidates.cs" />
+    <Compile Include="..\FlitzSound.App\PlaylistCodec.cs"
+             Link="PlaylistCodec.cs" />
   </ItemGroup>
 </Project>

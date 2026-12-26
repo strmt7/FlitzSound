@@ -53,6 +53,8 @@ def canonical_bytes(value):
         if isinstance(v, (list, tuple)):
             return "[" + ",".join(enc(x) for x in v) + "]"
         if isinstance(v, dict):
+            if any(not isinstance(k, str) for k in v):
+                raise ValueError("object keys must be strings")
             items = sorted(v.items(), key=lambda kv: kv[0].encode("utf-8"))
             return "{" + ",".join(_encode_str(k) + ":" + enc(val)
                                   for k, val in items) + "}"
@@ -112,7 +114,9 @@ def validate_checkpoint_meta(meta, *, gate_export):
         raise ValueError("final true only for raw checkpoint")
     if meta["arm"] not in ("control", "candidate"):
         raise ValueError("arm must be control|candidate")
-    if meta["features"] not in (64, 65):
+    if (isinstance(meta["features"], bool)
+            or not isinstance(meta["features"], int)
+            or meta["features"] not in (64, 65)):
         raise ValueError("features must be 64|65")
     if meta["loss"] not in ("bce", "softmin"):
         raise ValueError("loss must be bce|softmin")
@@ -162,7 +166,8 @@ def self_test():
     for bad in (lambda: check_closed({"a": 1, "x": 2}, ["a"]),
                 lambda: check_closed({"a": None}, ["a"]),
                 lambda: canonical_bytes(1.5),
-                lambda: canonical_bytes(1 << 63)):
+                lambda: canonical_bytes(1 << 63),
+                lambda: canonical_bytes({1: "a"})):
         try:
             bad()
         except ValueError:
@@ -190,6 +195,7 @@ def self_test():
             (dict(good, features=64), False),
             (dict(good, arm="control"), False),
             (dict(good, extra=1), False),
+            (dict(good, features=65.0), False),
             ({k: v for k, v in good.items() if k != "seed"}, False)):
         try:
             validate_checkpoint_meta(bad_meta, gate_export=gate)

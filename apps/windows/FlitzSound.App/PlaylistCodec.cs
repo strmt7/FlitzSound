@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+
+namespace FlitzSound.App;
+
+/// <summary>
+/// One user playlist: a display name and the track paths in
+/// play order. Pure data (paths are strings, no StorageFile),
+/// so it lives with <see cref="PlaylistCodec"/> in this
+/// dependency-light file instead of LibraryModel.cs: the test
+/// project link-compiles this file exactly as it does
+/// WasapiFormatCandidates.cs, which LibraryModel.cs cannot be
+/// (its LibraryEntry carries a Windows.Storage.StorageFile).
+/// </summary>
+internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
+
+/// <summary>
+/// Playlist persistence in one LocalSettings string: length-prefixed
+/// fields ("&lt;length&gt;:&lt;chars&gt;") so names and paths
+/// containing any separator survive round-trip. Decode returns null
+/// on malformed input, never a partial list.
+/// </summary>
+internal static class PlaylistCodec
+{
+    internal static string Encode(IReadOnlyList<Playlist> playlists)
+    {
+        var builder = new System.Text.StringBuilder();
+        void Field(string value) =>
+            builder.Append(value.Length).Append(':').Append(value);
+        Field(playlists.Count.ToString());
+        foreach (Playlist playlist in playlists)
+        {
+            Field(playlist.Name);
+            Field(playlist.Paths.Count.ToString());
+            foreach (string path in playlist.Paths)
+                Field(path);
+        }
+        return builder.ToString();
+    }
+
+    internal static List<Playlist>? Decode(string? encoded)
+    {
+        if (string.IsNullOrEmpty(encoded))
+            return new List<Playlist>();
+        int pos = 0;
+        string? Field()
+        {
+            int colon = encoded.IndexOf(':', pos);
+            if (colon < 0) return null;
+            if (!int.TryParse(encoded.AsSpan(pos, colon - pos), out int length))
+                return null;
+            if (length < 0 || length > encoded.Length - colon - 1)
+                return null;
+            string value = encoded.Substring(colon + 1, length);
+            pos = colon + 1 + length;
+            return value;
+        }
+        if (!int.TryParse(Field(), out int count) || count < 0)
+            return null;
+        var playlists = new List<Playlist>();
+        for (int i = 0; i < count; i++)
+        {
+            string? name = Field();
+            if (name == null ||
+                !int.TryParse(Field(), out int trackCount) || trackCount < 0)
+                return null;
+            var paths = new List<string>();
+            for (int j = 0; j < trackCount; j++)
+            {
+                string? path = Field();
+                if (path == null) return null;
+                paths.Add(path);
+            }
+            playlists.Add(new Playlist(name, paths));
+        }
+        return pos == encoded.Length ? playlists : null;
+    }
+}
