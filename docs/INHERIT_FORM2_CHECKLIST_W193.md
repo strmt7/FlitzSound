@@ -1,0 +1,115 @@
+# Form-2 consolidated checklist — wave-193 unblock record
+
+Against the wave-191 re-registration amendment in
+`docs/INHERIT_FORM2_PROTOCOL.md` (landed wave 192, `072f6c6`;
+Greg decision 2026-12-26 form-2 A). This file records how each
+amendment blocker is covered by code landed with it, and what
+still blocks execution. It is not a gate reading; no probe was
+compiled or run on any data in wave 193.
+
+Mechanical half: `tools/inherit_form2_checklist_check.py`
+re-derives filled values from the amendment text and compares
+them to the wrapper constants/mechanisms (25/25 pass at wave
+193). Independent reviewer sign-off (author ≠ checker, checker
++ date) is still owed — see Remaining blockers. The wave-193
+author integrated prior scratch work (wave191-wrapper V0–V5,
+wave191-validator-fix escapes) and cannot self-certify
+independence.
+
+## Amendment blockers → coverage
+
+1. **Wrapper/validator/dump-effort reader authored +
+   synthetic-tested** — `tools/inherit_form2_wrapper.py`
+   (single file, stdlib only): population/hash/calib-3
+   validation, uniform dump-header effort (bounded first-line
+   read, regular-file only), streaming dump validation
+   (header/leaf/nlms field sets and types, conditional
+   legality, warmup equality
+   `warmup == min(segment_len, max(0, order-segment_offset))`
+   on scored usable kind-3 leaves, reporting counts), strict
+   probe-stdout/per-leaf/analyzer/meta schemas, validity
+   checklist (integer gate arithmetic, analyzer aggregates
+   exactly equal on pinned integer fields), cross-stage
+   consistency (calib rows multiset-subset of gate, gate/topk8
+   monotonicity), attempt derivation/never-overwrite, env
+   whitelists, exact argv, redacted meta/stderr, stage-parent +
+   fresh measurement-child (`RUSAGE_CHILDREN` there only).
+   Constants are the amendment's filled values (splits/dump-set
+   SHA-256, 105 dumps, 194617772 bytes, calib-3 names/sizes,
+   effort 5, accounting arm `fix+re-register`) — verified
+   mechanically against the amendment text.
+   Compile RSS: `proc_poll:10` implemented (sum of descendant
+   RSS sampled every 10 ms from before exec to after wait;
+   sampled peak, missed peaks disclosed by the method label;
+   no fallback). Checkpointing prohibited: exact argv/env
+   whitelists plus a checkpoint-token abort in the measurement
+   child. Synthetic test: `tools/inherit_form2_wrapper_test.py`
+   (14 checks) + CI core-shard step; probe syntax-check only in
+   CI, never run.
+2. **Independent consolidated-checklist check** — mechanical
+   checker above (25/25) plus this record. Human/agent
+   independent sign-off still owed (below).
+3. **Validation precalib staging** —
+   `tools/inherit_form2_precalib_stage.py` (dry-run default;
+   `--execute` copies 1 MiB-streaming, per-copy SHA-256
+   verified, overwrite refused, manifest written) and wrapper
+   `precalib` mode (synthetic logic test first, then validation
+   split `--max-tracks 3 --topk 3`, manifest hashes verified
+   before any invocation, same pin/clean/2 GiB floors, outputs
+   `docs/corpus/inherit-form2-precalib-a<N>-<pinned7>.*`).
+   Held-out stages refuse (exit 4, no files) until a valid
+   precalib meta exists at the pin. Staged wave 193 (scratch,
+   not committed): 61 validation `.flac` dumps, 55372758
+   bytes, dump-set SHA-256
+   `d8af25b32ad685e1e78690f7ae0226d9d11b9abbbcdac99bb24a6bb2cc428b42`,
+   manifest recorded before any run. Precalib itself has not
+   run (pin + RAM blockers below).
+4. **Performer `\uXXXX` escape disposition** — recorded and
+   implemented field-sensitively: base set and split raw-exact
+   (a `held\u006fut` split aborts; the probe would not select
+   it), performer JSON-semantic with exact identity partition
+   (one strict performer, one raw form; mixed encodings abort;
+   hazard/lone-surrogate escapes abort). Population and split
+   identity are provably unchanged; performer is inert in
+   probe/analyzer/wrapper. This ratifies unescape-equivalence
+   for the performer field only — not a blanket unescape.
+5. **MemAvailable ≥ 2 GiB at compile/calib** — wrapper-enforced
+   fail-closed (compile 2 GiB, calib probe 2 GiB, gate/topk8/
+   analyzer `max(1 GiB, 4× calib peak RSS)` rechecked before
+   every invocation, validator ≥ 1 GiB, extrapolated gate wall
+   > 4 h refuses). `--dry-run` reports pin/RAM refusal state
+   with no files and no invocation. Environment still unmet
+   at wave 193 (~0.4 GiB available); no compile/run attempted.
+
+## Pin mechanics (discrepancy found, fail-closed)
+
+The amendment pins execution to "the commit containing this
+filled amendment + probe patch + wrapper" with the full SHA a
+constant in the wrapper. A commit cannot contain its own SHA,
+so `pinned_commit` is `None` in the landing commit and every
+stage aborts exit 4. The pin-fill commit must record the SHA
+(and re-record the amendment apart from the pin, per the
+amendment) — which itself moves HEAD past the recorded value
+unless the coordinator ratifies an ancestor/unchanged-files
+rule (e.g. HEAD descendant of pin with wrapper/probe/analyzer/
+amendment byte-identical since the pin). This needs an explicit
+coordinator/Greg ratification; the wrapper does not silently
+widen the HEAD check.
+
+## Remaining blockers before compile (exact)
+
+1. Pin-fill + pin-mechanics ratification above (Greg/
+   coordinator decision; execution not authorised before it).
+2. Independent reviewer sign-off on this checklist against
+   waves 41–97 (checker + date recorded here).
+3. MemAvailable ≥ 2 GiB at compile/calib (environment).
+4. Valid precalib stage at the pin (wrapper-enforced before
+   any held-out invocation; staging done, run not done).
+5. Carried ratifications from the scratch design, unchanged:
+   replay closure (`replay_unverified==0` + count equality +
+   disclosure, not `replay_mismatch==0`), `%.6f` tie rounding,
+   header-line/leaf-count proposed bounds, prior-stage scan
+   without validator counts. None silently widened; each is
+   disclosed in the wrapper header/code.
+
+No release/tag. Form 2 stays reserved/refused in the format.
