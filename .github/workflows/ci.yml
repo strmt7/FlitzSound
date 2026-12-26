@@ -127,6 +127,14 @@ jobs:
           python3 -m py_compile tools/inherit_form2_wrapper.py tools/inherit_form2_precalib_stage.py tools/inherit_form2_checklist_check.py tools/inherit_form2_wrapper_test.py
           python3 tools/inherit_form2_wrapper_test.py
           python3 tools/inherit_form2_checklist_check.py
+      - name: Corpus-449 + D7/D4 validator synthetic tests (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 5
+        run: |
+          python3 -m py_compile tools/ai449_audio_verify.py tools/ai449_manifest_check.py tools/d7d4_gate_check.py
+          python3 tools/ai449_audio_verify.py --self-test
+          python3 tools/ai449_manifest_check.py --self-test
+          python3 tools/d7d4_gate_check.py --self-test
       - name: Independent Python decoder conformance (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 10

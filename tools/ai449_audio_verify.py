@@ -92,11 +92,26 @@ def _no_dup_keys(pairs):
 
 
 def _load_json(path, what):
+    # O_NONBLOCK + regular-file check: opening a FIFO for reading
+    # would otherwise block forever before any refusal could be
+    # reported. Harmless on regular files. (Symlinks to regular
+    # files remain accepted here, as before.)
     try:
-        with open(path, "rb") as fh:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except OSError as exc:
+        raise VerifyError("cannot read %s %s: %s" % (what, path, exc))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise VerifyError("%s %s: not a regular file"
+                              % (what, path))
+        with os.fdopen(fd, "rb") as fh:
+            fd = None
             raw = fh.read()
     except OSError as exc:
         raise VerifyError("cannot read %s %s: %s" % (what, path, exc))
+    finally:
+        if fd is not None:
+            os.close(fd)
     try:
         return json.loads(raw, object_pairs_hook=_no_dup_keys)
     except VerifyError:
@@ -256,7 +271,10 @@ def inventory(root):
 def _hash_file(path):
     digest = hashlib.sha256()
     total = 0
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    # O_NONBLOCK: a FIFO swapped in after inventory must refuse
+    # via the fstat check below, not hang the open.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) \
+        | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     try:
         before = os.fstat(fd)
@@ -522,6 +540,27 @@ def self_test():
         expect_refusal("missing root",
                        lambda: verify(os.path.join(tmp, "nope"), [good]),
                        "not a directory")
+        # FIFO manifest must refuse, not hang on open.
+        if hasattr(os, "mkfifo"):
+            fifo = os.path.join(tmp, "manifest.fifo")
+            os.mkfifo(fifo)
+            expect_refusal("fifo manifest",
+                           lambda: verify(root, [fifo]),
+                           "not a regular file")
+        # --expect-tracks/--max-report with --self-test: usage
+        # error (exit 2), never silently ignored.
+        import contextlib
+        import io
+        for combo in (["--self-test", "--expect-tracks", "449"],
+                      ["--self-test", "--max-report", "5"]):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    main(combo)
+            except SystemExit as exc:
+                assert exc.code == 2, (combo, exc.code)
+            else:
+                raise AssertionError(
+                    "expected usage error: %s" % (combo,))
 
     print("ai449_audio_verify self-test: OK (2 accepts, %d "
           "fail-closed refusals: %s)"
@@ -542,14 +581,16 @@ def main(argv):
     parser.add_argument("--expect-tracks", type=int, default=None,
                         help="refuse unless manifests list exactly "
                              "this many tracks")
-    parser.add_argument("--max-report", type=int, default=20,
+    parser.add_argument("--max-report", type=int, default=None,
                         help="max problems listed per category "
                              "(default 20)")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("manifests", nargs="*")
     args = parser.parse_args(argv)
     if args.self_test:
-        if args.root or args.mapping or args.manifests:
+        if args.root or args.mapping or args.manifests or \
+                args.expect_tracks is not None or \
+                args.max_report is not None:
             parser.error("--self-test takes no other arguments")
         self_test()
         return 0
@@ -557,6 +598,8 @@ def main(argv):
         parser.error("--root DIR and at least one manifest required")
     if args.expect_tracks is not None and args.expect_tracks <= 0:
         parser.error("--expect-tracks must be positive")
+    if args.max_report is None:
+        args.max_report = 20
     if not 1 <= args.max_report <= 1000:
         parser.error("--max-report must be in 1..1000")
     try:

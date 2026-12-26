@@ -11,8 +11,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
+
+# Validation population of the synthetic fixture splits below.
+VAL_BASES = ["v_a", "v_b", "v_c", "v_d"]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -74,7 +78,7 @@ def _row(track):
             "incr_frame_bits": 0, "incr_track_bits": 0}
 
 
-def _analyzer_text(empty=False):
+def _analyzer_text(empty=False, tracks=("v_a", "v_b", "v_c")):
     if empty:
         fin = {k: v for k, v in _agg("frame", 0).items()
                if k != "scope"}
@@ -97,7 +101,7 @@ def _analyzer_text(empty=False):
                "top_tracks": [
                    {"track": t, "incr_frame_bits": 0,
                     "denom_bits": 1000, "share_of_incr": 0.0}
-                   for t in ("v_a", "v_b", "v_c")],
+                   for t in tracks],
                "strata_by_header_frame_samples": {},
                "strata_by_frame_samples": {},
                "gate_frame_pct": 1.0, "gate_pass_ge_0.03pct": True}
@@ -144,7 +148,9 @@ def _precalib_fixture(w, base_constants, td):
         json.dump(manifest, fh)
     constants = dict(base_constants, splits_sha256=splits_sha)
     state = {"calls": [], "tracks_done": 3, "scored": 3,
-             "analyzer_empty": False}
+             "analyzer_empty": False,
+             "row_tracks": ("v_a", "v_b", "v_c"),
+             "analyzer_tracks": ("v_a", "v_b", "v_c")}
     repo_root = os.path.join(td, "repo")
     stage_dir = os.path.join(td, "stage")
     os.makedirs(repo_root)
@@ -167,12 +173,14 @@ def _precalib_fixture(w, base_constants, td):
                 fh.write(_stdout_text(4, state["tracks_done"],
                                       state["scored"]))
             rows = "".join(json.dumps(_row(t)) + "\n"
-                           for t in ("v_a", "v_b", "v_c"))
+                           for t in state["row_tracks"])
             with open(os.path.join(repo_root, argv[5]), "w") as fh:
                 fh.write(rows if state["scored"] else "")
         elif "inherit_extended_analyze.py" in argv[1]:
             with open(spec["stdout_path"], "wb") as fh:
-                fh.write(_analyzer_text(state["analyzer_empty"]))
+                fh.write(_analyzer_text(
+                    state["analyzer_empty"],
+                    state["analyzer_tracks"]))
         return result
 
     deps = {"constants": constants, "repo_root": repo_root,
@@ -245,7 +253,8 @@ def main():
                 td, "inherit-form2-precalib-a1-aaaaaaa.meta.json"),
                 "w") as fh:
             json.dump(meta, fh)
-        ok(not w._valid_precalib_exists(td, c, "0" * 64, td),
+        ok(not w._valid_precalib_exists(td, c, "0" * 64, td,
+                                        VAL_BASES),
            "bare precalib meta not trusted")
         rc = w.parent("calib3", "/splits", "/dumps", deps)
         ok(rc == 4, "held-out refused with bare precalib meta")
@@ -327,22 +336,22 @@ def main():
         ok(rc == 0, "precalib synthetic valid run exit 0")
         ok(w._valid_precalib_exists(fx["stage_dir"],
                                     fx["constants"], "0" * 64,
-                                    fx["repo_root"]),
+                                    fx["repo_root"], VAL_BASES),
            "valid precalib record recognised (bound meta+"
            "artefacts)")
         ok(not w._valid_precalib_exists(
             fx["stage_dir"],
             dict(fx["constants"], pinned_commit="b" * 40),
-            "0" * 64, fx["repo_root"]),
+            "0" * 64, fx["repo_root"], VAL_BASES),
            "precalib record pin-bound (full commit)")
         ok(not w._valid_precalib_exists(fx["stage_dir"],
                                         fx["constants"],
-                                        "1" * 64, fx["repo_root"]),
+                                        "1" * 64, fx["repo_root"], VAL_BASES),
            "precalib record wrapper-SHA-bound")
         # Held-out guard passes with valid precalib; RAM floor
         # then refuses (mem=0), validator never runs.
         deps0 = dict(fx["deps"], mem_reader=lambda: 0)
-        rc = w.parent("calib3", "/splits", "/dumps", deps0)
+        rc = w.parent("calib3", fx["splits"], "/dumps", deps0)
         ok(rc == 4, "RAM floor refusal after valid precalib")
         # Second precalib reuses binary only via provenance.
         fx["state"]["calls"] = []
@@ -367,7 +376,8 @@ def main():
             "inherit-form2-precalib-a1-aaaaaaa.analyzer.json"))
         ok(not w._valid_precalib_exists(fx["stage_dir"],
                                         fx["constants"],
-                                        "0" * 64, fx["repo_root"]),
+                                        "0" * 64, fx["repo_root"],
+                                        VAL_BASES),
            "precalib record artefact-bound")
 
     # 9. Vacuous precalib refused: probe exit 0 / tracks_done 0,
@@ -384,7 +394,7 @@ def main():
                                    fx["manifest"], fx["deps"])
             ok(rc == 3 and not w._valid_precalib_exists(
                 fx["stage_dir"], fx["constants"], "0" * 64,
-                fx["repo_root"]), label)
+                fx["repo_root"], VAL_BASES), label)
 
     # 10. Malformed/wrong manifest: exit 4 pre-invocation, no
     #     stage files, measure never called.
@@ -467,6 +477,99 @@ def main():
         with open(path, "rb") as fh:
             ok(fh.read() == b"0123456789abcdef",
                "_write_excl partial-write loop")
+
+    # 12. Wave195 audit regressions: invalid (exit-3) precalib
+    #     attempts must never satisfy the held-out guard;
+    #     population binding from pinned splits; bad head_fn
+    #     (git check=True failure) is exit 4 in both parents.
+    def _exists(fx):
+        return w._valid_precalib_exists(
+            fx["stage_dir"], fx["constants"], "0" * 64,
+            fx["repo_root"], VAL_BASES)
+
+    def _meta(fx, attempt=1):
+        path = os.path.join(
+            fx["stage_dir"],
+            f"inherit-form2-precalib-a{attempt}-aaaaaaa.meta.json")
+        with open(path) as fh:
+            return path, json.load(fh)
+
+    def _rewrite_meta(fx, **changes):
+        path, meta = _meta(fx)
+        meta.update(changes)  # existing keys: order preserved
+        with open(path, "w") as fh:
+            json.dump(meta, fh)
+
+    def _bad_head():
+        raise subprocess.CalledProcessError(
+            128, ["git", "rev-parse", "HEAD"])
+
+    with tempfile.TemporaryDirectory() as td:
+        fx = _precalib_fixture(w, c, td)
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        _, meta = _meta(fx)
+        ok(rc == 0 and meta["attempt_valid"] is True and
+           _exists(fx), "valid precalib records attempt_valid=true")
+        _rewrite_meta(fx, attempt_valid=False)
+        ok(not _exists(fx),
+           "attempt_valid=false record does not validate")
+        _rewrite_meta(fx, attempt_valid=1)
+        ok(not _exists(fx),
+           "attempt_valid=1 (non-bool) does not validate")
+        _rewrite_meta(fx, attempt_valid=True, dump_count=5)
+        ok(not _exists(fx),
+           "dump_count != validation population does not "
+           "validate")
+        _rewrite_meta(fx, dump_count=4)
+        ok(_exists(fx), "restored record validates again")
+        stderr_path = os.path.join(
+            fx["stage_dir"],
+            "inherit-form2-precalib-a1-aaaaaaa.stderr.txt")
+        with open(stderr_path, "rb") as fh:
+            stderr_data = fh.read()
+        with open(stderr_path, "wb") as fh:
+            fh.write(stderr_data.replace(
+                b"--- analyzer stderr ---\n", b""))
+        ok(not _exists(fx),
+           "stderr section header missing does not validate")
+        with open(stderr_path, "wb") as fh:
+            fh.write(stderr_data)
+        ok(_exists(fx), "stderr restored record validates")
+        # Bad head_fn after a valid precalib: parent exit 4,
+        # no held-out stage files created.
+        before = sorted(os.listdir(fx["stage_dir"]))
+        deps_bad = dict(fx["deps"], head_fn=_bad_head)
+        rc = w.parent("calib3", fx["splits"], "/dumps", deps_bad)
+        ok(rc == 4 and sorted(os.listdir(fx["stage_dir"])) ==
+           before, "parent bad head_fn exit 4, no files")
+    # Rows renamed outside first-3 validation tracks (analyzer
+    # consistent): attempt invalid (3), attempt_valid=false,
+    # guard refuses -- even if attempt_valid is forged true,
+    # the pinned-splits first-3 binding still refuses.
+    with tempfile.TemporaryDirectory() as td:
+        fx = _precalib_fixture(w, c, td)
+        fx["state"].update(
+            row_tracks=("v_a", "v_b", "v_d"),
+            analyzer_tracks=("v_a", "v_b", "v_d"))
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], fx["deps"])
+        _, meta = _meta(fx)
+        ok(rc == 3 and meta["attempt_valid"] is False,
+           "rows outside first-3: exit 3, attempt_valid=false")
+        ok(not _exists(fx),
+           "invalid-attempt record does not validate")
+        _rewrite_meta(fx, attempt_valid=True)
+        ok(not _exists(fx),
+           "forged attempt_valid still bound by first-3 rows")
+    with tempfile.TemporaryDirectory() as td:
+        fx = _precalib_fixture(w, c, td)
+        deps_bad = dict(fx["deps"], head_fn=_bad_head)
+        rc = w.precalib_parent(fx["splits"], fx["dumpdir"],
+                               fx["manifest"], deps_bad)
+        ok(rc == 4 and fx["state"]["calls"] == [] and
+           os.listdir(fx["stage_dir"]) == [],
+           "precalib_parent bad head_fn exit 4, no files")
 
     print(f"inherit_form2_wrapper_test: PASS ({n} checks, "
           f"synthetic only, no gate reading)")
