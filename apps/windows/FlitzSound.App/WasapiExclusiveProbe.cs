@@ -41,9 +41,13 @@ internal static class WasapiExclusiveProbe
     /// <param name="Variant">
     /// Which format representation the endpoint accepted, e.g.
     /// "exact 24-bit" vs "24-in-32-bit container". Only the exact
-    /// variant is the track's native representation; container
-    /// variants are lossless (valid bits preserved, zero padding)
-    /// but are reported distinctly so the UI never overclaims.
+    /// variant is the track's native representation, and it is
+    /// only called exact when the probed channel mask is the
+    /// track mask (see
+    /// WasapiFormatCandidates.DescribeAcceptedVariant);
+    /// container variants are lossless (valid bits preserved,
+    /// zero padding) but are reported distinctly so the UI never
+    /// overclaims.
     /// </param>
     /// <param name="DefaultPeriodMs">
     /// Endpoint default device period, the buffer duration an
@@ -222,7 +226,9 @@ internal static class WasapiExclusiveProbe
             {
                 WasapiFormatCandidates.WaveFormatExtensible candidate =
                     attempt.Format;
-                string variant = attempt.Variant;
+                string variant =
+                    WasapiFormatCandidates.DescribeAcceptedVariant(
+                        attempt, bitsPerSample, channelMask);
                 hr = client.IsFormatSupported(
                     ShareModeExclusive, ref candidate, IntPtr.Zero);
                 if (hr == 0)

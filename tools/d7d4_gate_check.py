@@ -25,9 +25,12 @@ carrying charged leaf bits (off = incumbent leaf bits,
 d4 = admitted phase-4 leaf bits), per the checklist's
 stage-0 denominator definition.
 """
+import datetime
 import hashlib
 import json
+import math
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -63,6 +66,26 @@ def ceil_div(a, b):
 
 def is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def strict_loads(text):
+    """JSON with duplicate keys and NaN/Infinity refused."""
+    def no_dup(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate key {key!r}")
+            obj[key] = value
+        return obj
+    def no_const(name):
+        raise ValueError(f"non-finite constant {name}")
+    return json.loads(text, object_pairs_hook=no_dup,
+                      parse_constant=no_const)
+
+
+_HEX40 = re.compile(r"[0-9a-f]{40}\Z")
+_HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+_FAST_MATH = ("-ffast-math", "-Ofast", "/fp:fast", "-ffp-contract=fast")
 
 
 def load_manifest():
@@ -104,7 +127,7 @@ def validate(lines, manifest, complete=False):
     if not lines:
         return ["empty record"], {}
     try:
-        header = json.loads(lines[0])
+        header = strict_loads(lines[0])
     except ValueError:
         return ["line 1 is not JSON"], {}
     if not isinstance(header, dict):
@@ -112,9 +135,12 @@ def validate(lines, manifest, complete=False):
     for field in HEADER_FIELDS:
         if field not in header:
             err(f"header missing field {field}")
+    if set(header) != set(HEADER_FIELDS):
+        err("header must have exactly the frozen fields "
+            f"(extra: {sorted(set(header) - set(HEADER_FIELDS))})")
     if errors:
         return errors, {}
-    if header["schema"] != 1:
+    if not is_int(header["schema"]) or header["schema"] != 1:
         err("schema must be 1")
     stage = header["stage"]
     if stage not in ("stage0", "stage1", "stage2"):
@@ -122,13 +148,16 @@ def validate(lines, manifest, complete=False):
         return errors, {}
     lanes = header["lanes"]
     if (not isinstance(lanes, list) or not lanes
+            or any(not isinstance(lane, str) for lane in lanes)
             or len(set(lanes)) != len(lanes)
             or any(lane not in ("d7", "d4") for lane in lanes)):
         err("lanes must be a non-empty subset of [d7, d4]")
         return errors, {}
     if stage == "stage0" and lanes != ["d4"]:
         err("stage0 is the D4 leaf-pricing stage: lanes must be [d4]")
-    if header["effort"] != 6 or header["frame_samples"] != 32768:
+    if (not is_int(header["effort"]) or header["effort"] != 6
+            or not is_int(header["frame_samples"])
+            or header["frame_samples"] != 32768):
         err("gate framing frozen: effort 6, frame_samples 32768")
     if header["tagless"] is not True:
         err("tagless must be true")
@@ -149,10 +178,40 @@ def validate(lines, manifest, complete=False):
                 or any(not isinstance(v, bool) for v in flags.values())):
             err(f"{key} must be {{try_echo, try_phase4}} booleans")
     if not errors:
-        for name in ("try_echo", "try_phase4"):
-            if (header["flags_effective"][name]
-                    and not header["flags_requested"][name]):
-                err(f"flags_effective.{name} without request")
+        # Flags are bound to lanes: a lane result with its flag
+        # off (or a flag on with no lane) is not a gate record.
+        want_flags = {"try_echo": "d7" in lanes,
+                      "try_phase4": "d4" in lanes}
+        for key in ("flags_requested", "flags_effective"):
+            if header[key] != want_flags:
+                err(f"{key} {header[key]} != lane-bound {want_flags}")
+    if not (isinstance(header["pinned_commit"], str)
+            and _HEX40.match(header["pinned_commit"])):
+        err("pinned_commit must be a full 40-hex commit SHA")
+    if not (isinstance(header["binary_sha256"], str)
+            and _HEX64.match(header["binary_sha256"])):
+        err("binary_sha256 must be 64 lowercase hex")
+    try:
+        datetime.datetime.strptime(header["created_utc"],
+                                   "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        err("created_utc must be YYYY-MM-DDTHH:MM:SSZ")
+    for field in ("build_type", "compiler", "os_arch_cpu",
+                  "baseline_wording", "ols_pin", "counter_scope"):
+        if not (isinstance(header[field], str)
+                and header[field].strip()):
+            err(f"{field} must be a non-empty string")
+    flags_str = header["compiler_flags"]
+    if not isinstance(flags_str, str) or not flags_str.strip():
+        err("compiler_flags must be a non-empty string")
+    else:
+        tokens = flags_str.split()
+        if not any(t in ("-ffp-contract=off", "/fp:strict")
+                   for t in tokens):
+            err("compiler_flags must pin FP contraction off "
+                "(-ffp-contract=off or /fp:strict)")
+        if any(t in _FAST_MATH for t in tokens):
+            err("compiler_flags must not enable fast-math")
     screen = header["estimate_screen"]
     if not isinstance(screen, dict) or set(screen) != {"d7", "d4"}:
         err("estimate_screen must have exactly d7 and d4 keys")
@@ -168,14 +227,18 @@ def validate(lines, manifest, complete=False):
     want = {"stage0": [("leaf_bits", "leaf_bits")],
             "stage1": [("D12", "D12"), ("D13", "D13")],
             "stage2": [("D20", "D20")]}[stage]
+    if set(den) != {d for d, _ in want} \
+            or set(thr) != {t for _, t in want}:
+        err("denominators/thresholds must have exactly the "
+            f"stage keys {[d for d, _ in want]}")
     for dkey, tkey in want:
         dval, tval = den.get(dkey), thr.get(tkey)
         if not is_int(dval) or dval <= 0:
             err(f"denominators.{dkey} must be a positive integer")
         elif stage == "stage2":
-            if tval != 0:
+            if not is_int(tval) or tval != 0:
                 err("stage2 threshold is 0 bytes (aggregate >= 0)")
-        elif tval != ceil_div(dval, 5000):
+        elif not is_int(tval) or tval != ceil_div(dval, 5000):
             err(f"thresholds.{tkey} must be ceil({dkey}/5000)="
                 f"{ceil_div(dval, 5000)}, got {tval!r}")
     if errors:
@@ -194,7 +257,7 @@ def validate(lines, manifest, complete=False):
             err(f"line {lineno}: blank line in append-only record")
             continue
         try:
-            row = json.loads(line)
+            row = strict_loads(line)
         except ValueError:
             err(f"line {lineno}: not JSON")
             continue
@@ -212,9 +275,17 @@ def validate(lines, manifest, complete=False):
         for field in ROW_FIELDS:
             if field not in row:
                 err(f"line {lineno}: row missing field {field}")
+        if set(row) != set(ROW_FIELDS):
+            err(f"line {lineno}: row must have exactly the frozen "
+                f"fields (extra: "
+                f"{sorted(set(row) - set(ROW_FIELDS))})")
         if errors:
             continue
         track = row["track"]
+        if not isinstance(track, str) \
+                or not isinstance(row["variant"], str):
+            err(f"line {lineno}: track/variant must be strings")
+            continue
         if track not in track_set:
             err(f"line {lineno}: {track!r} not in {stage} track set")
             continue
@@ -229,12 +300,35 @@ def validate(lines, manifest, complete=False):
         if key in rows:
             err(f"duplicate row {key} (re-run is a new file)")
             continue
-        if row["sample_rate"] != info["info"]["rate"]:
+        if not is_int(row["sample_rate"]) \
+                or row["sample_rate"] != info["info"]["rate"]:
             err(f"{track}: sample_rate != manifest")
-        if row["bits"] != info["info"]["bits"]:
+        if not is_int(row["bits"]) \
+                or row["bits"] != info["info"]["bits"]:
             err(f"{track}: bits != manifest")
-        if row["crop_offset"] != 2 * info["info"]["rate"]:
+        if not is_int(row["crop_offset"]) \
+                or row["crop_offset"] != 2 * info["info"]["rate"]:
             err(f"{track}: crop_offset must be floor(2.0*rate)")
+        if not (isinstance(row["crop_pcm_sha256"], str)
+                and _HEX64.match(row["crop_pcm_sha256"])):
+            err(f"{track}/{row['variant']}: crop_pcm_sha256 "
+                "must be 64 lowercase hex")
+        if not is_int(row["delta_vs_off"]):
+            err(f"{track}/{row['variant']}: delta_vs_off must "
+                "be an integer")
+        for field in ("encode_wall_s", "on_off_time_ratio"):
+            value = row[field]
+            if (isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < 0):
+                err(f"{track}/{row['variant']}: {field} must be "
+                    "a finite non-negative number")
+        counters = row["counters"]
+        if (not isinstance(counters, dict)
+                or any(not isinstance(k, str) or not is_int(v)
+                       or v < 0 for k, v in counters.items())):
+            err(f"{track}/{row['variant']}: counters must map "
+                "names to non-negative integers")
         if row["source_pcm_sha256"] != info["pcm_sha256"]:
             err(f"{track}: source_pcm_sha256 != manifest")
         if row["decode_sha256_ok"] is not True:
@@ -300,6 +394,14 @@ def validate(lines, manifest, complete=False):
         if total is not None and total != den["leaf_bits"]:
             err(f"leaf_bits {den['leaf_bits']} != off sum {total}")
 
+    crop_by_track = {}
+    for (track, variant), row in sorted(rows.items()):
+        prior = crop_by_track.setdefault(track,
+                                         row["crop_pcm_sha256"])
+        if prior != row["crop_pcm_sha256"]:
+            err(f"{track}: crop_pcm_sha256 differs across "
+                "variants (different material pooled)")
+
     expected_keys = {(manifest[n][0], v)
                      for label in sets for n in sets[label]
                      for v in variants}
@@ -309,6 +411,26 @@ def validate(lines, manifest, complete=False):
             f"first {missing[0]}")
     if complete and verdict is None:
         err("complete record needs an appended verdict block")
+    if verdict is not None and missing:
+        err("verdict block on incomplete record "
+            f"({len(missing)} rows missing)")
+    if verdict is not None:
+        v_lanes = verdict.get("lanes")
+        if not isinstance(v_lanes, dict) or not v_lanes:
+            err("verdict.lanes must be a non-empty object")
+        else:
+            extra = sorted(set(v_lanes) - set(lanes))
+            if extra:
+                err(f"verdict lanes {extra} not in header lanes")
+            for lane, claim in v_lanes.items():
+                if not isinstance(claim, dict):
+                    err(f"verdict.{lane} must be an object")
+                    continue
+                if not is_int(claim.get("saving")) \
+                        or not is_int(claim.get("threshold")) \
+                        or not isinstance(claim.get("pass"), bool):
+                    err(f"verdict.{lane} saving/threshold must be "
+                        "integers and pass a boolean")
 
     report = {"stage": stage, "rows": len(rows),
               "expected_rows": len(expected_keys),
@@ -333,7 +455,11 @@ def validate(lines, manifest, complete=False):
                 "pass": saving >= threshold and not regressions,
                 "wins": wins, "of": len(binding)}
             if verdict is not None:
-                claimed = verdict.get("lanes", {}).get(lane, {})
+                vmap = verdict.get("lanes")
+                claimed = (vmap.get(lane, {})
+                           if isinstance(vmap, dict) else {})
+                if not isinstance(claimed, dict):
+                    claimed = {}
                 for field in ("saving", "threshold", "pass"):
                     if claimed.get(field) != report["lanes"][lane][field]:
                         err(f"verdict.{lane}.{field} claimed "
@@ -482,6 +608,62 @@ def self_test(manifest):
         return lines[:-1] + [json.dumps(row), lines[-1]]
     case("wrong-set track refused",
          synth_record(manifest, mutate=extra_track), False)
+
+    def flags_off(lines):
+        header = json.loads(lines[0])
+        header["flags_requested"] = {"try_echo": False,
+                                     "try_phase4": False}
+        header["flags_effective"] = {"try_echo": False,
+                                     "try_phase4": False}
+        lines[0] = json.dumps(header)
+        return lines
+    case("lane results with both flags off refused",
+         synth_record(manifest, mutate=flags_off), False)
+
+    def partial_verdict(lines):
+        return lines[:3] + [lines[-1]]
+    case("verdict on partial record refused",
+         synth_record(manifest, mutate=partial_verdict), False,
+         complete=False)
+
+    def fast_math(lines):
+        header = json.loads(lines[0])
+        header["compiler_flags"] = "-O3 -ffast-math"
+        lines[0] = json.dumps(header)
+        return lines
+    case("fast-math compiler_flags refused",
+         synth_record(manifest, mutate=fast_math), False)
+
+    def crop_mismatch(lines):
+        row = json.loads(lines[2])
+        row["crop_pcm_sha256"] = "1" * 64
+        lines[2] = json.dumps(row)
+        return lines
+    case("crop hash differing across variants refused",
+         synth_record(manifest, mutate=crop_mismatch), False)
+
+    def dup_key(lines):
+        lines[0] = lines[0].replace('"effort": 6',
+                                    '"effort": 8, "effort": 6', 1)
+        return lines
+    case("duplicate JSON key refused",
+         synth_record(manifest, mutate=dup_key), False)
+
+    def nan_wall(lines):
+        row = json.loads(lines[2])
+        lines[2] = json.dumps(row).replace(
+            '"encode_wall_s": 1.0', '"encode_wall_s": NaN')
+        return lines
+    case("NaN encode_wall_s refused",
+         synth_record(manifest, mutate=nan_wall), False)
+
+    def bad_lanes_type(lines):
+        header = json.loads(lines[0])
+        header["lanes"] = [["d7"]]
+        lines[0] = json.dumps(header)
+        return lines
+    case("non-string lanes refused without crash",
+         synth_record(manifest, mutate=bad_lanes_type), False)
 
     failed = 0
     for name, ok, errors, report in cases:

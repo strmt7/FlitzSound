@@ -148,6 +148,31 @@ internal static class WasapiFormatCandidates
     }
 
     /// <summary>
+    /// Wording for an accepted candidate. The exact candidate is
+    /// only the track's exact format when the mask actually used
+    /// is the track mask; when <see cref="DefaultChannelMask"/>
+    /// substituted a default (track mask unknown, or its speaker
+    /// count disagrees with the channel count) the word "exact"
+    /// must not appear, and the substitution is stated instead.
+    /// Non-exact variants keep their name and gain the same note,
+    /// so no accepted variant silently implies the track mask was
+    /// probed when it was not. Pure wording: candidate order,
+    /// formats and negotiation are unchanged.
+    /// </summary>
+    internal static string DescribeAcceptedVariant(
+        Candidate candidate, ushort bitsPerSample, uint trackMask)
+    {
+        if (candidate.Format.ChannelMask == trackMask)
+            return candidate.Variant;
+        string maskNote = trackMask == 0
+            ? "default channel mask; track mask unknown"
+            : "default channel mask; track mask mismatched";
+        return candidate.IsExact
+            ? $"{bitsPerSample}-bit ({maskNote})"
+            : $"{candidate.Variant} ({maskNote})";
+    }
+
+    /// <summary>
     /// REFERENCE_TIME (100 ns units) device period to milliseconds;
     /// null for a non-positive period, which no renderer may size
     /// a buffer from. Aligned-buffer sizing

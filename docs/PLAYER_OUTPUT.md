@@ -213,8 +213,9 @@ multimedia render endpoint it asks `IsFormatSupported` with
 `AUDCLNT_SHAREMODE_EXCLUSIVE` for the exact format, then lossless
 container variants (24-in-32, 16-in-32, 8-in-32, 8-in-16,
 plain PCM; a missing/mismatched channel mask is replaced
-with a default mask before probing, so "exact" is exact in
-rate/channels/depth but possibly not channel mask),
+with a default mask before probing, and the reported variant
+then drops "exact" and states the default-mask substitution
+instead of implying the track mask was probed),
 reporting which variant was accepted, and reads the endpoint
 default/minimum device period via `GetDevicePeriod`. It never
 calls `Initialize`, so it never seizes the device.
