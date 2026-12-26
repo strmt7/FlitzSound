@@ -232,6 +232,7 @@ private enum class LibraryTab(val label: String) {
 
 private const val PLAYLIST_PREFS = "flitzsound_library"
 private const val PLAYLIST_KEY = "playlists_v1"
+private const val FOLDER_TREE_KEY = "folder_tree_uri"
 
 private fun loadPlaylists(context: Context): List<Playlist> {
     val encoded = context.getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
@@ -466,15 +467,35 @@ fun NowPlayingScreen(
             } catch (e: SecurityException) {
                 // Non-persistable grant: still usable for this session.
             }
+            // Remember the latest folder: persisted-grant order is
+            // unspecified, so without this a re-picked folder can
+            // lose to the previous one on the next launch.
+            context.getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(FOLDER_TREE_KEY, uri.toString())
+                .apply()
             loadFolder(uri)
         }
     }
 
-    // Restore the persisted folder grant, if any, on first composition.
+    // Restore the persisted folder grant, if any, on first
+    // composition. Tree grants only: single picked/viewed files
+    // also hold persistable grants now (queue restore), and a
+    // file URI is not scannable as a tree.
     LaunchedEffect(Unit) {
-        context.contentResolver.persistedUriPermissions
-            .firstOrNull { it.isReadPermission }
-            ?.let { loadFolder(it.uri) }
+        val grants = context.contentResolver.persistedUriPermissions
+            .map { permission ->
+                FolderGrantLogic.Grant(
+                    uri = permission.uri.toString(),
+                    isTree = DocumentsContract.isTreeUri(permission.uri),
+                    isRead = permission.isReadPermission,
+                )
+            }
+        val preferred = context
+            .getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
+            .getString(FOLDER_TREE_KEY, null)
+        FolderGrantLogic.selectTreeGrant(grants, preferred)
+            ?.let { loadFolder(Uri.parse(it)) }
     }
 
     Column(

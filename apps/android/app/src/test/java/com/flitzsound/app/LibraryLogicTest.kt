@@ -95,4 +95,38 @@ class LibraryLogicTest {
         assertNull(LibraryLogic.decodePlaylists("1:0extra")) // trailing junk
         assertTrue(LibraryLogic.decodePlaylists("1:0")!!.isEmpty())
     }
+
+    @Test
+    fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
+        val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
+        val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)
+        val newTree = FolderGrantLogic.Grant("content://tree/new", true, true)
+        // A picked file's grant must never be scanned as a folder.
+        assertNull(FolderGrantLogic.selectTreeGrant(listOf(file), null))
+        assertEquals(
+            oldTree.uri,
+            FolderGrantLogic.selectTreeGrant(listOf(file, oldTree), null),
+        )
+        // Latest picked folder wins over grant order; a revoked
+        // preferred grant falls back to any remaining tree.
+        assertEquals(
+            newTree.uri,
+            FolderGrantLogic.selectTreeGrant(
+                listOf(file, oldTree, newTree), newTree.uri,
+            ),
+        )
+        assertEquals(
+            oldTree.uri,
+            FolderGrantLogic.selectTreeGrant(
+                listOf(file, oldTree), newTree.uri,
+            ),
+        )
+        // Write-only tree grants do not qualify for a library scan.
+        assertNull(
+            FolderGrantLogic.selectTreeGrant(
+                listOf(FolderGrantLogic.Grant("content://tree/w", true, false)),
+                null,
+            ),
+        )
+    }
 }

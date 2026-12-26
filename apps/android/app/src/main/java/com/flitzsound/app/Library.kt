@@ -50,6 +50,35 @@ data class Playlist(
     val trackIds: List<String>,
 )
 
+/**
+ * Which persisted URI grant, if any, is the library folder to
+ * restore on launch. Pure Kotlin (the caller maps Android
+ * UriPermission values in) so selection is unit-testable.
+ *
+ * Only tree grants qualify: picked/viewed single files also take
+ * persistable grants (so a restored queue stays playable), and
+ * feeding a file URI to the tree scan throws. When several folder
+ * grants are held (folder re-picked), the most recently picked
+ * folder wins over the arbitrary persisted-grant order; if its
+ * grant is gone, any remaining tree grant is the fallback.
+ */
+object FolderGrantLogic {
+    data class Grant(
+        val uri: String,
+        val isTree: Boolean,
+        val isRead: Boolean,
+    )
+
+    fun selectTreeGrant(
+        grants: List<Grant>,
+        preferredUri: String?,
+    ): String? {
+        val trees = grants.filter { it.isTree && it.isRead }
+        return trees.firstOrNull { it.uri == preferredUri }?.uri
+            ?: trees.firstOrNull()?.uri
+    }
+}
+
 object LibraryLogic {
     // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
     private const val MAX_PLAYLISTS = 10_000
