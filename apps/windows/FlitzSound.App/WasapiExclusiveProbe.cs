@@ -32,7 +32,8 @@ namespace FlitzSound.App;
 /// the numbers an event-driven exclusive renderer must size its
 /// buffer from. It never calls Initialize, so it never seizes the
 /// device or silences other apps. Playback remains shared-mode
-/// until the exclusive render pipeline lands (design in
+/// until the exclusive render pipeline lands (candidate list
+/// in WasapiFormatCandidates; design in
 /// docs/PLAYER_OUTPUT.md); the UI says so plainly.
 /// </summary>
 internal static class WasapiExclusiveProbe
@@ -63,8 +64,6 @@ internal static class WasapiExclusiveProbe
     private const int DataFlowRender = 0;     // EDataFlow.eRender
     private const int RoleMultimedia = 1;     // ERole.eMultimedia
     private const uint ClsCtxAll = 0x17;      // CLSCTX_ALL
-    private const ushort WaveFormatPcm = 0x0001;
-    private const ushort WaveFormatExtensibleTag = 0xFFFE;
     private const int AudclntUnsupportedFormat = unchecked((int)0x88890008);
     private const int AudclntDeviceInvalidated = unchecked((int)0x88890004);
     private const int AudclntDeviceInUse = unchecked((int)0x8889000A);
@@ -76,10 +75,6 @@ internal static class WasapiExclusiveProbe
         new("A95664D2-9614-4F35-A746-DE8DB63617E6");
     private static readonly Guid IidAudioClient =
         new("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
-    // KSDATAFORMAT_SUBTYPE_PCM
-    private static readonly Guid SubtypePcm =
-        new("00000001-0000-0010-8000-00AA00389B71");
-
     [DllImport("ole32.dll", PreserveSig = true)]
     private static extern int CoCreateInstance(
         ref Guid clsid, IntPtr outer, uint clsContext,
@@ -118,7 +113,8 @@ internal static class WasapiExclusiveProbe
         [PreserveSig]
         int Initialize(int shareMode, uint streamFlags,
                        long bufferDuration, long periodicity,
-                       ref WaveFormatExtensible format, IntPtr sessionGuid);
+                       ref WasapiFormatCandidates.WaveFormatExtensible format,
+                       IntPtr sessionGuid);
 
         [PreserveSig]
         int GetBufferSize(out uint bufferFrames);
@@ -131,7 +127,7 @@ internal static class WasapiExclusiveProbe
 
         [PreserveSig]
         int IsFormatSupported(int shareMode,
-                              ref WaveFormatExtensible format,
+                              ref WasapiFormatCandidates.WaveFormatExtensible format,
                               IntPtr closestMatch);
 
         [PreserveSig]
@@ -139,68 +135,6 @@ internal static class WasapiExclusiveProbe
 
         [PreserveSig]
         int GetDevicePeriod(out long defaultPeriod, out long minPeriod);
-    }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    private struct WaveFormatExtensible
-    {
-        public ushort FormatTag;
-        public ushort Channels;
-        public uint SamplesPerSec;
-        public uint AvgBytesPerSec;
-        public ushort BlockAlign;
-        public ushort BitsPerSample;
-        public ushort Size; // cbSize: 22 for extensible, 0 for plain PCM
-        public ushort ValidBitsPerSample;
-        public uint ChannelMask;
-        public Guid SubFormat;
-    }
-
-    private static WaveFormatExtensible MakeFormat(
-        uint sampleRate, ushort channels, ushort containerBits,
-        ushort validBits, uint channelMask, bool extensible)
-    {
-        ushort blockAlign = (ushort)(channels * (containerBits / 8));
-        return new WaveFormatExtensible
-        {
-            FormatTag = extensible ? WaveFormatExtensibleTag : WaveFormatPcm,
-            Channels = channels,
-            SamplesPerSec = sampleRate,
-            AvgBytesPerSec = sampleRate * blockAlign,
-            BlockAlign = blockAlign,
-            BitsPerSample = containerBits,
-            Size = extensible ? (ushort)22 : (ushort)0,
-            ValidBitsPerSample = validBits,
-            ChannelMask = channelMask,
-            SubFormat = SubtypePcm,
-        };
-    }
-
-    private static int PopCount(uint value)
-    {
-        int count = 0;
-        while (value != 0)
-        {
-            count += (int)(value & 1);
-            value >>= 1;
-        }
-        return count;
-    }
-
-    private static uint DefaultChannelMask(ushort channels, uint trackMask)
-    {
-        // A mask whose speaker count disagrees with the channel
-        // count is malformed for WAVEFORMATEXTENSIBLE; fall back to
-        // the default mask instead of probing a format no renderer
-        // could ever initialize.
-        if (trackMask != 0 && PopCount(trackMask) == channels)
-            return trackMask;
-        return channels switch
-        {
-            1 => 0x4, // SPEAKER_FRONT_CENTER
-            2 => 0x3, // SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT
-            _ => channels >= 32 ? 0xFFFFFFFFu : (1u << channels) - 1,
-        };
     }
 
     private static string DescribeHResult(int hr) => hr switch
@@ -268,53 +202,27 @@ internal static class WasapiExclusiveProbe
             if (client.GetDevicePeriod(
                     out long defaultPeriod, out long minPeriod) == 0)
             {
-                if (defaultPeriod > 0)
-                    defaultPeriodMs = defaultPeriod / 10000.0;
-                if (minPeriod > 0)
-                    minPeriodMs = minPeriod / 10000.0;
+                defaultPeriodMs =
+                    WasapiFormatCandidates.PeriodMs(defaultPeriod);
+                minPeriodMs = WasapiFormatCandidates.PeriodMs(minPeriod);
             }
 
-            uint mask = DefaultChannelMask(channels, channelMask);
-            // Exact native representation first; then lossless
-            // container variants real endpoints commonly accept
-            // (valid bits preserved, zero-padded: 24-in-32,
-            // 16-in-32, 8-in-16) and plain WAVE_FORMAT_PCM for
-            // mono/stereo. Each accepted variant is reported as
-            // itself, never dressed up as the exact format. For
-            // exclusive mode ppClosestMatch is documented NULL.
-            var attempts =
-                new System.Collections.Generic.List<
-                    (WaveFormatExtensible Format, string Variant)>();
-            void Add(ushort containerBits, bool extensible, string variant)
-            {
-                var format = MakeFormat(
-                    sampleRate, channels, containerBits, bitsPerSample,
-                    mask, extensible);
-                foreach (var existing in attempts)
-                {
-                    if (existing.Format.FormatTag == format.FormatTag &&
-                        existing.Format.BitsPerSample == format.BitsPerSample &&
-                        existing.Format.ValidBitsPerSample ==
-                            format.ValidBitsPerSample)
-                        return; // duplicate representation
-                }
-                attempts.Add((format, variant));
-            }
-            Add(bitsPerSample, extensible: true,
-                $"exact {bitsPerSample}-bit");
-            if (bitsPerSample < 32)
-                Add(32, extensible: true,
-                    $"{bitsPerSample}-in-32-bit container");
-            if (bitsPerSample == 8)
-                Add(16, extensible: true, "8-in-16-bit container");
-            if (channels <= 2)
-                Add(bitsPerSample, extensible: false,
-                    $"{bitsPerSample}-bit plain PCM");
+            // Candidate order/representations live in
+            // WasapiFormatCandidates so the future renderer
+            // negotiates from the identical list. Exact native
+            // representation first; container/plain variants are
+            // reported as themselves, never dressed up as the
+            // exact format. For exclusive mode ppClosestMatch is
+            // documented NULL.
+            var attempts = WasapiFormatCandidates.Build(
+                sampleRate, channels, bitsPerSample, channelMask);
 
             int lastHr = AudclntUnsupportedFormat;
-            foreach ((WaveFormatExtensible format, string variant) in attempts)
+            foreach (WasapiFormatCandidates.Candidate attempt in attempts)
             {
-                WaveFormatExtensible candidate = format;
+                WasapiFormatCandidates.WaveFormatExtensible candidate =
+                    attempt.Format;
+                string variant = attempt.Variant;
                 hr = client.IsFormatSupported(
                     ShareModeExclusive, ref candidate, IntPtr.Zero);
                 if (hr == 0)
