@@ -406,6 +406,26 @@ frame were not touched.
   Partial only; still behind OptimFROG max, not SOTA.
   See docs/BENCHMARKS.md.
 
+### Wave 187: held-out 33/33 (2026-12-26)
+
+- File 53 completed 2026-12-26 04:25Z: 4,772,408 B
+  (41.43% of PCM, effort 8, verified lossless), decode
+  SHA-256 verified row 33 appended
+  (`checkpoint_resume: true`, head `2c671d4`); held-out now
+  **33/33 verified**, 0 remain. Runner finished (ALL DONE),
+  no auto-advance. The form-2 sequencing gate opens now that
+  33/33 is recorded; form-2 itself remains gated on Greg's
+  fix-vs-freeze decision (probe untouched, no blanks filled).
+- Full-33 total (tally.py, exit 0): e8 90,411,667 B vs
+  FLAC-8 95,527,523 (-5.36%, 33/33), Monkey's -c5000
+  91,320,084 (-0.99%, 28/33), OptimFROG max 89,387,325
+  (+1.15%, 5/33). 16-bit slice (22/22): 43,496,159 B
+  (-7.77% FLAC-8, -1.13% Monkey's, +1.43% OptimFROG,
+  +6.41% Sac --high 40,877,591, 0/22). 24-bit slice
+  (11/11): 46,915,508 B (-3.00% FLAC-8, -0.87% Monkey's,
+  +0.88% OptimFROG, 0/11). Still behind OptimFROG max and
+  Sac --high (16-bit), not SOTA. See docs/BENCHMARKS.md.
+
 ## Track status (unchanged this wave, negatives included)
 
 - AI/neural: Mode 3 h48 -0.3203% exact held-out leaf-admission
