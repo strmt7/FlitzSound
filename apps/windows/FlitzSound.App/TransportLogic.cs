@@ -1,3 +1,5 @@
+using System;
+
 namespace FlitzSound.App;
 
 /// <summary>
@@ -64,4 +66,76 @@ internal static class TransportLogic
                     ? TransportStatus.Playing
                     : TransportStatus.Paused);
     }
+
+    /// <summary>
+    /// Whether the track loaded in the player is still the track
+    /// the queue slot at the current index names. Object identity
+    /// covers a queue rebuilt from the same library entries; equal
+    /// non-empty paths cover a queue rebuilt from fresh
+    /// StorageFile objects for the same files (a playlist resolves
+    /// paths anew). Empty paths never match: broker-granted files
+    /// can carry no path, and two pathless files are not thereby
+    /// the same track. Windows paths compare case-insensitively.
+    /// </summary>
+    internal static bool SameQueueSlot(
+        bool sameObject, string? currentPath, string? slotPath) =>
+        sameObject ||
+        (!string.IsNullOrEmpty(currentPath) &&
+         string.Equals(
+             currentPath, slotPath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// What a failed track preparation means for the player.
+    /// Preparation never touches the player, so forcing the
+    /// playing flag false on failure (the pre-extraction
+    /// behaviour) desynced the UI from audible playback: Next to
+    /// a corrupt track, or clicking one in the list already
+    /// playing, left the current track playing while the button
+    /// read Play and SMTC reported Paused, and the first
+    /// Play/Pause press then did nothing audible. The opposite
+    /// case is just as dishonest if left alone: the queue was
+    /// replaced (another album, opened files, a playlist) and
+    /// its first track failed, so the previous queue's track is
+    /// still loaded - and possibly playing - under a queue it
+    /// does not belong to, at an index that now names a
+    /// different track or none.
+    /// </summary>
+    internal enum PrepareFailureOutcome
+    {
+        /// <summary>
+        /// The loaded track is still the queue's current track:
+        /// leave the player and the playing flag exactly as they
+        /// are; only the error is reported.
+        /// </summary>
+        KeepCurrentState,
+
+        /// <summary>
+        /// Nothing loaded belongs to this queue position: pause
+        /// the player, clear the playing flag, and forget the
+        /// queue index so transport reports Stopped and Play
+        /// cannot resume the previous queue's source.
+        /// </summary>
+        StopPlayback,
+
+        /// <summary>
+        /// The loaded track is still the queue's current track
+        /// but has already ended (the MediaEnded fallback tried
+        /// to advance and the next track failed to prepare):
+        /// nothing is sounding, so clear the playing flag, but
+        /// keep the queue index - the finished position is
+        /// legitimate and Previous/Play must still work from it.
+        /// Keeping current state here would leave the button
+        /// reading Pause and SMTC reporting Playing over silence.
+        /// </summary>
+        MarkEnded,
+    }
+
+    internal static PrepareFailureOutcome OnPrepareFailed(
+        int queueIndex, int queueCount, bool currentMatchesQueueSlot,
+        bool currentEnded = false) =>
+        !(HasCurrent(queueIndex, queueCount) && currentMatchesQueueSlot)
+            ? PrepareFailureOutcome.StopPlayback
+            : currentEnded
+                ? PrepareFailureOutcome.MarkEnded
+                : PrepareFailureOutcome.KeepCurrentState;
 }

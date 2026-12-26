@@ -592,7 +592,8 @@ public sealed partial class MainWindow : Window
     // Starts playback at a queue index with a fresh playback list
     // (manual navigation / new queue), then preloads the next
     // track into the list for gapless advance.
-    private async Task PlayQueueItemAsync(int index)
+    private async Task PlayQueueItemAsync(
+        int index, bool currentEnded = false)
     {
         if (index < 0 || index >= _queue.Count) return;
         int generation = ++_generation;
@@ -603,7 +604,39 @@ public sealed partial class MainWindow : Window
         if (track == null)
         {
             StatusText.Text = error ?? "Could not play that file.";
-            _playing = false;
+            // Preparation never touched the player, so the
+            // playing flag must not simply be forced false: if
+            // the loaded track is still this queue's current
+            // track it is still playing (or paused) exactly as
+            // before, and the transport must keep saying so. If
+            // the queue was replaced under the loaded track, the
+            // old source must not keep playing under the new
+            // queue: pause it and forget the stale index.
+            PreparedTrack? current = FindInList(_queueIndex);
+            bool currentMatchesQueueSlot =
+                current != null &&
+                TransportLogic.HasCurrent(_queueIndex, _queue.Count) &&
+                TransportLogic.SameQueueSlot(
+                    ReferenceEquals(current.File, _queue[_queueIndex]),
+                    current.File.Path, _queue[_queueIndex].Path);
+            TransportLogic.PrepareFailureOutcome outcome =
+                TransportLogic.OnPrepareFailed(
+                    _queueIndex, _queue.Count,
+                    currentMatchesQueueSlot, currentEnded);
+            if (outcome ==
+                TransportLogic.PrepareFailureOutcome.StopPlayback)
+            {
+                _player.Pause();
+                _playing = false;
+                _queueIndex = -1;
+            }
+            else if (outcome ==
+                TransportLogic.PrepareFailureOutcome.MarkEnded)
+            {
+                // Ended track, failed advance: silence, but the
+                // queue position stays valid.
+                _playing = false;
+            }
             UpdateTransport();
             return;
         }
@@ -868,7 +901,8 @@ public sealed partial class MainWindow : Window
             if (_queueIndex < _queue.Count - 1 &&
                 FindInList(_queueIndex + 1) == null)
             {
-                await PlayQueueItemAsync(_queueIndex + 1);
+                await PlayQueueItemAsync(
+                    _queueIndex + 1, currentEnded: true);
             }
             else if (_queueIndex >= _queue.Count - 1)
             {

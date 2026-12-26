@@ -132,6 +132,10 @@ Header fields (all required; `null` only where marked):
 `flags_requested` / `flags_effective` (each of
 `try_echo`/`try_phase4`[/`try_pitch_neighbour`] separately;
 effort<6 requested = silent-0, effective false),
+`checkpoint_policy` (`"none"` |
+`"fresh-dir-per-arm-per-build"` only; S6 discipline attested
+in the header and enforced by the checker — reuse across
+builds/arms, a missing field, or any other value is refused),
 `corpus_manifest: "docs/corpus/competitors-heldout-2026-12-15.json"`,
 `corpus_manifest_sha256:
 "5f5b67ac6c93716910b08c76579b92e639a36627fc341a0f1aa4547d8231a407"`
@@ -401,7 +405,9 @@ their own denominators, never subtracted).
   Checkpoint discipline (wave202): lane landing at S3/S5 must bump
   `kEncoderSearchVersion`; fresh checkpoint dir per arm per build;
   checkpoint reuse across builds/arms is forbidden in gate runs
-  (the manifest fingerprint binds flags/version only if bumped).
+  (the manifest fingerprint binds flags/version only if bumped);
+  the header `checkpoint_policy` field attests this and
+  `tools/d7d4_gate_check.py` refuses any other value.
 - Do: stage 1 four variants (D4 only if stage 0 passed) on
   primary-12 (+76 reported); stage 2 confirmation-20 only for
   lane(s) passing stage 1. Verify decode SHA-256 per file.

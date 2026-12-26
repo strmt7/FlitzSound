@@ -43,12 +43,21 @@ EXTRA76 = [76]
 STAGE2 = [102, 103, 45, 46, 54, 55, 56, 58, 59, 77,
           82, 83, 84, 85, 87, 89, 90, 91, 93, 99]
 CROP_RULE = "[floor(2.0*sample_rate), +32768)"
+# Checklist S6 checkpoint discipline, attested in the header:
+# no checkpointing at all, or a fresh checkpoint dir per arm
+# per build (reuse across builds/arms is forbidden; the
+# manifest binds lane flags + kEncoderSearchVersion only if
+# the version was bumped, and a resumed encode would also
+# understate encode_wall_s). Any other value -- including a
+# missing field -- is not a gate record.
+CHECKPOINT_POLICIES = ("none", "fresh-dir-per-arm-per-build")
 D7_SCREEN = "estimate_bits <= best_bits + best_bits/12"
 HEADER_FIELDS = [
     "schema", "lanes", "stage", "created_utc", "pinned_commit",
     "binary_sha256", "build_type", "compiler", "compiler_flags",
     "os_arch_cpu", "baseline_wording", "effort", "frame_samples",
     "tagless", "crop_rule", "flags_requested", "flags_effective",
+    "checkpoint_policy",
     "corpus_manifest", "corpus_manifest_sha256", "estimate_screen",
     "picker_pin", "ols_pin", "counter_scope", "denominators",
     "thresholds", "verdict",
@@ -182,6 +191,10 @@ def validate(lines, manifest, complete=False):
         err("header verdict must be null (verdict is appended)")
     if header["picker_pin"] is not None:
         err("picker_pin is D5-only, must be null here")
+    if header["checkpoint_policy"] not in CHECKPOINT_POLICIES:
+        err("checkpoint_policy must be one of "
+            f"{list(CHECKPOINT_POLICIES)} (checklist S6: no "
+            "checkpoint reuse across builds/arms)")
     for key in ("flags_requested", "flags_effective"):
         flags = header[key]
         if (not isinstance(flags, dict)
@@ -660,6 +673,7 @@ def synth_record(manifest, stage="stage1", lanes=("d7", "d4"),
                             "try_phase4": "d4" in lanes},
         "flags_effective": {"try_echo": "d7" in lanes,
                             "try_phase4": "d4" in lanes},
+        "checkpoint_policy": "none",
         "corpus_manifest": MANIFEST_REL,
         "corpus_manifest_sha256": MANIFEST_SHA256,
         "estimate_screen": {"d7": D7_SCREEN, "d4": "none"},
@@ -1006,6 +1020,30 @@ def self_test(manifest):
         return lines
     case("subnormal off wall (inf ratio) refused",
          synth_record(manifest, mutate=subnormal_off_wall), False)
+
+    def checkpoint_policy(value, present=True):
+        def mutate(lines):
+            header = json.loads(lines[0])
+            if present:
+                header["checkpoint_policy"] = value
+            else:
+                header.pop("checkpoint_policy", None)
+            lines[0] = json.dumps(header)
+            return lines
+        return mutate
+    case("missing checkpoint_policy refused",
+         synth_record(manifest,
+                      mutate=checkpoint_policy(None, present=False)),
+         False)
+    case("checkpoint reuse policy refused",
+         synth_record(manifest, mutate=checkpoint_policy(
+             "shared-dir-reuse-across-arms")), False)
+    case("null checkpoint_policy refused",
+         synth_record(manifest, mutate=checkpoint_policy(None)),
+         False)
+    case("fresh-dir checkpoint_policy accepted",
+         synth_record(manifest, mutate=checkpoint_policy(
+             "fresh-dir-per-arm-per-build")), True)
 
     # Invalid record must not report PASS in the report dict
     # even when saving clears the threshold on its own.

@@ -140,3 +140,39 @@ widen the HEAD check.
    disclosed in the wrapper header/code.
 
 No release/tag. Form 2 stays reserved/refused in the format.
+
+## Independent reviewer sign-off (wave204, 2026-12-26)
+
+Checker: wave204 independent reviewer (did not author waves
+193-203), 2026-12-26, against head 6e97449: checklist checker
+25/25 exit 0; wrapper --dry-run exit 4 (pin + RAM refusals only,
+MemAvailable 1364434944 B < 2 GiB); synthetic wrapper test PASS
+(63 checks); pin mechanics (freeze F + pin-fill-only-pin-line)
+verified in head_fn/_pin_normalized and by scratch simulation;
+constants match amendment filled values; precalib staging
+verified (61 validation dumps, 55372758 bytes, dump-set SHA-256
+d8af25b32ad685e1e78690f7ae0226d9d11b9abbbcdac99bb24a6bb2cc428b42,
+manifest hashes match). Scope: checklist in full, wave-191
+amendment + ratification, wrapper header/constants/pin/precalib
+paths, checklist-checker and staging tools in full, probe job
+selection; mechanical checker 25/25 + synthetic test 63 checks +
+pin simulation. Not an exhaustive re-derivation of every waves
+41-97 clause against all wrapper lines. Verdict: PASS within
+that scope; the wave204 coordinator accepts this as discharging
+blocker 2 (independent consolidated-checklist check), with the
+scope bound recorded here rather than overstated. Freeze-ready
+apart from this recording. The "Pin mechanics (discrepancy
+found)" and "Remaining blockers" sections above, and the
+protocol amendment's HEAD=pin / wrapper-not-yet-authored /
+staging-not-yet-done text, are superseded by the wave-203 note
+and wrapper header: execution HEAD is freeze F or a descendant
+whose net diff from F touches only the wrapper pin line and
+stage-artefact additions. This commit is freeze F. Remaining
+blockers exactly: pin-fill (next commit, changing only the
+wrapper pin line to F's SHA; no other commit may land between
+pin-fill and execution); MemAvailable >= 2 GiB at
+compile/precalib; valid precalib stage at the pin before any
+held-out invocation. Note: the checklist checker prints its
+four blocker lines unconditionally (only the pin line is
+conditional), so its output does not by itself track this
+sign-off.

@@ -33,6 +33,20 @@ internal static class TransportLogicTests
                    PlayingPausedStopped));
         tests.Add(("transport/has-current-bounds",
                    HasCurrentBounds));
+        tests.Add(("transport/prepare-failed-keeps-current",
+                   PrepareFailedKeepsCurrent));
+        tests.Add(("transport/prepare-failed-stops-replaced-queue",
+                   PrepareFailedStopsReplacedQueue));
+        tests.Add(("transport/prepare-failed-first-play",
+                   PrepareFailedFirstPlay));
+        tests.Add(("transport/prepare-failed-after-end",
+                   PrepareFailedAfterEnd));
+        tests.Add(("transport/same-queue-slot-object",
+                   SameQueueSlotObject));
+        tests.Add(("transport/same-queue-slot-path",
+                   SameQueueSlotPath));
+        tests.Add(("transport/same-queue-slot-no-match",
+                   SameQueueSlotNoMatch));
     }
 
     private static void EmptyQueue()
@@ -141,5 +155,124 @@ internal static class TransportLogicTests
         Check.True(TransportLogic.HasCurrent(2, 3), "last");
         Check.True(!TransportLogic.HasCurrent(3, 3), "past end");
         Check.True(!TransportLogic.HasCurrent(0, 0), "empty queue");
+    }
+
+    private static void PrepareFailedKeepsCurrent()
+    {
+        // Next to a corrupt track, or clicking one in the list
+        // already playing: preparation never touched the player,
+        // so the current track keeps its state. Regression: the
+        // playing flag was forced false, leaving audio playing
+        // under a Play button and a Paused SMTC status.
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.KeepCurrentState,
+            TransportLogic.OnPrepareFailed(0, 3, true),
+            "first track current, later track failed");
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.KeepCurrentState,
+            TransportLogic.OnPrepareFailed(2, 3, true),
+            "last track current, earlier track failed");
+    }
+
+    private static void PrepareFailedStopsReplacedQueue()
+    {
+        // Another album / opened files / a playlist replaced the
+        // queue and its first track failed: the loaded track
+        // belongs to the old queue. Its index may still be
+        // in range for the new queue while naming a different
+        // track, so in-range alone must not keep it playing.
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(1, 3, false),
+            "stale index in range, different track");
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(5, 2, false),
+            "stale index past the new queue's end");
+        // A matching slot cannot resurrect an out-of-range
+        // index: there is no current track to keep.
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(5, 2, true),
+            "match reported but index out of range");
+    }
+
+    private static void PrepareFailedFirstPlay()
+    {
+        // Nothing has ever loaded: stopping is a no-op pause and
+        // the transport stays Stopped, as before the fix.
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(-1, 3, false),
+            "first prepare failed");
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(-1, 0, false),
+            "empty queue");
+    }
+
+    private static void PrepareFailedAfterEnd()
+    {
+        // MediaEnded fallback: current track ended, next failed
+        // to prepare. Silence must not read as Playing, but the
+        // finished queue position stays valid (no StopPlayback).
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.MarkEnded,
+            TransportLogic.OnPrepareFailed(0, 3, true, true),
+            "advance after end failed");
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.KeepCurrentState,
+            TransportLogic.OnPrepareFailed(0, 3, true, false),
+            "same failure without end keeps state");
+        Check.Equal(
+            TransportLogic.PrepareFailureOutcome.StopPlayback,
+            TransportLogic.OnPrepareFailed(0, 3, false, true),
+            "ended but queue replaced still stops");
+    }
+
+    private static void SameQueueSlotObject()
+    {
+        // Queue rebuilt from the same library entries: identity
+        // matches even when neither file carries a path.
+        Check.True(
+            TransportLogic.SameQueueSlot(true, "", ""),
+            "same object, no paths");
+        Check.True(
+            TransportLogic.SameQueueSlot(true, null, null),
+            "same object, null paths");
+    }
+
+    private static void SameQueueSlotPath()
+    {
+        // Playlist resolution builds fresh StorageFile objects
+        // for the same files: equal paths match, Windows paths
+        // case-insensitively.
+        Check.True(
+            TransportLogic.SameQueueSlot(
+                false, @"C:\Music\Song.fls", @"C:\Music\Song.fls"),
+            "equal paths");
+        Check.True(
+            TransportLogic.SameQueueSlot(
+                false, @"C:\Music\Song.fls", @"c:\music\song.FLS"),
+            "paths differ only by case");
+    }
+
+    private static void SameQueueSlotNoMatch()
+    {
+        Check.True(
+            !TransportLogic.SameQueueSlot(
+                false, @"C:\Music\A.fls", @"C:\Music\B.fls"),
+            "different files");
+        // Broker-granted files can carry no path; two pathless
+        // files are not thereby the same track.
+        Check.True(
+            !TransportLogic.SameQueueSlot(false, "", ""),
+            "both pathless");
+        Check.True(
+            !TransportLogic.SameQueueSlot(false, null, @"C:\Music\A.fls"),
+            "current pathless");
+        Check.True(
+            !TransportLogic.SameQueueSlot(false, @"C:\Music\A.fls", ""),
+            "slot pathless");
     }
 }
