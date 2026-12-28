@@ -176,3 +176,65 @@ held-out invocation. Note: the checklist checker prints its
 four blocker lines unconditionally (only the pin line is
 conditional), so its output does not by itself track this
 sign-off.
+
+## Wave-296 status note (2026-12-28): freeze F superseded, new freeze required
+
+Greg decided 2026-12-28, verbatim: "Form-2 A: new freeze,
+absent entropy_mode semantics + re-pin (recommended)",
+implemented as wave295 option A'. The amendment record is in
+`docs/INHERIT_FORM2_PROTOCOL.md` (wave-296 section): wave-294
+pin-fill `f6a69da`, valid precalib a1 artefacts `422526d`,
+calib3 rc4 pre-invocation abort consuming no attempt and
+reading no held-out bits (777 held-out leaves legacy-25 at
+top level, no `entropy_mode`; calib-3 subset 35 leaves;
+wrapper `LEAF_FIELDS` expects 26), exact-head CI 52288250115
+failure (stale synthetic test asserting the unfilled-pin
+state; fix bundled into F2, never landed alone — alone it
+forecloses execution under freeze F). A' pin: validator
+pinned to the exact frozen 25-field leaf schema, a 26-field
+leaf aborts, absent `entropy_mode` is unknown and unused
+(provably -1 when `entropy_method` is not 3; unknown when it
+is 3, 753/777; verified range {0,1,2} — modes 3/4 postdate
+dump generation; wave295 0..3 superseded), never defaulted,
+inserted, or synthesised, no mode-dependent accounting,
+exact verdict-record disclosure sentence in the protocol
+record, exact-25 acceptance only inside the hash-bound
+frozen populations. Scope is that disposition
+plus the bundled test fix, and one
+coordinator-included extension beyond Greg's verbatim
+wording, disclosed to Greg in the wave-296 report:
+`nlms.signsign_mode` absent == 0 (absent in 384/777 held-out
+leaves, provable constant, exact legacy-9 `nlms` shape
+admitted only sign-sign disabled/order 0/step 0, present
+mode outside {0,1} aborts even when disabled, mixed shapes
+within one dump abort, set-level mix 33+72 admitted and
+`nlms_shape_files` asserted {"nlms9": 33, "nlms10": 72}
+in `validate_all` and logged; without it calib re-aborts
+at the exact `nlms` check). Greg may veto that inclusion
+before pin-fill; the freeze commit is reversible until
+pin-fill; silence is not approval. Wave296 track5
+independent review: SIGN-OFF WITH REQUIRED FIXES (scoped,
+2026-12-28, head `422526d`), its three required fixes
+incorporated in the F2 landing patch and recorded in the
+protocol sign-off section. Nothing else is waived.
+
+This note supersedes the wave204 sign-off's remaining-blocker
+list. Remaining blockers, exactly: new freeze commit F2
+(exact-25 validator pin + `nlms` disposition + bundled test
+fix + protocol record, pin line reset to `None`; method-3
+range {0,1,2} reconciled and track5 sign-off recorded in
+the protocol record, no placeholders remaining); exact-head
+CI success on F2; pin-fill sole commit (pin = F2 SHA,
+descendant diff-whitelist unchanged; closes Greg's veto
+window on the `signsign_mode` inclusion); dry-run rc0 and
+old `inherit-form2-ed230ad` binary removed; precalib rerun
+at the new pin (F2 supersedes F/`f6a69da` as execution pin;
+wave-294 precalib a1 superseded as guard, remains a valid
+disclosed smoke and zero shape evidence — protocol: any code
+change after precalib repeats it; old artefacts stay
+disclosed, numbering restarts at the new pinned7); calib3
+then gate rerun, calib having consumed no attempt;
+MemAvailable >= 2,097,152 kB sustained at
+compile/precalib/calib, floor unchanged. Pin-mechanics Greg
+confirmation remains unrecorded and is not claimed ratified
+by this note. No gate reading, no gain claimed.

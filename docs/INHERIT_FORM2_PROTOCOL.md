@@ -4057,3 +4057,295 @@ in the 10:12 enumeration, no inference either way): wave191
 B1–B6 output-schema ambiguities, wave190 A6 (empty performer),
 `replay_mismatch` gate semantics beyond the counted-not-aborted
 acceptance above, and any `accounting_arm` naming.
+
+## Wave-296 new freeze: absent `entropy_mode` disposition (owner decision recorded)
+
+Owner decision (Greg, 2026-12-28, verbatim): "Form-2 A: new
+freeze, absent entropy_mode semantics + re-pin (recommended)".
+This record implements that decision as wave295 option A'
+(exact frozen-schema pin, below). Scope under Greg's
+decision, exactly: the disposition of a leaf `entropy_mode`
+field absent from the frozen dumps, plus the stale
+synthetic-test fix below, bundled into the same freeze
+commit. One further disposition is included by the
+coordinator, beyond Greg's verbatim `entropy_mode` wording,
+and is flagged as such where it is recorded below
+(`nlms.signsign_mode`); it is disclosed to Greg in the
+wave-296 report and Greg may veto it before pin-fill. Apart
+from those two absent-field dispositions and the test fix,
+this decision waives nothing else: hypothesis, gate/kill
+arithmetic, population, denominators, accounting rule,
+disclosures, RAM floors, attempt accounting, and every
+other pin in the wave-191 amendment stand unchanged. No gate
+reading exists; nothing measured so far is a verdict.
+
+### Wave-294 facts (why freeze F cannot execute)
+
+Freeze F is `ed230ad`. On 2026-12-28, with MemAvailable
+sustained at or above the 2 GiB floor, pin-fill landed as sole
+commit `f6a69da` (wrapper pin line `None` ->
+`ed230ade314dff2cb84391e3f14bc7aa2d5a37bf`, no other change)
+and precalib a1 ran valid (compile + validation-split probe,
+3 tracks, analyzer rc0); its five artefacts
+`docs/corpus/inherit-form2-precalib-a1-ed230ad.*` landed in
+`422526d`. Calib3 then aborted rc4 pre-invocation, consuming
+no attempt and writing no artefacts: "leaf: field set/order !=
+writer emission". Root cause, verified waves 294-296: the
+frozen staged held-out dumps' leaves carry 25 top-level fields
+and no `entropy_mode` — 777 held-out leaves in 105 files, of
+which the calib-3 subset is 35 leaves (20+9+6), all
+`entropy_method=3` — while wrapper `LEAF_FIELDS` expects 26
+including `entropy_mode`, which the codec writer added
+(`99ab50e`, 2026-12-20) after the dumps were generated with a
+2026-12-19 binary. The 777 leaves are uniform at top level
+only: nested `nlms` is 10 fields in 393 leaves and 9 fields
+(no `signsign_mode`) in 384 leaves, so "all same shape" does
+not hold for the nested object. Fixing the wrapper under
+freeze F would break the descendant diff-whitelist;
+regenerating dumps would break the frozen dump-set SHA-256.
+Execution stopped fail-closed; no held-out bits were read.
+Separately, exact-head CI run 52288250115 on `422526d`
+completed failure: the synthetic wrapper test still asserts
+the unfilled-pin state ("constants should abort"), which
+pin-fill made false — by construction the first CI run after
+any correct pin-fill had to go red, since the test file is
+not in the descendant whitelist. That test fix is bundled
+into freeze F2 and must never land alone: landed alone ahead
+of F2 it is a non-whitelisted change that makes every stage
+refuse and forecloses execution under freeze F. CI red on
+`422526d` until F2 is this known test defect, not new
+breakage. The fixed test must pass in both the freeze (pin
+`None`) and pin-filled states without weakening the
+fail-closed assertion.
+
+### Absent-field semantics: exact frozen-schema pin (A')
+
+Proof citations: wave296 track1 semantics proof
+(`wave296/track1/REPORT.md`, checker
+`wave296/track1/check_semantics.py`, run 2026-12-28, ALL
+PASS), wave295 track2 forensic/option A'
+(`wave295/track2/REPORT.md`), wave296 track2b frozen-schema
+patch/report (range + `signsign_mode` distribution scans),
+and the wave296 track5 independent review (sign-off
+below). Their common verdict, recorded
+here so this record stands alone: absent `entropy_mode` is
+refuted as a value and proven as "unknown, unused"; absent
+`nlms.signsign_mode` (track1) is a provable constant 0. This
+amendment supersedes the wave-53 "older dumps missing current
+fields abort" clause for these two fields only, on the
+hash-pinned frozen populations only, by pinning the
+validator to the exact frozen schema — a schema pin, not an
+optional-field loosening. The exact rules:
+
+1. `entropy_mode`: the validator's `LEAF_FIELDS` is pinned
+   to the exact frozen 25-field schema (current 26 minus
+   `entropy_mode`, exact order). A 26-field leaf aborts, as
+   does any other missing/extra/reordered top-level field;
+   accept-both (25-or-26) is rejected, since the registered
+   bytes are uniformly 25-field and widening beyond them
+   admits mixed-schema dumps by inertia. The absent value is
+   unknown, not a constant: provably -1 when
+   `entropy_method` is not 3 (24/777 held-out leaves), and
+   unknown — chosen per leaf by exact trial at
+   dump-generation time, written to the `.fls` bitstream,
+   not recorded in the dump, and not recoverable from it —
+   when `entropy_method=3` (753/777 held-out leaves; 35/35
+   calib-3; 235/235 validation leaves). No rule of the form
+   "absent equals X" holds for method-3 leaves. The absent
+   field is never defaulted, inserted, synthesised, stored,
+   or disclosed as a value — not into the dumps (which would
+   fabricate provenance and change the dump-set hash) and
+   not wrapper-internally as a stand-in mode — and no
+   mode-dependent accounting or search may use one.
+   Acceptance is licensed only because no form-2 consumer
+   uses the value: the probe does not load
+   `entropy_method`/`entropy_mode` and re-derives the
+   incumbent, the analyzer never reads dumps, and in the
+   wrapper the field fed only the `validate_leaf` consistency
+   check, which F2 reduces to `entropy_method` legality
+   (kind 0/1 => -1; else 0..3, unchanged). The method-3
+   unknown range is verified {0,1,2}: every dump-era commit
+   trials exactly modes {2,1,0} and the decoder rejects
+   mode 3; mode 3 (bundle/mlp union, `3d631c6`
+   2026-12-20T00:54Z) and mode 4 (bundled escape, in the
+   same commit that added the field, `99ab50e`
+   2026-12-20T02:52Z) both postdate the 2026-12-19 encoder
+   binary that generated the held-out dumps and, reused,
+   the validation dumps (wave296 track1/track2b proof,
+   re-derived by track5; wave295's 0..3 is superseded).
+   The verdict record must add exactly: "frozen leaves
+   carry no entropy_mode (pre-99ab50e schema); historical
+   method-3 mode in {0,1,2}, unknown and unused; 384/777
+   held-out leaves in 33/105 files carry no
+   nlms.signsign_mode (pre-94eae93 schema, sign-sign
+   disabled/order/step 0, absent == 0 proven, never
+   inserted)."
+2. `nlms.signsign_mode` absent == 0. This field is absent in
+   384/777 held-out leaves (33/105 files wholly; present value
+   is 0 in all 393 leaves that carry it, and in all 235
+   validation leaves). Unlike `entropy_mode` it is a provable
+   constant: the field and mode 1 were created together in
+   `94eae93` (2026-12-17) with default 0, and the symbol does
+   not exist in the codec before that commit, so no pre-field
+   writer could have used mode 1; independently, signsign is
+   disabled with `signsign_order=0` and `signsign_step=0`
+   in all 384 absent leaves, where the mode is inert under
+   current semantics. The validator therefore pins `nlms`
+   to the two exact frozen shapes — 10-field, or legacy-9
+   without `signsign_mode` — under exactly these rules:
+   legacy-9 is admitted only with sign-sign disabled +
+   order 0 + step 0 (enabled/order/step nonzero with absent
+   mode aborts); a present `signsign_mode` outside {0,1}
+   aborts even when sign-sign is disabled; no value is
+   inserted into the leaf or dump (absent == 0 is used
+   comparison-only against the probe's absent-to-0 default,
+   and sign-sign replay aborts explicitly on an absent
+   mode). Mixed legacy-9/10-field shapes within one dump
+   abort (every frozen file is shape-uniform); the mix is
+   admitted at set level only (33 legacy-9 + 72 10-field
+   held-out files), counted per file as `nlms_shape_files`,
+   asserted exactly {"nlms9": 33, "nlms10": 72} in
+   `validate_all` (held-out population only; precalib
+   validation dumps are never leaf-validated), and logged
+   by the parent. Any other missing/extra/reordered `nlms`
+   field aborts; all other `nlms` checks are unchanged.
+3. No other widening. Every other validator rule still
+   aborts exactly as before; no blanket optional-field
+   widening, and no legacy acceptance for any other field
+   (track1's checker proves these two are the only absences
+   in both staged populations: exactly 34/35 keys per leaf).
+   The exact-25 pin applies only inside the hash-bound
+   frozen populations: the registered dump-set SHA-256 must
+   match first, as now (held-out 105 files; validation
+   precalib set). A dump outside those populations is not
+   admitted by this amendment. Dump bytes are never
+   modified.
+
+Scope-extension flag (coordinator-included, not Greg's
+wording): item 2, the `nlms.signsign_mode` disposition, goes
+beyond Greg's verbatim `entropy_mode` decision above.
+Wave295's A' likewise did not cover it (it assumed frozen
+leaves carry `signsign_mode`); track1 found the second
+absence. The coordinator includes it in this freeze because
+it is necessary: fixing only `entropy_mode` would re-abort
+calib pre-invocation at the wrapper's exact `nlms` field
+check on the first of the 384 legacy-9 leaves, consuming the
+same fail-closed stop again. It is disclosed to Greg in the
+wave-296 report. Greg may veto this inclusion at any point
+before pin-fill: the freeze commit F2 is reversible until
+pin-fill binds the pin to it, so a veto before pin-fill
+removes item 2 (and execution then cannot proceed past
+calib leaf validation without a further owner decision —
+the veto does not silently drop the field check). Silence
+is not recorded here as Greg approving item 2; the record
+states only that it is included, disclosed, and vetoable
+before pin-fill.
+
+### Precalib a1 does not carry: superseded as guard, reruns at F2
+
+Determination, from this protocol's own text (not a new
+rule): the wave-191 Execution pins state of precalib "any
+code change after it is a new pin and repeats it", and the
+Invalid-run section states any probe/analyzer/wrapper code
+change is a new pin with all stages rerun and prior attempts
+disclosed. The absent-field wrapper changes are such a code
+change, so precalib repeats. Freeze F2 supersedes freeze F
+and pin-fill `f6a69da` as the execution pin (superseded, not
+erased), and precalib a1-`ed230ad` is superseded as a
+satisfying guard: artefacts are named and bound by pinned7,
+their meta binds `pinned_commit` and `wrapper_sha256`, and
+the held-out guard requires a valid precalib record at the
+current pin, so the `ed230ad` record cannot satisfy F2. It
+remains a valid, disclosed smoke under F — its validity is
+not in question — but it provides zero shape evidence: the
+precalib path never leaf-validates (it checks the staging
+manifest/hashes and runs probe+analyzer on the validation
+smoke material), its artefacts contain no dump leaves, and
+the staged validation dumps behind it have the same legacy
+shape (235 leaves, all `entropy_method=3`, no
+`entropy_mode`) — which is precisely why the mismatch
+surfaced only at calib3, the first stage to leaf-validate.
+A1 must not be cited as evidence about leaf shape. The
+binary is likewise bound through that record, so the new
+sequence recompiles (or reuses only under the existing
+bound-provenance rule at the new pin) and the old untracked
+`inherit-form2-ed230ad` binary is removed, not allowlisted
+under F2. Attempt accounting: numbering is per stage at the
+pin, so the rerun is `precalib-a1-<newpinned7>`; the wave-294
+`precalib-a1-ed230ad` artefacts stay committed and disclosed,
+never overwritten, and count as no attempt at the new pin.
+Calib3's rc4 consumed no attempt at either pin, and no
+held-out bits have been read.
+
+### Re-pin sequence (exact)
+
+- [ ] New freeze commit F2: validator pinned to exact frozen
+  25-field leaf schema + `nlms` frozen-shape disposition +
+  synthetic-test fix bundled in (never landed alone) + this
+  record, with the wrapper pin line reset to `None`
+  (fail-closed). No other change rides along.
+- [ ] Independent reviewer sign-off on F2 recorded (below)
+  before pin-fill.
+- [ ] Exact-head CI success on F2 (workflow conclusion
+  success at that exact head; no shard claim).
+- [ ] Pin-fill sole commit: only the wrapper pin line
+  `None` -> F2 full SHA. Until this commit F2 is reversible
+  and Greg's veto of the `signsign_mode` inclusion (above)
+  remains open; pin-fill closes that window. Descendant
+  diff-whitelist from F2 unchanged: only the pin line
+  (normalised-equal) and stage-artefact additions may
+  differ; anything else is pin drift and execution stops
+  fail-closed.
+- [ ] Wrapper `--dry-run` rc0 with no refusals; old
+  untracked `inherit-form2-ed230ad` binary removed.
+- [ ] Precalib rerun at the new pin (per above), artefacts
+  committed; valid record required before any held-out
+  invocation.
+- [ ] Calib3, then extrapolated gate-wall check (> 4 h stops
+  and re-plans), then gate, then near-miss topk8 only if the
+  integer criteria call for it, then verdict record with the
+  absent-field disclosure above.
+- [ ] RAM floors unchanged, rechecked immediately before
+  every invocation: MemAvailable >= 2,097,152 kB (2 GiB)
+  sustained at compile/precalib/calib probe; gate/topk8/
+  analyzer floors as pinned wave 191. The floor is not
+  lowered by this record.
+
+Pin mechanics note: Greg's confirmation of the freeze +
+pin-fill mechanics remains unrecorded; wave-294 execution ran
+under coordinator authority per the checklist/runbook, and
+this record does not claim ratification. Greg's 2026-12-28
+decision above authorises the new freeze and re-pin; it is
+not recorded here as confirming pin mechanics beyond that.
+
+### Independent reviewer sign-off (new freeze)
+
+Independent reviewer sign-off (wave296 track5, 2026-12-28,
+head `422526d` checked): SIGN-OFF WITH REQUIRED FIXES,
+scoped. The reviewer re-derived the absent-field proof
+(method-3 unknown in {0,1,2}), confirmed the exact-schema
+design and the `signsign_mode` extension as necessary and
+minimal, and rejected its forgery/confusion attacks on the
+patched wrapper. Landing was gated on three exact fixes —
+(1) merge the two draft protocol amendments into this one
+record (Greg verbatim/facts/precalib-redo/sequence kept,
+range {0,1,2} and this sign-off filled, actual `nlms`
+rules and the exact disclosure sentence stated), (2) land
+the stronger synthetic-test section 1 (9 bad-pin cases
+incl. missing key, invalid non-pin constants, three mocked
+dry-run cases) with the frozen-schema test sections, and
+(3) assert and log `nlms_shape_files` — all incorporated
+in this freeze F2 landing patch; no validator-logic change
+was required. Scope limits, as recorded by the reviewer:
+waves 41-97 clauses, gate/kill arithmetic, hypothesis and
+accounting rule were not re-derived in full; probe,
+precalib, calib and gate were not compiled or run; dump-set
+SHA-256 values were not recomputed; CI run 52288250115 was
+not queried; RAM/balloon, ai449, players and GPU were not
+checked. This sign-off covers the technical disposition
+only, not Greg's authorisation of the `signsign_mode`
+extension, which remains flagged above, disclosed in the
+wave-296 report, and vetoable by Greg until pin-fill;
+silence is not approval.
+
+No release/tag. Form 2 stays reserved/refused in the format.

@@ -2,7 +2,8 @@
 """Synthetic self-test for the form-2 wrapper/precalib staging.
 
 No dumps, no probe compile/run, no held-out material. Exercises
-refusal paths and mechanics only: unfilled pin aborts, RAM floor
+refusal paths and mechanics only: unfilled/malformed pin aborts
+in either live pin state (freeze None or pin-filled), RAM floor
 refusal, precalib-before-held-out guard, proc_poll measurement,
 checkpoint prohibition, performer-escape disposition, staging
 byte-identity + overwrite refusal. Exit 0 pass, 1 fail.
@@ -214,13 +215,88 @@ def main():
         n += 1
         print(f"PASS {label}")
 
-    # 1. Unfilled pin = fail-closed abort (amendment Execution pins)
+    # 1. Pin state: freeze F carries pinned_commit=None
+    #    (fail-closed); the pin-fill commit then records F,
+    #    changing only that line. This test must pass in BOTH
+    #    states (a new freeze resets the pin to None), so never
+    #    assert the live constants abort unconditionally: assert
+    #    the live pin is exactly one of the two protocol states,
+    #    and that unfilled/malformed pins abort on copies
+    #    regardless of the live state. A well-formed 40-hex pin
+    #    passes this shape check by design; binding the value
+    #    to the freeze commit is head_fn's pin rule (HEAD is the
+    #    pin or a pin-line/artefact-only descendant), not this
+    #    function's.
+    import re as _re
+    _live_pin = w.CONSTANTS.get("pinned_commit")
+    if _live_pin is None:
+        try:
+            w.check_constants_complete(w.CONSTANTS)
+            raise AssertionError("constants should abort")
+        except w.Abort as e:
+            ok("pinned_commit" in str(e),
+               "live unfilled pin (freeze) aborts")
+    else:
+        ok(type(_live_pin) is str and
+           _re.fullmatch(r"[0-9a-f]{40}", _live_pin) and
+           w.check_constants_complete(w.CONSTANTS),
+           "live filled pin is 40 lowercase hex, constants "
+           "complete (post-pin-fill)")
+    for _bad_pin in (None, "", "a" * 39, "a" * 41, "A" * 40,
+                     "g" * 40, "a" * 40 + "\n", 0):
+        try:
+            w.check_constants_complete(
+                dict(w.CONSTANTS, pinned_commit=_bad_pin))
+            raise AssertionError(
+                f"pin {_bad_pin!r} should abort")
+        except w.Abort as e:
+            assert "pinned_commit" in str(e), str(e)
+    _no_pin = {k: v for k, v in w.CONSTANTS.items()
+               if k != "pinned_commit"}
     try:
-        w.check_constants_complete(w.CONSTANTS)
-        raise AssertionError("constants should abort")
+        w.check_constants_complete(_no_pin)
+        raise AssertionError("missing pin should abort")
     except w.Abort as e:
-        ok("pinned_commit" in str(e), "unfilled pin aborts")
-    ok(w.dry_run() == 4, "dry-run refuses (pin and/or RAM)")
+        assert "pinned_commit" in str(e), str(e)
+    ok(True, "unfilled/malformed/missing pin aborts (9 cases, "
+             "either live state)")
+    # Genuinely invalid non-pin constants still abort with a
+    # well-formed pin (constants check is not pin-only).
+    for _label, _mut in (
+            ("dump_count", {"dump_count": 104}),
+            ("splits_sha256", {"splits_sha256": "f" * 63}),
+            ("accounting_arm", {"accounting_arm": "other"}),
+            ("calib3", {"calib3": []})):
+        try:
+            w.check_constants_complete(dict(
+                w.CONSTANTS, pinned_commit="a" * 40, **_mut))
+            raise AssertionError(f"{_label} should abort")
+        except w.Abort as e:
+            assert _label in str(e), str(e)
+    ok(True, "invalid non-pin constants abort (4 cases)")
+    # dry-run refusal is pin/RAM-state dependent; pin both
+    # inputs by mocking instead of reading the live machine:
+    # RAM below floor refuses in either pin state, unfilled pin
+    # refuses even with RAM to spare, filled pin + RAM passes
+    # the no-tree dry-run (tree/pin-drift is head_fn's check,
+    # exercised via the CLI form with repo_root).
+    _orig_consts, _orig_mem = w.CONSTANTS, \
+        w.read_memavailable_bytes
+    try:
+        w.read_memavailable_bytes = lambda: 0
+        ok(w.dry_run() == 4,
+           "dry-run refuses below RAM floor (either pin state)")
+        w.read_memavailable_bytes = lambda: 4 << 30
+        w.CONSTANTS = dict(_orig_consts, pinned_commit=None)
+        ok(w.dry_run() == 4,
+           "dry-run refuses unfilled pin despite RAM")
+        w.CONSTANTS = dict(_orig_consts,
+                           pinned_commit="a" * 40)
+        ok(w.dry_run() == 0,
+           "dry-run (no tree) passes filled pin + RAM")
+    finally:
+        w.CONSTANTS, w.read_memavailable_bytes = \
+            _orig_consts, _orig_mem
     # 1b. Pin-line normalisation (freeze -> pin-fill binding)
     _freeze = b'x\n    "pinned_commit": None,\ny\n'
     _filled = b'x\n    "pinned_commit": "' + b"a" * 40 + b'",\ny\n'
@@ -239,6 +315,172 @@ def main():
     ok(c["dump_count"] == 105 and c["dump_effort"] == 5 and
        sum(s for _, s in c["calib3"]) == 9403542,
        "amendment population values")
+
+    # 2b. Frozen leaf schema (wave295 F2): exactly the
+    # 25-field pre-99ab50e writer schema, no entropy_mode.
+    # A current-writer 26-field leaf, a missing field, and
+    # illegal entropy_method values all abort.
+    _hdr = {"type": "header", "format": "flitzsound-residual-dump",
+            "version": 1, "sample_rate": 44100, "channels": 2,
+            "bits_per_sample": 16, "effort": 5,
+            "frame_samples": 4096, "total_samples": 4096}
+    _leaf = {"type": "leaf", "frame": 0, "frame_offset": 0,
+             "stream": 0, "decorrelation_mode": 0,
+             "generalized_k": 0, "stream_bits": 16,
+             "wasted_bits": 0, "segment_offset": 0,
+             "segment_len": 4, "depth": 0, "predictor_kind": 3,
+             "order": 1, "shift": 12, "coeffs": [0],
+             "cross_coeffs": [], "pitch_lag": 0,
+             "pitch_gain_q10": 0, "constant_value": 0,
+             "nlms": {"enabled": False, "order": 0, "mu_q14": 0,
+                      "stage2_enabled": False, "stage2_order": 0,
+                      "stage2_mu_q14": 0, "signsign_enabled": False,
+                      "signsign_order": 0, "signsign_step": 0,
+                      "signsign_mode": 0},
+             "entropy_method": 3, "warmup": 0,
+             "warmup_values": [], "primary_residuals": [0, 0, 0],
+             "coded_residuals": [0, 0, 0]}
+    ok(list(_leaf) == w.LEAF_FIELDS and len(w.LEAF_FIELDS) == 25
+       and "entropy_mode" not in w.LEAF_FIELDS,
+       "frozen leaf schema is 25 fields, no entropy_mode")
+    ok(w.validate_leaf(dict(_leaf), _hdr) is not None,
+       "25-field leaf entropy_method=3 accepted")
+    _leaf26 = {}
+    for _k, _v in _leaf.items():
+        _leaf26[_k] = _v
+        if _k == "entropy_method":
+            _leaf26["entropy_mode"] = 0
+    for _bad, _label in (
+            (_leaf26, "26-field leaf with entropy_mode aborts"),
+            ({k: v for k, v in _leaf.items()
+              if k != "entropy_method"},
+             "leaf missing entropy_method aborts"),
+            (dict(_leaf, entropy_method=-1),
+             "kind3 entropy_method=-1 aborts"),
+            (dict(_leaf, entropy_method=4),
+             "kind3 entropy_method=4 aborts")):
+        try:
+            w.validate_leaf(_bad, _hdr)
+            raise AssertionError(_label)
+        except w.Abort:
+            ok(True, _label)
+
+    # 2c. Frozen nlms shapes (wave296): exact nlms10, or exact
+    # nlms9 (no signsign_mode) only with sign-sign disabled /
+    # order 0 / step 0. Absent is never inserted. Mixed nlms
+    # shapes within one dump abort; the set may mix per file.
+    import copy as _copy
+    def _with_nlms(nlms):
+        lf = _copy.deepcopy(_leaf); lf["nlms"] = nlms; return lf
+    _n9 = {k: v for k, v in _leaf["nlms"].items()
+           if k != "signsign_mode"}
+    ok(list(_n9) == w.NLMS_FIELDS_LEGACY9
+       and len(w.NLMS_FIELDS_LEGACY9) == 9,
+       "frozen nlms9 schema is NLMS_FIELDS minus signsign_mode")
+    _lf9 = _with_nlms(dict(_n9))
+    ok(w.validate_leaf(_lf9, _hdr) is not None
+       and "signsign_mode" not in _lf9["nlms"]
+       and "entropy_mode" not in _lf9,
+       "nlms9 disabled/order0 leaf accepted, nothing inserted")
+    _bad_nlms = [
+        (dict(_n9, signsign_enabled=True),
+         "nlms9 signsign enabled aborts"),
+        (dict(_n9, signsign_order=128),
+         "nlms9 signsign_order>0 aborts"),
+        (dict(_n9, signsign_step=8),
+         "nlms9 signsign_step>0 aborts"),
+        (dict(_leaf["nlms"], signsign_mode=2),
+         "nlms10 signsign_mode=2 aborts"),
+        (dict(_leaf["nlms"], signsign_mode=-1),
+         "nlms10 signsign_mode=-1 aborts"),
+        (dict(_leaf["nlms"], extra=0),
+         "nlms extra field aborts"),
+        ({k: v for k, v in _leaf["nlms"].items()
+          if k != "signsign_step"},
+         "nlms missing signsign_step aborts"),
+        ({k: v for k, v in _leaf["nlms"].items()
+          if k not in ("signsign_mode", "signsign_step")},
+         "nlms missing two fields aborts"),
+    ]
+    _reord = list(_leaf["nlms"].items())
+    _reord[-1], _reord[-2] = _reord[-2], _reord[-1]
+    _bad_nlms.append((dict(_reord), "nlms reordered fields abort"))
+    _reord9 = list(_n9.items())
+    _reord9[-1], _reord9[-2] = _reord9[-2], _reord9[-1]
+    _bad_nlms.append((dict(_reord9),
+                      "nlms9 reordered fields abort"))
+    for _bad, _label in _bad_nlms:
+        try:
+            w.validate_leaf(_with_nlms(_bad), _hdr)
+            raise AssertionError(_label)
+        except w.Abort:
+            ok(True, _label)
+    # Dump-level: uniform nlms9 accepted (equivalence vs the
+    # probe's absent->0 default included), mixed shapes abort.
+    def _dump(leaves):
+        lines = [json.dumps(_hdr, separators=(",", ":"))]
+        lines += [json.dumps(lf, separators=(",", ":"))
+                  for lf in leaves]
+        return "\n".join(lines) + "\n"
+    _got = w.read_dump_text(
+        _dump([_with_nlms(dict(_n9)), _with_nlms(dict(_n9))]))[1]
+    ok(len(_got) == 2
+       and all("signsign_mode" not in lf["nlms"] for lf in _got),
+       "uniform nlms9 dump accepted, nothing inserted")
+    for _leaves, _label in (
+            ([_with_nlms(dict(_n9)), _copy.deepcopy(_leaf)],
+             "mixed nlms9->nlms10 dump aborts"),
+            ([_copy.deepcopy(_leaf), _with_nlms(dict(_n9))],
+             "mixed nlms10->nlms9 dump aborts")):
+        try:
+            w.read_dump_text(_dump(_leaves))
+            raise AssertionError(_label)
+        except w.Abort:
+            ok(True, _label)
+
+    # 2d. validate_all nlms_shape_files invariant (track5
+    # required fix 3): exact frozen counts asserted in
+    # validate_all, mismatch aborts. Population/hash binding
+    # and per-file streaming stubbed (real streaming covered
+    # in 2c above); splits file is a real regular file.
+    def _va(shapes):
+        _saved = (w.validate_population, w.check_constants,
+                  w.uniform_dump_effort, w.stream_validate_dump)
+        _it = iter(shapes)
+        w.validate_population = lambda raw, dd: {
+            "splits_sha256": "s", "dump_set_sha256": "d",
+            "dump_count": len(shapes), "total_dump_bytes": 0,
+            "calib3": [], "entries": [
+                {"filename": f"f{k}.jsonl"}
+                for k in range(len(shapes))]}
+        w.check_constants = lambda pop, c: True
+        w.uniform_dump_effort = lambda dd, ns, expect=None: 5
+        w.stream_validate_dump = \
+            lambda p, e=None: ({}, {}, next(_it))
+        try:
+            with tempfile.TemporaryDirectory() as _td:
+                _sp = os.path.join(_td, "splits.json")
+                with open(_sp, "wb") as _fh:
+                    _fh.write(b"{}")
+                return w.validate_all(_sp, _td,
+                                      {"dump_effort": 5})
+        finally:
+            (w.validate_population, w.check_constants,
+             w.uniform_dump_effort,
+             w.stream_validate_dump) = _saved
+    _v = _va(["nlms9"] * 33 + ["nlms10"] * 72)
+    ok(_v["nlms_shape_files"] == {"nlms9": 33, "nlms10": 72},
+       "validate_all frozen nlms_shape_files 33/72 asserted")
+    for _shapes, _label in (
+            (["nlms9", "nlms10"],
+             "validate_all nlms_shape_files mismatch aborts"),
+            ([None] * 105,
+             "validate_all header-only shapes abort")):
+        try:
+            _va(_shapes)
+            raise AssertionError(_label)
+        except w.Abort as e:
+            ok("nlms_shape_files" in str(e), _label)
 
     with tempfile.TemporaryDirectory() as td:
         # 3. RAM floor refusal: parent with mock deps, mem=0 -> 4,

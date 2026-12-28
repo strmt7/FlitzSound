@@ -23,6 +23,16 @@ and split raw-exact, performer JSON-semantic with exact identity
 partition (see check_splits_equivalence); population identity
 unchanged. Checkpointing is prohibited in every stage: argv/env
 are exact whitelists and any checkpoint token aborts.
+Wave296 F2 amendment (docs/INHERIT_FORM2_PROTOCOL.md,
+"Wave-296 new freeze"): the leaf schema is pinned to the
+frozen dumps' exact 25-field writer schema (pre-99ab50e,
+no entropy_mode); a 26-field leaf aborts. Absent
+entropy_mode is unknown, never defaulted: the probe does
+not load it and re-derives entropy bits by fresh trials.
+The nlms sub-object is pinned to its two exact frozen
+shapes (10 fields, or 9 without signsign_mode when
+sign-sign is disabled/order/step 0); absent signsign_mode
+is provably 0 and is likewise never inserted.
 Usage: inherit_form2_wrapper.py <calib3|gate-topk3|gate-topk8>
        <abs-splits> <abs-dumpdir>   (exit 0|3|4, 2 usage)
        inherit_form2_wrapper.py precalib <abs-splits>
@@ -66,7 +76,7 @@ CONSTANTS = {
     # commit changing only this line (see header). None aborts
     # exit 4; never guess it. Keep exactly this one-line form:
     # _pin_normalized binds it.
-    "pinned_commit": "ed230ade314dff2cb84391e3f14bc7aa2d5a37bf",
+    "pinned_commit": None,
     "splits_label": "wave5-ai-data/splits387.json",
     "splits_sha256":
         "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
@@ -362,6 +372,11 @@ class CombinerStage:
 
 
 def signsig_apply_encode(residuals, nlms):
+    if "signsign_mode" not in nlms:
+        # Frozen nlms9 shape: validate_leaf admits it only with
+        # sign-sign disabled, so replay must never reach here;
+        # absent is never defaulted at a consumer either.
+        raise Abort("signsign replay on absent signsign_mode")
     mode, order, step = (nlms["signsign_mode"], nlms["signsign_order"],
                          nlms["signsign_step"])
     if mode == 1:
@@ -426,15 +441,57 @@ def is_int(x): return type(x) is int
 
 HEADER_FIELDS = ["type","format","version","sample_rate","channels",
     "bits_per_sample","effort","frame_samples","total_samples"]
+# Frozen-dump leaf schema, exact field set AND order: the
+# residual_dump_line writer before 99ab50e (2026-12-20) added
+# entropy_mode. The hash-pinned staged dumps (held-out and
+# precalib validation) carry these 25 fields and no
+# entropy_mode; the current writer's 26-field leaf is a
+# different schema and aborts here (wave295 F2 amendment).
+# Absent entropy_mode means unknown, never -1 and never
+# reconstructed; no validator/probe/analyzer quantity
+# reads it. For entropy_method != 3 (and kind 0/1) the
+# historical value was necessarily -1; for method 3 it was
+# one of {0,1,2}: mode 3 (bundle/mlp union, 3d631c6
+# 2026-12-20T00:54Z) and mode 4 (bundled escape, 99ab50e
+# 2026-12-20T02:52Z) both postdate the 2026-12-19 encoder
+# binary that generated the held-out dumps and, reused,
+# the validation dumps (wave296 track1 proof).
 LEAF_FIELDS = ["type","frame","frame_offset","stream",
     "decorrelation_mode","generalized_k","stream_bits","wasted_bits",
     "segment_offset","segment_len","depth","predictor_kind","order",
     "shift","coeffs","cross_coeffs","pitch_lag","pitch_gain_q10",
-    "constant_value","nlms","entropy_method","entropy_mode","warmup",
+    "constant_value","nlms","entropy_method","warmup",
     "warmup_values","primary_residuals","coded_residuals"]
 NLMS_FIELDS = ["enabled","order","mu_q14","stage2_enabled",
     "stage2_order","stage2_mu_q14","signsign_enabled",
     "signsign_order","signsign_step","signsign_mode"]
+# Second exact frozen nlms shape: NLMS_FIELDS minus
+# signsign_mode. The field and mode 1 were created together
+# in 94eae93 (2026-12-17, default signsig_mode=0), so a
+# pre-field writer could only have used mode 0: absent ==
+# 0 is a provable constant, unlike entropy_mode. Frozen
+# distribution (wave296 track2b scan): held-out 384/777
+# leaves in 33/105 files wholly nlms9 (all sign-sign
+# disabled, order 0, step 0), 393/777 in 72 files wholly
+# nlms10 (signsign_mode uniformly 0); validation 235/235
+# nlms10. No file mixes shapes; the set does. Absent is
+# never inserted into the leaf (exact-schema pin, as for
+# entropy_mode): consumers are absence-aware or unreachable
+# (see validate_leaf / check_leaf_equivalence).
+NLMS_FIELDS_LEGACY9 = [f for f in NLMS_FIELDS
+                       if f != "signsign_mode"]
+def _nlms_emission_shape(leaf):
+    """Exact frozen nlms shape of a raw leaf: "nlms10",
+    "nlms9", or None (non-object / extra / missing /
+    reordered). Classifies only; validate_leaf aborts on
+    None."""
+    if type(leaf) is not dict: return None
+    n = leaf.get("nlms")
+    if type(n) is not dict: return None
+    keys = list(n)
+    if keys == NLMS_FIELDS: return "nlms10"
+    if keys == NLMS_FIELDS_LEGACY9: return "nlms9"
+    return None
 # codec.cpp:4096-4125 tables (transcribed 7f0f801)
 K_NLMS_ORDERS = (8,16,32,64,128,256)
 K_NLMS_MUS_CLASSIC = (512,1024,2048,4096,6144,8192,12288,16384)
@@ -545,16 +602,37 @@ def validate_header(h):
     return h
 
 def validate_leaf(leaf, header):
-    _exact(leaf, LEAF_FIELDS, "leaf")   # codec.cpp:2766-2810
+    _exact(leaf, LEAF_FIELDS, "leaf")   # frozen 25-field schema
     if leaf["type"] != "leaf": raise Abort("leaf type")
     _ints(leaf, [f for f in LEAF_FIELDS if f not in
                  ("type","coeffs","cross_coeffs","nlms",
                   "warmup_values","primary_residuals",
                   "coded_residuals")], "leaf")
-    n = leaf["nlms"]; _exact(n, NLMS_FIELDS, "nlms")
+    n = leaf["nlms"]
+    nlms_shape = _nlms_emission_shape(leaf)
+    if nlms_shape is None:
+        _exact(n, NLMS_FIELDS, "nlms")  # raises
     for f in ("enabled","stage2_enabled","signsign_enabled"):
         if type(n[f]) is not bool: raise Abort(f"nlms.{f}: not bool")
-    _ints(n, [f for f in NLMS_FIELDS if not f.endswith("enabled")], "nlms")
+    _ints(n, [f for f in (NLMS_FIELDS if nlms_shape == "nlms10"
+                          else NLMS_FIELDS_LEGACY9)
+              if not f.endswith("enabled")], "nlms")
+    if nlms_shape == "nlms9":
+        # Exact frozen legacy shape only: absent signsign_mode
+        # (provably 0, see NLMS_FIELDS_LEGACY9) is admitted
+        # solely where the frozen leaves have it -- sign-sign
+        # disabled, order 0, step 0 -- and is never inserted.
+        # Enabled/order/step nonzero with absent mode aborts:
+        # that combination is not a frozen shape, whatever a
+        # pre-94eae93 writer might in principle have emitted.
+        if n["signsign_enabled"] or n["signsign_order"] != 0 \
+                or n["signsign_step"] != 0:
+            raise Abort("nlms9 signsign not disabled/order0/step0")
+    elif n["signsign_mode"] not in (0, 1):
+        # Writer legality (signsig_mode is only ever 0/1),
+        # checked even when sign-sign is disabled; _validate_spec
+        # adds the enabled/order/step legality below.
+        raise Abort("signsign_mode")
     for f in ("coeffs","cross_coeffs"):
         if type(leaf[f]) is not list or any(not is_int(c) for c in leaf[f]):
             raise Abort(f"{f}: not int array")
@@ -590,15 +668,13 @@ def validate_leaf(leaf, header):
     if leaf["warmup"] > leaf["segment_len"]: raise Abort("warmup>seg_len")
     if not (0 <= leaf["depth"] <= 32): raise Abort("depth [P]")
     kind = leaf["predictor_kind"]
-    # entropy fields: write_leaf returns -1 kind0/1 (4179-4184),
-    # method 0..3, mode -1 unless method 3 then 0..4 (2073-2076)
-    em, emo = leaf["entropy_method"], leaf["entropy_mode"]
+    # entropy_method: write_leaf returns -1 kind0/1, else
+    # 0..3. entropy_mode is absent from the frozen schema
+    # (see LEAF_FIELDS) and is not defaulted or checked.
+    em = leaf["entropy_method"]
     if kind in (0,1):
-        if em != -1 or emo != -1: raise Abort("entropy fields kind0/1")
+        if em != -1: raise Abort("entropy_method kind0/1")
     elif not (0 <= em <= 3): raise Abort("entropy_method")
-    elif em == 3:
-        if not (0 <= emo <= 4): raise Abort("entropy_mode")
-    elif emo != -1: raise Abort("entropy_mode must be -1")
     _validate_spec(leaf)
     # array-length-by-kind: record creation codec.cpp:7383-7400
     seg, warm = leaf["segment_len"], leaf["warmup"]
@@ -815,7 +891,15 @@ def check_leaf_equivalence(line, leaf):
                       ('"stage2_mu_q14":',n["stage2_mu_q14"]),
                       ('"signsign_order":',n["signsign_order"]),
                       ('"signsign_step":',n["signsign_step"]),
-                      ('"signsign_mode":',n["signsign_mode"])):
+                      # Frozen nlms9: absent in leaf and line;
+                      # the probe's get_int_after defaults an
+                      # absent key to 0, and absent == 0 is
+                      # proven. Comparison only -- the value
+                      # is never inserted into the leaf. A line
+                      # carrying signsign_mode != 0 against an
+                      # nlms9 leaf still aborts here.
+                      ('"signsign_mode":',
+                       n.get("signsign_mode", 0))):
         if probe_get_int_after(line, key, np_) != want:
             raise Abort(f"equivalence: nlms {key}")
 
@@ -830,11 +914,21 @@ def read_dump_text(text, expect_effort=None):
     header = validate_header(strict_loads(lines[0]))
     if expect_effort is not None and header["effort"] != expect_effort:
         raise Abort("effort mismatch/non-uniform")
-    leaves = []
+    leaves, nlms_shape = [], None
     for ln in lines[1:]:
         leaf = strict_loads(ln)
         if type(leaf) is dict and leaf.get("type") == "header":
             raise Abort("second header")
+        # One frozen dump is one writer emission: nlms shape
+        # is uniform within every frozen file (166/166), so a
+        # mixed dump aborts. The dump SET legitimately mixes
+        # (33 nlms9 + 72 nlms10 held-out files); validate_all
+        # therefore counts shapes per file, never refuses them.
+        leaf_shape = _nlms_emission_shape(leaf)
+        if leaf_shape is not None:
+            if nlms_shape is None: nlms_shape = leaf_shape
+            elif leaf_shape != nlms_shape:
+                raise Abort("mixed nlms9/nlms10 shapes in dump")
         validate_leaf(leaf, header); check_leaf_equivalence(ln, leaf)
         leaves.append(leaf)
     return header, leaves
@@ -1666,12 +1760,15 @@ def uniform_dump_effort(dumpdir, filenames, expect_effort=None):
 def stream_validate_dump(path, expect_effort=None):
     """Streaming equivalent of read_dump_text + partition counts.
 
-    Returns (header, partition_counts). Leaves of one track are held
+    Returns (header, partition_counts, nlms_shape) where
+    nlms_shape is "nlms9"/"nlms10" (None for a header-only
+    dump); mixed nlms shapes within the dump abort, as in
+    read_dump_text. Leaves of one track are held
     (replicate_partition needs them); arrays are extent-capped by
     validate_leaf. Leaf-count cap 2^24 per DESIGN s6.4 COUNT_CAP [P].
     """
     fd = _open_regular(path)
-    leaves, header, n = [], None, 0
+    leaves, header, n, nlms_shape = [], None, 0, None
     try:
         with os.fdopen(fd, "rb") as fh:
             for raw in fh:
@@ -1694,6 +1791,12 @@ def stream_validate_dump(path, expect_effort=None):
                     continue
                 if type(obj) is dict and obj.get("type") == "header":
                     raise Abort("second header")
+                leaf_shape = _nlms_emission_shape(obj)
+                if leaf_shape is not None:
+                    if nlms_shape is None: nlms_shape = leaf_shape
+                    elif leaf_shape != nlms_shape:
+                        raise Abort("mixed nlms9/nlms10 "
+                                    "shapes in dump")
                 validate_leaf(obj, header)
                 check_leaf_equivalence(text, obj)
                 leaves.append(obj)
@@ -1705,7 +1808,7 @@ def stream_validate_dump(path, expect_effort=None):
         raise Abort(f"dump read: {e.strerror or e}")
     if header is None:
         raise Abort("empty dump")
-    return header, replicate_partition(leaves)
+    return header, replicate_partition(leaves), nlms_shape
 
 # ===== cross_stage.py =====
 """Wave191 V5: validity checklist, cross-stage, reporting audit.
@@ -2465,6 +2568,8 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
             raise Abort("validator calib3 != constants")
         if v.get("dump_effort") != constants["dump_effort"]:
             raise Abort("validator dump_effort != constants")
+        log(f"validator nlms_shape_files: "
+            f"{v.get('nlms_shape_files')}")
         binary_rel = f"inherit-form2-{pinned7}"
         binary = os.path.join(deps["repo_root"], binary_rel)
         need_compile = not os.path.lexists(binary)
@@ -2738,16 +2843,37 @@ def validate_all(abs_splits, abs_dumpdir, constants):
     effort = uniform_dump_effort(abs_dumpdir, names,
                                  constants["dump_effort"])
     counts = {}
+    nlms_shape_files = {"nlms9": 0, "nlms10": 0}
     for name in names:
-        _, part = stream_validate_dump(
+        _, part, dump_shape = stream_validate_dump(
             os.path.join(abs_dumpdir, name), effort)
+        # Set-level nlms mix is the frozen reality (33 nlms9 +
+        # 72 nlms10 files): admitted per file, counted, and
+        # asserted exact below. Population identity is already
+        # hash-bound above (validate_population +
+        # check_constants) before any leaf is validated;
+        # validate_all runs only on that held-out population
+        # (precalib validation dumps are never leaf-validated),
+        # so the exact-count invariant is held-out-scoped by
+        # construction.
+        if dump_shape is not None:
+            nlms_shape_files[dump_shape] += 1
         for k, v in part.items():
             counts[k] = counts.get(k, 0) + v
+    # Disclosure invariant (wave296 track5 required fix 3):
+    # hash binding makes the shape counts deterministic, so
+    # any other value is a validator/population bug and
+    # aborts pre-invocation. The parent logs the counts.
+    if nlms_shape_files != {"nlms9": 33, "nlms10": 72}:
+        raise Abort("nlms_shape_files != frozen "
+                    f"{{'nlms9': 33, 'nlms10': 72}}: "
+                    f"{nlms_shape_files}")
     return {"splits_sha256": pop["splits_sha256"],
             "dump_set_sha256": pop["dump_set_sha256"],
             "dump_count": pop["dump_count"],
             "total_dump_bytes": pop["total_dump_bytes"],
             "calib3": pop["calib3"], "dump_effort": effort,
+            "nlms_shape_files": nlms_shape_files,
             "counts": counts}
 
 def _prior_factory(stage_dir, constants, wrapper_sha256=None,
