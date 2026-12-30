@@ -1,0 +1,84 @@
+{
+ "schema": 1,
+ "stage": "precalib",
+ "created_utc": "2026-12-30T14:56:40Z",
+ "pinned_commit": "3c5ddeef52433ed2810962282d1321cb58a2b473",
+ "binary_sha256": "3fd11e328611690bd158d34c4c9cd5ee8d4ea2baef73166827f872268a246eea",
+ "compiler_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+ "compile_flags": "-O3 -fopenmp -std=c++20 -I core/include",
+ "python_version": "Python 3.12.3",
+ "splits_label": "wave5-ai-data/splits387.json",
+ "splits_sha256": "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
+ "dumpdir_label": "precalib-validation-staged-dumps",
+ "dump_set_sha256": "d8af25b32ad685e1e78690f7ae0226d9d11b9abbbcdac99bb24a6bb2cc428b42",
+ "dump_count": 61,
+ "dump_effort": 5,
+ "wrapper_sha256": "664ff9c60fee3977ef2d9b89a0dab6adf17c7eee443797ee301d31cd8686ee3b",
+ "git_status_porcelain": "",
+ "synthetic_logic_test_exit": 0,
+ "precalib_manifest_sha256": "0de4b728babdc6b3f12b2c0ac80bf4ce927cb85382ba04b695d54629c238e8ba",
+ "attempt_valid": true,
+ "compile": {
+  "argv": [
+   "g++",
+   "-O3",
+   "-fopenmp",
+   "-std=c++20",
+   "-I",
+   "core/include",
+   "tools/inherit_extended_probe.cpp",
+   "-o",
+   "inherit-form2-3c5ddee"
+  ],
+  "env": {
+   "PATH": "/usr/bin:/bin",
+   "LC_ALL": "C"
+  },
+  "exit_code": 0,
+  "wall_s": 44.638757,
+  "peak_rss_kib": 816848,
+  "peak_rss_method": "proc_poll:10"
+ },
+ "probe": {
+  "argv": [
+   "env:OMP_NUM_THREADS=2",
+   "inherit-form2-3c5ddee",
+   "<splits>",
+   "<dumpdir>",
+   "validation",
+   "1",
+   "docs/corpus/inherit-form2-precalib-a1-3c5ddee.per-leaf.jsonl",
+   "--inherit-only",
+   "--topk",
+   "3",
+   "--max-tracks",
+   "3"
+  ],
+  "env": {
+   "PATH": "/usr/bin:/bin",
+   "LC_ALL": "C",
+   "OMP_NUM_THREADS": "2"
+  },
+  "exit_code": 0,
+  "wall_s": 8.279673,
+  "peak_rss_kib": 32952,
+  "peak_rss_method": "rusage_children"
+ },
+ "analyzer": {
+  "argv": [
+   "python3",
+   "tools/inherit_extended_analyze.py",
+   "docs/corpus/inherit-form2-precalib-a1-3c5ddee.per-leaf.jsonl"
+  ],
+  "env": {
+   "PATH": "/usr/bin:/bin",
+   "LC_ALL": "C",
+   "PYTHONUTF8": "1",
+   "PYTHONHASHSEED": "0"
+  },
+  "exit_code": 0,
+  "wall_s": 0.053545,
+  "peak_rss_kib": 27096,
+  "peak_rss_method": "rusage_children"
+ }
+}
