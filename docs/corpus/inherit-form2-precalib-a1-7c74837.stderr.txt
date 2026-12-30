@@ -1,0 +1,8 @@
+--- compile stderr ---
+In file included from tools/inherit_extended_probe.cpp:87:
+tools/../core/src/codec.cpp:12159:23: warning: 'flitzsound::StreamDecoder::Impl' has a field 'flitzsound::{anonymous}::ParsedHeader flitzsound::StreamDecoder::Impl::parsed' whose type uses the anonymous namespace [-Wsubobject-linkage]
+12159 | struct StreamDecoder::Impl {
+      |                       ^~~~
+tools/../core/src/codec.cpp:12159:23: warning: 'flitzsound::StreamDecoder::Impl' has a field 'flitzsound::{anonymous}::SectionHistoryStorage flitzsound::StreamDecoder::Impl::section_storage' whose type uses the anonymous namespace [-Wsubobject-linkage]
+--- probe stderr ---
+--- analyzer stderr ---
