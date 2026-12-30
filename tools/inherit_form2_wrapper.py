@@ -14,9 +14,9 @@ whose diff from F touches only that pin line (normalised-equal,
 see _pin_normalized) and this sequence's stage artefacts --
 enforced fail-closed in head_fn; any other post-freeze change
 requires a new freeze + pin-fill. Execution is NOT authorised
-before pin-fill, a valid precalib stage, and the F3
+before pin-fill, a valid precalib stage, and the F4
 MemAvailable floors below (compile >= 1.25 GiB;
-precalib/calib probe >= 1 GiB). Replay closure: replay_unverified
+precalib/calib probe >= 256 MiB). Replay closure: replay_unverified
 ==0 + validator/probe replay_mismatch count equality +
 disclosure; NOT replay_mismatch==0. Performer-escape disposition
 (amendment blocker 4): field-sensitive equivalence -- base set
@@ -46,6 +46,22 @@ exists. Decision provenance: Greg delegated all decisions
 to Muse 2026-12-30; floors justified by precalib a1
 (bf0b415) measured peak RSS -- compile 817452 KiB
 (proc_poll:10), probe 33196 KiB, analyzer 27204 KiB.
+Wave389 F4 amendment (docs/INHERIT_FORM2_PROTOCOL.md,
+"Wave-389 new freeze F4"): probe and calib analyzer
+floors 1 GiB -> 256 MiB; gate/topk8 probe and analyzer
+max(1 GiB, 4x calib peak RSS) -> max(256 MiB, 4x calib
+peak RSS); compile 1.25 GiB, validator-start 1 GiB and
+the watcher criterion unchanged. Reason: wave388
+calib3 aborted rc4 pre-invocation after the ~39 min
+in-process validator, MemAvailable 486772736 B < 1 GiB
+at the probe check, no attempt consumed; the validator
+did leaf-validate the held-out dumps in that aborted
+run (disclosed, carried into verdict disclosures).
+Hypothesis, gate/kill arithmetic, population, accounting,
+disclosures and attempt accounting unchanged; no gate
+reading exists. Muse decision under Greg's 2026-12-30
+delegation, not Greg ratification. No further lowering
+without new measured evidence.
 Usage: inherit_form2_wrapper.py <calib3|gate-topk3|gate-topk8>
        <abs-splits> <abs-dumpdir>   (exit 0|3|4, 2 usage)
        inherit_form2_wrapper.py precalib <abs-splits>
@@ -89,7 +105,7 @@ CONSTANTS = {
     # commit changing only this line (see header). None aborts
     # exit 4; never guess it. Keep exactly this one-line form:
     # _pin_normalized binds it.
-    "pinned_commit": "7c74837ae71e644d7fe65a2014314488194a76a7",
+    "pinned_commit": None,
     "splits_label": "wave5-ai-data/splits387.json",
     "splits_sha256":
         "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
@@ -2148,11 +2164,14 @@ from datetime import datetime, timezone
 
 
 GIB = 1 << 30
-# F3 MemAvailable floors (wave384; see header). Compile
+# F4 MemAvailable floors (wave389; see header). Compile
 # 1.25 GiB ~= 1.64x measured compile peak RSS 817452 KiB;
-# probe 1 GiB ~= 30x measured probe peak RSS 33196 KiB.
+# probe 256 MiB ~= 7.9x measured probe peak RSS 33196 KiB;
+# analyzer 256 MiB ~= 9.6x measured analyzer RSS 27204 KiB.
+# Validator-start floor stays GIB at its check site.
 COMPILE_FLOOR_BYTES = 5 * GIB // 4
-PROBE_FLOOR_BYTES = GIB
+PROBE_FLOOR_BYTES = GIB // 4
+ANALYZER_FLOOR_BYTES = GIB // 4
 CONSTANT_KEYS = ["pinned_commit","splits_label","splits_sha256",
                  "dumpdir_label","dump_set_sha256","dump_count",
                  "total_dump_bytes","calib3","dump_effort",
@@ -2231,13 +2250,20 @@ def read_memavailable_bytes(path="/proc/meminfo"):
     with open(path) as fh:
         return parse_memavailable_kib(fh.read()) * 1024
 
+def log_floor(log, mem_bytes, floor_bytes, what):
+    # F4 R3: mandatory log-only disclosure of executed
+    # headroom at probe/analyzer checks; never a refusal
+    # beyond check_floor itself.
+    log(f"floor check {what}: MemAvailable {mem_bytes} B, "
+        f"floor {floor_bytes} B")
+
 def check_floor(mem_bytes, floor_bytes, what):
     if mem_bytes < floor_bytes:
         raise Abort(f"MemAvailable {mem_bytes} < floor {floor_bytes} "
                     f"before {what}")
 
 def gate_floor_bytes(calib_peak_rss_kib):
-    return max(GIB, 4 * calib_peak_rss_kib * 1024)
+    return max(GIB // 4, 4 * calib_peak_rss_kib * 1024)
 
 def extrapolation_ok(calib_wall_micro, total_bytes, calib_bytes):
     """wall * total/calib <= 14400 s, exact integers (DESIGN s8.2)."""
@@ -2626,8 +2652,11 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
                         COMPILE_FLOOR_BYTES, "compile")
         probe_floor = PROBE_FLOOR_BYTES if stage == "calib3" else \
             gate_floor_bytes(prior_calib["meta"]["probe"]["peak_rss_kib"])
-        check_floor(deps["mem_reader"](), probe_floor, "probe")
-        analyzer_floor = GIB if stage == "calib3" else probe_floor
+        _mem = deps["mem_reader"]()
+        log_floor(log, _mem, probe_floor, "probe")
+        check_floor(_mem, probe_floor, "probe")
+        analyzer_floor = ANALYZER_FLOOR_BYTES \
+            if stage == "calib3" else probe_floor
     except Abort as e:
         log(f"pre-invocation abort: {e}")
         return 4
@@ -2710,7 +2739,9 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
                 return 3
             binary_sha = sha256_file(binary)
         # probe
-        if deps["mem_reader"]() < probe_floor:
+        _mem = deps["mem_reader"]()
+        log_floor(log, _mem, probe_floor, "probe (post-compile)")
+        if _mem < probe_floor:
             # Floor fell after compile: attempt already consumed.
             # Flagged ambiguity; invalid attempt, no probe run.
             _write_excl(paths["stdout"], b"")
@@ -2731,7 +2762,9 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
             finish_stderr(); write_meta()
             log("probe killed: invalid attempt, analyzer not run")
             return 3
-        if deps["mem_reader"]() < analyzer_floor:
+        _mem = deps["mem_reader"]()
+        log_floor(log, _mem, analyzer_floor, "analyzer")
+        if _mem < analyzer_floor:
             finish_stderr(); write_meta()
             log("analyzer floor abort: invalid, retryable")
             return 3
@@ -3677,8 +3710,8 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
     (tracks_done == 3, scored rows > 0, analyzer agreement) --
     probe/analyzer exit 0 alone is never success (wave194).
     Smoke only: outputs are committed as precalib artefacts,
-    never gate tuning. Same pin / clean-tree / F3 compile
-    (1.25 GiB) + probe (1 GiB) floors / env whitelists /
+    never gate tuning. Same pin / clean-tree / F4 compile
+    (1.25 GiB) + probe (256 MiB) floors / env whitelists /
     never-overwrite rules as
     held-out stages. Exit 0|3|4 (2 usage in main)."""
     log = deps.get("log", lambda m: print(m, flush=True))
@@ -3752,7 +3785,10 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
         if need_compile:
             check_floor(deps["mem_reader"](),
                         COMPILE_FLOOR_BYTES, "compile")
-        check_floor(deps["mem_reader"](), PROBE_FLOOR_BYTES,
+        _mem = deps["mem_reader"]()
+        log_floor(log, _mem, PROBE_FLOOR_BYTES,
+                  "precalib probe")
+        check_floor(_mem, PROBE_FLOOR_BYTES,
                     "precalib probe")
     except Abort as e:
         log(f"pre-invocation abort: {e}")
@@ -3841,7 +3877,10 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
                 _write_excl(paths["stdout"], b"")
                 return finish(3)
             binary_sha = sha256_file(binary)
-        check_floor(deps["mem_reader"](), PROBE_FLOOR_BYTES,
+        _mem = deps["mem_reader"]()
+        log_floor(log, _mem, PROBE_FLOOR_BYTES,
+                  "precalib probe")
+        check_floor(_mem, PROBE_FLOOR_BYTES,
                     "precalib probe")
         argv = [binary, abs_splits, abs_dumpdir, "validation", "1",
                 per_leaf_rel, "--inherit-only", "--topk", "3",
@@ -3949,7 +3988,7 @@ def dry_run(repo_root=None, stage_dir=None):
         reasons.append(f"MemAvailable unreadable: {e!r}")
     if mem < COMPILE_FLOOR_BYTES:
         reasons.append(f"MemAvailable {mem} < 1.25 GiB compile "
-                       f"floor (F3)")
+                       f"floor (F4)")
     print(json.dumps({"dry_run": True,
                       "pinned_commit": CONSTANTS["pinned_commit"],
                       "mem_available_bytes": mem,

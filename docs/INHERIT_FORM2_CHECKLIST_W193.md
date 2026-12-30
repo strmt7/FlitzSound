@@ -272,3 +272,39 @@ tracks): sampler history waves321-383 met the sustained
 criterion at 1.25 GiB in 9/52 waves and 1 GiB in 17/52,
 none at 1.25 GiB in waves372-383, sampled under parallel
 load. No release/tag.
+
+## Wave-389 status note (2026-12-30): freeze F4 probe/analyzer/gate floor amendment
+
+Greg delegated all FlitzSound decisions to Muse
+2026-12-30. Under that delegation, freeze F4 amends
+the MemAvailable floors only (compile >= 1.25 GiB
+unchanged; precalib/calib probe >= 256 MiB; calib
+analyzer >= 256 MiB; validator-start >= 1 GiB
+unchanged; gate/topk8 >= max(256 MiB, 4x calib peak
+RSS)), because wave388 calib3 aborted rc4
+pre-invocation after the ~39 min in-process validator
+(MemAvailable 486,772,736 B < 1 GiB at the probe
+check, no attempt consumed; the aborted run did
+leaf-validate all 105 held-out dumps (validator
+read, not a gate reading), disclosed and
+carried into verdict disclosures). Watcher criterion
+5x30 s >= 1 GiB unchanged; GAP-10 A retained; pin
+mechanics stand as decided at F3. Hypothesis,
+gate/kill arithmetic, population, accounting,
+disclosures and attempt accounting are unchanged; no
+gate reading exists. Full record:
+`docs/INHERIT_FORM2_PROTOCOL.md` wave-389 F4 section,
+which supersedes the floor/blocker statements above.
+Remaining blockers, exactly: F4 freeze commit (floors
++ pin reset to `None` + test/checker floor
+assertions, no other change); scoped independent
+reviewer sign-off recorded in the protocol;
+exact-head CI success on F4; pin-fill sole commit;
+dry-run rc0, old `inherit-form2-7c74837` binary
+removed; precalib rerun at the new pin (stop and
+re-justify if compile RSS exceeds about 1 GiB);
+calib3-a1, extrapolation check, gate, near-miss topk8
+only if called for, verdict record with GAP-10 A
+append. Execution window runs idle (no parallel
+tracks). No further floor lowering without new
+measured evidence. No release/tag.
