@@ -1,0 +1,88 @@
+track_id,cluster,split_bucket,kind,stratum,channels,sample_rate,bits,duration_s_rounded,archival_subset,archival_rank_in_stratum,source_manifest
+05_borodin_quartet1_scherzo,tagged Czech National Symphony Orchestra (likely mis-tag),72,music,24bit-44-48-stereo,2,48000,24,114.87,True,1,real-v1-manifest.json
+109_jfk_secret_societies_speech,John F. Kennedy,67,lossy-sourced,lossy-sourced,1,44100,16,1151.15,False,,extra5-manifest.json
+113_cloudkicker_let_yourself_be_huge,Cloudkicker,74,music,primary-16bit-44-48-stereo,2,44100,16,261.15,True,12,extra5-manifest.json
+116_friendly_clip_art_khepris_escape,Friendly Clip Art Collective,75,music,primary-16bit-44-48-stereo,2,44100,16,265.67,True,4,extra5-manifest.json
+124_beats_antique_beauty_beats,Beats Antique,64,music,primary-16bit-44-48-stereo,2,44100,16,224.0,True,9,extra6-manifest.json
+125_beats_antique_nesatovo,Beats Antique,64,music,primary-16bit-44-48-stereo,2,44100,16,235.01,False,,extra6-manifest.json
+126_beats_antique_borino,Beats Antique,64,music,primary-16bit-44-48-stereo,2,44100,16,275.99,False,,extra6-manifest.json
+141_sousas_band_chinese_blues,Sousa's Band,60,music,mono,1,44100,16,244.85,False,,extra6-manifest.json
+142_louisiana_five_no_time_blues,Louisiana Five,68,music,mono,1,44100,16,212.88,True,3,extra6-manifest.json
+158_ivan_dolgunov_bach_bwv1001_adagio,Ivan Dolgunov,71,music,primary-16bit-44-48-stereo,2,44100,16,190.0,False,,extra6-manifest.json
+159_ivan_dolgunov_bach_bwv1001_presto,Ivan Dolgunov,71,music,primary-16bit-44-48-stereo,2,44100,16,337.0,False,,extra6-manifest.json
+160_finn_anderson_uncharted_lands,Finn Anderson,61,music,primary-16bit-44-48-stereo,2,44100,16,225.88,False,,extra6-manifest.json
+161_finn_anderson_hitchcock,Finn Anderson,61,music,primary-16bit-44-48-stereo,2,44100,16,247.07,False,,extra6-manifest.json
+174_tinus_badenhorst_hoe_lieflik,Tinus Badenhorst,74,music,primary-16bit-44-48-stereo,2,44100,16,192.3,True,3,extra6-manifest.json
+175_tinus_badenhorst_loof_god,Tinus Badenhorst,74,music,primary-16bit-44-48-stereo,2,44100,16,195.79,False,,extra6-manifest.json
+182_lavanya_kothandaraman_kharaharapriya,Lavanya Kothandaraman,63,music,primary-16bit-44-48-stereo,2,44100,16,184.48,False,,extra6-manifest.json
+184_sundquist_hylen_dizzy_accordion,Ragnar Sundquist and Sven Hylén,62,music,mono,1,96000,24,165.15,False,,extra6-manifest.json
+185_alfred_farland_carnival_of_venice,Alfred A. Farland,68,music,primary-16bit-44-48-stereo,2,44100,16,250.29,False,,extra6-manifest.json
+187_fiddlin_john_carson_dixie_division,Fiddlin' John Carson and His Virginia Reelers,60,music,24bit-88-96-stereo,2,96000,24,251.43,False,,extra6-manifest.json
+194_flonzaley_quartet_drink_to_me_only,Flonzaley Quartet,79,music,24bit-88-96-stereo,2,96000,24,209.63,True,1,extra6-manifest.json
+195_wloscianska_orkiestra_biala_polka,Wloscianska Orkiestra,78,music,24bit-88-96-stereo,2,96000,24,178.52,True,6,extra6-manifest.json
+19_librispeech_5338-24615-0002,LibriVox volunteer (speaker id 5338),61,lossy-sourced,lossy-sourced,1,16000,16,32.15,True,2,extra-manifest.json
+20_original_dixieland_jazz_band_margie,Original Dixieland Jazz Band,68,music,24bit-88-96-stereo,2,96000,24,212.88,False,,extra2-manifest.json
+242_naftule_brandwine_der_ziser_bulgar,Naftule Brandwine,66,music,24bit-88-96-stereo,2,96000,24,199.64,False,,extra7-manifest.json
+246_uncle_eph_old_time_reels_part_ii,Uncle Eph,67,music,24bit-88-96-stereo,2,96000,24,179.96,False,,extra7-manifest.json
+257_librispeech_mark_nelson_251-136532-0004,Mark Nelson (LibriSpeech speaker 251),60,lossy-sourced,lossy-sourced,1,16000,16,24.8,True,1,extra7-manifest.json
+260_dw_fnia_dthekid_ft_rylo_paper_chasing,DW FNIA,74,music,primary-16bit-44-48-stereo,2,44100,16,320.16,False,,extra8-manifest.json
+261_dw_fnia_dthekid_ft_kdthekid_talkin_bout,DW FNIA,74,music,primary-16bit-44-48-stereo,2,44100,16,190.4,False,,extra8-manifest.json
+262_cb2ooo_lost_and_found,CB2OOO,60,music,primary-16bit-44-48-stereo,2,44100,16,276.04,True,14,extra8-manifest.json
+263_cb2ooo_eclipse,CB2OOO,60,music,primary-16bit-44-48-stereo,2,44100,16,205.77,False,,extra8-manifest.json
+264_cachito_perez_spirit_scream,Cachito Perez,76,music,primary-16bit-44-48-stereo,2,44100,16,179.85,False,,extra8-manifest.json
+265_cachito_perez_implosion,Cachito Perez,76,music,primary-16bit-44-48-stereo,2,44100,16,172.56,False,,extra8-manifest.json
+266_profesorj_all_you_love_i_miss_lovin,ProfesorJ,76,music,primary-16bit-44-48-stereo,2,44100,16,316.0,True,6,extra8-manifest.json
+267_profesorj_gaviotas_y_flamenco,ProfesorJ,76,music,primary-16bit-44-48-stereo,2,44100,16,416.0,False,,extra8-manifest.json
+268_mauro_red_la_bomba_sexy_e_l_innamorata,Mauro Red,78,music,primary-16bit-44-48-stereo,2,44100,16,263.38,False,,extra8-manifest.json
+269_mauro_red_fermati,Mauro Red,78,music,primary-16bit-44-48-stereo,2,44100,16,230.64,True,10,extra8-manifest.json
+270_ole_tunn_04_queen_of_clubs,Ole Tunn,79,music,primary-16bit-44-48-stereo,2,44100,16,261.94,False,,extra8-manifest.json
+271_ole_tunn_11_balerins,Ole Tunn,79,music,primary-16bit-44-48-stereo,2,44100,16,209.35,True,11,extra8-manifest.json
+272_ostenvegr_zipping_through_the_andromeda_galaxy,Ostenvegr,68,music,primary-16bit-44-48-stereo,2,44100,16,312.0,False,,extra8-manifest.json
+273_ostenvegr_crossing_the_threshold_of_cosmos,Ostenvegr,68,music,primary-16bit-44-48-stereo,2,44100,16,301.71,True,7,extra8-manifest.json
+274_gunshot_bride_gunshot_bride_13_roses,GUNSHOT BRIDE,74,music,primary-16bit-44-48-stereo,2,44100,16,230.99,False,,extra8-manifest.json
+275_gunshot_bride_gunshot_bride_ready,GUNSHOT BRIDE,74,music,primary-16bit-44-48-stereo,2,44100,16,239.8,True,2,extra8-manifest.json
+276_humdrm_empty_buildings,Humdrm,63,music,primary-16bit-44-48-stereo,2,44100,16,362.48,False,,extra8-manifest.json
+277_humdrm_innocent_flow,Humdrm,63,music,primary-16bit-44-48-stereo,2,44100,16,375.75,False,,extra8-manifest.json
+300_peony_su_white_hibiscus_at_night,Peony Su,62,music,mono,1,44100,16,184.76,False,,extra8-manifest.json
+301_jim_europe_s_four_harmony_kings_swing_low_sweet_chariot,Jim Europe's Four Harmony Kings,66,music,24bit-88-96-stereo,2,96000,24,167.21,True,2,extra8-manifest.json
+302_stovepipe_no_1_two_country_gospel_tunes_from_1924,Stovepipe No. 1,61,music,mono,1,44100,16,181.44,False,,extra8-manifest.json
+303_kelly_harrell_i_wish_i_was_a_single_girl_again,Kelly Harrell,72,music,mono,1,44100,16,173.97,False,,extra8-manifest.json
+304_grigori_matusewitz_concert_polka,Grigori Matusewitz,74,music,mono,1,44100,16,187.56,False,,extra8-manifest.json
+305_fred_van_eps_rag_pickings,Fred Van Eps,79,music,mono,1,44100,16,159.86,True,4,extra8-manifest.json
+306_peter_wyper_highland_schottische,Peter Wyper,72,music,mono,1,44100,16,158.26,False,,extra8-manifest.json
+307_trinity_choir_there_is_a_fountain_fill_d_with_blood,Trinity Choir,60,music,mono,1,44100,16,170.15,False,,extra8-manifest.json
+319_librispeech_ransom_1988-148538-0006,Ransom (LibriSpeech speaker 1988),61,lossy-sourced,lossy-sourced,1,16000,16,22.86,False,,extra8-manifest.json
+324_librispeech_kathy_caver_2078-142845-0005,Kathy Caver (LibriSpeech speaker 2078),62,lossy-sourced,lossy-sourced,1,16000,16,31.38,False,,extra8-manifest.json
+325_librispeech_nicodemus_2086-149220-0003,Nicodemus (LibriSpeech speaker 2086),61,lossy-sourced,lossy-sourced,1,16000,16,22.81,False,,extra8-manifest.json
+327_orquesta_arrecife_sad_clown,Orquesta Arrecife,74,music,primary-16bit-44-48-stereo,2,44100,16,105.85,True,1,extra9-manifest.json
+328_orquesta_arrecife_el_parque_vac_o,Orquesta Arrecife,74,music,primary-16bit-44-48-stereo,2,44100,16,150.0,False,,extra9-manifest.json
+368_anna_case_and_paul_althouse_miserere_il_trovatore,Anna Case and Paul Althouse,62,music,mono,1,44100,16,239.64,False,,extra9-manifest.json
+370_sistine_chapel_choir_palestrina_parlophone_r_20001,Sistine Chapel Choir,68,music,mono,1,44100,16,173.68,True,1,extra9-manifest.json
+376_original_memphis_five_somebody_stole_my_gal,Original Memphis Five,70,music,24bit-88-96-stereo,2,96000,24,202.79,False,,extra9-manifest.json
+380_judge_sturdy_s_orchestra_hiram_s_valley,Judge Sturdy's Orchestra,62,music,mono,1,44100,16,185.53,False,,extra9-manifest.json
+381_ferrera_trio_a_mahina_malamalama_lazy_moon,Ferrera Trio,71,music,24bit-88-96-stereo,2,96000,24,172.61,True,5,extra9-manifest.json
+382_kaplan_s_melodists_spanish_rose,Kaplan's Melodists,61,music,24bit-88-96-stereo,2,96000,24,268.97,False,,extra9-manifest.json
+386_sven_forsen_gammpolska_fran_fredrika,Sven Forsén,79,music,mono,1,96000,24,148.25,True,5,extra9-manifest.json
+389_al_ryden_what_to_tell_the_stones_reloaded,Al Ryden,69,music,primary-16bit-44-48-stereo,2,44100,16,336.92,True,5,extra10-manifest.json
+390_al_ryden_where_the_wild_eagles_reloaded,Al Ryden,69,music,primary-16bit-44-48-stereo,2,44100,16,404.49,False,,extra10-manifest.json
+391_aufklarung_little_eternity,Aufklarung,63,music,primary-16bit-44-48-stereo,2,44100,16,229.0,True,13,extra10-manifest.json
+392_aufklarung_only_for_you,Aufklarung,63,music,primary-16bit-44-48-stereo,2,44100,16,140.0,False,,extra10-manifest.json
+393_rebeelot_reb_elot_12_after_later,rebéelot,77,music,primary-16bit-44-48-stereo,2,44100,16,235.5,False,,extra10-manifest.json
+394_rebeelot_reb_elot_10_mialgia,rebéelot,77,music,primary-16bit-44-48-stereo,2,44100,16,244.0,False,,extra10-manifest.json
+395_dj_wonders_of_nature_lars,DJ Ларс,65,music,primary-16bit-44-48-stereo,2,44100,16,285.36,False,,extra10-manifest.json
+396_dj_feelings_lars,DJ Ларс,65,music,primary-16bit-44-48-stereo,2,44100,16,370.03,False,,extra10-manifest.json
+397_tramrail_tramrail_strange_behavior,Tramrail,76,music,primary-16bit-44-48-stereo,2,44100,16,273.27,False,,extra10-manifest.json
+398_tramrail_tramrail_what_turns_us_on,Tramrail,76,music,primary-16bit-44-48-stereo,2,44100,16,310.2,False,,extra10-manifest.json
+399_z_asmut_track,Z Asmut,66,music,primary-16bit-44-48-stereo,2,44100,16,188.31,False,,extra10-manifest.json
+400_z_asmut_z_asmut_sonitu_rabie,Z Asmut,66,music,primary-16bit-44-48-stereo,2,44100,16,104.11,False,,extra10-manifest.json
+401_christian_z_my_beautiful,Christian-Z,67,music,primary-16bit-44-48-stereo,2,44100,16,145.72,False,,extra10-manifest.json
+402_christian_z_as_before,Christian-Z,67,music,primary-16bit-44-48-stereo,2,44100,16,148.19,False,,extra10-manifest.json
+403_osmoze_praying_in_temple,Osmoze,64,music,primary-16bit-44-48-stereo,2,44100,16,371.59,False,,extra10-manifest.json
+404_osmoze_foreing_sunshine,Osmoze,64,music,primary-16bit-44-48-stereo,2,44100,16,351.59,True,8,extra10-manifest.json
+433_jenny_sonnenberg_ottone_aria_handel,Jenny Sonnenberg,74,music,primary-16bit-44-48-stereo,2,44100,16,215.55,False,,extra10-manifest.json
+435_nebe_quartett_weihnachtslieder_potpourri_christmas_carol_medle,Nebe-Quartett,76,music,mono,1,44100,16,253.21,True,2,extra10-manifest.json
+440_gibbs_watson_john_henry,Gibbs & Watson,77,music,24bit-88-96-stereo,2,96000,24,210.6,False,,extra10-manifest.json
+441_alfred_apaka_and_his_hawaiians_cast_your_cares_to_the_tradewinds,Alfred Apaka and His Hawaiians,65,music,24bit-88-96-stereo,2,96000,24,191.07,True,3,extra10-manifest.json
+442_bohemian_band_gold_and_silver_waltz,Bohemian Band,64,music,mono,1,44100,16,138.64,False,,extra10-manifest.json
+446_giomilko_c_major_9_bossa_nova_guitar_loop,GioMilko,73,music,mono,1,48000,24,10.67,False,,extra10-manifest.json
+449_dan_w_quinn_make_a_fuss_over_me,Dan W. Quinn,66,music,24bit-88-96-stereo,2,96000,24,155.93,True,4,extra10-manifest.json

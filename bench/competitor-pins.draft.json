@@ -1,0 +1,969 @@
+{
+ "_draft": "Wave393 DRAFT. Settings (argv/thread/container/timeout/scope) are now pinned per row (D3/G4); artefact url/sha256/licence/binary/version_output remain null and tools/validate_bench_public_draft.py --require-frozen must refuse this file. sac-veryhigh/sac-best rows EXIST here and in the wave393 harness registry (wave391 REPORT s4 'rows do not exist' referred to the wave385 harness registry and contradicted its own pins file; resolved in favour of existence). ALAC/TTA rows exist as unresolved_blocker (G5).",
+ "checked": "2026-12-30",
+ "flitzsound_pin": {
+  "binary_sha256": null,
+  "build_flags": null,
+  "commit": null,
+  "decode_argv": [
+   "{flitzsound}",
+   "decode",
+   "{in}",
+   "{out}"
+  ],
+  "encode_argv": {
+   "archival": [
+    "{flitzsound}",
+    "encode",
+    "--effort",
+    "8",
+    "{in}",
+    "{out}"
+   ],
+   "balanced": [
+    "{flitzsound}",
+    "encode",
+    "--effort",
+    "5",
+    "{in}",
+    "{out}"
+   ],
+   "fast": [
+    "{flitzsound}",
+    "encode",
+    "--effort",
+    "3",
+    "{in}",
+    "{out}"
+   ]
+  },
+  "note": "Pin taken at freeze execution, not a current head by default; any later core change = new pin + rerun, disclosed.",
+  "presets": {
+   "archival": "e8",
+   "balanced": "e5 adopted 2026-12-30",
+   "fast": "e3 PROVISIONAL"
+  },
+  "thread_control": "unverified: pilot must confirm single-thread encode/decode at pinned commit (env caps alone insufficient)",
+  "track_scope": {
+   "archival": "archival28",
+   "balanced": "all87",
+   "fast": "all87"
+  }
+ },
+ "manual_only_not_in_pins": {
+  "als-abo1023": "same",
+  "als-bpz3": "MPEG-4 ALS reference software; licence unverified; NOT_RUN, never downloaded",
+  "tak-p4e": "TAK 2.3.3 (2022-06-30) still latest per search; licence terms unverified; NOT_RUN, never downloaded",
+  "tak-p4m": "same"
+ },
+ "manual_only_semantics": "Rows under manual_only_not_in_pins are NOT pins: they must never appear as keys of 'pins', never be downloaded/fetched, and emit NOT_RUN. validate-pins refuses if any manual-only id is in pins. (Resolves wave392 D3 gate ambiguity.)",
+ "pins": {
+  "alac": {
+   "argv_note": "no argv: artefact not yet chosen (G5); row exists so the omission is explicit, and validate-pins refuses freeze while status=unresolved_blocker",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": null,
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": null,
+   "encode_argv": null,
+   "licence_text_sha256": null,
+   "registry_status": "missing_from_wave385_harness_added_wave393",
+   "sha256": null,
+   "status": "unresolved_blocker",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": null,
+   "version_argv": null,
+   "version_output": null
+  },
+  "flac-5": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "from pinned official source tarball",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "flac",
+    "-d",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "encode_argv": [
+    "flac",
+    "-5",
+    "--threads=1",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--threads=1"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag_unverified",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "1.5.0",
+   "version_argv": [
+    "flac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "flac-8": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as flac-5",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "flac",
+    "-d",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "encode_argv": [
+    "flac",
+    "-8",
+    "--threads=1",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--threads=1"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag_unverified",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "1.5.0",
+   "version_argv": [
+    "flac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "flac-8pe-p0": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as flac-5",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "-P0: no padding block",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "flac",
+    "-d",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "encode_argv": [
+    "flac",
+    "-8",
+    "-p",
+    "-e",
+    "-P",
+    "0",
+    "--threads=1",
+    "-f",
+    "-o",
+    "{out}",
+    "{in}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--threads=1"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag_unverified",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "1.5.0",
+   "version_argv": [
+    "flac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "monkeys-c3000": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "fetch-at-runtime official SDK package; re-check version at freeze (13.70-13.74 all landed 2026-12-17..28); verify BSD-3-Clause licence file inside pinned SDK",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-d"
+   ],
+   "encode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-c3000"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "13.74",
+   "version_argv": [
+    "mac"
+   ],
+   "version_output": null
+  },
+  "monkeys-c4000": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as monkeys-c3000",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-d"
+   ],
+   "encode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-c4000"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "13.74",
+   "version_argv": [
+    "mac"
+   ],
+   "version_output": null
+  },
+  "monkeys-c5000": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as monkeys-c3000",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-d"
+   ],
+   "encode_argv": [
+    "mac",
+    "{in}",
+    "{out}",
+    "-c5000"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "13.74",
+   "version_argv": [
+    "mac"
+   ],
+   "version_output": null
+  },
+  "optimfrog-high": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as optimfrog-normal",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "ofr",
+    "--decode",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "encode_argv": [
+    "ofr",
+    "--encode",
+    "--preset",
+    "high",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "http_exception": null,
+   "https_note": "G6: url must be https. Official site historically http; freeze needs an https source with hash OR an explicit recorded exception decision (http_exception object with decision+date+sha256 pin). validate-pins refuses http with http_exception=null; never weaken silently.",
+   "https_required": true,
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "5.100",
+   "version_argv": [
+    "ofr",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "optimfrog-max": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as optimfrog-normal; archival-subset row",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "ofr",
+    "--decode",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "encode_argv": [
+    "ofr",
+    "--encode",
+    "--preset",
+    "max",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "http_exception": null,
+   "https_note": "G6: url must be https. Official site historically http; freeze needs an https source with hash OR an explicit recorded exception decision (http_exception object with decision+date+sha256 pin). validate-pins refuses http with http_exception=null; never weaken silently.",
+   "https_required": true,
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "archival28",
+   "url": null,
+   "version": "5.100",
+   "version_argv": [
+    "ofr",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "optimfrog-normal": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "fetch-at-runtime unmodified official package; never vendored; confirm https availability (official site historically http)",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "ofr",
+    "--decode",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "encode_argv": [
+    "ofr",
+    "--encode",
+    "--preset",
+    "normal",
+    "{in}",
+    "--output",
+    "{out}"
+   ],
+   "http_exception": null,
+   "https_note": "G6: url must be https. Official site historically http; freeze needs an https source with hash OR an explicit recorded exception decision (http_exception object with decision+date+sha256 pin). validate-pins refuses http with http_exception=null; never weaken silently.",
+   "https_required": true,
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "5.100",
+   "version_argv": [
+    "ofr",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "sac-best": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "NEW ROW REQUIRED or explicit not-run listing: same artefact as sac-normal; archival-subset only if budget allows",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "sac",
+    "-d",
+    "{in}",
+    "{out}"
+   ],
+   "encode_argv": [
+    "sac",
+    "--best",
+    "{in}",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "missing_from_wave385_harness_added_wave393",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "archival28",
+   "url": null,
+   "version": null,
+   "version_argv": [
+    "sac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "sac-high": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as sac-normal",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "sac",
+    "-d",
+    "{in}",
+    "{out}"
+   ],
+   "encode_argv": [
+    "sac",
+    "--high",
+    "{in}",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": null,
+   "version_argv": [
+    "sac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "sac-normal": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "from pinned commit, NOT version string: latest release v0.7.18 (2025-04-14) but master moved since (pushed 2026-11-30); freeze must choose release-tag commit vs master commit explicitly and record full 40-hex SHA + compiler/flags/CPU (fp64, AVX2)",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "sac",
+    "-d",
+    "{in}",
+    "{out}"
+   ],
+   "encode_argv": [
+    "sac",
+    "--normal",
+    "{in}",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": null,
+   "version_argv": [
+    "sac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "sac-veryhigh": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "NEW ROW REQUIRED (not in harness registry): same artefact as sac-normal; archival-subset only, 16-bit mono/stereo",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "sac",
+    "-d",
+    "{in}",
+    "{out}"
+   ],
+   "encode_argv": [
+    "sac",
+    "--veryhigh",
+    "{in}",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "missing_from_wave385_harness_added_wave393",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "archival28",
+   "url": null,
+   "version": null,
+   "version_argv": [
+    "sac",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "tta": {
+   "argv_note": "no argv: artefact not yet chosen (G5); row exists so the omission is explicit, and validate-pins refuses freeze while status=unresolved_blocker",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": null,
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": null,
+   "encode_argv": null,
+   "licence_text_sha256": null,
+   "registry_status": "missing_from_wave385_harness_added_wave393",
+   "sha256": null,
+   "status": "unresolved_blocker",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "unverified_no_known_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": null,
+   "version_argv": null,
+   "version_output": null
+  },
+  "wavpack-h": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "from pinned official source; single-thread flag required (5.8+ multithreads by default)",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "wvunpack",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "encode_argv": [
+    "wavpack",
+    "-h",
+    "--no-threads",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--no-threads"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "5.9.0",
+   "version_argv": [
+    "wavpack",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "wavpack-hhx4": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as wavpack-h",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "wvunpack",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "encode_argv": [
+    "wavpack",
+    "-hh",
+    "-x4",
+    "--no-threads",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--no-threads"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "5.9.0",
+   "version_argv": [
+    "wavpack",
+    "--version"
+   ],
+   "version_output": null
+  },
+  "wavpack-hhx6": {
+   "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
+   "argv_verified": false,
+   "binary_sha256": null,
+   "build": "same artefact as wavpack-h",
+   "container_accounting": {
+    "encoded_bytes": "whole output file as written, including container header/tags/padding",
+    "padding": "tool default for pinned argv; any tag/padding bytes count",
+    "side_files": "none permitted; a row producing side files is FAILED, not summed silently"
+   },
+   "decode_argv": [
+    "wvunpack",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "encode_argv": [
+    "wavpack",
+    "-hh",
+    "-x6",
+    "--no-threads",
+    "-y",
+    "{in}",
+    "-o",
+    "{out}"
+   ],
+   "licence_text_sha256": null,
+   "registry_status": "present_in_harness_registry",
+   "sha256": null,
+   "status": "candidate_unpinned",
+   "thread_control": {
+    "decode_flags": [],
+    "encode_flags": [
+     "--no-threads"
+    ],
+    "env": {
+     "MKL_NUM_THREADS": "1",
+     "OMP_NUM_THREADS": "1",
+     "OPENBLAS_NUM_THREADS": "1"
+    },
+    "headline_threads": 1,
+    "mode": "argv_flag",
+    "verification": "pilot must confirm single-thread behaviour (flag accepted + CPU/wall ratio ~1); env alone is NOT enforcement (G4)"
+   },
+   "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
+   "track_scope": "all87",
+   "url": null,
+   "version": "5.9.0",
+   "version_argv": [
+    "wavpack",
+    "--version"
+   ],
+   "version_output": null
+  }
+ },
+ "schema": "flitzsound-public-benchmark/competitor-pins/2-draft",
+ "tool_pins_also_required": {
+  "ci_actions": "checkout/upload-artifact/download-artifact SHA-pinned in public-benchmark.yml (same pins as release.yml)",
+  "flac_decoder": "fetch-corpus decodes FLAC-distributed tracks with the pinned FLAC reference decoder (G1); that binary comes from the pinned FLAC build, no ffmpeg",
+  "python": "harness interpreter version recorded in environment record"
+ }
+}

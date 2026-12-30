@@ -1,0 +1,1012 @@
+{
+ "$id": "flitzsound-public-benchmark/corpus-manifest/1.2-draft",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "frozen": {
+      "const": true
+     }
+    },
+    "required": [
+     "frozen"
+    ]
+   },
+   "then": {
+    "not": {
+     "required": [
+      "_draft"
+     ]
+    },
+    "properties": {
+     "split_rule": {
+      "properties": {
+       "source_manifest_sha256": {
+        "additionalProperties": false,
+        "properties": {
+         "extra-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra10-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra2-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra3-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra4-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra5-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra6-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra7-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra8-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "extra9-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         "real-v1-manifest.json": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         }
+        },
+        "required": [
+         "extra-manifest.json",
+         "extra2-manifest.json",
+         "extra3-manifest.json",
+         "extra4-manifest.json",
+         "extra5-manifest.json",
+         "extra6-manifest.json",
+         "extra7-manifest.json",
+         "extra8-manifest.json",
+         "extra9-manifest.json",
+         "extra10-manifest.json",
+         "real-v1-manifest.json"
+        ],
+        "type": "object"
+       },
+       "source_repo_commit": {
+        "pattern": "^[0-9a-f]{40}$",
+        "type": "string"
+       }
+      }
+     },
+     "tracks": {
+      "items": {
+       "not": {
+        "anyOf": [
+         {
+          "required": [
+           "freeze_blockers"
+          ]
+         },
+         {
+          "required": [
+           "frames_approx_from_rounded_duration"
+          ]
+         },
+         {
+          "required": [
+           "duration_s_source_rounded"
+          ]
+         },
+         {
+          "required": [
+           "licence_url_note"
+          ]
+         }
+        ]
+       },
+       "properties": {
+        "canonical_identity_sha256": {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": "string"
+        },
+        "fetch": {
+         "allOf": [
+          {
+           "if": {
+            "properties": {
+             "type": {
+              "const": "archive-member"
+             }
+            },
+            "required": [
+             "type"
+            ]
+           },
+           "then": {
+            "properties": {
+             "archive_sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+             },
+             "member_path": {
+              "minLength": 1,
+              "type": "string"
+             }
+            }
+           }
+          }
+         ]
+        },
+        "frames": {
+         "minimum": 1,
+         "type": "integer"
+        },
+        "licence_evidence": {
+         "minLength": 1,
+         "type": "string"
+        },
+        "licence_url_original": {
+         "minLength": 1,
+         "type": "string"
+        },
+        "pcm_bytes": {
+         "minimum": 1,
+         "type": "integer"
+        },
+        "pcm_sha256": {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "frozen": {
+      "const": false
+     }
+    },
+    "required": [
+     "frozen"
+    ]
+   },
+   "then": {
+    "required": [
+     "_draft"
+    ]
+   }
+  }
+ ],
+ "description": "Wave393 fail-closed draft schema (D2). Frozen conditionals, split/bucket/stratum/fetch/archival rules are encoded here; tools/validate_bench_public_draft.py adds true cross-field rules (recomputed bucket/cluster/archival, uniqueness of id/path/hashes, pcm_bytes arithmetic). 'Validates' alone is still not a freeze: frozen=true additionally requires tools/validate_bench_public_draft.py --require-frozen rc0.",
+ "properties": {
+  "_draft": {
+   "additionalProperties": false,
+   "properties": {
+    "all_split_metadata_note": {
+     "type": "string"
+    },
+    "all_split_performer_metadata_read_for_bucketing": {
+     "const": true
+    },
+    "audio_read": {
+     "const": false
+    },
+    "date": {
+     "type": "string"
+    },
+    "heldout_audio_read": {
+     "const": false
+    },
+    "heldout_rows_reproduced": {
+     "const": false
+    },
+    "null_fields_are_blockers": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "state": {
+     "type": "string"
+    },
+    "wave": {
+     "type": "integer"
+    },
+    "wave393_basis": {
+     "type": "string"
+    },
+    "wave393_source_manifests_read": {
+     "const": false
+    }
+   },
+   "required": [
+    "state",
+    "audio_read",
+    "heldout_audio_read",
+    "heldout_rows_reproduced",
+    "all_split_performer_metadata_read_for_bucketing"
+   ],
+   "type": "object"
+  },
+  "archival_subset_rule": {
+   "type": "object"
+  },
+  "canonical_pcm": {
+   "type": "object"
+  },
+  "corpus_id": {
+   "const": "flitzsound-validation87"
+  },
+  "corpus_version": {
+   "minimum": 1,
+   "type": "integer"
+  },
+  "frozen": {
+   "type": "boolean"
+  },
+  "protocol": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "schema": {
+   "const": "flitzsound-public-benchmark/1"
+  },
+  "split_rule": {
+   "additionalProperties": false,
+   "properties": {
+    "algorithm": {
+     "type": "string"
+    },
+    "provenance_blocker": {
+     "type": "string"
+    },
+    "source_manifest_sha256": {
+     "additionalProperties": false,
+     "properties": {
+      "extra-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra10-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra2-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra3-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra4-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra5-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra6-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra7-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra8-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extra9-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "real-v1-manifest.json": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "extra-manifest.json",
+      "extra2-manifest.json",
+      "extra3-manifest.json",
+      "extra4-manifest.json",
+      "extra5-manifest.json",
+      "extra6-manifest.json",
+      "extra7-manifest.json",
+      "extra8-manifest.json",
+      "extra9-manifest.json",
+      "extra10-manifest.json",
+      "real-v1-manifest.json"
+     ],
+     "type": "object"
+    },
+    "source_manifests": {
+     "const": [
+      "extra-manifest.json",
+      "extra2-manifest.json",
+      "extra3-manifest.json",
+      "extra4-manifest.json",
+      "extra5-manifest.json",
+      "extra6-manifest.json",
+      "extra7-manifest.json",
+      "extra8-manifest.json",
+      "extra9-manifest.json",
+      "extra10-manifest.json",
+      "real-v1-manifest.json"
+     ]
+    },
+    "source_repo_commit": {
+     "pattern": "^[0-9a-f]{40}$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "split_share_note": {
+     "type": "string"
+    },
+    "validation_bucket_range": {
+     "const": [
+      60,
+      79
+     ]
+    },
+    "validation_rows_per_source": {
+     "additionalProperties": false,
+     "properties": {
+      "extra-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra10-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra2-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra3-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra4-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra5-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra6-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra7-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra8-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "extra9-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "real-v1-manifest.json": {
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "extra-manifest.json",
+      "extra2-manifest.json",
+      "extra3-manifest.json",
+      "extra4-manifest.json",
+      "extra5-manifest.json",
+      "extra6-manifest.json",
+      "extra7-manifest.json",
+      "extra8-manifest.json",
+      "extra9-manifest.json",
+      "extra10-manifest.json",
+      "real-v1-manifest.json"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "algorithm",
+    "validation_bucket_range",
+    "source_manifests",
+    "validation_rows_per_source",
+    "source_manifest_sha256",
+    "source_repo_commit"
+   ],
+   "type": "object"
+  },
+  "stratum_notes": {
+   "additionalProperties": {
+    "type": "string"
+   },
+   "type": "object"
+  },
+  "tracks": {
+   "items": {
+    "additionalProperties": false,
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "stratum": {
+         "const": "primary-16bit-44-48-stereo"
+        }
+       },
+       "required": [
+        "stratum"
+       ]
+      },
+      "then": {
+       "properties": {
+        "bits": {
+         "const": 16
+        },
+        "channels": {
+         "const": 2
+        },
+        "kind": {
+         "const": "music"
+        },
+        "sample_rate": {
+         "enum": [
+          44100,
+          48000
+         ]
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "stratum": {
+         "const": "24bit-44-48-stereo"
+        }
+       },
+       "required": [
+        "stratum"
+       ]
+      },
+      "then": {
+       "properties": {
+        "bits": {
+         "const": 24
+        },
+        "channels": {
+         "const": 2
+        },
+        "kind": {
+         "const": "music"
+        },
+        "sample_rate": {
+         "enum": [
+          44100,
+          48000
+         ]
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "stratum": {
+         "const": "24bit-88-96-stereo"
+        }
+       },
+       "required": [
+        "stratum"
+       ]
+      },
+      "then": {
+       "properties": {
+        "bits": {
+         "const": 24
+        },
+        "channels": {
+         "const": 2
+        },
+        "kind": {
+         "const": "music"
+        },
+        "sample_rate": {
+         "enum": [
+          88200,
+          96000
+         ]
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "stratum": {
+         "const": "mono"
+        }
+       },
+       "required": [
+        "stratum"
+       ]
+      },
+      "then": {
+       "properties": {
+        "channels": {
+         "const": 1
+        },
+        "kind": {
+         "const": "music"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "stratum": {
+         "const": "lossy-sourced"
+        }
+       },
+       "required": [
+        "stratum"
+       ]
+      },
+      "then": {
+       "properties": {
+        "kind": {
+         "const": "lossy-sourced"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "archival_subset": {
+         "const": true
+        }
+       },
+       "required": [
+        "archival_subset"
+       ]
+      },
+      "then": {
+       "properties": {
+        "archival_rank_in_stratum": {
+         "minimum": 1,
+         "type": "integer"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "archival_subset": {
+         "const": false
+        }
+       },
+       "required": [
+        "archival_subset"
+       ]
+      },
+      "then": {
+       "properties": {
+        "archival_rank_in_stratum": {
+         "type": "null"
+        }
+       }
+      }
+     }
+    ],
+    "properties": {
+     "archival_rank_in_stratum": {
+      "minimum": 1,
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "archival_subset": {
+      "type": "boolean"
+     },
+     "attribution": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "bits": {
+      "enum": [
+       16,
+       24
+      ]
+     },
+     "canonical_identity_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "channels": {
+      "enum": [
+       1,
+       2
+      ]
+     },
+     "cluster": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "cluster_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "distributed_bytes": {
+      "minimum": 1,
+      "type": "integer"
+     },
+     "distributed_format": {
+      "enum": [
+       "FLAC",
+       "WAV"
+      ]
+     },
+     "distributed_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "duration_s_source_rounded": {
+      "type": "number"
+     },
+     "fetch": {
+      "additionalProperties": false,
+      "allOf": [
+       {
+        "if": {
+         "properties": {
+          "type": {
+           "const": "direct"
+          }
+         },
+         "required": [
+          "type"
+         ]
+        },
+        "then": {
+         "not": {
+          "anyOf": [
+           {
+            "required": [
+             "archive_url"
+            ]
+           },
+           {
+            "required": [
+             "member_path"
+            ]
+           },
+           {
+            "required": [
+             "archive_sha256"
+            ]
+           }
+          ]
+         }
+        }
+       },
+       {
+        "if": {
+         "properties": {
+          "type": {
+           "const": "archive-member"
+          }
+         },
+         "required": [
+          "type"
+         ]
+        },
+        "then": {
+         "required": [
+          "archive_url",
+          "member_path",
+          "archive_sha256"
+         ]
+        }
+       }
+      ],
+      "properties": {
+       "archive_sha256": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "archive_url": {
+        "pattern": "^https://",
+        "type": "string"
+       },
+       "member_path": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "type": {
+        "enum": [
+         "direct",
+         "archive-member"
+        ]
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     "frames": {
+      "minimum": 1,
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "frames_approx_from_rounded_duration": {
+      "type": "integer"
+     },
+     "freeze_blockers": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "music",
+       "lossy-sourced"
+      ]
+     },
+     "kind_basis": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "licence": {
+      "enum": [
+       "CC0-1.0",
+       "CC-BY-4.0",
+       "CC-BY-3.0",
+       "public-domain"
+      ]
+     },
+     "licence_evidence": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "licence_source_text": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "licence_url": {
+      "pattern": "^https://",
+      "type": "string"
+     },
+     "licence_url_note": {
+      "type": "string"
+     },
+     "licence_url_original": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "path": {
+      "description": "Bare canonical WAV filename; no leading dot, traversal or subdirectory.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.wav$",
+      "type": "string"
+     },
+     "pcm_bytes": {
+      "minimum": 1,
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "pcm_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "performer": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "sample_rate": {
+      "enum": [
+       16000,
+       44100,
+       48000,
+       96000
+      ]
+     },
+     "source_item": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "source_manifest": {
+      "enum": [
+       "extra-manifest.json",
+       "extra2-manifest.json",
+       "extra3-manifest.json",
+       "extra4-manifest.json",
+       "extra5-manifest.json",
+       "extra6-manifest.json",
+       "extra7-manifest.json",
+       "extra8-manifest.json",
+       "extra9-manifest.json",
+       "extra10-manifest.json",
+       "real-v1-manifest.json"
+      ]
+     },
+     "source_url": {
+      "pattern": "^https://",
+      "type": "string"
+     },
+     "split": {
+      "const": "validation",
+      "description": "This corpus is validation-87 only; a heldout/train row is a hard error, not a filter (D2)."
+     },
+     "split_bucket": {
+      "maximum": 79,
+      "minimum": 60,
+      "type": "integer"
+     },
+     "stratum": {
+      "enum": [
+       "primary-16bit-44-48-stereo",
+       "24bit-44-48-stereo",
+       "24bit-88-96-stereo",
+       "mono",
+       "lossy-sourced"
+      ]
+     },
+     "tier": {
+      "const": "public"
+     },
+     "title": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "wasted_bits": {
+      "const": 0
+     }
+    },
+    "required": [
+     "id",
+     "path",
+     "title",
+     "performer",
+     "attribution",
+     "cluster",
+     "cluster_key",
+     "split",
+     "split_bucket",
+     "kind",
+     "kind_basis",
+     "stratum",
+     "channels",
+     "sample_rate",
+     "bits",
+     "wasted_bits",
+     "frames",
+     "distributed_format",
+     "distributed_bytes",
+     "distributed_sha256",
+     "source_url",
+     "source_item",
+     "fetch",
+     "pcm_sha256",
+     "canonical_identity_sha256",
+     "pcm_bytes",
+     "licence",
+     "licence_source_text",
+     "licence_url",
+     "licence_url_original",
+     "licence_evidence",
+     "tier",
+     "archival_subset",
+     "archival_rank_in_stratum",
+     "source_manifest"
+    ],
+    "type": "object"
+   },
+   "maxItems": 87,
+   "minItems": 87,
+   "type": "array",
+   "uniqueItems": true
+  }
+ },
+ "required": [
+  "schema",
+  "corpus_id",
+  "corpus_version",
+  "frozen",
+  "protocol",
+  "split_rule",
+  "canonical_pcm",
+  "archival_subset_rule",
+  "tracks"
+ ],
+ "type": "object"
+}

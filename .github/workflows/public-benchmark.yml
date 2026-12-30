@@ -1,0 +1,333 @@
+# Public Benchmark Protocol v1 (docs/PUBLIC_BENCHMARK.md) — CI pilot/full.
+#
+# 3-track pilot first (mode=pilot, the default): calibrates shard sizing
+# and verifies every selected row's binary/argv end-to-end. Pilot ratios
+# are never quoted. Only then mode=full, with bench/calibration.json
+# committed from the pilot.
+#
+# Fail-closed by design: no quotable (or pilot) run from unpinned inputs.
+# prepare requires the frozen corpus manifest + competitor pins, validates
+# pins for exactly the selected rows (validate-pins), and refuses plans
+# that exceed the matrix limit or the per-job time budget. Staged pilot:
+# rows= may select only in-repo + fetch-at-runtime rows before the
+# build-from-pinned commands (FLAC/WavPack/Sac) are frozen; those shards
+# still fail closed at their build step until then, without blocking the
+# other rows' shards.
+#
+# TAK / MPEG-4 ALS are manual-only (licence terms unverified): plan never
+# shards them, validate-pins refuses them in the pins file,
+# fetch-competitors refuses them even when absent from pins, and CI emits
+# NOT_RUN rows; their absence bars SOTA wording in the aggregate
+# (sota_wording_allowed: false). Never add a download step for them.
+#
+# Shard sizing: shards are (row x track-group). Pilot cap defaults to
+# 90 estimated minutes (more, shorter shards; calibration is the point),
+# full cap to 240. A single (row, track) cannot be split: at registry
+# priors a 4-minute track at repeats=3 estimates ~300 min for Archival
+# (e8, prior 0.05 xrt) and ~150 min for Sac --high, so pilot wall time is
+# set by the slowest single track, not by the cap. prepare fails if any
+# shard estimates >300 min (350-min job timeout minus setup/fetch/build
+# headroom) unless allow_over_cap is explicitly set after reviewing
+# plan.json. Estimates are priors until pilot calibration replaces them;
+# no speed claim derives from them. Note: row-sharding means repeats of
+# one row run back-to-back in one job — cross-row ABBA interleaving (the
+# local `run` behaviour) does not survive CI sharding, so CI speed is
+# comparative within the run and runner-labelled, per protocol.
+#
+# Landing checklist: pin upload/download-artifact by commit SHA (checkout
+# below reuses the SHA already pinned in ci.yml); freeze the
+# build-from-pinned commands; confirm fetch-at-runtime package layout
+# (binary name/location inside the archive) in the staged pilot.
+name: public-benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [pilot, full]
+        default: pilot
+      manifest:
+        type: string
+        default: bench/corpus-public.json
+      rows:
+        type: string
+        default: all
+        description: "Row ids, comma-separated, or all (staged pilot: subset)"
+      repeats:
+        type: string
+        default: "3"
+      cap_minutes:
+        type: string
+        default: ""
+        description: "Shard cap override (default: pilot 90, full 240)"
+      allow_over_cap:
+        type: boolean
+        default: false
+        description: "Accept plan warnings / >300-min shard estimates"
+permissions:
+  contents: read
+concurrency:
+  group: public-benchmark-${{ inputs.mode }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    env:
+      MODE: ${{ inputs.mode }}
+      MANIFEST: ${{ inputs.manifest }}
+      ROWS: ${{ inputs.rows }}
+      REPEATS: ${{ inputs.repeats }}
+      CAP_MINUTES: ${{ inputs.cap_minutes }}
+      ALLOW_OVER_CAP: ${{ inputs.allow_over_cap }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Harness self-test (fake codec; proves plumbing only)
+        run: python3 tools/bench_public.py self-test
+      - name: Fail closed on unpinned inputs
+        run: |
+          test -f "$MANIFEST" || {
+            echo "::error::$MANIFEST missing: freeze the corpus manifest first (docs/PUBLIC_BENCHMARK.md)"; exit 1; }
+          test -f bench/competitor-pins.json || {
+            echo "::error::bench/competitor-pins.json missing: pin competitor artefacts first"; exit 1; }
+          python3 tools/bench_public.py validate-manifest \
+            --manifest "$MANIFEST"
+          python3 tools/bench_public.py validate-pins \
+            --pins bench/competitor-pins.json --rows "$ROWS"
+          if [ "$MODE" = full ]; then
+            test -f bench/calibration.json || {
+              echo "::error::bench/calibration.json missing: run mode=pilot and commit its calibration first"; exit 1; }
+            ROWS="$ROWS" python3 - <<'EOF'
+          import json, os, sys
+          sys.path.insert(0, "tools")
+          import bench_public as b
+          cal = json.load(open("bench/calibration.json"))
+          rows = b._row_ids(os.environ["ROWS"])
+          missing = [r for r in rows
+                     if b.ROW_BY_ID[r]["licence_class"] != "manual-only"
+                     and r not in cal]
+          if missing:
+              sys.exit(f"calibration missing rows {missing}: rerun pilot")
+          EOF
+          fi
+      - id: plan
+        name: Plan shards (pilot = 3 tracks, calibration only)
+        run: |
+          cap="$CAP_MINUTES"
+          if [ -z "$cap" ]; then
+            if [ "$MODE" = pilot ]; then cap=90; else cap=240; fi
+          fi
+          extra=""
+          if [ "$MODE" = pilot ]; then
+            python3 tools/bench_public.py pilot \
+              --manifest "$MANIFEST" > pilot.json
+            cat pilot.json
+            extra="--tracks $(python3 -c 'import json;print(",".join(json.load(open("pilot.json"))["pilot_track_ids"]))')"
+          else
+            extra="--calibration bench/calibration.json"
+          fi
+          python3 tools/bench_public.py plan \
+            --manifest "$MANIFEST" \
+            --rows "$ROWS" \
+            --repeats "$REPEATS" \
+            --cap-minutes "$cap" \
+            $extra \
+            > plan.json
+          cat plan.json
+          ALLOW_OVER_CAP="$ALLOW_OVER_CAP" python3 - <<'EOF'
+          import json, os, sys
+          plan = json.load(open("plan.json"))
+          shards = plan["shards"]
+          manual = [s for s in shards
+                    if s["licence_class"] == "manual-only"]
+          if manual:
+              sys.exit(f"manual-only rows must never be sharded: {manual}")
+          if not shards:
+              sys.exit("plan has no shards")
+          if len(shards) > 256:
+              sys.exit(f"{len(shards)} shards exceeds the 256-job matrix "
+                       "limit; raise cap_minutes or apply the subset rule")
+          over = [s for s in shards if s["est_minutes"] > 300]
+          if (plan["warnings"] or over) \
+                  and os.environ["ALLOW_OVER_CAP"] != "true":
+              sys.exit("plan warnings / >300-min shard estimates need "
+                       "explicit allow_over_cap after review: "
+                       f"warnings={plan['warnings']} over={over}")
+          print(f"{len(shards)} shards, max est "
+                f"{max(s['est_minutes'] for s in shards)} min, "
+                f"not-run rows {plan['not_run_rows']}")
+          EOF
+          echo "shards=$(python3 -c 'import json;print(json.dumps(json.load(open("plan.json"))["shards"]))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plan
+          path: |
+            plan.json
+            pilot.json
+          if-no-files-found: ignore
+  encode:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      MANIFEST: ${{ inputs.manifest }}
+      REPEATS: ${{ inputs.repeats }}
+      SHARD_ROW: ${{ matrix.shard.row }}
+      SHARD_CLASS: ${{ matrix.shard.licence_class }}
+      SHARD_TRACKS: ${{ toJSON(matrix.shard.track_ids) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Refuse manual-only rows (defense in depth)
+        if: matrix.shard.licence_class == 'manual-only'
+        run: |
+          echo "::error::$SHARD_ROW is manual-only (licence terms unverified); CI never downloads or runs it"
+          exit 1
+      - name: Fetch hash-pinned fetch-at-runtime competitor
+        if: matrix.shard.licence_class == 'fetch-at-runtime'
+        run: |
+          python3 tools/bench_public.py fetch-competitors \
+            --pins bench/competitor-pins.json \
+            --dest bench/competitors \
+            --only "$SHARD_ROW"
+          find "bench/competitors/$SHARD_ROW" -type d >> "$GITHUB_PATH"
+          find "bench/competitors/$SHARD_ROW" -type f \
+            \( -name mac -o -name ofr \) -exec chmod +x {} +
+      - name: Build pinned redistributable competitor
+        if: matrix.shard.licence_class == 'build-from-pinned'
+        run: |
+          echo "::error::competitor build steps not yet frozen for $SHARD_ROW; see docs/PUBLIC_BENCHMARK.md pilot checklist"
+          exit 1
+      - name: Build FlitzSound at this commit
+        if: matrix.shard.licence_class == 'in-repo'
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+      - name: Record competitor binary identity
+        if: matrix.shard.licence_class != 'in-repo'
+        run: |
+          SHARD_ROW="$SHARD_ROW" python3 - <<'EOF' | tee version.txt
+          import os, shutil, subprocess, sys
+          sys.path.insert(0, "tools")
+          import bench_public as b
+          spec = b.ROW_BY_ID[os.environ["SHARD_ROW"]]
+          exe = spec["encode"][0]
+          found = shutil.which(exe)
+          print(f"row={spec['id']} exe={exe} path={found}")
+          if not found:
+              sys.exit(f"{exe} not on PATH after fetch/build; confirm "
+                       "the pinned package layout in the staged pilot")
+          argv = [a.format(flitzsound="build/flitzsound")
+                  for a in spec["version_argv"]]
+          r = subprocess.run(argv, capture_output=True, text=True,
+                             timeout=60)
+          print(f"version_argv={argv} rc={r.returncode}")
+          print((r.stdout + r.stderr)[:2000])
+          EOF
+      - name: Fetch corpus tracks for this shard (licence allowlist only)
+        run: |
+          python3 tools/bench_public.py fetch-corpus \
+            --manifest "$MANIFEST" \
+            --corpus-dir bench/corpus-cache \
+            --tracks "$(python3 -c 'import json,os;print(",".join(json.loads(os.environ["SHARD_TRACKS"])))')"
+      - name: Run shard (single-thread headline speed)
+        run: |
+          taskset -c 0 python3 tools/bench_public.py run \
+            --manifest "$MANIFEST" \
+            --corpus-dir bench/corpus-cache \
+            --flitzsound build/flitzsound \
+            --rows "$SHARD_ROW" \
+            --tracks "$(python3 -c 'import json,os;print(",".join(json.loads(os.environ["SHARD_TRACKS"])))')" \
+            --repeats "$REPEATS" \
+            --runner-label "github-actions ubuntu-24.04 (shared; speed comparative within run)" \
+            --out shard-results.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: shard-${{ strategy.job-index }}
+          path: |
+            shard-results.jsonl
+            shard-results.jsonl.meta.json
+            version.txt
+          if-no-files-found: ignore
+  aggregate:
+    needs: encode
+    if: always() && needs.encode.result == 'success' && inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MANIFEST: ${{ inputs.manifest }}
+      ROWS: ${{ inputs.rows }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: shard-*
+      - name: Emit NOT_RUN / unsupported rows (TAK/ALS, Sac>16-bit)
+        run: |
+          python3 tools/bench_public.py emit-not-run \
+            --manifest "$MANIFEST" \
+            --rows "$ROWS" \
+            --out not-run.jsonl
+      - name: Aggregate (fails if any planned row is missing)
+        run: |
+          args=""
+          for f in shard-*/shard-results.jsonl; do args="$args --in $f"; done
+          python3 tools/bench_public.py aggregate \
+            --manifest "$MANIFEST" \
+            --rows "$ROWS" \
+            $args \
+            --in not-run.jsonl \
+            --out-json benchmark-results.json \
+            --out-md BENCHMARK-RESULTS.md
+          cat BENCHMARK-RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: benchmark-results
+          path: |
+            benchmark-results.json
+            BENCHMARK-RESULTS.md
+            shard-*/shard-results.jsonl
+            shard-*/shard-results.jsonl.meta.json
+            not-run.jsonl
+  pilot-calibrate:
+    needs: encode
+    if: always() && needs.encode.result == 'success' && inputs.mode == 'pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MANIFEST: ${{ inputs.manifest }}
+      ROWS: ${{ inputs.rows }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: shard-*
+      - name: Emit NOT_RUN rows and calibrate shard sizing
+        run: |
+          python3 tools/bench_public.py emit-not-run \
+            --manifest "$MANIFEST" \
+            --rows "$ROWS" \
+            --out not-run.jsonl
+          cat shard-*/shard-results.jsonl > pilot-results.jsonl
+          python3 tools/bench_public.py calibrate \
+            --in pilot-results.jsonl --out calibration.json
+          cat calibration.json
+          {
+            echo "Pilot calibration only — pilot ratios are never quoted."
+            echo "Manual-only TAK/ALS were NOT_RUN (licence terms unverified); SOTA wording is barred while they are absent."
+            echo "Review calibration.json coverage, then commit it as bench/calibration.json before a full run."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pilot-calibration
+          path: |
+            calibration.json
+            pilot-results.jsonl
+            not-run.jsonl
