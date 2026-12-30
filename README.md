@@ -66,14 +66,18 @@ milestone state and remaining gaps.
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/flitzsound encode --effort 6 song.wav song.fls
+./build/flitzsound encode song.wav song.fls   # balanced profile (default)
 ./build/flitzsound test song.fls
 ./build/flitzsound decode song.fls song-restored.wav
 ./build/flitzsound info song.fls
 ```
 
-Effort is 0..10 (default 6); CLI encode input is integer-PCM WAV
-only. On Windows with the default Visual Studio generator the
+Profiles: `--profile fast|balanced|archival` (efforts 3/5/8;
+balanced is the default and the profile headline ratios are
+measured at), or `--effort 0..10` directly (9-10 expert
+archival-plus). Archival encoding may take minutes per track.
+CLI encode input is integer-PCM WAV only; output is written
+atomically and never overwrites without `--force`. On Windows with the default Visual Studio generator the
 binary is `build\Release\flitzsound.exe` instead of
 `./build/flitzsound`.
 

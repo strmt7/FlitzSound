@@ -1048,6 +1048,115 @@ void test_format_strictness() {
 // agreement with the record chain, frame payload cap, decode_range
 // allocation backed by decoded frames (never by the untrusted
 // header total), and total_samples == 0 semantics.
+// Table-version binding + pinned leniencies (v0.1 preview blockers,
+// docs/FORMAT.md "Table version"): learned-table changes must never
+// silently break existing files.
+void test_table_version() {
+    AudioBuffer audio = sine_stereo(4096);
+    flitzsound::EncodeOptions options;
+    options.effort = 3;
+    const std::vector<uint8_t> encoded = flitzsound::encode(audio, options);
+    CHECK(flitzsound::probe(encoded).table_version == 1);
+    CHECK(flitzsound::decode(encoded).planar == audio.planar);
+    auto get_u32 = [](const std::vector<uint8_t>& b, size_t at) {
+        return static_cast<uint32_t>(b[at]) |
+               (static_cast<uint32_t>(b[at + 1]) << 8) |
+               (static_cast<uint32_t>(b[at + 2]) << 16) |
+               (static_cast<uint32_t>(b[at + 3]) << 24);
+    };
+    const uint32_t header_len = get_u32(encoded, 20);
+    // Locate the TableVersion block (critical type 0x80000006).
+    size_t table_at = 0;
+    for (size_t pos = 24; pos + 8 <= header_len;) {
+        const uint32_t type = get_u32(encoded, pos);
+        const uint32_t len = get_u32(encoded, pos + 4);
+        if (type == 0x80000006u) table_at = pos;
+        pos += 8 + len;
+    }
+    CHECK(table_at != 0);
+    CHECK(get_u32(encoded, table_at + 4) == 36);
+
+    // Newer minor version: refused everywhere, including probe.
+    std::vector<uint8_t> newer_minor = encoded;
+    newer_minor[10] = 2; // minor u16 at offset 10
+    newer_minor[11] = 0;
+    CHECK_THROWS(flitzsound::probe(newer_minor));
+    CHECK_THROWS(flitzsound::decode(newer_minor));
+
+    // Table hash mismatch: probe works, every decode surface refuses.
+    std::vector<uint8_t> wrong_tables = encoded;
+    wrong_tables[table_at + 8 + 4] ^= 0xFF; // first hash byte
+    CHECK(flitzsound::probe(wrong_tables).table_version == 1);
+    CHECK_THROWS(flitzsound::decode(wrong_tables));
+    CHECK_THROWS(flitzsound::decode_range(wrong_tables, 0, 16));
+    {
+        flitzsound::StreamDecoder stream;
+        CHECK_THROWS(stream.feed(wrong_tables.data(), wrong_tables.size()));
+    }
+
+    // Table version bump without matching tables: also refused.
+    std::vector<uint8_t> future_tables = encoded;
+    future_tables[table_at + 8] = 2; // table_version u32
+    CHECK(flitzsound::probe(future_tables).table_version == 2);
+    CHECK_THROWS(flitzsound::decode(future_tables));
+
+    // Legacy file with the block removed: probe works (version 0),
+    // decoding refuses instead of guessing the tables.
+    std::vector<uint8_t> legacy = encoded;
+    legacy.erase(legacy.begin() + static_cast<std::ptrdiff_t>(table_at),
+                 legacy.begin() + static_cast<std::ptrdiff_t>(table_at + 44));
+    const uint32_t legacy_header_len = header_len - 44;
+    for (int i = 0; i < 4; ++i)
+        legacy[20 + i] = static_cast<uint8_t>(legacy_header_len >> (8 * i));
+    CHECK(flitzsound::probe(legacy).table_version == 0);
+    CHECK_THROWS(flitzsound::decode(legacy));
+
+    // Duplicate TableVersion block: refused at parse.
+    std::vector<uint8_t> duplicate = encoded;
+    duplicate.insert(duplicate.begin() +
+                         static_cast<std::ptrdiff_t>(table_at + 44),
+                     encoded.begin() + static_cast<std::ptrdiff_t>(table_at),
+                     encoded.begin() +
+                         static_cast<std::ptrdiff_t>(table_at + 44));
+    const uint32_t dup_header_len = header_len + 44;
+    for (int i = 0; i < 4; ++i)
+        duplicate[20 + i] = static_cast<uint8_t>(dup_header_len >> (8 * i));
+    CHECK_THROWS(flitzsound::probe(duplicate));
+
+    // May-ignore bits are ignored by definition.
+    std::vector<uint8_t> may_ignore = encoded;
+    may_ignore[16] = 0xFF;
+    may_ignore[17] = 0xFF;
+    CHECK(flitzsound::decode(may_ignore).planar == audio.planar);
+
+    // Invalid UTF-8 tag: refused on encode and on decode/probe.
+    flitzsound::EncodeOptions bad_tag_options;
+    bad_tag_options.effort = 3;
+    bad_tag_options.tags = {{"TITLE", std::string("\xC3\x28", 2)}};
+    CHECK_THROWS(flitzsound::encode(audio, bad_tag_options));
+    flitzsound::EncodeOptions tag_options;
+    tag_options.effort = 3;
+    tag_options.tags = {{"TITLE", "Ok"}};
+    std::vector<uint8_t> bad_utf8 = flitzsound::encode(audio, tag_options);
+    const std::string needle = "TITLE=Ok";
+    const auto at = std::search(bad_utf8.begin(), bad_utf8.end(),
+                                needle.begin(), needle.end());
+    CHECK(at != bad_utf8.end());
+    at[6] = static_cast<char>(0xFF);
+    CHECK_THROWS(flitzsound::probe(bad_utf8));
+
+    // Channel mask naming the wrong number of positions: refused on
+    // encode; a consistent mask round-trips.
+    AudioBuffer masked = audio;
+    masked.channel_mask = 0x1; // one position, two channels
+    CHECK_THROWS(flitzsound::encode(masked, options));
+    masked.channel_mask = 0x3; // front left + front right
+    const std::vector<uint8_t> masked_encoded =
+        flitzsound::encode(masked, options);
+    CHECK(flitzsound::probe(masked_encoded).channel_mask == 0x3);
+    CHECK(flitzsound::decode(masked_encoded).planar == audio.planar);
+}
+
 void test_format_hardening() {
     auto get32 = [](const std::vector<uint8_t>& b, size_t at) {
         return static_cast<uint32_t>(b[at]) |
@@ -2559,6 +2668,7 @@ int main(int argc, char** argv) {
         {"residual_dump", test_residual_dump},
         {"checkpoint", test_checkpoint},
         {"strictness", test_format_strictness},
+        {"table_version", test_table_version},
         {"hardening", test_format_hardening},
         {"crafted", test_crafted_frames}, {"sparse", test_sparse_pcm},
         {"synth", test_synth_program}, {"bar", test_bar_template},

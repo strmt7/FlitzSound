@@ -21,7 +21,7 @@ jobs:
   # 60s, C API 0.5s) while every other job finished in <=7m, so
   # it alone set the wall time for the whole workflow. Unlike the
   # sanitizers/Windows matrices this stays FULL-SIZE (no
-  # FLITZSOUND_TEST_QUICK): the union of the 23 shards is all 26
+  # FLITZSOUND_TEST_QUICK): the union of the 23 shards is all 28
   # test groups exactly once, plus the C API tests, fuzz smoke
   # 2000 and the Python decoder conformance check on the core
   # shard -- exactly what the old serial ctest + conformance
@@ -75,7 +75,7 @@ jobs:
           - name: epoch-4
             groups: "epoch:4"
           - name: format
-            groups: "picture residual_dump checkpoint strictness"
+            groups: "picture residual_dump checkpoint strictness table_version"
           - name: hardening
             groups: "hardening crafted wav"
           - name: sparse
@@ -143,6 +143,12 @@ jobs:
         if: matrix.shard.name == 'core'
         timeout-minutes: 10
         run: python3 tools/pydecoder.py --check-conformance tests/conformance
+      # Fails if a learned table changed without a TableVersion bump
+      # (tools/learned_table_id.py; preview patch 01).
+      - name: Learned table identity current (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 5
+        run: python3 tools/learned_table_id.py --check
 
   # ASan/UBSan over the FULL suite, sharded across parallel runners.
   # Previously one Debug (-O0) job ran everything serially and hit
@@ -171,7 +177,7 @@ jobs:
           - name: epoch
             groups: "epoch"
           - name: format
-            groups: "picture residual_dump checkpoint strictness hardening crafted wav"
+            groups: "picture residual_dump checkpoint strictness table_version hardening crafted wav"
           - name: sparse
             groups: "sparse"
           - name: synth
@@ -218,7 +224,7 @@ jobs:
   # Windows core: 11 shards + quick fixtures (sanitizers: 12).
   # Serial full-size ctest here ran >1h45m without finishing
   # (archival e8/9/10 searches); core-linux remains the full-size
-  # normative run. Union of shards = all 26 groups + C API + fuzz.
+  # normative run. Union of shards = all 28 groups + C API + fuzz.
   core-windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -237,7 +243,7 @@ jobs:
           - name: epoch
             groups: "epoch"
           - name: format
-            groups: "picture residual_dump checkpoint strictness hardening crafted wav"
+            groups: "picture residual_dump checkpoint strictness table_version hardening crafted wav"
           - name: sparse
             groups: "sparse"
           - name: synth

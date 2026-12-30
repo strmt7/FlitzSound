@@ -43,6 +43,7 @@
 #include "flitzsound/cross_localmax_table.hpp"
 #include "flitzsound/enhanced_tables.hpp"
 #include "flitzsound/hash.hpp"
+#include "flitzsound/learned_table_id.hpp"
 #include "flitzsound/mode3_tables.hpp"
 #include "flitzsound/range_coder.hpp"
 
@@ -115,6 +116,12 @@ constexpr uint32_t kBlockTags = 0x00000002;
 constexpr uint32_t kBlockSeekTable = 0x00000003;
 constexpr uint32_t kBlockPadding = 0x00000004;
 constexpr uint32_t kBlockPicture = 0x00000005;
+// Critical: learned-table identity (docs/FORMAT.md "Table version").
+// Payload is u32 table version + 32-byte SHA-256 of the decoder-known
+// learned tables (tools/learned_table_id.py). Critical so decoders
+// predating it refuse the file at the header instead of decoding
+// with whatever tables they happen to carry.
+constexpr uint32_t kBlockTableVersion = 0x80000006;
 constexpr size_t kMaxPictureBytes = 2u << 20; // 2 MiB hard limit.
 
 // Auto frame-size policy (frame_samples == 0), measured 2026-12-15 on
@@ -2398,6 +2405,9 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
                         len > r.bits_remaining() / 8)
                         throw std::runtime_error(
                             "flsound: outlier payload too large");
+                    if (len == 0)
+                        throw std::runtime_error(
+                            "flsound: zero-length outlier payload");
                     excess = decode_residuals_arith(
                         r.read_payload(static_cast<size_t>(len)),
                         static_cast<size_t>(outlier_count));
@@ -2418,6 +2428,10 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
             if (len > (1u << 28) || len > r.bits_remaining() / 8)
                 throw std::runtime_error(
                     "flsound: bitplane payload too large");
+            if ((len == 0) != (count == 0))
+                throw std::runtime_error(
+                    "flsound: bitplane payload length inconsistent "
+                    "with residual count");
             std::vector<int64_t> out =
                 has_c4 ? decode_masked_bitplane(
                              r.read_payload(static_cast<size_t>(len)),
@@ -2472,6 +2486,10 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
         // the CRC-valid fuzz campaign).
         if (len > (1u << 28) || len > r.bits_remaining() / 8)
             throw std::runtime_error("flsound: bitplane payload too large");
+        if ((len == 0) != (count == 0))
+            throw std::runtime_error(
+                "flsound: bitplane payload length inconsistent with "
+                "residual count");
         std::vector<uint8_t> payload =
             r.read_payload(static_cast<size_t>(len));
         if (mode == 3) {
@@ -2500,6 +2518,13 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
     const uint64_t len = r.read_ue();
     if (len > (1u << 28) || len > r.bits_remaining() / 8)
         throw std::runtime_error("flsound: arithmetic payload too large");
+    // Leniency pinned (docs/FORMAT.md): a zero-length arithmetic
+    // payload for a non-empty residual count (or a payload for an
+    // empty count) is refused; the encoder never writes either.
+    if ((len == 0) != (count == 0))
+        throw std::runtime_error(
+            "flsound: arithmetic payload length inconsistent with "
+            "residual count");
     return decode_residuals_arith(r.read_payload(static_cast<size_t>(len)), count);
 }
 
@@ -10821,6 +10846,9 @@ void decode_frame(const uint8_t* payload, size_t payload_size, AudioBuffer& audi
 struct ParsedHeader {
     StreamInfo info;
     bool section_history = false;
+    bool has_table_version = false;
+    uint32_t table_version = 0;
+    std::array<uint8_t, 32> table_hash{};
     std::array<uint8_t, 32> pcm_sha256{};
     bool has_pcm_hash = false;
     size_t frames_offset = 0;
@@ -10849,6 +10877,48 @@ void append_block(std::vector<uint8_t>& out, uint32_t type, const std::vector<ui
     out.insert(out.end(), payload.begin(), payload.end());
 }
 
+// Strict UTF-8 validation for tag names/values (docs/FORMAT.md
+// leniency rules): rejects overlong forms, surrogates, code points
+// above U+10FFFF and truncated sequences. Tag bytes are handed to
+// player UIs and other metadata consumers, so invalid UTF-8 is
+// refused at the header rather than propagated.
+bool valid_utf8(const char* data, size_t size) {
+    size_t i = 0;
+    while (i < size) {
+        const uint8_t c = static_cast<uint8_t>(data[i]);
+        if (c < 0x80) { ++i; continue; }
+        uint32_t cp = 0;
+        size_t extra = 0;
+        if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; extra = 1; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; extra = 2; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; extra = 3; }
+        else return false;
+        if (i + extra >= size) return false;
+        for (size_t j = 1; j <= extra; ++j) {
+            const uint8_t cc = static_cast<uint8_t>(data[i + j]);
+            if ((cc & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        const uint32_t min_cp = extra == 1 ? 0x80 : extra == 2 ? 0x800 : 0x10000;
+        if (cp < min_cp || cp > 0x10FFFF ||
+            (cp >= 0xD800 && cp <= 0xDFFF))
+            return false;
+        i += extra + 1;
+    }
+    return true;
+}
+
+// Channel-mask validation (docs/FORMAT.md leniency rules): 0 means
+// unset; a set mask may use only the 18 WAVEFORMATEXTENSIBLE speaker
+// positions and must name exactly `channels` positions.
+bool valid_channel_mask(uint32_t mask, uint32_t channels) {
+    if (mask == 0) return true;
+    if (mask & ~0x3FFFFu) return false;
+    uint32_t bits = 0;
+    for (uint32_t m = mask; m != 0; m &= m - 1) ++bits;
+    return bits == channels;
+}
+
 ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     if (bytes.size() < 8 + 2 + 2 + 4 + 4 + 4)
         throw std::runtime_error("flsound: file too small");
@@ -10858,10 +10928,26 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     parsed.info.format_major = get_u16(bytes.data() + 8);
     parsed.info.format_minor = get_u16(bytes.data() + 10);
     const uint32_t must_understand = get_u32(bytes.data() + 12);
-    // const uint32_t may_ignore = get_u32(bytes.data() + 16);
+    // May-ignore flags: unknown bits are ignored by definition
+    // (docs/FORMAT.md). A may-ignore bit may only ever be allocated
+    // to a feature whose absence still yields correct PCM; anything
+    // decode-affecting must use must-understand, a critical block,
+    // or a minor-version bump instead.
+    const uint32_t may_ignore = get_u32(bytes.data() + 16);
+    (void)may_ignore;
     const uint32_t header_len = get_u32(bytes.data() + 20);
     if (parsed.info.format_major != kFormatMajor)
         throw std::runtime_error("flsound: unsupported format major version");
+    // Minor version: in the 0.x series a minor bump may change
+    // decode semantics (including learned tables), so a decoder
+    // refuses files from a newer minor rather than guessing. Older
+    // minors parse (probe/info work), but decoding additionally
+    // requires a matching TableVersion block (see
+    // require_decodable_tables), which pre-preview files lack.
+    if (parsed.info.format_minor > kFormatMinor)
+        throw std::runtime_error(
+            "flsound: unsupported format minor version (file is newer "
+            "than this decoder)");
     if (must_understand & ~kMustUnderstandSectionHistory)
         throw std::runtime_error("flsound: unknown must-understand feature flags");
     parsed.section_history =
@@ -10876,6 +10962,7 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     bool have_stream_info = false;
     bool have_tags = false;
     bool have_seek_table = false;
+    bool have_table_version = false;
     size_t pos = 24;
     while (pos < header_len) {
         if (pos + 8 > header_len) throw std::runtime_error("flsound: truncated metadata block");
@@ -10907,6 +10994,20 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                 have_stream_info = true;
                 break;
             }
+            case kBlockTableVersion: {
+                if (have_table_version)
+                    throw std::runtime_error(
+                        "flsound: duplicate table version block");
+                have_table_version = true;
+                if (length != 4 + 32)
+                    throw std::runtime_error(
+                        "flsound: invalid table version block");
+                parsed.has_table_version = true;
+                parsed.table_version = get_u32(payload);
+                std::memcpy(parsed.table_hash.data(), payload + 4, 32);
+                parsed.info.table_version = parsed.table_version;
+                break;
+            }
             case kBlockTags: {
                 if (have_tags) throw std::runtime_error("flsound: duplicate tags block");
                 have_tags = true;
@@ -10923,6 +11024,9 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
                     const size_t eq = tag.find('=');
                     if (eq == std::string::npos || eq == 0)
                         throw std::runtime_error("flsound: tag is not NAME=value");
+                    if (!valid_utf8(tag.data(), tag.size()))
+                        throw std::runtime_error(
+                            "flsound: tag is not valid UTF-8");
                     parsed.info.tags.emplace_back(tag.substr(0, eq), tag.substr(eq + 1));
                 }
                 if (p != length) throw std::runtime_error("flsound: trailing bytes in tags block");
@@ -11025,6 +11129,8 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
         throw std::runtime_error("flsound: invalid sample rate");
     if (parsed.info.frame_samples == 0 || parsed.info.frame_samples > kMaxFrameSamples)
         throw std::runtime_error("flsound: invalid frame size");
+    if (!valid_channel_mask(parsed.info.channel_mask, parsed.info.channels))
+        throw std::runtime_error("flsound: invalid channel mask");
     // Non-empty seek table + known total: entries must cover the
     // total exactly (contiguity above makes the last end decisive).
     // With total_samples == 0 (unknown length, or empty: the two are
@@ -11039,6 +11145,29 @@ ParsedHeader parse_header(const std::vector<uint8_t>& bytes) {
     }
     parsed.frames_offset = header_len;
     return parsed;
+}
+
+// Silent-breakage closure (docs/FORMAT.md "Table version"): every
+// decode surface calls this after parse_header and before decoding
+// any frame. A file without a TableVersion block predates the
+// preview format binding and is refused for decoding (probe/info
+// still work); a file whose table version/hash differs from this
+// decoder's learned tables is refused with both versions named,
+// instead of misdecoding or failing the PCM hash with no signal.
+void require_decodable_tables(const ParsedHeader& parsed) {
+    if (!parsed.has_table_version)
+        throw std::runtime_error(
+            "flsound: file has no learned-table version block "
+            "(pre-preview format); refusing to decode with possibly "
+            "different tables");
+    if (parsed.table_version != detail::kLearnedTableVersion ||
+        parsed.table_hash != detail::kLearnedTableHash)
+        throw std::runtime_error(
+            "flsound: file needs learned tables version " +
+            std::to_string(parsed.table_version) +
+            ", this decoder has version " +
+            std::to_string(detail::kLearnedTableVersion) +
+            "; refusing to decode with different tables");
 }
 
 std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
@@ -11065,10 +11194,24 @@ std::vector<uint8_t> build_header(uint32_t sample_rate, uint8_t channels,
     put_u32(stream_info, frame_samples);
     stream_info.insert(stream_info.end(), digest.begin(), digest.end());
     append_block(header, kBlockStreamInfo, stream_info);
+    {
+        std::vector<uint8_t> table_block;
+        put_u32(table_block, detail::kLearnedTableVersion);
+        table_block.insert(table_block.end(),
+                           detail::kLearnedTableHash.begin(),
+                           detail::kLearnedTableHash.end());
+        append_block(header, kBlockTableVersion, table_block);
+    }
     if (!tags.empty()) {
         std::vector<uint8_t> tag_block;
         put_u32(tag_block, static_cast<uint32_t>(tags.size()));
         for (const auto& [name, value] : tags) {
+            if (name.empty() || name.find('=') != std::string::npos ||
+                !valid_utf8(name.data(), name.size()) ||
+                !valid_utf8(value.data(), value.size()))
+                throw std::invalid_argument(
+                    "tag names must be non-empty, contain no '=', and "
+                    "name and value must be valid UTF-8");
             const std::string tag = name + "=" + value;
             put_u32(tag_block, static_cast<uint32_t>(tag.size()));
             tag_block.insert(tag_block.end(), tag.begin(), tag.end());
@@ -11110,6 +11253,10 @@ void validate_audio(const AudioBuffer& audio) {
         throw std::invalid_argument("bits_per_sample must be 8, 16, 24 or 32");
     if (audio.sample_rate == 0 || audio.sample_rate > 768000)
         throw std::invalid_argument("sample_rate out of range");
+    if (!valid_channel_mask(audio.channel_mask, audio.channels))
+        throw std::invalid_argument(
+            "channel_mask must be 0 or name exactly `channels` of the "
+            "18 WAVEFORMATEXTENSIBLE positions");
     if (audio.planar.size() != audio.channels)
         throw std::invalid_argument("planar channel count mismatch");
     const uint64_t frames = audio.frames();
@@ -11302,6 +11449,10 @@ std::vector<uint8_t> encode(const AudioBuffer& audio, const EncodeOptions& optio
         std::string fingerprint = "flitzsound-checkpoint-v2\n";
         fingerprint += "format_major=" + std::to_string(kFormatMajor) + "\n";
         fingerprint += "format_minor=" + std::to_string(kFormatMinor) + "\n";
+        fingerprint += "learned_table_version=" +
+                       std::to_string(detail::kLearnedTableVersion) + "\n";
+        fingerprint += "learned_table_hash=" +
+                       checkpoint_hex(detail::kLearnedTableHash) + "\n";
         fingerprint += "encoder_search_version=" +
                        std::to_string(kEncoderSearchVersion) + "\n";
         fingerprint +=
@@ -11737,6 +11888,7 @@ SectionHistoryMeasure measure_section_history(
 
 AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
     const ParsedHeader parsed = parse_header(file_bytes);
+    require_decodable_tables(parsed);
     AudioBuffer audio;
     audio.sample_rate = parsed.info.sample_rate;
     audio.channels = parsed.info.channels;
@@ -11889,6 +12041,7 @@ AudioBuffer decode(const std::vector<uint8_t>& file_bytes) {
 AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_sample,
                          uint64_t sample_count) {
     const ParsedHeader parsed = parse_header(file_bytes);
+    require_decodable_tables(parsed);
     // total_samples == 0 means unknown length (streaming) or empty;
     // the two are indistinguishable by design (docs/FORMAT.md), so
     // range decoding -- which needs a known total to bound the
@@ -12023,7 +12176,7 @@ AudioBuffer decode_range(const std::vector<uint8_t>& file_bytes, uint64_t start_
 struct StreamEncoder::Impl {
     AudioBuffer format;
     EncodeOptions options;
-    int effort = 6;
+    int effort = 5;
     uint32_t frame_samples = 16384;
     std::vector<std::vector<int32_t>> pending;
     bool header_sent = false;
@@ -12188,6 +12341,7 @@ std::vector<AudioBuffer> StreamDecoder::feed(const uint8_t* data, size_t size) {
             throw std::runtime_error("flsound: invalid header length");
         if (impl_->buffer.size() < header_len) return frames;
         impl_->parsed = parse_header(impl_->buffer);
+        require_decodable_tables(impl_->parsed);
         impl_->buffer.erase(impl_->buffer.begin(),
                             impl_->buffer.begin() +
                                 static_cast<std::ptrdiff_t>(impl_->parsed.frames_offset));

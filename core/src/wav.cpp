@@ -65,6 +65,17 @@ AudioBuffer read_wav(const std::vector<uint8_t>& bytes) {
     }
     if (!have_fmt || data_ptr == nullptr) throw std::runtime_error("wav: missing fmt or data chunk");
     if (audio.channels < 1 || audio.channels > 8) throw std::runtime_error("wav: bad channel count");
+    // The .fls format refuses a channel mask that does not name
+    // exactly `channels` of the 18 WAVEFORMATEXTENSIBLE positions
+    // (docs/FORMAT.md); real-world WAV writers sometimes emit such
+    // masks, so an inconsistent WAV mask is dropped to "unset"
+    // here rather than failing the encode or propagating.
+    if (audio.channel_mask != 0) {
+        uint32_t bits = 0;
+        for (uint32_t m = audio.channel_mask; m != 0; m &= m - 1) ++bits;
+        if ((audio.channel_mask & ~0x3FFFFu) != 0 || bits != audio.channels)
+            audio.channel_mask = 0;
+    }
     if (audio.bits_per_sample != 8 && audio.bits_per_sample != 16 &&
         audio.bits_per_sample != 24 && audio.bits_per_sample != 32)
         throw std::runtime_error("wav: unsupported bit depth");

@@ -12,7 +12,7 @@
 > measurement in docs/NEURAL.md). Forms 1-3 (allocated D7 /
 > inheritance codebook / D5) and the D4 bundled-flag
 > combination are refused by current decoders.
-> tools/pydecoder.py parity is CI-checked on 17 valid / 6
+> tools/pydecoder.py parity is CI-checked on 17 valid / 13
 > invalid conformance vectors; the 2026-12-15 cross-check
 > and 2026-12-16 independent-decoder proof in the intro are
 > scoped historical (format additions since are specified
@@ -94,10 +94,13 @@ MSB-first: the first bit written is the most significant bit of the
 first payload byte. A signed value stored in `w` bits in a frame
 payload (constant, verbatim and warm-up values) is two's complement
 in exactly `w` bits. A frame payload is zero-padded to a byte boundary
-at the end; decoders do not verify the padding bits and ignore any
-unconsumed bits at the end of a payload (leniency to be decided at
-freeze), but a payload that ends before every field, segment and
-residual it declares has been read is refused (bitstream underflow).
+at the end. Leniency pinned for 0.1: encoders must write zero padding
+bits; decoders do not verify padding bits and ignore any unconsumed
+bits at the end of a payload (arithmetic payloads inherently end
+with ambiguous trailing bits, and payload CRC + PCM hash already
+bind the meaningful content). A payload that ends before every
+field, segment and residual it declares has been read is refused
+(bitstream underflow).
 
 Exp-Golomb codes used in frame payloads: unsigned `ue(v)` is
 `floor(log2(v+1))` zero bits followed by `v+1` in binary (so
@@ -113,16 +116,28 @@ smaller integer type (crafted values must not wrap into range).
 | 8 | 2 | Format major version (0) |
 | 10 | 2 | Format minor version (1) |
 | 12 | 4 | Must-understand feature flags (bit 0 = section history, below; unknown bits = refuse) |
-| 16 | 4 | May-ignore feature flags (0 in 0.1) |
+| 16 | 4 | May-ignore feature flags (encoders write 0 until a bit is allocated; decoders ignore unknown bits) |
 | 20 | 4 | Header length in bytes, including this fixed part |
 | 24 | ... | Metadata blocks (TLV) up to header length |
 
 Decoders refuse any major version other than 0 and any unknown
 must-understand flag bits. Bit 0 is section history (below): a
 decoder that does not implement it must refuse the file at the
-header, before decoding any frame. The minor version and the may-ignore flags are
-currently ignored by the reference decoder (any value is accepted);
-their semantics must be pinned down at freeze. Header length must be
+header, before decoding any frame.
+
+Version semantics, pinned for the 0.1 preview: in the 0.x series a
+minor-version bump may change decode semantics, including the
+learned tables below, so a decoder must refuse a file whose minor
+version is newer than the newest minor it implements, rather than
+guess. Files of an older or equal minor parse normally (metadata
+inspection works), but decoding additionally requires the
+TableVersion block to match the decoder's own learned tables
+("Table version" below). May-ignore flag bits are ignored by
+definition; a may-ignore bit may only ever be allocated to a
+feature whose absence still yields correct PCM. Anything
+decode-affecting must instead use a must-understand bit, a critical
+metadata block, or a minor-version bump. Encoders write may-ignore
+as 0 until a bit is allocated in this document. Header length must be
 at least 24 and at most 64 MiB; decoders must refuse larger headers
 before allocating (the reference streaming decoder applies the same
 cap while the header is still arriving).
@@ -132,7 +147,8 @@ set are critical: an unknown critical block must be refused; unknown
 optional blocks are skipped. Blocks must exactly tile the header after
 the fixed part: a truncated block header or a block overrunning the
 header length is refused. StreamInfo is required and must be the first
-block. StreamInfo, Tags, SeekTable and Picture are singletons: a
+block. StreamInfo, Tags, SeekTable, Picture and TableVersion are
+singletons: a
 second block of any of those types must be refused. Padding may
 repeat.
 
@@ -143,13 +159,50 @@ repeat.
 | `0x00000003` | SeekTable | `u32 count`, then per entry `u64 sample_offset`, `u64 byte_offset` (relative to first frame record), `u32 frame_samples` |
 | `0x00000004` | Padding | ignored; allows in-place tag edits |
 | `0x00000005` | Picture | `u32 mime_length`, MIME bytes, then image bytes (see below) |
+| `0x80000006` | TableVersion (critical, required for decoding) | `u32 table_version`, 32-byte SHA-256 table hash (see "Table version") |
+
+### Table version
+
+Several entropy stages use decoder-known learned constants (the
+bitplane correction table, the enhanced/local-max and cross
+local-max tables, and the method-3 bundle/mlp48 tables, in the
+appendices below). Changing any of those values changes what a
+given payload decodes to, so the tables are part of the format and
+every file must name the table set it was coded with. The critical
+TableVersion block does so: `u32 table_version` (monotonic, starts
+at 1) plus the 32-byte SHA-256 of the canonical table identity
+(comment-stripped, whitespace-collapsed table headers in a fixed
+order; `tools/learned_table_id.py` in the reference repository is
+the normative generator/checker).
+
+Decoder rules: a decoder must refuse to decode a file that has no
+TableVersion block (pre-preview files, whose tables are unknowable),
+and must refuse a file whose table version or hash differs from
+its own tables, naming both versions where possible. Refusal
+happens at the header, before any frame is decoded, on every decode
+surface (whole-file, range and streaming); metadata inspection
+(probe/info) may still read such files. Because the block is
+critical, decoders predating it refuse preview files at the header
+instead of decoding them with whatever tables they carry.
+
+Encoder/change rules: any change to a learned-table value, or to
+any other decoder-known constant or decode arithmetic, is a format
+change requiring a table-version increment, a minor-version bump,
+regeneration of the conformance vectors, and a note in this
+document. The table hash is regenerated by the checker script and
+verified in CI, so a table change that forgets the bump fails the
+build rather than silently breaking existing files. A future
+decoder may retain older table sets and select by table version;
+the 0.1 preview decoder implements exactly one.
 
 Tags: each tag must contain `=` with a non-empty name before it, and
 the block must end exactly after the last tag; violations are
-refused. UTF-8 validity and name case are not currently validated by
-the reference decoder (freeze decision). The reference encoder writes
-tags as given (`name=value` joined), so tag names containing `=` are
-not representable.
+refused. Leniency pinned for 0.1: name and value must be valid
+UTF-8 (overlong forms, surrogates and code points above U+10FFFF
+refused) because tag bytes are handed to player UIs and other
+metadata consumers; encoders must refuse invalid UTF-8 and names
+containing `=`. Name case is preserved as written and compared
+case-insensitively (Vorbis-comment semantics).
 
 SeekTable: the block length must be exactly `4 + 20 * count`. A
 non-empty table describes *every* frame record, in order: the first
@@ -179,14 +232,23 @@ MIME string must be present and exactly the matching `image/jpeg`,
 non-empty. Decoders must refuse a picture block that violates any of
 these (bad magic, missing/mismatched MIME, oversize, duplicate block)
 rather than handing untrusted bytes to an image decoder. Image
-dimensions are not checked by the reference decoder. There is no
-URL form: pictures are always inline, and decoders never fetch
-network resources named by file metadata.
+dimensions are not parsed by the reference decoder. Pinned rule:
+the codec never decodes the image; any consumer that does must
+apply its own dimension/pixel-count caps before handing the bytes
+to an image decoder (a 2 MiB compressed image can still declare
+extreme dimensions). Adding encoder/decoder dimension refusal is a
+tracked preview blocker, not yet implemented. There is no URL form:
+pictures are always inline, and decoders never fetch network
+resources named by file metadata.
 
 StreamInfo payload (exactly 54 bytes): `u32 sample_rate`
 (1..768000), `u8 channels` (1-8), `u8 bits_per_sample` (8/16/24/32),
-`u32 channel_mask` (WAVEFORMATEXTENSIBLE assignments, 0 = unset; not
-validated against the channel count), `u64 total_samples`
+`u32 channel_mask` (WAVEFORMATEXTENSIBLE assignments, 0 = unset;
+leniency pinned for 0.1: a set mask may use only the 18 defined
+speaker positions and must name exactly `channels` positions,
+otherwise the file is refused; encoders must refuse an inconsistent
+mask, and WAV importers should drop an inconsistent source mask to
+unset rather than propagate it), `u64 total_samples`
 (per channel; 0 = unknown length, for streaming encodes. Decision,
 2026-12-18: an empty file also has total 0 and the two are
 indistinguishable by design — no separate empty marker in 0.1, and
@@ -727,10 +789,12 @@ reconstruction arithmetic inside int64 for crafted files).
   renormalization) and the context model (28 local-scale buckets
   from an integer EMA of |residual|, zero/sign/Exp-Golomb-length/
   suffix contexts, adaptation rate shift 5) are the normative
-  pseudocode in "Binary range coder" and "Method 1" below. A
-  zero-length payload is currently accepted and decodes from zero
-  padding (leniency to be decided at freeze); the encoder never
-  writes one.
+  pseudocode in "Binary range coder" and "Method 1" below.
+  Leniency pinned for 0.1: a zero-length arithmetic or bitplane
+  payload for a non-empty residual count, and a non-empty payload
+  for an empty count, must be refused (the encoder never writes
+  either; decoding from zero padding is not a valid file). The same
+  rule applies to bundled C4/C5 and outlier-excess payloads.
 - 2 = partitioned Rice: `u3` partition order `o` (0-7), then
   `2^o` partitions. Partition `p` covers residuals
   `[p * floor(count / 2^o), (p+1) * floor(count / 2^o))`, except the
@@ -896,8 +960,8 @@ coded, before the next bit is coded.
 Methods 1 and 3 code a sequence of bits with a Witten-Neal-Cleary
 binary arithmetic coder over the payload bytes, MSB-first. The
 decoder reads payload bits in order and reads zero bits past the
-end of the payload (this is what makes a zero-length payload decode
-from padding, as noted above). Constants:
+end of the payload (range-coder flush bits; a wholly zero-length
+payload for a non-empty count is refused, as noted above). Constants:
 `QUARTER = 2^30`, `HALF = 2^31`, `THREE_QUARTER = 3 * 2^30`.
 `low`, `high` and `value` are unsigned 32-bit values; shifts are
 modulo 2^32 (the renormalization invariants keep every value in
@@ -1559,7 +1623,8 @@ modes 1/2.
 
 
 `max_plane` above 62 is refused before decoding; `count` may be
-0, in which case no bits are coded and the payload is ignored.
+0, in which case no bits are coded and the payload length must be
+0 (a non-empty payload for an empty count is refused).
 The mixed probability always lies in 1..32767, so `p` is a legal
 `decode_bit` probability in both modes.
 

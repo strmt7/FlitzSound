@@ -79,7 +79,13 @@ struct EncodeOptions {
     // 0 = fastest, 10 = smallest (archival epoch trial, whole-file
     // encode only). Effort only changes encoder search; every effort
     // produces files any conforming decoder can read.
-    int effort = 6;
+    // Default = Balanced profile (effort 5): the documented
+    // ratio/speed knee (docs/BENCHMARKS.md; effort 6 cost +42-58%
+    // encode time for 0.06-0.35% in the only paired documented
+    // cases). Profiles: Fast = 3, Balanced = 5 (default),
+    // Archival = 8; efforts 9-10 remain expert archival-plus.
+    // The headline ratio must always be measured at this default.
+    int effort = 5;
     // Samples per channel per independently decodable frame. 0 = automatic
     // by effort tier (docs/CODEC.md "Long frames"); at effort 10 the
     // whole-file encoder exact-trials frame partitions per epoch and
@@ -199,6 +205,11 @@ struct StreamInfo {
     // frames are then not independently decodable and seeking
     // decodes forward from the start, docs/FORMAT.md).
     bool section_history = false;
+    // Learned-table version from the file's TableVersion block
+    // (docs/FORMAT.md); 0 = block absent (pre-preview file, refused
+    // for decoding). Decoders refuse files whose table version/hash
+    // differ from their own tables.
+    uint32_t table_version = 0;
     bool has_picture = false;
     std::string picture_mime;    // Empty when has_picture is false.
     uint32_t picture_size = 0;   // Image bytes, excluding block overhead.

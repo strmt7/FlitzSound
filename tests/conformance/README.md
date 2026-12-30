@@ -145,3 +145,5 @@ from identical PCM (sha256 unchanged); both contained mode-3
 leaves coded with the superseded tables, so the wave-6 table
 change required their regeneration (CI pydecoder conformance
 caught this on the first wave-6 head).
+
+Regenerated 2026-12-30 for the v0.1 preview TableVersion/leniency change (learned tables v1): valid vectors re-encoded with the reference encoder at the pinned efforts/frame sizes in tools/gen_conformance.py; canonical PCM SHA-256 values unchanged. Invalid set extended with table-version, missing-block, minor, duplicate block, tag UTF-8, channel-mask and zero-length arithmetic-payload derivations. The set is now 17 valid / 13 invalid.

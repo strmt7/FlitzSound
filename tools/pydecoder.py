@@ -3433,10 +3433,19 @@ def _decode_method3_mode3(payload: bytes, count: int, max_plane: int,
 
 
 
-def _read_entropy_payload(reader: BitReader) -> bytes:
+def _read_entropy_payload(reader: BitReader, count: int) -> bytes:
     length = reader.read_ue()
     if length > MAX_ENTROPY_PAYLOAD:
         raise FlsError("arithmetic/bitplane payload exceeds 2^28 bytes")
+    # Leniency pinned (docs/FORMAT.md): a zero-length arithmetic or
+    # bitplane payload for a non-empty residual count (or a payload
+    # for an empty count) is refused; the encoder never writes
+    # either. Mirrors the reference decoder's four refusal sites
+    # (method 1, bundled bitplane, mode-3 bitplane, outlier excess).
+    if (length == 0) != (count == 0):
+        raise FlsError(
+            "arithmetic/bitplane payload length inconsistent with "
+            "residual count")
     return reader.read_bytes(length)
 
 
@@ -3449,7 +3458,7 @@ def decode_entropy(reader: BitReader, count: int, cross=None,
         _decode_rice(reader, count, k, out)
         return out
     if method == 1:
-        payload = _read_entropy_payload(reader)
+        payload = _read_entropy_payload(reader, count)
         return _decode_method1(payload, count)
     if method == 2:
         order = reader.read(3)
@@ -3511,14 +3520,14 @@ def decode_entropy(reader: BitReader, count: int, cross=None,
                 positions.append(pos)
             if reader.read(1):
                 excess = _decode_method1(
-                    _read_entropy_payload(reader), outlier_count)
+                    _read_entropy_payload(reader, outlier_count), outlier_count)
             else:
                 excess = []
                 _decode_rice(reader, outlier_count, reader.read(5),
                              excess)
             if any(e == 0 for e in excess):
                 raise FlsError("zero outlier excess")
-        payload = _read_entropy_payload(reader)
+        payload = _read_entropy_payload(reader, count)
         out = _decode_method3(payload, count, max_plane, True,
                               cross if use_cross else None,
                               cross_offset, mask)
@@ -3549,11 +3558,11 @@ def decode_entropy(reader: BitReader, count: int, cross=None,
         raise FlsError("cross mode without reference stream")
     if mode == 3:
         submode = reader.read(1)
-        payload = _read_entropy_payload(reader)
+        payload = _read_entropy_payload(reader, count)
         return _decode_method3_mode3(payload, count, max_plane,
                                      submode, cross, cross_offset,
                                      meta)
-    payload = _read_entropy_payload(reader)
+    payload = _read_entropy_payload(reader, count)
     return _decode_method3(payload, count, max_plane, mode >= 1,
                            cross if mode == 2 else None, cross_offset)
 
@@ -4424,11 +4433,15 @@ def _parse_header(data: bytes):
         raise FlsError("file shorter than fixed header")
     if data[:8] != MAGIC:
         raise FlsError("bad magic")
-    major, _minor = struct.unpack_from("<HH", data, 8)
+    major, minor = struct.unpack_from("<HH", data, 8)
     must_understand, _may_ignore, header_len = struct.unpack_from(
         "<III", data, 12)
     if major != 0:
         raise FlsError(f"unsupported format major {major}")
+    # Minor pinning (docs/FORMAT.md): a newer minor may change decode
+    # semantics, so refuse it rather than guess.
+    if minor > 1:
+        raise FlsError(f"unsupported format minor {minor}")
     if must_understand & ~1:
         raise FlsError("unknown must-understand feature flags")
     section_history = bool(must_understand & 1)
@@ -4438,6 +4451,7 @@ def _parse_header(data: bytes):
         raise FlsError("header length overruns file")
 
     stream_info = None
+    table_version = None
     seek_entries: list[tuple[int, int, int]] = []
     tags: list[tuple[str, str]] = []
     picture_mime = None
@@ -4457,7 +4471,8 @@ def _parse_header(data: bytes):
         if first and block_type != 0x80000001:
             raise FlsError("StreamInfo is not the first block")
         first = False
-        if block_type in (0x80000001, 0x00000002, 0x00000003, 0x00000005):
+        if block_type in (0x80000001, 0x00000002, 0x00000003, 0x00000005,
+                          0x80000006):
             if block_type in seen_singletons:
                 raise FlsError("duplicate singleton metadata block")
             seen_singletons.add(block_type)
@@ -4477,6 +4492,23 @@ def _parse_header(data: bytes):
                 raise FlsError("header frame_samples outside 1..2^20")
             stream_info = (sample_rate, channels, bits, channel_mask,
                            total_samples, frame_samples, pcm_hash)
+        elif block_type == 0x80000006:  # TableVersion (critical)
+            if block_len != 36:
+                raise FlsError("TableVersion payload is not 36 bytes")
+            table_version = struct.unpack_from("<I", payload, 0)[0]
+            table_hash = payload[4:36]
+            # Silent-breakage closure: refuse files coded with
+            # learned tables other than this decoder's, and
+            # pre-preview files with no block at all (checked after
+            # the block loop). Identity from
+            # tools/learned_table_id.py; keep in sync with
+            # core/include/flitzsound/learned_table_id.hpp.
+            if table_version != 1 or table_hash.hex() != (
+                "7acc9b41afd63d84ce7d72e7d233e8fa964d93d78420fc5389d32fc0d4c4c746"
+            ):
+                raise FlsError(
+                    f"learned tables version {table_version} do not "
+                    "match this decoder (version 1)")
         elif block_type == 0x00000002:  # Tags
             if block_len < 4:
                 raise FlsError("truncated tags block")
@@ -4494,10 +4526,13 @@ def _parse_header(data: bytes):
                 equals = tag.find(b"=")
                 if equals <= 0:
                     raise FlsError("tag without NAME=value form")
-                tags.append((
-                    tag[:equals].decode("utf-8", "surrogateescape"),
-                    tag[equals + 1:].decode("utf-8", "surrogateescape"),
-                ))
+                try:
+                    tags.append((
+                        tag[:equals].decode("utf-8"),
+                        tag[equals + 1:].decode("utf-8"),
+                    ))
+                except UnicodeDecodeError:
+                    raise FlsError("tag is not valid UTF-8")
             if offset != block_len:
                 raise FlsError("trailing bytes in tags block")
         elif block_type == 0x00000003:  # SeekTable
@@ -4538,6 +4573,14 @@ def _parse_header(data: bytes):
             pass  # unknown optional block: skip
     if stream_info is None:
         raise FlsError("missing StreamInfo block")
+    if table_version is None:
+        raise FlsError("missing TableVersion block (pre-preview file)")
+    # Channel-mask pinning: 0 = unset, else exactly `channels` of
+    # the 18 WAVEFORMATEXTENSIBLE positions.
+    _rate, channels, _bits, channel_mask = stream_info[:4]
+    if channel_mask and (channel_mask & ~0x3FFFF
+                         or bin(channel_mask).count("1") != channels):
+        raise FlsError("invalid channel mask")
     total_samples = stream_info[4]
     # total_samples == 0 is unknown length or empty (the two are
     # indistinguishable by design); a non-empty seek table with a
