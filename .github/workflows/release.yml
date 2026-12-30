@@ -149,13 +149,13 @@ jobs:
             runner: windows-2025
             archive: zip
             cmake_args: "-A x64"
-            c_flags: "/d1trimfile:__PWD__"
+            c_flags: "-d1trimfile:__PWD__"
             ld_flags: "/Brepro"
           - target: windows-arm64
             runner: windows-11-arm
             archive: zip
             cmake_args: "-A ARM64"
-            c_flags: "/d1trimfile:__PWD__"
+            c_flags: "-d1trimfile:__PWD__"
             ld_flags: "/Brepro"
     env:
       SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
@@ -173,8 +173,11 @@ jobs:
           # /d1trimfile); MSVC /Brepro asks the linker for
           # deterministic output. Neither guarantees bit-identical
           # binaries across runner images -- see double-build job.
+          # MSVC flag uses '-' not '/': Git Bash path-converts a
+          # leading-slash argument into a bogus source file.
           c_flags="${{ matrix.c_flags }}"
-          c_flags="${c_flags//__PWD__/$PWD}"
+          pwd_native="$(cygpath -w "$PWD" 2>/dev/null || echo "$PWD")"
+          c_flags="${c_flags//__PWD__/$pwd_native}"
           cmake -S . -B build ${{ matrix.cmake_args }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DFLITZSOUND_BUILD_TESTS=OFF \
