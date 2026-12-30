@@ -150,13 +150,13 @@ jobs:
             archive: zip
             cmake_args: "-A x64"
             c_flags: "-d1trimfile:__PWD__"
-            ld_flags: "/Brepro"
+            ld_flags: "-Brepro"
           - target: windows-arm64
             runner: windows-11-arm
             archive: zip
             cmake_args: "-A ARM64"
             c_flags: "-d1trimfile:__PWD__"
-            ld_flags: "/Brepro"
+            ld_flags: "-Brepro"
     env:
       SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
       VERSION: ${{ needs.resolve.outputs.version }}
