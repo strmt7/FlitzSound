@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "stage": "gate-topk3",
+  "created_utc": "2026-12-30T19:40:57Z",
+  "pinned_commit": "3c5ddeef52433ed2810962282d1321cb58a2b473",
+  "binary_sha256": "3fd11e328611690bd158d34c4c9cd5ee8d4ea2baef73166827f872268a246eea",
+  "compiler_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "compile_flags": "-O3 -fopenmp -std=c++20 -I core/include",
+  "python_version": "Python 3.12.3",
+  "splits_label": "wave5-ai-data/splits387.json",
+  "splits_sha256": "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
+  "dumpdir_label": "wave191-registration/staged-dumps",
+  "dump_set_sha256": "2c01a7ba402658617e1c6a7ea1d172ead837ac220f726e0a3ea5ef61f45cc688",
+  "dump_count": 105,
+  "dump_effort": 5,
+  "wrapper_sha256": "664ff9c60fee3977ef2d9b89a0dab6adf17c7eee443797ee301d31cd8686ee3b",
+  "git_status_porcelain": "",
+  "attempt_valid": true,
+  "probe": {
+    "argv": [
+      "env:OMP_NUM_THREADS=2",
+      "inherit-form2-3c5ddee",
+      "<splits>",
+      "<dumpdir>",
+      "heldout",
+      "1",
+      "docs/corpus/inherit-form2-gate-topk3-a1-3c5ddee.per-leaf.jsonl",
+      "--inherit-only",
+      "--topk",
+      "3"
+    ],
+    "env": {
+      "PATH": "/usr/bin:/bin",
+      "LC_ALL": "C",
+      "OMP_NUM_THREADS": "2"
+    },
+    "exit_code": 0,
+    "wall_s": 225.591058,
+    "peak_rss_kib": 63808,
+    "peak_rss_method": "rusage_children"
+  },
+  "analyzer": {
+    "argv": [
+      "python3",
+      "tools/inherit_extended_analyze.py",
+      "docs/corpus/inherit-form2-gate-topk3-a1-3c5ddee.per-leaf.jsonl"
+    ],
+    "env": {
+      "PATH": "/usr/bin:/bin",
+      "LC_ALL": "C",
+      "PYTHONUTF8": "1",
+      "PYTHONHASHSEED": "0"
+    },
+    "exit_code": 0,
+    "wall_s": 0.065263,
+    "peak_rss_kib": 27132,
+    "peak_rss_method": "rusage_children"
+  }
+}

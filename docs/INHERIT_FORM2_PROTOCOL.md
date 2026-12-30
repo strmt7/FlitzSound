@@ -4778,3 +4778,54 @@ allowlisted under F4.
 
 No release/tag. Form 2 stays reserved/refused in the
 format.
+
+## Wave-390 form-2 verdict record (GAP-10 A append, post-final-stage)
+
+Recorded 2026-12-30T19:40:57Z UTC. Pin 3c5ddeef52433ed2810962282d1321cb58a2b473 (freeze F4, pin-fill f730e9cbdbd93b9ae8c0b43ab202242ead6d29dc, precalib a1 valid at pin, exact-head CI run 52766356299 on 3c5ddeef52433ed2810962282d1321cb58a2b473 conclusion success). uname -m: x86_64.
+
+Attempt history: calib3 consumed no attempt at any prior pin (wave320 interruption verified wave321, attempt not consumed; freezes F/F2/F3 superseded, F3 stopped wave388 as structurally unexecutable: calib3 rc4 pre-invocation abort after ~39 min validator, MemAvailable 486772736 B < 1 GiB at probe check, validator leaf-validated all 105 held-out dumps -- validator read, not a gate reading, no attempt consumed; F4 floors 256 MiB probe/analyzer/gate, compile 1.25 GiB and validator-start 1 GiB unchanged, Muse decision under Greg 2026-12-30 delegation, reviewer R1-R7 incorporated); this execution: calib3 rc=0, gate-topk3 rc=0.
+
+- Stage calib3: 2026-12-30T16:57:40Z to 2026-12-30T17:37:04Z, rc=0, MemAvailable before 1408068 kB / after 461268 kB, SwapFree before 1048572 kB / after 752028 kB, Balloon before 5421424 kB / after 6443824 kB.
+- Stage gate-topk3: 2026-12-30T18:58:08Z to 2026-12-30T19:40:57Z, rc=0, MemAvailable before 1368044 kB / after 475976 kB, SwapFree before 1048572 kB / after 765124 kB, Balloon before 5516652 kB / after 6443824 kB.
+
+Extrapolation: calib probe+analyzer wall 11.935862 s x 194617772/9403542 = 247.027 s extrapolated gate wall (<=14400 s, exact rational 290366358667433/1175442750000); calib probe peak RSS 43584 KiB; gate floor max(262144, 4x43584) = 262144 kB, confirmation floor max(1048576, gate floor) = 1048576 kB (validator-start).
+Execution note: gate confirmation was withheld for 60 min after calib3 (balloon full), calib artefacts were committed alone at 475b721dfbaee9efee99553a7e3c46a42938eb01 with no gate reading; the watcher then died in a VM restart drain while polling that head CI run 52814729601 (in_progress at gate resume, superseded by verdict commit if still running); gate phase resumed wave396 without re-running calib.
+
+Final stage gate-topk3-a1 header: {"dumps_present": 105, "gate_labelled": true, "split": "heldout", "split_entries": 105, "stride": 1, "threads": 2, "topk": 3, "tracks_to_run": 105}
+Counts: {"candidate_skips": 0, "dump_order_violations": 0, "excluded_guard": 0, "header_version_bad": 0, "primary_mismatch": 0, "replay_mismatch": 0, "scored_usable": 704, "tracks_done": 105, "usable_leaves": 704}
+Frame aggregate: {"age_hist": [57, 17, 17, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "best_age_hist": [149, 39, 29, 7, 3, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "codebook_admitted": 95, "codebook_applicable": 231, "codebook_wins_base": 162, "denom_bits": 220642759, "form0_bits": 220564792, "form0_pct": 0.035336, "incremental_bits": 18308, "incremental_pct": 0.008298, "inherit_applicable": 338, "leaves": 704, "scope": "frame", "union_bits": 220546484}
+Track aggregate (reported only, never gates): {"age_hist": [89, 31, 23, 9, 8, 3, 3, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "best_age_hist": [219, 55, 37, 22, 12, 6, 5, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "codebook_admitted": 171, "codebook_applicable": 365, "codebook_wins_base": 264, "denom_bits": 220642759, "form0_bits": 220508211, "form0_pct": 0.06098, "incremental_bits": 27690, "incremental_pct": 0.01255, "inherit_applicable": 505, "leaves": 704, "scope": "track", "union_bits": 220480521}
+Kind-3 coverage: usable_leaves=704, scored_usable=704; total kind-3 / coverage as emitted in wrapper validator counts in the execution log (unknown if unemitted; no coverage floor claimed).
+Integer verdict arithmetic (frame scope): incremental_bits=18308, denom_bits=220642759; incremental_bits*10000=183080000; 3*denom_bits=661928277; 2*denom_bits=441285518. Pass iff incremental_bits*10000 >= 3*denom_bits (>=0.03%); near-miss iff 2*denom_bits <= incremental_bits*10000 < 3*denom_bits (one topk8 rerun, final); below 0.02% is a kill. Verdict: **KILL (<0.02%)**.
+Accounting rule actually used: shipped-effective-width warmup accounting + kind-1 cross-store filter (fix+re-register amendment); denominator is scored usable kind-3 base leaf bits, not whole-file bits. A pass authorises only pre-registering the whole-file 20 s trial, not integration; form 2 stays reserved/refused in the format until a whole-file trial passes and integration is separately decided. No release/tag.
+
+### Disclosed, not fixed (verdict record must repeat verbatim)
+
+1. Cross context assumes non-swapped frames: stream-1 leaves
+   condition on stream-0 dump coded residuals; shipped cross
+   source is the first-decoded stream (stream 1 when swapped).
+   Stream-0 knock-on to stream 1 is ignored; stream 1 is
+   conditioned on dump coded residuals, stale when
+   `replay_mismatch > 0`. No swap inference from dump order is
+   used.
+2. Entropy scoring is probe-hardcoded `entropy_effort=5`,
+   `try_bundled=true`, identical in all arms; the mlp48 submode
+   (archival effort ≥ 8) is never tried. Dump effort is recorded
+   in meta `dump_effort`.
+3. Candidates are deduped, ranked by coefficient distance,
+   top-K attempted (guard-skips not exact-scored/backfilled);
+   ring entries may be format-illegal (shift/L1) and still
+   occupy age/admit. Measured gain is a lower bound within this
+   frozen-incumbent leaf accounting only, not a bound on
+   whole-file integration gain.
+4. Dumps from sparse-wrapped (frame mode 5) frames, if any, are
+   inner transformed-domain leaves treated uniformly; mode 5 is
+   intercepted as the sparse-PCM wrapper by the decoder, not
+   refused at top level.
+5. Bundled C4/C5 and Rice paths are reachable in probe scoring;
+   only their `INT64_MIN` negation sites are pre-empted by the
+   earlier arith/bitplane trials. Validator residual-magnitude
+   bounds: disclosed exposure, no bound claimed: the validator does not bound residual magnitude; bundled/Rice `INT64_MIN` negation sites are pre-empted only as stated, and any overflow in probe scoring on the frozen dumps would surface as an invalid attempt (aggregate/schema mismatch), never as a verdict.
+
+Absent-field disclosure: "frozen leaves carry no entropy_mode (pre-99ab50e schema); historical method-3 mode in {0,1,2}, unknown and unused; 384/777 held-out leaves in 33/105 files carry no nlms.signsign_mode (pre-94eae93 schema, sign-sign disabled/order/step 0, absent == 0 proven, never inserted)."
+

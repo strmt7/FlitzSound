@@ -1,0 +1,4 @@
+--- compile stderr ---
+(compile stderr recorded in the calib3-a1 attempt file; not repeated)
+--- probe stderr ---
+--- analyzer stderr ---
