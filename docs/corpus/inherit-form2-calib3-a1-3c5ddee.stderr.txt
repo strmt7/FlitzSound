@@ -1,0 +1,4 @@
+--- compile stderr ---
+(compile stderr recorded in the precalib-a1 attempt file; not repeated)
+--- probe stderr ---
+--- analyzer stderr ---
