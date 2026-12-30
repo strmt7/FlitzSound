@@ -286,6 +286,22 @@ def main():
         w.read_memavailable_bytes = lambda: 0
         ok(w.dry_run() == 4,
            "dry-run refuses below RAM floor (either pin state)")
+        # F3 floors (wave384): exact values, both pin states.
+        ok(w.COMPILE_FLOOR_BYTES == 5 * (1 << 30) // 4
+           and w.PROBE_FLOOR_BYTES == 1 << 30
+           and w.gate_floor_bytes(0) == 1 << 30,
+           "F3 floors compile 1.25 GiB / probe 1 GiB / "
+           "gate max(1 GiB, 4x calib RSS)")
+        w.CONSTANTS = dict(_orig_consts,
+                           pinned_commit="a" * 40)
+        w.read_memavailable_bytes = \
+            lambda: w.COMPILE_FLOOR_BYTES - 1
+        ok(w.dry_run() == 4,
+           "dry-run refuses 1 B below F3 compile floor")
+        w.read_memavailable_bytes = \
+            lambda: w.COMPILE_FLOOR_BYTES
+        ok(w.dry_run() == 0,
+           "dry-run passes exactly at F3 compile floor")
         w.read_memavailable_bytes = lambda: 4 << 30
         w.CONSTANTS = dict(_orig_consts, pinned_commit=None)
         ok(w.dry_run() == 4,

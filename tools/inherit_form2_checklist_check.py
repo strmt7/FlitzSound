@@ -30,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (wave203: e.g. a second `GIB = 1` makes every `2 * GIB`
 # floor trivial; a second integer_verdict replaces the gate).
 _CRITICAL_GLOBALS = {
-    "CONSTANTS", "GIB", "COMPILE_FLAGS",
+    "CONSTANTS", "GIB", "COMPILE_FLOOR_BYTES",
+    "PROBE_FLOOR_BYTES", "COMPILE_FLAGS",
     "EXPECTED_ACCOUNTING_ARM", "_STAGE_TOPK", "_STAGE_TRACKS",
     "STAGES", "CONSTANT_KEYS", "ENV_ORDER", "META_FIELDS",
     "_PRECALIB_META_FIELDS", "PRECALIB_TRACKS",
@@ -287,8 +288,13 @@ def _main_inner():
           consts["accounting_arm"] == "fix+re-register")
     check("gate integer arithmetic in wrapper",
           "10000" in wrapper and "near_miss" in wrapper)
-    check("2 GiB compile/calib floor in wrapper",
-          "2 * GIB" in wrapper and "MemAvailable ≥ 2 GiB" in sec)
+    check("F3 floors compile 1.25 GiB / probe 1 GiB in wrapper",
+          "COMPILE_FLOOR_BYTES = 5 * GIB // 4" in wrapper
+          and "PROBE_FLOOR_BYTES = GIB" in wrapper
+          and "Wave-384 new freeze F3" in sec
+          and "compile >= 1.25 GiB" in sec
+          and "precalib probe >= 1 GiB" in sec
+          and "calib3 probe >= 1 GiB" in sec)
     check("gate floor max(1GiB,4x calib RSS) in wrapper",
           "gate_floor_bytes" in wrapper)
     check("checkpointing prohibited in wrapper",
@@ -312,7 +318,8 @@ def _main_inner():
         blockers.append("pinned_commit unfilled: freeze commit "
                         "F + pin-fill changing only the pin line "
                         "owed (wrapper aborts exit 4 until then)")
-    blockers.append("MemAvailable >= 2 GiB at compile/calib "
+    blockers.append("MemAvailable >= F3 floors at compile "
+                    "(1.25 GiB) / precalib/calib probe (1 GiB) "
                     "(environment, checked by wrapper --dry-run)")
     blockers.append("valid precalib stage at the pin before any "
                     "held-out invocation (wrapper-enforced)")

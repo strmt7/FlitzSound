@@ -14,8 +14,9 @@ whose diff from F touches only that pin line (normalised-equal,
 see _pin_normalized) and this sequence's stage artefacts --
 enforced fail-closed in head_fn; any other post-freeze change
 requires a new freeze + pin-fill. Execution is NOT authorised
-before pin-fill, a valid precalib stage, and MemAvailable
->= 2 GiB at compile/calib. Replay closure: replay_unverified
+before pin-fill, a valid precalib stage, and the F3
+MemAvailable floors below (compile >= 1.25 GiB;
+precalib/calib probe >= 1 GiB). Replay closure: replay_unverified
 ==0 + validator/probe replay_mismatch count equality +
 disclosure; NOT replay_mismatch==0. Performer-escape disposition
 (amendment blocker 4): field-sensitive equivalence -- base set
@@ -33,6 +34,18 @@ The nlms sub-object is pinned to its two exact frozen
 shapes (10 fields, or 9 without signsign_mode when
 sign-sign is disabled/order/step 0); absent signsign_mode
 is provably 0 and is likewise never inserted.
+Wave384 F3 amendment (docs/INHERIT_FORM2_PROTOCOL.md,
+"Wave-384 new freeze F3"): MemAvailable floors amended to
+measured-RSS-justified values only -- compile 2 GiB ->
+1.25 GiB, precalib/calib probe 2 GiB -> 1 GiB; validator
+and calib analyzer stay 1 GiB; gate/topk8 probe and
+analyzer stay max(1 GiB, 4x calib peak RSS). Hypothesis,
+gate/kill arithmetic, population, accounting, disclosures
+and attempt accounting are unchanged; no gate reading
+exists. Decision provenance: Greg delegated all decisions
+to Muse 2026-12-30; floors justified by precalib a1
+(bf0b415) measured peak RSS -- compile 817452 KiB
+(proc_poll:10), probe 33196 KiB, analyzer 27204 KiB.
 Usage: inherit_form2_wrapper.py <calib3|gate-topk3|gate-topk8>
        <abs-splits> <abs-dumpdir>   (exit 0|3|4, 2 usage)
        inherit_form2_wrapper.py precalib <abs-splits>
@@ -76,7 +89,7 @@ CONSTANTS = {
     # commit changing only this line (see header). None aborts
     # exit 4; never guess it. Keep exactly this one-line form:
     # _pin_normalized binds it.
-    "pinned_commit": "bf0b415d3773694bb26424dfb64a84d363b03212",
+    "pinned_commit": None,
     "splits_label": "wave5-ai-data/splits387.json",
     "splits_sha256":
         "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
@@ -2135,6 +2148,11 @@ from datetime import datetime, timezone
 
 
 GIB = 1 << 30
+# F3 MemAvailable floors (wave384; see header). Compile
+# 1.25 GiB ~= 1.64x measured compile peak RSS 817452 KiB;
+# probe 1 GiB ~= 30x measured probe peak RSS 33196 KiB.
+COMPILE_FLOOR_BYTES = 5 * GIB // 4
+PROBE_FLOOR_BYTES = GIB
 CONSTANT_KEYS = ["pinned_commit","splits_label","splits_sha256",
                  "dumpdir_label","dump_set_sha256","dump_count",
                  "total_dump_bytes","calib3","dump_effort",
@@ -2604,8 +2622,9 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
                             "nothing deleted (s8.5)")
         # floors knowable before file creation: abort consumes no suffix
         if need_compile:
-            check_floor(deps["mem_reader"](), 2 * GIB, "compile")
-        probe_floor = 2 * GIB if stage == "calib3" else \
+            check_floor(deps["mem_reader"](),
+                        COMPILE_FLOOR_BYTES, "compile")
+        probe_floor = PROBE_FLOOR_BYTES if stage == "calib3" else \
             gate_floor_bytes(prior_calib["meta"]["probe"]["peak_rss_kib"])
         check_floor(deps["mem_reader"](), probe_floor, "probe")
         analyzer_floor = GIB if stage == "calib3" else probe_floor
@@ -2673,7 +2692,8 @@ def _parent_inner(stage, abs_splits, abs_dumpdir, deps):
 
     try:
         if need_compile:
-            check_floor(deps["mem_reader"](), 2 * GIB, "compile")
+            check_floor(deps["mem_reader"](),
+                        COMPILE_FLOOR_BYTES, "compile")
             spec = {"argv": compile_argv(pinned7), "env": env_compile(),
                     "cwd": deps["repo_root"], "stdout_path": None,
                     "rss_method": constants["compile_rss_method"]}
@@ -3657,8 +3677,9 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
     (tracks_done == 3, scored rows > 0, analyzer agreement) --
     probe/analyzer exit 0 alone is never success (wave194).
     Smoke only: outputs are committed as precalib artefacts,
-    never gate tuning. Same pin / clean-tree / 2 GiB compile+
-    probe floors / env whitelists / never-overwrite rules as
+    never gate tuning. Same pin / clean-tree / F3 compile
+    (1.25 GiB) + probe (1 GiB) floors / env whitelists /
+    never-overwrite rules as
     held-out stages. Exit 0|3|4 (2 usage in main)."""
     log = deps.get("log", lambda m: print(m, flush=True))
     constants = deps["constants"]
@@ -3729,8 +3750,10 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
                 raise Abort("binary SHA != valid precalib "
                             "provenance; abort")
         if need_compile:
-            check_floor(deps["mem_reader"](), 2 * GIB, "compile")
-        check_floor(deps["mem_reader"](), 2 * GIB, "precalib probe")
+            check_floor(deps["mem_reader"](),
+                        COMPILE_FLOOR_BYTES, "compile")
+        check_floor(deps["mem_reader"](), PROBE_FLOOR_BYTES,
+                    "precalib probe")
     except Abort as e:
         log(f"pre-invocation abort: {e}")
         return 4
@@ -3802,7 +3825,8 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
             _write_excl(paths["stdout"], b"")
             return finish(3)
         if need_compile:
-            check_floor(deps["mem_reader"](), 2 * GIB, "compile")
+            check_floor(deps["mem_reader"](),
+                        COMPILE_FLOOR_BYTES, "compile")
             spec = {"argv": compile_argv(pinned7),
                     "env": env_compile(), "cwd": deps["repo_root"],
                     "stdout_path": None,
@@ -3817,7 +3841,8 @@ def _precalib_inner(abs_splits, abs_dumpdir, abs_manifest, deps):
                 _write_excl(paths["stdout"], b"")
                 return finish(3)
             binary_sha = sha256_file(binary)
-        check_floor(deps["mem_reader"](), 2 * GIB, "precalib probe")
+        check_floor(deps["mem_reader"](), PROBE_FLOOR_BYTES,
+                    "precalib probe")
         argv = [binary, abs_splits, abs_dumpdir, "validation", "1",
                 per_leaf_rel, "--inherit-only", "--topk", "3",
                 "--max-tracks", "3"]
@@ -3922,13 +3947,13 @@ def dry_run(repo_root=None, stage_dir=None):
     except (Abort, OSError) as e:
         mem = 0
         reasons.append(f"MemAvailable unreadable: {e!r}")
-    if mem < 2 * GIB:
-        reasons.append(f"MemAvailable {mem} < 2 GiB compile/calib "
-                       f"floor")
+    if mem < COMPILE_FLOOR_BYTES:
+        reasons.append(f"MemAvailable {mem} < 1.25 GiB compile "
+                       f"floor (F3)")
     print(json.dumps({"dry_run": True,
                       "pinned_commit": CONSTANTS["pinned_commit"],
                       "mem_available_bytes": mem,
-                      "compile_floor_bytes": 2 * GIB,
+                      "compile_floor_bytes": COMPILE_FLOOR_BYTES,
                       "refusals": reasons}, indent=1))
     return 4 if reasons else 0
 

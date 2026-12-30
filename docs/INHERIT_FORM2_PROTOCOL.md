@@ -4349,3 +4349,229 @@ wave-296 report, and vetoable by Greg until pin-fill;
 silence is not approval.
 
 No release/tag. Form 2 stays reserved/refused in the format.
+
+## Wave-384 new freeze F3: RAM-floor amendment (delegated decision recorded)
+
+Decision provenance: Greg, 2026-12-30, delegated all
+FlitzSound decisions to Muse ("use best judgement and make
+all decisions yourself!!! use as many of your highest
+intelligence agents as possible at fix maximum possible
+reasoning level"). Under that delegation Muse decided
+(wave384 track4 form-2 unblock decision) to amend the
+MemAvailable floors to measured-RSS-justified values via
+this new freeze F3 and execute locally, rather than wait
+for host-balloon deflation, move execution to CI, or
+abandon form-2. This section is that amendment. It
+supersedes every earlier RAM-floor statement in this
+protocol (wave-41/45 floors, wave-191 Execution pins,
+wave-296 re-pin sequence) where they conflict; earlier
+text stands as history.
+
+Scope, exactly: the MemAvailable floors, the wrapper pin
+reset, and the synthetic-test / checklist-checker updates
+that assert the floors. Nothing else rides along — in
+particular no scratch fail-open fixes are bundled.
+Hypothesis, gate/kill arithmetic (pass >= 0.03% leaf bits,
+near-miss 0.02-0.03% -> one topk8, kill < 0.02%),
+population (105 held-out dumps), denominators, accounting
+rule, the five disclosures plus the wave-296 absent-field
+disclosure, attempt accounting, and every other pin stand
+unchanged. No gate reading exists; nothing measured so far
+is a verdict. Calib3 has consumed no attempt at any pin
+(wave320 interruption verified wave321; waves321-383
+withheld pre-invocation).
+
+### F3 floors (rechecked immediately before every invocation)
+
+- compile >= 1.25 GiB (1,310,720 KiB), was 2 GiB;
+- precalib probe >= 1 GiB (1,048,576 KiB), was 2 GiB;
+- calib3 probe >= 1 GiB (1,048,576 KiB), was 2 GiB;
+- validator >= 1 GiB, unchanged;
+- calib3 analyzer >= 1 GiB, unchanged;
+- gate-topk3 / gate-topk8 probe and their analyzers
+  >= max(1 GiB, 4x calib peak RSS), formula unchanged.
+
+Justification, from the measurement the protocol demanded
+(precalib a1 at freeze F2, pin `bf0b415`, artefacts
+`docs/corpus/inherit-form2-precalib-a1-bf0b415.*`, meta
+`attempt_valid: true`): compile peak RSS 817,452 KiB by
+`proc_poll:10` (sum of descendant RSS, overcounts shared
+pages), probe peak RSS 33,196 KiB, analyzer peak RSS
+27,204 KiB. The 2 GiB floors were set before any of these
+were measured. Safety factors at F3: compile 1.25 GiB is
+about 1.64x measured compile RSS; probe 1 GiB is about
+30x measured probe RSS and equals the validator floor
+that already binds the stage; the gate formula keeps its
+4x factor on measured calib RSS. What a floor protects
+against is OOM/crash mid-stage, whose protocol
+consequence is a disclosed, retryable invalid attempt,
+never a false verdict: the verdict is integer arithmetic
+on probe output that must pass schema, count and
+analyzer-equality checks, and verdict bits do not depend
+on free RAM. Wall/RSS distortion under memory pressure
+affects only the 4 h extrapolation planning stop (slower
+calib makes it more conservative) and the 4x-factored gate
+floor. Amending an execution-safety floor before any gate
+reading exists, on measured evidence, does not move the
+gate.
+
+Two measurement caveats, stated so the justification is
+not overstated. Compile RSS 817,452 KiB is a single
+measurement (n=1) by `proc_poll:10`: it overcounts shared
+pages, and the method can miss peaks between 10 ms polls
+(missed-peak disclosed in the wave-191 pins); it is cited
+as a measured sample with those properties, not as a
+bound — same translation unit, flags and compiler at F3
+plus the stop-if-over-about-1 GiB precalib rerun rule
+below are what make the 1.64x factor adequate. Validator
+RSS is unmeasured (no validator sub-object in the
+precalib meta; it reads the full dump set in the calib
+stage): its 1 GiB floor is unchanged from F2 and is
+justified as unchanged and conservative, worst case a
+retryable pre-invocation abort — not every invocation
+floor is measured-RSS-justified, and this record does not
+claim otherwise. Mid-stage risk, disclosed: floors are
+checked immediately before each invocation, but the host
+balloon can re-inflate during the roughly 53 s compile
+or the gate run and OOM a stage that passed its floor;
+the consequence is a disclosed invalid attempt and retry,
+never a false verdict. MemAvailable and swap used are
+therefore recorded before and after each stage in the
+verdict record, and no parallel tracks run during the
+whole execution window.
+
+Operator procedure (external to the repo, revised under
+the same delegation, recorded here so the record stands
+alone): the GAP-3 F sustained-confirmation mechanism
+(Greg, 2026-12-28) is retained — 5 consecutive 30 s
+MemAvailable samples at or above the applicable stage
+floor, fresh confirmation after a below-floor drop
+between stages, trend logged not gating — but at the F3
+floors above, not 2,097,152 kB. Greg's 2026-12-28
+gate-floor (a) instruction (hold 2 GiB for gate/topk8
+even if the formula floor is lower) — Greg's own
+2026-12-28 choice — is revoked by Muse under the
+2026-12-30 delegation, plainly as a revocation, not as
+what was always intended: the formula max(1 GiB, 4x
+calib RSS) already carries a 4x safety factor on a
+measured quantity, and the 2 GiB hold is what blocked
+execution. GAP-10
+A (verdict appended to this protocol post-final-stage) is
+retained. No parallel tracks run during the execution
+window; swap used is recorded before/after each stage in
+the verdict record (recorded, not gating).
+
+Pin mechanics, recorded as decided: the freeze + pin-fill
+mechanics (freeze commit with wrapper pin line `None`;
+pin-fill sole commit recording the freeze SHA in that one
+line; execution HEAD the freeze or a descendant differing
+only in the pin line, normalised-equal, plus stage
+artefacts; anything else is pin drift and stops
+fail-closed) were coordinator-landed (`50e97d6`), executed
+under freezes F and F2, and Greg's confirmation was
+unrecorded through wave383. Under the 2026-12-30
+delegation Muse decides the mechanics stand for F3 and
+any successor freeze. This is a Muse decision under
+delegation, NOT Greg ratification: Greg's confirmation of
+the original coordinator-landed rule remains historically
+unrecorded, and this record does not rewrite that fact.
+It closes the pending item by decision, and changes no
+mechanics.
+
+### Supersession and re-pin sequence (exact)
+
+Freeze F3 supersedes freeze F2 (`bf0b415`) and pin-fill
+`cf02bb3` as the execution pin (superseded, not erased).
+Precalib a1-`bf0b415` is superseded as a satisfying guard
+by the same determination as wave-296 (any wrapper code
+change is a new pin; precalib repeats; artefacts stay
+committed and disclosed, never overwritten; numbering
+restarts at the new pinned7). The old untracked
+`inherit-form2-bf0b415` binary is removed, not allowlisted
+under F3; the stale stage lock is removed only after a
+PID-dead recheck at execution time.
+
+- [ ] New freeze commit F3: this record + wrapper F3
+  floors (`COMPILE_FLOOR_BYTES = 5 * GIB // 4`,
+  `PROBE_FLOOR_BYTES = GIB`; validator/analyzer/gate
+  formula untouched) + wrapper pin line reset to `None`
+  (fail-closed) + synthetic-test F3 floor assertions +
+  checklist-checker F3 assertions. No other change.
+- [ ] Independent reviewer sign-off on F3 recorded below
+  before pin-fill (scoped: floor arithmetic vs measured
+  RSS, wrapper diff confined to floors + pin reset,
+  protocol consistency).
+- [ ] Exact-head CI success on F3 (workflow conclusion
+  success at that exact head; no shard claim).
+- [ ] Pin-fill sole commit: only the wrapper pin line
+  `None` -> F3 full SHA. Descendant diff-whitelist from
+  F3 unchanged: only the pin line (normalised-equal) and
+  stage-artefact additions may differ.
+- [ ] Wrapper `--dry-run` rc0 with no refusals (dry-run
+  floor is the compile floor, 1.25 GiB); old untracked
+  `inherit-form2-bf0b415` binary removed; stale lock
+  removed after PID-dead recheck.
+- [ ] Precalib rerun at the new pin under sustained
+  confirmation at 1.25 GiB, artefacts committed; valid
+  record required before any held-out invocation. Compile
+  RSS is re-measured here; if it exceeds about 1 GiB,
+  stop and re-justify before calib — do not proceed on
+  the bf0b415 number.
+- [ ] Calib3-a1 under sustained confirmation at 1 GiB
+  (fresh confirmation after any below-floor drop), then
+  extrapolated gate-wall check (> 4 h stops and
+  re-plans), then gate-topk3 at max(1 GiB, 4x calib RSS)
+  with fresh sustained confirmation, then near-miss
+  topk8 only if the integer criteria call for it, then
+  verdict record (attempt history including wave320
+  interruption and F/F2 supersession; observed
+  MemAvailable and swap used before and after each stage,
+  with floors per invocation;
+  five disclosures verbatim plus absent-field disclosure;
+  GAP-10 A verdict append post-final-stage). Freeze lifts
+  on verdict, pass or kill.
+
+Feasibility, honestly stated from supervision sampler
+history (waves321-383, 52 sampler files, reviewed
+wave384): the 5-consecutive-sample criterion would have
+been met at 1.25 GiB in 9/52 waves and at 1 GiB in 17/52
+(2 GiB: once, wave320), with no 1.25 GiB window in
+waves372-383 — roughly one wave in six recently, not
+certainty. Those samples were taken with parallel agents
+consuming RAM; the execution window therefore runs idle
+(no parallel tracks, no supervision scratch tracks) to
+beat those frequencies, and precalib may still wait hours
+for its window.
+
+Fallback, decided now so it is not re-litigated under
+pressure: if sustained 1.25 GiB proves unreachable over a
+further 48 hours after pin-fill, the compile floor is
+lowered to 1.1 GiB (still about 1.44x measured) by the
+same amendment pattern (new freeze, sign-off, re-pin,
+precalib rerun) — not by CI execution or abandonment.
+
+### Independent reviewer sign-off (new freeze F3)
+
+Decision sign-off: SIGN OFF WITH REQUIRED FIXES R1-R6
+(wave384 independent scoped review of the track4
+decision; measured RSS and safety factors re-derived
+from the bf0b415 precalib meta; verdict-bit
+RAM-independence, CI-rejection grounds and RAM-history
+feasibility verified). R1-R6 are incorporated in this
+record and diff: checklist checker and checklist doc
+updated to F3 floors (R1); all nine wrapper `2 * GIB`
+sites enumerated and amended, including dry-run refusal
+and reported `compile_floor_bytes` (R2); pin-mechanics
+and gate-floor-(a) recorded honestly as Muse decisions
+under delegation (R3); mid-stage balloon OOM risk
+disclosed, MemAvailable/swap before and after each stage
+(R4); validator RSS unmeasured caveat (R5); compile RSS
+n=1 proc_poll:10 missed-peak caveat (R6).
+[ ] Scoped diff inspection of the actual F3 diff still
+required before pin-fill (the review signed the decision,
+not this diff): wrapper diff confined to floors + pin
+reset, synthetic tests assert new floors in both pin
+states, no hypothesis/gate/population/disclosure change.
+Sign-off covers the technical disposition only.
+
+No release/tag. Form 2 stays reserved/refused in the format.

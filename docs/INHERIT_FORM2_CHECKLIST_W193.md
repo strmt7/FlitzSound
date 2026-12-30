@@ -238,3 +238,37 @@ MemAvailable >= 2,097,152 kB sustained at
 compile/precalib/calib, floor unchanged. Pin-mechanics Greg
 confirmation remains unrecorded and is not claimed ratified
 by this note. No gate reading, no gain claimed.
+
+## Wave-384 status note (2026-12-30): freeze F3 RAM-floor amendment
+
+Greg delegated all FlitzSound decisions to Muse
+2026-12-30. Under that delegation, freeze F3 amends the
+MemAvailable floors only (compile >= 1.25 GiB;
+precalib/calib probe >= 1 GiB; validator/calib analyzer
+>= 1 GiB unchanged; gate/topk8 >= max(1 GiB, 4x calib
+peak RSS) unchanged), justified by precalib a1
+(bf0b415) measured peak RSS (compile 817,452 KiB,
+probe 33,196 KiB, analyzer 27,204 KiB). GAP-3 F
+sustained confirmation (5 consecutive 30 s samples) is
+retained at the F3 floors; gate-floor (a) 2 GiB hold is
+revoked; GAP-10 A retained; pin mechanics recorded as
+decided. Hypothesis, gate/kill arithmetic, population,
+accounting, disclosures and attempt accounting are
+unchanged; no gate reading exists. Full record:
+`docs/INHERIT_FORM2_PROTOCOL.md` wave-384 F3 section,
+which supersedes the floor/blocker statements above.
+Remaining blockers, exactly: F3 freeze commit (floors +
+pin reset to `None` + test/checker floor assertions, no
+other change); scoped independent reviewer sign-off
+recorded in the protocol; exact-head CI success on F3;
+pin-fill sole commit; dry-run rc0, old
+`inherit-form2-bf0b415` binary removed, stale lock
+removed after PID-dead recheck; precalib rerun at the
+new pin (stop and re-justify if compile RSS exceeds
+about 1 GiB); calib3-a1, extrapolation check, gate,
+near-miss topk8 only if called for, verdict record with
+GAP-10 A append. Execution window runs idle (no parallel
+tracks): sampler history waves321-383 met the sustained
+criterion at 1.25 GiB in 9/52 waves and 1 GiB in 17/52,
+none at 1.25 GiB in waves372-383, sampled under parallel
+load. No release/tag.
