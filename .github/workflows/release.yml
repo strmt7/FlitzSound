@@ -1,0 +1,461 @@
+# FlitzSound Tier A release workflow.
+#
+# Policy encoded here (wave384 track9 decisions):
+# - Tag push vX.Y.Z builds everything; workflow_dispatch is dry-run
+#   only and can never publish or attest.
+# - Exact-tag CI gate: a completed, successful CI run must exist for
+#   the exact tagged commit SHA (cancelled/superseded != green).
+# - Deterministic packaging: SOURCE_DATE_EPOCH = tagged commit time,
+#   sorted/normalised archives via tools/release/package_release.py.
+# - Provenance: Sigstore keyless attestations (actions/attest) for
+#   every asset plus an SBOM attestation. Attestations prove origin,
+#   not safety.
+# - Draft-first: this workflow creates a DRAFT release and stops.
+#   Publishing is Greg's explicit go (one click), which is also the
+#   point at which immutable-release locking takes effect.
+# - Windows binaries are unsigned in Tier A (disclosed in notes).
+#
+# Every action is SHA-pinned (v4 tags resolved via the GitHub API
+# at landing, wave398); keep pins current deliberately, never by
+# floating tag.
+name: Release
+
+"on":
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run only (build + package, never publish)"
+        type: boolean
+        default: true
+        required: true
+
+# Least privilege by default; jobs widen only where stated.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Deterministic-build hygiene for every compile below.
+  ZERO_AR_DATE: "1"
+  CMAKE_BUILD_RPATH_USE_ORIGIN: "ON"
+
+jobs:
+  resolve:
+    name: Resolve version, epoch and gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # exact-tag CI gate lookup
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      epoch: ${{ steps.meta.outputs.epoch }}
+      sha: ${{ steps.meta.outputs.sha }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version / tag / changelog consistency
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          sha="$(git rev-parse HEAD)"
+          epoch="$(git log -1 --format=%ct "$sha")"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            dry_run=true
+          else
+            dry_run=false
+            tag="${GITHUB_REF_NAME}"
+            if [ "$tag" != "v$version" ]; then
+              echo "::error::tag $tag != v$version from VERSION file"
+              exit 1
+            fi
+            # Tag must point at a commit reachable from main: no
+            # releasing from a side branch that CI never saw.
+            git fetch --no-tags origin main
+            git merge-base --is-ancestor "$sha" origin/main || {
+              echo "::error::tagged commit is not on main"; exit 1; }
+          fi
+          python3 tools/release/check_version.py --root .
+          grep -q "^## \[$version\]" CHANGELOG.md || {
+            echo "::error::CHANGELOG.md has no [$version] section"
+            exit 1; }
+          {
+            echo "version=$version"
+            echo "epoch=$epoch"
+            echo "sha=$sha"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$version sha=$sha SOURCE_DATE_EPOCH=$epoch dry_run=$dry_run"
+      - name: Exact-tag CI gate (successful CI run for this SHA)
+        if: steps.meta.outputs.dry_run == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A cancelled, superseded, queued or failed run is not
+          # green. Require a completed push run of ci.yml on main
+          # whose head_sha is exactly the tagged commit.
+          ok="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&status=completed&per_page=50" \
+            --jq '[.workflow_runs[]
+                   | select(.conclusion == "success"
+                            and .event == "push"
+                            and .head_branch == "main")] | length')"
+          if [ "$ok" -lt 1 ]; then
+            echo "::error::no successful CI run for exact SHA $SHA; " \
+                 "wait for CI on main to finish green, then re-run"
+            exit 1
+          fi
+          echo "CI gate: $ok successful exact-SHA run(s)"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            archive: tar.gz
+            cmake_args: ""
+            c_flags: "-ffile-prefix-map=__PWD__=. -Wdate-time"
+            ld_flags: ""
+          # GitHub-hosted arm64 runners; verify availability at
+          # landing/dry-run. Fallback if unavailable: cross-compile
+          # with an aarch64 toolchain file and qemu smoke test, and
+          # say so in the release notes.
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+            cmake_args: ""
+            c_flags: "-ffile-prefix-map=__PWD__=. -Wdate-time"
+            ld_flags: ""
+          - target: windows-x64
+            runner: windows-2025
+            archive: zip
+            cmake_args: "-A x64"
+            c_flags: "/d1trimfile:__PWD__\\"
+            ld_flags: "/Brepro"
+          - target: windows-arm64
+            runner: windows-11-arm
+            archive: zip
+            cmake_args: "-A ARM64"
+            c_flags: "/d1trimfile:__PWD__\\"
+            ld_flags: "/Brepro"
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Configure (deterministic flags)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build-path remapping so __FILE__/debug info do not embed
+          # the runner workspace (GCC/Clang -ffile-prefix-map, MSVC
+          # /d1trimfile); MSVC /Brepro asks the linker for
+          # deterministic output. Neither guarantees bit-identical
+          # binaries across runner images -- see double-build job.
+          c_flags="${{ matrix.c_flags }}"
+          c_flags="${c_flags//__PWD__/$PWD}"
+          cmake -S . -B build ${{ matrix.cmake_args }} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFLITZSOUND_BUILD_TESTS=OFF \
+            -DFLITZSOUND_BUILD_SHARED=ON \
+            -DCMAKE_C_FLAGS="$c_flags" \
+            -DCMAKE_CXX_FLAGS="$c_flags" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.ld_flags }}" \
+            -DCMAKE_SHARED_LINKER_FLAGS="${{ matrix.ld_flags }}"
+      - name: Build CLI + libraries
+        shell: bash
+        run: cmake --build build --config Release -j 4
+      - name: Smoke test (--version must match VERSION)
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="$(find build -type f \( -name 'flitzsound' -o -name 'flitzsound.exe' \) | head -1)"
+          out="$("$exe" --version)"
+          echo "$out"
+          grep -q "flitzsound $VERSION " <<<"$out"
+      - name: Stage archive contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="stage/flitzsound-$VERSION-${{ matrix.target }}"
+          mkdir -p "$stage/bin" "$stage/lib" "$stage/include/flitzsound"
+          find build -type f \( -name 'flitzsound' -o -name 'flitzsound.exe' \) \
+            -exec cp {} "$stage/bin/" \;
+          find build -type f \( -name 'libflitzsound_core.*' \
+                        -o -name 'flitzsound_core.*' \) \
+            ! -name '*.exp' ! -name '*.pdb' \
+            -exec cp {} "$stage/lib/" \; || true
+          cp core/include/flitzsound/*.hpp core/include/flitzsound/*.h \
+             "$stage/include/flitzsound/"
+          cp LICENSE README.md CHANGELOG.md "$stage/"
+          cp docs/FORMAT.md "$stage/FORMAT.md"
+          cat > "$stage/SOURCE.txt" <<EOF
+          FlitzSound $VERSION is AGPL-3.0-or-later. The complete
+          corresponding source for this binary is
+          flitzsound-$VERSION-source.tar.gz on the same GitHub
+          release, and tag v$VERSION at
+          https://github.com/strmt7/FlitzSound
+          EOF
+          find "$stage" -type f | sort
+      - name: Package deterministically
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 tools/release/package_release.py \
+            --stage "stage/flitzsound-$VERSION-${{ matrix.target }}" \
+            --prefix "flitzsound-$VERSION-${{ matrix.target }}" \
+            --format "${{ matrix.archive }}" \
+            --epoch "$SOURCE_DATE_EPOCH" \
+            --out "dist/flitzsound-$VERSION-${{ matrix.target }}.${{ matrix.archive }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  source:
+    name: Corresponding source tarball (AGPL)
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: git archive of exact tagged tree, deterministic gzip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # git archive stamps entries with the commit time and
+          # includes every tracked file (build scripts included).
+          # Landing check: no .gitattributes export-ignore may hide
+          # anything needed to build; corpus audio is not tracked.
+          git archive --format=tar \
+            --prefix="flitzsound-$VERSION/" "$SHA" > /tmp/source.tar
+          python3 - <<'PY'
+          import gzip, os, shutil
+          epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+          version = os.environ["VERSION"]
+          out = f"dist/flitzsound-{version}-source.tar.gz"
+          with open("/tmp/source.tar", "rb") as src, open(out, "wb") as fh:
+              with gzip.GzipFile(filename="", mode="wb", fileobj=fh,
+                                 compresslevel=9, mtime=epoch) as gz:
+                  shutil.copyfileobj(src, gz)
+          PY
+          sha256sum dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-source
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  double-build:
+    name: Double-build check (linux-x86_64)
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build twice in clean dirs, compare staged hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 1 2; do
+            cmake -S . -B "build$n" -DCMAKE_BUILD_TYPE=Release \
+              -DFLITZSOUND_BUILD_TESTS=OFF -DFLITZSOUND_BUILD_SHARED=ON \
+              -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$PWD=. -Wdate-time" \
+              -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=. -Wdate-time" \
+              > "configure$n.log"
+            cmake --build "build$n" -j 4 > "build$n.log"
+            mkdir -p "stage$n"
+            cp "build$n/flitzsound" "stage$n/"
+          done
+          h1="$(sha256sum stage1/flitzsound | cut -d' ' -f1)"
+          h2="$(sha256sum stage2/flitzsound | cut -d' ' -f1)"
+          {
+            echo "double-build linux-x86_64 CLI"
+            echo "build1 $h1"
+            echo "build2 $h2"
+          } | tee double-build-report.txt
+          if [ "$h1" != "$h2" ]; then
+            # v0.1 policy: report honestly, do not block. The
+            # release claims provenance, not bit-reproducibility,
+            # until this passes across two separate runs; then
+            # flip this to a hard failure.
+            echo "::warning::binaries differ between clean builds; " \
+                 "reproducibility NOT claimed for this release"
+            echo "result: DIFFER (provenance only)" >> double-build-report.txt
+          else
+            echo "result: IDENTICAL (within this run)" >> double-build-report.txt
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: double-build-report
+          path: double-build-report.txt
+          retention-days: 14
+
+  assemble:
+    name: Assemble assets, SBOM, checksums, attestations
+    needs: [resolve, build, source, double-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write       # Sigstore keyless signing (tag runs)
+      attestations: write   # store attestations (tag runs)
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: dist-*
+          path: incoming
+          merge-multiple: true
+      - name: Collect expected asset set (fail on missing/extra)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          expected="
+          flitzsound-$VERSION-linux-x86_64.tar.gz
+          flitzsound-$VERSION-linux-arm64.tar.gz
+          flitzsound-$VERSION-windows-x64.zip
+          flitzsound-$VERSION-windows-arm64.zip
+          flitzsound-$VERSION-source.tar.gz
+          "
+          for f in $expected; do
+            test -f "incoming/$f" || { echo "::error::missing $f"; exit 1; }
+            cp "incoming/$f" dist/
+          done
+          extra="$(comm -13 <(echo "$expected" | sort) \
+                            <(ls incoming | sort))"
+          test -z "$extra" || { echo "::error::unexpected assets: $extra"; exit 1; }
+      - name: SBOM (SPDX JSON) + SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/release/make_sbom.py \
+            --version "$VERSION" --commit "$SHA" \
+            --epoch "$SOURCE_DATE_EPOCH" \
+            --out dist/sbom.spdx.json dist/flitzsound-*
+          (cd dist && sha256sum flitzsound-* sbom.spdx.json \
+             | sort -k2 > SHA256SUMS && sha256sum -c SHA256SUMS)
+          cat dist/SHA256SUMS
+      # Attestations only on real tag runs: a dry run must not mint
+      # provenance for artifacts that will never be published.
+      - name: Attest build provenance (Sigstore keyless)
+        if: needs.resolve.outputs.dry_run == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: "dist/*"
+      - name: Attest SBOM
+        if: needs.resolve.outputs.dry_run == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: "dist/flitzsound-*"
+          sbom-path: "dist/sbom.spdx.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: Create draft release (never auto-publish)
+    needs: [resolve, assemble]
+    if: needs.resolve.outputs.dry_run == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # draft release + asset upload, this job only
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: dist
+      - name: Extract release notes from CHANGELOG section
+        shell: bash
+        run: |
+          set -euo pipefail
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" {inside=1; next}
+            inside && /^## \[/ {exit}
+            inside {print}' CHANGELOG.md > notes.md
+          test -s notes.md
+          cat >> notes.md <<'EOF'
+
+          ---
+          Verify before running: `sha256sum -c SHA256SUMS`, and
+          `gh attestation verify <file> --repo strmt7/FlitzSound`
+          (proves the file was built by this repo's release
+          workflow from the tagged commit; it does not prove the
+          software is safe or bug-free). Windows binaries are
+          unsigned: SmartScreen will warn. See the unsigned-binary
+          disclosure in the repository docs before choosing
+          "Run anyway". Corresponding source (AGPL-3.0-or-later):
+          the `-source.tar.gz` asset on this release.
+          EOF
+      - name: Create DRAFT release with all assets, then stop
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Draft-first is mandatory with immutable releases: once
+          # published, assets and tag are locked and cannot be
+          # corrected in place. Greg reviews the draft (asset list,
+          # digests, notes, double-build report) and clicks Publish;
+          # that click is the release go. 0.x = pre-release format,
+          # hence --prerelease until the 1.0 format freeze.
+          gh release create "v$VERSION" dist/* \
+            --draft --prerelease --verify-tag \
+            --title "FlitzSound $VERSION" \
+            --notes-file notes.md
+          gh release view "v$VERSION" --json isDraft,assets \
+            --jq '{isDraft, assets: [.assets[] | {name, size, digest}]}'
+          echo "Draft created. Publishing is a manual, owner-only step."

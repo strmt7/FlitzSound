@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.24)
-project(FlitzSound VERSION 0.1.0 LANGUAGES C CXX)
+# Software version: single source of truth is the repo-root VERSION
+# file (docs/VERSIONING.md). Format and C ABI versions are separate
+# axes and are NOT derived from it.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" FLITZSOUND_VERSION)
+string(STRIP "${FLITZSOUND_VERSION}" FLITZSOUND_VERSION)
+if(NOT FLITZSOUND_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "VERSION must be MAJOR.MINOR.PATCH, got '${FLITZSOUND_VERSION}'")
+endif()
+project(FlitzSound VERSION ${FLITZSOUND_VERSION} LANGUAGES C CXX)
+configure_file(core/include/flitzsound/version.hpp.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/flitzsound/version.hpp @ONLY)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +32,8 @@ add_library(flitzsound_core
     core/src/wav.cpp
     core/src/flitzsound_c.cpp
 )
-target_include_directories(flitzsound_core PUBLIC core/include)
+target_include_directories(flitzsound_core PUBLIC core/include
+    ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 if(MSVC)
     target_compile_options(flitzsound_core PRIVATE /W4 /permissive- /EHsc)
@@ -58,9 +69,12 @@ option(FLITZSOUND_BUILD_SHARED "Build shared core library for P/Invoke" OFF)
 if(FLITZSOUND_BUILD_SHARED)
     add_library(flitzsound_core_shared SHARED
         core/src/codec.cpp core/src/wav.cpp core/src/flitzsound_c.cpp)
-    target_include_directories(flitzsound_core_shared PUBLIC core/include)
+    target_include_directories(flitzsound_core_shared PUBLIC core/include
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
     set_target_properties(flitzsound_core_shared PROPERTIES
-        OUTPUT_NAME flitzsound_core WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        OUTPUT_NAME flitzsound_core WINDOWS_EXPORT_ALL_SYMBOLS ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
 endif()
 
 option(FLITZSOUND_BUILD_GPU "Build Vulkan encoder-search backend" OFF)
@@ -81,3 +95,21 @@ if(FLITZSOUND_BUILD_GPU)
         add_test(NAME flitzsound_gpu_tests COMMAND flitzsound_gpu_tests)
     endif()
 endif()
+
+# Install rules (Tier A packaging stages from the build tree today;
+# these make `cmake --install` and distro packaging work as well).
+include(GNUInstallDirs)
+install(TARGETS flitzsound_core
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(FLITZSOUND_BUILD_CLI)
+    install(TARGETS flitzsound RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+install(DIRECTORY core/include/flitzsound
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/generated/flitzsound/version.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/flitzsound)
+install(FILES LICENSE README.md CHANGELOG.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR})

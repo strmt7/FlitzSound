@@ -19,6 +19,11 @@ extern "C" {
 
 #define FS_ABI_VERSION 1u
 
+/* .fls format version written by this build (docs/FORMAT.md).
+ * Independent of the software version and of FS_ABI_VERSION. */
+#define FS_FORMAT_MAJOR 0u
+#define FS_FORMAT_MINOR 1u
+
 typedef enum fs_status {
     FS_OK = 0,
     FS_ERR_INVALID_ARGUMENT = 1,

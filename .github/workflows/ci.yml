@@ -97,6 +97,10 @@ jobs:
             groups: "bundled swap_inherit"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Version surfaces consistent (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 5
+        run: python3 tools/release/check_version.py --root .
       - name: Configure
         timeout-minutes: 5
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

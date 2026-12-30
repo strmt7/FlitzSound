@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Software version: single source of truth is the repo-root VERSION
+// file (docs/VERSIONING.md). versionCode is derived and monotonic;
+// it is never reused, even for a withdrawn release.
+val flitzVersion = file("../../../VERSION").readText().trim()
+val flitzParts = flitzVersion.split(".").map { it.toInt() }
+require(flitzParts.size == 3 && flitzParts[1] < 100 && flitzParts[2] < 100) {
+    "VERSION must be MAJOR.MINOR.PATCH with minor,patch < 100: $flitzVersion"
+}
+val flitzVersionCode = flitzParts[0] * 10000 + flitzParts[1] * 100 + flitzParts[2]
+
 android {
     namespace = "com.flitzsound.app"
     compileSdk = 35
@@ -12,8 +22,8 @@ android {
         applicationId = "com.flitzsound.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = flitzVersionCode
+        versionName = flitzVersion
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

@@ -11,6 +11,17 @@
 
 #include "flitzsound/codec.hpp"
 
+/* Software version, generated from the repo-root VERSION file.
+ * The fallback keeps non-CMake builds (e.g. Android JNI CMake that
+ * has not wired the generated header yet) compiling; release
+ * builds must never report it -- the release workflow smoke-tests
+ * `flitzsound --version` against VERSION. */
+#if __has_include("flitzsound/version.hpp")
+#include "flitzsound/version.hpp"
+#else
+#define FLITZSOUND_VERSION "0.0.0-dev"
+#endif
+
 namespace {
 thread_local std::string g_last_error;
 
@@ -40,7 +51,7 @@ extern "C" {
 
 uint32_t fs_abi_version(void) { return FS_ABI_VERSION; }
 
-const char* fs_version_string(void) { return "FlitzSound 0.1.0 (format 0.1)"; }
+const char* fs_version_string(void) { return "FlitzSound " FLITZSOUND_VERSION; }
 
 const char* fs_last_error(void) {
     return g_last_error.empty() ? "" : g_last_error.c_str();

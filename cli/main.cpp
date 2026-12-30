@@ -9,6 +9,7 @@
 // (temp file in the same directory + fsync + rename), and an existing
 // output is never overwritten without --force.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,7 +31,18 @@
 #endif
 
 #include "flitzsound/codec.hpp"
+#include "flitzsound/flitzsound_c.h"
+#include "flitzsound/learned_table_id.hpp"
 #include "flitzsound/wav.hpp"
+// Software version: generated from the repo-root VERSION file by CMake
+// (release patch 0001, docs/VERSIONING.md). The fallback keeps builds
+// without the generated header compiling; release builds must never
+// report it -- the release workflow smoke-tests --version vs VERSION.
+#if __has_include("flitzsound/version.hpp")
+#include "flitzsound/version.hpp"
+#else
+#define FLITZSOUND_VERSION "0.0.0-dev"
+#endif
 #ifdef FLITZSOUND_HAVE_GPU
 #include "flitzsound/gpu_encoder.hpp"
 #include "flitzsound/gpu_search.hpp"
@@ -38,8 +50,6 @@
 
 namespace {
 
-// Keep in sync with CMakeLists.txt project VERSION.
-constexpr const char* kCliVersion = "0.1.0";
 
 std::vector<uint8_t> read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -141,8 +151,8 @@ void write_file_atomic(const std::string& path,
 #endif
 }
 
-void usage() {
-    std::cerr
+void usage(std::ostream& out = std::cerr) {
+    out
         << "FlitzSound - completely lossless sound compression (preview)\n"
         << "Usage:\n"
         << "  flitzsound encode [--profile fast|balanced|archival] [--effort 0..10]\n"
@@ -163,7 +173,8 @@ void usage() {
         << "  flitzsound info <in.fls>\n"
         << "  flitzsound test <in.fls>   (decode + CRC + PCM hash verification)\n"
         << "  flitzsound gpu-info   (report GPU encoder-search device, if any)\n"
-        << "  flitzsound --version\n"
+        << "  flitzsound --version   (software, format, C ABI and learned-table versions)\n"
+        << "  flitzsound --help\n"
         << "Experimental/research options (accepted, not part of the\n"
         << "preview interface, may change or disappear):\n"
         << "  encode: --dump-residuals <dump.jsonl>, --checkpoint-dir <dir>\n"
@@ -224,14 +235,17 @@ int main(int argc, char** argv) {
             return 2;
         }
         const std::string command = argv[1];
-        if (command == "--version" || command == "-V") {
-            std::printf("flitzsound %s (preview; format 0.1, learned "
-                        "tables v1)\n",
-                        kCliVersion);
+        if (command == "--version" || command == "-V" ||
+            command == "version") {
+            std::printf("flitzsound %s (preview; format %u.%u, C ABI %u, "
+                        "learned tables v%u)\n",
+                        FLITZSOUND_VERSION, FS_FORMAT_MAJOR,
+                        FS_FORMAT_MINOR, fs_abi_version(),
+                        flitzsound::detail::kLearnedTableVersion);
             return 0;
         }
         if (command == "--help" || command == "-h" || command == "help") {
-            usage();
+            usage(std::cout);
             return 0;
         }
         if (command == "encode") {

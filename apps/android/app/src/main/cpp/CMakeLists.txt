@@ -12,8 +12,21 @@ add_library(flitzsound_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../core/src/flitzsound_c.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../core/src/wav.cpp
 )
+# Generated version header from the repo-root VERSION file (single
+# source of truth, docs/VERSIONING.md), mirroring the root build so
+# fs_version_string() never falls back to 0.0.0-dev on Android.
+set(FLITZSOUND_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../)
+file(READ "${FLITZSOUND_ROOT}/VERSION" PROJECT_VERSION)
+string(STRIP "${PROJECT_VERSION}" PROJECT_VERSION)
+string(REPLACE "." ";" _flitz_version_parts "${PROJECT_VERSION}")
+list(GET _flitz_version_parts 0 PROJECT_VERSION_MAJOR)
+list(GET _flitz_version_parts 1 PROJECT_VERSION_MINOR)
+list(GET _flitz_version_parts 2 PROJECT_VERSION_PATCH)
+configure_file(${FLITZSOUND_ROOT}/core/include/flitzsound/version.hpp.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/flitzsound/version.hpp @ONLY)
 target_include_directories(flitzsound_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../core/include
+    ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
 add_library(flitzsound_jni SHARED jni_bridge.cpp)
