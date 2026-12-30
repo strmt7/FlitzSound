@@ -16,12 +16,18 @@ val flitzVersionCode = flitzParts[0] * 10000 + flitzParts[1] * 100 + flitzParts[
 
 android {
     namespace = "com.flitzsound.app"
-    compileSdk = 35
+    compileSdk = 36
+    // AGP 8.9.1's default build-tools is 35.0.0, so without this pin
+    // Gradle never installs 36.0.0 and the CI zipalign step
+    // (build-tools/36.0.0/zipalign) would depend on the runner image
+    // preinstalling it (wave386 track4). Pinning makes AGP use/install
+    // exactly the version CI invokes.
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.flitzsound.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flitzVersionCode
         versionName = flitzVersion
         ndk {
