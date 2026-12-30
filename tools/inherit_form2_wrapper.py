@@ -105,7 +105,7 @@ CONSTANTS = {
     # commit changing only this line (see header). None aborts
     # exit 4; never guess it. Keep exactly this one-line form:
     # _pin_normalized binds it.
-    "pinned_commit": None,
+    "pinned_commit": "3c5ddeef52433ed2810962282d1321cb58a2b473",
     "splits_label": "wave5-ai-data/splits387.json",
     "splits_sha256":
         "9805da6ce4eeeebd57ab5c8459eca4e1313e80be9ddc333dc61694d0b125d443",
