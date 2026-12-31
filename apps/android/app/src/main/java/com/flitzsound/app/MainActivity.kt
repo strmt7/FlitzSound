@@ -372,6 +372,8 @@ fun NowPlayingScreen(
     var playing by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Completely lossless. Beautifully simple.") }
     var artist by remember { mutableStateOf("") }
+    var volumePercent by remember { mutableStateOf(100) }
+    var volumeMuted by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -701,6 +703,10 @@ fun NowPlayingScreen(
         while (true) {
             controller?.let {
                 if (!scrubbing) positionMs = it.currentPosition
+                if (!volumeMuted) {
+                    volumePercent =
+                        PlayerVolumeLogic.percentForGain(it.volume)
+                }
                 durationMs = it.duration
                 playbackSpeed = it.playbackParameters.speed
             }
@@ -989,6 +995,38 @@ fun NowPlayingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = {
+                volumeMuted = !volumeMuted
+                controller?.volume = if (volumeMuted) 0f else
+                    PlayerVolumeLogic.gainForPercent(volumePercent)
+            }) {
+                Text(text = if (volumeMuted) "Unmute" else "Mute")
+            }
+            Slider(
+                value = volumePercent.toFloat(),
+                onValueChange = { value ->
+                    // Moving the slider while muted unmutes, so the
+                    // level shown is the level heard.
+                    volumeMuted = false
+                    volumePercent = value.toInt().coerceIn(0, 100)
+                    controller?.volume =
+                        PlayerVolumeLogic.gainForPercent(volumePercent)
+                },
+                valueRange = 0f..100f,
+                steps = 99,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            text = PlayerVolumeLogic.label(volumePercent, volumeMuted),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

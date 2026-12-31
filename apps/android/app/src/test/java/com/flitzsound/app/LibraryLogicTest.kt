@@ -102,6 +102,24 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playerVolumeMappingAndLabels() {
+        assertEquals(1f, PlayerVolumeLogic.gainForPercent(100))
+        assertEquals(0.5f, PlayerVolumeLogic.gainForPercent(50))
+        assertEquals(0f, PlayerVolumeLogic.gainForPercent(-5))
+        assertEquals(100, PlayerVolumeLogic.percentForGain(1f))
+        assertEquals(50, PlayerVolumeLogic.percentForGain(0.5f))
+        assertEquals(100, PlayerVolumeLogic.percentForGain(Float.NaN))
+        assertEquals(
+            "Volume 100% (unity)", PlayerVolumeLogic.label(100, false),
+        )
+        assertEquals(
+            "Volume 50% (scaled, not unity)",
+            PlayerVolumeLogic.label(50, false),
+        )
+        assertEquals("Volume muted", PlayerVolumeLogic.label(50, true))
+    }
+
+    @Test
     fun blankMetadataGroupsAsUnknown() {
         val albums = LibraryLogic.albums(listOf(track("1", "Song")))
         assertEquals(LibraryTrack.UNKNOWN_ALBUM, albums[0].title)

@@ -106,6 +106,29 @@ object FolderGrantLogic {
     }
 }
 
+/**
+ * In-app player volume (Media3 Player.volume, distinct from the
+ * system stream volume the hardware keys control). Pure Kotlin so
+ * mapping/labelling is unit-testable. Only 100% unmuted is unity;
+ * anything else scales samples and is not bit-perfect, which the
+ * existing USB/native-sink honesty labelling already reflects.
+ */
+object PlayerVolumeLogic {
+    fun gainForPercent(percent: Int): Float =
+        percent.coerceIn(0, 100) / 100f
+
+    /** Player gain back to percent; non-finite falls back to unity. */
+    fun percentForGain(gain: Float): Int =
+        if (!gain.isFinite()) 100
+        else (gain.coerceIn(0f, 1f) * 100f + 0.5f).toInt()
+
+    fun label(percent: Int, muted: Boolean): String = when {
+        muted -> "Volume muted"
+        percent >= 100 -> "Volume 100% (unity)"
+        else -> "Volume ${percent.coerceIn(0, 100)}% (scaled, not unity)"
+    }
+}
+
 object LibraryLogic {
     // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
     private const val MAX_PLAYLISTS = 10_000
