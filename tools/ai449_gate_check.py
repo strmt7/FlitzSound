@@ -13,7 +13,10 @@ second implementation of the pinned arithmetic only:
 
   leaves  per-split leaves_v2 CSV (section 9.3 schema, exact header):
           leaf_id,track,split,stream,n,planes,other_ubits,
-          plain_ubits,enh_ubits,current_ubits. current_ubits is
+          plain_ubits,enh_ubits,current_ubits. other_ubits is
+          exact other-method bits (section 4), hence a
+          positive multiple of 1,000,000 ubits; track stems
+          carry no ':' and no trailing dot. current_ubits is
           recomputed as n>=256 ? min(other,plain,enh) : other and
           any mismatch is a refusal (section 9.3: evaluator
           recomputes and aborts, never trusts the column).
@@ -227,7 +230,8 @@ def load_leaves(path, split):
                 or not track.isascii()
                 or track != track.strip()
                 or unicodedata.normalize("NFC", track) != track
-                or any(c in track for c in '"\\/')
+                or any(c in track for c in '"\\/:')
+                or track.endswith(".")
                 or any(unicodedata.category(c) in ("Cc", "Cf")
                        for c in track)):
             raise Refuse(f"bad track stem {track!r}: {path}")
@@ -245,6 +249,9 @@ def load_leaves(path, split):
         if other <= 0 or plain < 27_000_000 or enh < 27_000_000:
             raise Refuse(f"component below floor leaf {leaf_id}: "
                          f"{path}")
+        if other % 1_000_000 != 0:
+            raise Refuse(f"other_ubits not a whole-bit multiple "
+                         f"leaf {leaf_id}: {path}")
         if max(other, plain, enh, current) >= A_LIMIT:
             raise Refuse(f"component >= 9e17 leaf {leaf_id}: {path}")
         expect = min(other, plain, enh) if n >= 256 else other
@@ -738,6 +745,24 @@ def self_test():
                        "3000000,270000000,280000000\n"),
                 _write(d, "y6b.csv", arm_b +
                        "3000000,270000000,261000000\n")),
+            "other not whole-bit multiple": lambda: check(
+                "validation", "ideal",
+                _write(d, "y7a.csv", leaves_csv.replace(
+                    "40000000,30000000,35000000,40000000",
+                    "40000001,30000000,35000000,40000001")),
+                ap, bp),
+            "colon track": lambda: check(
+                "validation", "ideal",
+                _write(d, "y7b.csv", leaves_csv.replace(
+                    ",t1,", ",t1:x,", 1)), ap, bp),
+            "trailing-dot track": lambda: check(
+                "validation", "ideal",
+                _write(d, "y7c.csv", leaves_csv.replace(
+                    ",t2,", ",t2.,")), ap, bp),
+            "CE floor minus one": lambda: check(
+                "validation", "ideal", lp, ap,
+                _write(d, "y7d.csv", arm_b.replace(
+                    "261000000", "90111"))),
             "planes 64": lambda: check(
                 "validation", "ideal",
                 _write(d, "y7.csv", leaves_csv.replace(
