@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
@@ -82,6 +84,20 @@ public sealed partial class MainWindow : Window
     private MediaPlaybackList? _playbackList;
     private readonly List<PreparedTrack> _listTracks = new();
     private int _generation; // invalidates stale async preloads
+    // Seek bar: a timer refreshes position/duration (the
+    // session raises no position-changed event to subscribe
+    // to); while scrubbing, the timer must not fight the
+    // user's drag, and a scrub that started on one track
+    // must not seek the next track if the queue advances
+    // mid-drag (the Android player's P26 guard, mirrored).
+    private readonly DispatcherTimer _seekTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(500),
+    };
+    private bool _seekScrubbing;
+    private bool _updatingSeekSlider;
+    private int _scrubQueueIndex = -1;
+    private double _scrubSeconds;
     private int _libraryGeneration; // invalidates stale async library scans
     private bool _restoringOutputSetting;
 
@@ -109,6 +125,20 @@ public sealed partial class MainWindow : Window
         _smtc.IsPauseEnabled = true;
         _smtc.ButtonPressed += OnSmtcButtonPressed;
         _player.MediaEnded += OnMediaEnded;
+        // handledEventsToo: the Slider marks pointer events
+        // handled for its own thumb drag, so plain XAML
+        // PointerPressed/Released handlers would never fire.
+        SeekSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnSeekPointerPressed), true);
+        SeekSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnSeekPointerReleased), true);
+        SeekSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnSeekPointerReleased), true);
+        _seekTimer.Tick += (_, _) => UpdateSeekUi();
+        _seekTimer.Start();
         RestoreOutputSetting();
         RestorePlaylists();
         RefreshLibraryView();
@@ -1057,6 +1087,124 @@ public sealed partial class MainWindow : Window
             TransportStatus.Paused => MediaPlaybackStatus.Paused,
             _ => MediaPlaybackStatus.Stopped,
         };
+        UpdateSeekUi();
+    }
+
+    // Reflects the loaded item's position/duration in the
+    // seek slider and readout. Enabled only with a current,
+    // seekable track of known duration: a degenerate source
+    // (zero-sample .fls, CanSeek false in FlitzStreamSource)
+    // and the nothing-loaded state keep it disabled at zero
+    // rather than offering a drag that silently does nothing.
+    private void UpdateSeekUi()
+    {
+        MediaPlaybackSession session = _player.PlaybackSession;
+        TimeSpan duration = session.NaturalDuration;
+        bool canSeek =
+            TransportLogic.HasCurrent(_queueIndex, _queue.Count) &&
+            session.CanSeek &&
+            duration > TimeSpan.Zero &&
+            duration < TimeSpan.FromDays(1);
+        SeekSlider.IsEnabled = canSeek;
+        if (!canSeek)
+        {
+            if (!_seekScrubbing)
+                SetSeekSlider(1, 0);
+            PositionText.Text = "0:00 / 0:00";
+            return;
+        }
+        double position = _seekScrubbing
+            ? _scrubSeconds
+            : session.Position.TotalSeconds;
+        if (!_seekScrubbing)
+            SetSeekSlider(duration.TotalSeconds, position);
+        PositionText.Text =
+            $"{TransportLogic.FormatTimeSeconds(position)} / " +
+            TransportLogic.FormatTimeSeconds(duration.TotalSeconds);
+    }
+
+    private void SetSeekSlider(double maximum, double value)
+    {
+        _updatingSeekSlider = true;
+        try
+        {
+            SeekSlider.Maximum = maximum;
+            SeekSlider.Value =
+                TransportLogic.SeekTargetSeconds(value, maximum);
+        }
+        finally
+        {
+            _updatingSeekSlider = false;
+        }
+    }
+
+    private void OnSeekPointerPressed(
+        object sender, PointerRoutedEventArgs e)
+    {
+        if (!SeekSlider.IsEnabled) return;
+        _seekScrubbing = true;
+        _scrubQueueIndex = _queueIndex;
+        _scrubSeconds = SeekSlider.Value;
+    }
+
+    private void OnSeekPointerReleased(
+        object sender, PointerRoutedEventArgs e)
+    {
+        if (!_seekScrubbing) return;
+        _seekScrubbing = false;
+        // The queue advanced (gapless end-of-track, Next)
+        // while this drag was held: the scrub position
+        // belongs to the old track, so discard it instead of
+        // seeking the new track to it.
+        if (_scrubQueueIndex == _queueIndex)
+            ApplySeek(_scrubSeconds);
+        else
+            UpdateSeekUi();
+    }
+
+    private void OnSeekValueChanged(
+        object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingSeekSlider) return;
+        if (_seekScrubbing)
+        {
+            // Drag in progress: preview only, seek on release
+            // (continuous seeking would thrash decode_range
+            // on a .fls source).
+            _scrubSeconds = e.NewValue;
+            UpdateSeekUi();
+        }
+        else
+        {
+            // No pointer held: a keyboard/accessibility step.
+            ApplySeek(e.NewValue);
+        }
+    }
+
+    private void ApplySeek(double requestedSeconds)
+    {
+        MediaPlaybackSession session = _player.PlaybackSession;
+        if (!TransportLogic.HasCurrent(_queueIndex, _queue.Count) ||
+            !session.CanSeek)
+        {
+            UpdateSeekUi();
+            return;
+        }
+        // Latest transport intent, exactly as the Previous
+        // restart: a slow prepare or playlist load started
+        // before this seek must not complete afterwards and
+        // undo it, and a seek raises no CurrentItemChanged
+        // to restart a discarded preload, so restart it here
+        // (it no-ops when the next item is already listed).
+        // Play/pause state is preserved, as on Android.
+        ++_generation;
+        ++_playIntentGeneration;
+        session.Position = TimeSpan.FromSeconds(
+            TransportLogic.SeekTargetSeconds(
+                requestedSeconds,
+                session.NaturalDuration.TotalSeconds));
+        UpdateTransport();
+        StartPreloadNext(_generation);
     }
 
     private void SetPlaying(bool playing)

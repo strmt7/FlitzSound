@@ -86,6 +86,48 @@ internal static class TransportLogic
                 ? PreviousAction.PreviousTrack
                 : PreviousAction.RestartCurrent;
 
+    /// <summary>
+    /// Where a seek-bar scrub lands, in seconds. The Windows
+    /// player had no seek bar at all (the Android player has
+    /// one), so mid-track there was no way to move within a
+    /// track except Previous-restart to zero. A scrub value
+    /// outside the track - the slider maximum still holds the
+    /// previous, longer track's duration across a transition,
+    /// or a keyboard step past either end - clamps into
+    /// [0, duration] instead of throwing on the Position set;
+    /// an unknown/zero duration or a non-finite request seeks
+    /// nowhere (0), matching the disabled slider.
+    /// </summary>
+    internal static double SeekTargetSeconds(
+        double requestedSeconds, double durationSeconds)
+    {
+        if (!double.IsFinite(requestedSeconds) ||
+            !double.IsFinite(durationSeconds) ||
+            durationSeconds <= 0)
+            return 0;
+        return Math.Clamp(requestedSeconds, 0, durationSeconds);
+    }
+
+    /// <summary>
+    /// "m:ss" (or "h:mm:ss" past an hour) for the seek-bar
+    /// position/duration readout, mirroring the Android
+    /// player's formatTime. Negative or non-finite input -
+    /// an unknown duration before the item opens - reads
+    /// "0:00", never a negative or NaN label.
+    /// </summary>
+    internal static string FormatTimeSeconds(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0)
+            return "0:00";
+        long total = (long)seconds;
+        long hours = total / 3600;
+        long minutes = total % 3600 / 60;
+        long secs = total % 60;
+        return hours > 0
+            ? $"{hours}:{minutes:D2}:{secs:D2}"
+            : $"{minutes}:{secs:D2}";
+    }
+
     internal static TransportState Compute(
         int queueIndex, int queueCount, bool playing)
     {

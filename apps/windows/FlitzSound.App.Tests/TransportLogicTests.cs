@@ -59,6 +59,12 @@ internal static class TransportLogicTests
                    MetadataUpdateLatestApplies));
         tests.Add(("transport/metadata-update-superseded",
                    MetadataUpdateSuperseded));
+        tests.Add(("transport/seek-target-clamps",
+                   SeekTargetClamps));
+        tests.Add(("transport/seek-target-unknown-duration",
+                   SeekTargetUnknownDuration));
+        tests.Add(("transport/format-time-seconds",
+                   FormatTimeSeconds));
         tests.Add(("transport/metadata-update-no-token",
                    MetadataUpdateNoToken));
     }
@@ -420,5 +426,54 @@ internal static class TransportLogicTests
             TransportLogic.PreviousActionFor(
                 0, 0, TimeSpan.Zero),
             "empty queue");
+    }
+
+    private static void SeekTargetClamps()
+    {
+        Check.Equal(
+            30.0, TransportLogic.SeekTargetSeconds(30, 120),
+            "inside the track passes through");
+        Check.Equal(
+            0.0, TransportLogic.SeekTargetSeconds(-5, 120),
+            "before the start clamps to zero");
+        Check.Equal(
+            120.0, TransportLogic.SeekTargetSeconds(999, 120),
+            "past the end (stale longer maximum) clamps");
+        Check.Equal(
+            0.0, TransportLogic.SeekTargetSeconds(double.NaN, 120),
+            "NaN request seeks nowhere");
+    }
+
+    private static void SeekTargetUnknownDuration()
+    {
+        Check.Equal(
+            0.0, TransportLogic.SeekTargetSeconds(30, 0),
+            "zero duration seeks nowhere");
+        Check.Equal(
+            0.0, TransportLogic.SeekTargetSeconds(30, -1),
+            "negative duration seeks nowhere");
+        Check.Equal(
+            0.0,
+            TransportLogic.SeekTargetSeconds(
+                30, double.PositiveInfinity),
+            "infinite duration seeks nowhere");
+    }
+
+    private static void FormatTimeSeconds()
+    {
+        Check.Equal(
+            "0:00", TransportLogic.FormatTimeSeconds(0), "zero");
+        Check.Equal(
+            "0:00", TransportLogic.FormatTimeSeconds(-3),
+            "negative reads zero");
+        Check.Equal(
+            "0:00", TransportLogic.FormatTimeSeconds(double.NaN),
+            "NaN reads zero");
+        Check.Equal(
+            "1:05", TransportLogic.FormatTimeSeconds(65.9),
+            "minutes and padded seconds, floored");
+        Check.Equal(
+            "1:02:03", TransportLogic.FormatTimeSeconds(3723),
+            "hours past one hour");
     }
 }

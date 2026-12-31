@@ -71,6 +71,14 @@
                                 MinWidth="96" IsEnabled="False"
                                 Click="OnNextClicked" />
                     </StackPanel>
+                    <Slider x:Name="SeekSlider" Width="560"
+                            Minimum="0" Maximum="1" Value="0"
+                            IsEnabled="False"
+                            HorizontalAlignment="Center"
+                            ValueChanged="OnSeekValueChanged" />
+                    <TextBlock x:Name="PositionText" Text="0:00 / 0:00"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
                     <ToggleSwitch x:Name="ExclusiveToggle"
                                   Header="WASAPI exclusive probe (experimental)"
                                   OffContent="Shared"
