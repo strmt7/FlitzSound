@@ -238,7 +238,7 @@ private fun loadMediaStoreLibrary(
     val found = mutableListOf<LibraryTrack>()
     var truncated = false
     val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-    val columns = arrayOfNotNull(
+    val columns = listOfNotNull(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
@@ -248,7 +248,7 @@ private fun loadMediaStoreLibrary(
         },
         MediaStore.Audio.Media.TRACK,
         MediaStore.Audio.Media.DURATION,
-    )
+    ).toTypedArray()
     resolver.query(
         collection, columns, null, null,
         MediaStore.Audio.Media.TITLE + " ASC",
