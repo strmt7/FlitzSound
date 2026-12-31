@@ -10,7 +10,15 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Launcher icon: without android:icon the app shows the
+         generic default Android icon in the launcher, recents,
+         Settings and the share sheet. Adaptive icon only:
+         minSdk is 26, the first release with adaptive icons,
+         so no legacy density PNGs are needed. Colours match
+         the Windows logos (#78C8FF bars on #121218). -->
     <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="FlitzSound"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">

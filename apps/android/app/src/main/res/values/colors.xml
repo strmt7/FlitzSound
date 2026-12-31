@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the Windows logo background
+         (Images/Square150x150Logo.png). -->
+    <color name="ic_launcher_background">#121218</color>
+</resources>

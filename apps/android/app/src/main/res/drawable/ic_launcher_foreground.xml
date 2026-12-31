@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Waveform bars in the Windows logo foreground colour
+     (#78C8FF), kept inside the adaptive-icon safe zone
+     (centre 66 of 108) so no launcher mask crops them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#78C8FF"
+        android:pathData="M31,45 h6 v18 h-6 Z M41,38 h6 v32 h-6 Z M51,32 h6 v44 h-6 Z M61,38 h6 v32 h-6 Z M71,45 h6 v18 h-6 Z" />
+</vector>
