@@ -391,6 +391,18 @@ public sealed partial class MainWindow : Window
             await PlayPlaylistAsync(_playlists[index]);
             return;
         }
+        // SelectionChanged fires only when the selection changes,
+        // so leaving this row selected makes re-clicking it a
+        // no-op: no restart of the playing track (there is no seek
+        // bar, and Previous is disabled at queue index 0), no
+        // replay after the queue ends, and no retry after a
+        // prepare failure. Clear the selection, guarded so the
+        // clear does not re-enter this handler, so the next click
+        // on the same row is a fresh selection. Playlist rows
+        // above keep their selection: Delete playlist reads it.
+        _refreshingList = true;
+        LibraryList.SelectedIndex = -1;
+        _refreshingList = false;
         if (index >= _displayedTracks.Count) return;
         // The displayed list (library, album or artist) becomes the
         // queue starting at the clicked track, so Next/Previous and
