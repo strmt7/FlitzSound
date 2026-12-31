@@ -49,6 +49,8 @@ internal static class TransportLogicTests
                    PrepareFailedFirstPlay));
         tests.Add(("transport/prepare-failed-after-end",
                    PrepareFailedAfterEnd));
+        tests.Add(("transport/play-next-insert-index",
+                   PlayNextInsertIndexCases));
         tests.Add(("transport/same-queue-slot-object",
                    SameQueueSlotObject));
         tests.Add(("transport/same-queue-slot-path",
@@ -421,6 +423,42 @@ internal static class TransportLogicTests
             TransportLogic.PrepareFailureOutcome.StopPlayback,
             TransportLogic.OnPrepareFailed(0, 3, false, true),
             "ended but queue replaced still stops");
+    }
+
+    private static void PlayNextInsertIndexCases()
+    {
+        // After the current track, wherever it sits; after
+        // the last track the insert index is the append index.
+        Check.Equal(
+            (int?)1,
+            TransportLogic.PlayNextInsertIndex(0, 3),
+            "play-next after first track");
+        Check.Equal(
+            (int?)2,
+            TransportLogic.PlayNextInsertIndex(1, 3),
+            "play-next after middle track");
+        Check.Equal(
+            (int?)3,
+            TransportLogic.PlayNextInsertIndex(2, 3),
+            "play-next after last track appends");
+        Check.Equal(
+            (int?)1,
+            TransportLogic.PlayNextInsertIndex(0, 1),
+            "play-next after single track appends");
+        // Nothing current: no track to follow, caller appends
+        // and plays instead of inserting at a guessed index.
+        Check.Equal(
+            (int?)null,
+            TransportLogic.PlayNextInsertIndex(-1, 0),
+            "play-next empty queue");
+        Check.Equal(
+            (int?)null,
+            TransportLogic.PlayNextInsertIndex(-1, 3),
+            "play-next not started");
+        Check.Equal(
+            (int?)null,
+            TransportLogic.PlayNextInsertIndex(3, 3),
+            "play-next stale index");
     }
 
     private static void SameQueueSlotObject()

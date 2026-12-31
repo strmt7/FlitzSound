@@ -94,6 +94,11 @@
                         <Button x:Name="OpenButton" Content="Open audio files"
                                 MinWidth="160"
                                 Click="OnOpenClicked" />
+                        <Button x:Name="PlayNextButton"
+                                Content="Play files next"
+                                MinWidth="160"
+                                ToolTipService.ToolTip="Insert files after the current track without replacing the queue"
+                                Click="OnPlayNextClicked" />
                         <Button x:Name="OpenFolderButton" Content="Open library folder"
                                 MinWidth="160"
                                 Click="OnOpenFolderClicked" />

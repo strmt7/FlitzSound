@@ -600,6 +600,23 @@ internal static class TransportLogic
             : QueueAppendOutcome.AppendAndPlay;
 
     /// <summary>
+    /// Where "Play files next" inserts: immediately after the
+    /// current track, so the inserted files are next in queue
+    /// order and every earlier index (previous, current) is
+    /// untouched. Inserting after the last track is an append
+    /// (index == count). Null when nothing is current (empty
+    /// queue, not started, or a stale index from a replaced
+    /// queue): there is no track to follow, so the caller
+    /// appends and plays the first picked file instead of
+    /// inserting at a guessed position.
+    /// </summary>
+    internal static int? PlayNextInsertIndex(
+        int queueIndex, int queueCount) =>
+        HasCurrent(queueIndex, queueCount)
+            ? queueIndex + 1
+            : null;
+
+    /// <summary>
     /// Whether the track loaded in the player is still the track
     /// the queue slot at the current index names. Object identity
     /// covers a queue rebuilt from the same library entries; equal

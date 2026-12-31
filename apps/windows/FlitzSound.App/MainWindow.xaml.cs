@@ -481,6 +481,76 @@ public sealed partial class MainWindow : Window
         StartPreloadNext(_generation);
     }
 
+    // Insert picked files right after the current track.
+    // Every other way in replaces the queue (Open, folder, row
+    // click, playlist), and add-to-end only appends, so there
+    // was no way to say "this one after the current track"
+    // without destroying or waiting out the queue. Unlike an
+    // append, an insert shifts every later queue index, so
+    // the preloaded following item (whose PreparedTrack still
+    // names its old index, and which gapless advance would
+    // otherwise play before the inserted files) is evicted
+    // from the rolling window and the generation bumped to
+    // discard a preload still in flight; a fresh preload then
+    // prepares the real next track. The kept-open previous
+    // item and the current track sit at or before the insert
+    // point, so their indices do not move. The library is
+    // deliberately not changed; these files join the queue
+    // only, and the status line says so. Wording is "queued
+    // after the current track", not "will play next": on the
+    // post-form-2 stack shuffle/repeat-one can legitimately
+    // reorder what actually plays next.
+    private async void OnPlayNextClicked(
+        object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        foreach (string ext in AudioExtensions)
+            picker.FileTypeFilter.Add(ext);
+        IReadOnlyList<StorageFile> files =
+            await picker.PickMultipleFilesAsync();
+        if (files.Count == 0) return; // picker cancelled
+        int? insertAt = TransportLogic.PlayNextInsertIndex(
+            _queueIndex, _queue.Count);
+        if (insertAt == null)
+        {
+            // Nothing current (empty queue, or a stale index
+            // from a replaced queue): there is no track to
+            // follow, and inserted files would be unreachable
+            // since Play requires a current track. Append and
+            // play the first picked file instead;
+            // PlayQueueItemAsync sets the status line.
+            int firstAppended = _queue.Count;
+            _queue.AddRange(files);
+            await PlayQueueItemAsync(firstAppended);
+            return;
+        }
+        _queue.InsertRange(insertAt.Value, files);
+        if (_playbackList != null)
+        {
+            int position = -1;
+            for (int i = 0; i < _listTracks.Count; i++)
+                if (ReferenceEquals(
+                        _listTracks[i].Item,
+                        _playbackList.CurrentItem))
+                    position = i;
+            while (position >= 0 &&
+                   _listTracks.Count > position + 1)
+            {
+                _playbackList.Items.RemoveAt(
+                    _listTracks.Count - 1);
+                _listTracks.RemoveAt(_listTracks.Count - 1);
+            }
+        }
+        ++_generation;
+        StatusText.Text =
+            $"Queued {files.Count} file(s) after the " +
+            $"current track ({_queue.Count} tracks); " +
+            "library unchanged.";
+        UpdateTransport();
+        StartPreloadNext(_generation);
+    }
+
     private async void OnOpenFolderClicked(object sender, RoutedEventArgs e)
     {
         var picker = new FolderPicker();
