@@ -9,6 +9,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -297,6 +298,7 @@ private enum class LibraryTab(val label: String) {
 private const val PLAYLIST_PREFS = "flitzsound_library"
 private const val PLAYLIST_KEY = "playlists_v1"
 private const val FOLDER_TREE_KEY = "folder_tree_uri"
+private const val NOTIFICATION_ASKED_KEY = "notification_permission_asked"
 
 private fun loadPlaylists(context: Context): List<Playlist> {
     val encoded = context.getSharedPreferences(PLAYLIST_PREFS, Context.MODE_PRIVATE)
@@ -690,6 +692,36 @@ fun NowPlayingScreen(
         } else {
             folderStatus = "Library permission denied"
         }
+    }
+
+    // POST_NOTIFICATIONS is declared in the manifest but was never
+    // requested: on API 33+ (targetSdk 35) it is denied by default,
+    // so the Media3 foreground-service playback notification never
+    // reaches the shade unless the user finds it in Settings.
+    // Ask once, on first composition; a denial is respected (the
+    // asked flag stops a prompt on every launch) and playback is
+    // unaffected either way.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        if (context.checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return@LaunchedEffect
+        }
+        val prefs = context.getSharedPreferences(
+            PLAYLIST_PREFS, Context.MODE_PRIVATE,
+        )
+        if (prefs.getBoolean(NOTIFICATION_ASKED_KEY, false)) {
+            return@LaunchedEffect
+        }
+        prefs.edit().putBoolean(NOTIFICATION_ASKED_KEY, true).apply()
+        notificationPermission.launch(
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
     }
 
     fun loadFolder(treeUri: Uri) {
