@@ -66,6 +66,14 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .setRenderersFactory(renderersFactory)
+            // Pause when the output reroutes from a headset to
+            // the device speaker (wired unplug, Bluetooth/USB
+            // disconnect). Audio-focus handling below does not
+            // cover this: without it playback continues aloud
+            // on the speaker at headphone volume. The user
+            // presses Play to resume on the new output; there
+            // is no auto-resume on reconnect.
+            .setHandleAudioBecomingNoisy(true)
             .build()
         // USAGE_MEDIA is the only usage the API-34 preferred mixer
         // attributes accept; keep player and AudioManager attributes
