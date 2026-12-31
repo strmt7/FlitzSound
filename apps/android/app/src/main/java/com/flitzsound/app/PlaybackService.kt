@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -503,12 +504,18 @@ class PlaybackService : MediaLibraryService() {
 
     private fun browseItems(): List<MediaItem> {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(
+        // ALBUM_ARTIST exists only on API 30+ (P11 guard);
+        // projecting it on API 26-29 throws
+        // IllegalArgumentException, which the SecurityException
+        // catch below would not absorb.
+        val columns = arrayOfNotNull(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ARTIST,
+            MediaStore.Audio.Media.ALBUM_ARTIST.takeIf {
+                LibraryLogic.hasAlbumArtistColumn(Build.VERSION.SDK_INT)
+            },
             MediaStore.Audio.Media.TRACK,
         )
         val found = mutableListOf<LibraryTrack>()
@@ -518,12 +525,13 @@ class PlaybackService : MediaLibraryService() {
                 MediaStore.Audio.Media.TITLE + " ASC",
             )?.use { cursor ->
                 fun col(name: String) = cursor.getColumnIndex(name)
-                val idCol = col(columns[0])
-                val titleCol = col(columns[1])
-                val artistCol = col(columns[2])
-                val albumCol = col(columns[3])
-                val albumArtistCol = col(columns[4])
-                val trackCol = col(columns[5])
+                val idCol = col(MediaStore.Audio.Media._ID)
+                val titleCol = col(MediaStore.Audio.Media.TITLE)
+                val artistCol = col(MediaStore.Audio.Media.ARTIST)
+                val albumCol = col(MediaStore.Audio.Media.ALBUM)
+                val albumArtistCol =
+                    col(MediaStore.Audio.Media.ALBUM_ARTIST)
+                val trackCol = col(MediaStore.Audio.Media.TRACK)
                 fun text(index: Int): String =
                     if (index >= 0) {
                         cursor.getString(index)?.trim().orEmpty()
