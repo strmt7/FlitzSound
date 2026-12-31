@@ -54,6 +54,15 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playbackSpeedCyclesAndLabels() {
+        assertEquals(1.25f, PlaybackSpeedLogic.next(1f))
+        assertEquals(0.5f, PlaybackSpeedLogic.next(2f))
+        assertEquals(1f, PlaybackSpeedLogic.next(0.9f))
+        assertEquals("1\u00d7", PlaybackSpeedLogic.label(1f))
+        assertEquals("1.5\u00d7", PlaybackSpeedLogic.label(1.5f))
+    }
+
+    @Test
     fun searchMatchesEveryTermAcrossFieldsCaseInsensitively() {
         val tracks = listOf(
             track("1", "So What", "Miles Davis", "Kind of Blue"),

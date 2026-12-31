@@ -422,6 +422,7 @@ fun NowPlayingScreen(
     // listener replays this once; a newer tap replaces it.
     var pendingPlay by remember { mutableStateOf<(() -> Unit)?>(null) }
     val usbOutputStatus by UsbOutputState.status.collectAsState()
+    var playbackSpeed by remember { mutableStateOf(1f) }
 
     var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
@@ -701,6 +702,7 @@ fun NowPlayingScreen(
             controller?.let {
                 if (!scrubbing) positionMs = it.currentPosition
                 durationMs = it.duration
+                playbackSpeed = it.playbackParameters.speed
             }
             delay(500)
         }
@@ -846,6 +848,13 @@ fun NowPlayingScreen(
                 if (generation == libraryLoadGeneration) {
                     scanning = false
                 }
+            }
+            TextButton(onClick = {
+                val nextSpeed = PlaybackSpeedLogic.next(playbackSpeed)
+                playbackSpeed = nextSpeed
+                controller?.setPlaybackSpeed(nextSpeed)
+            }) {
+                Text(text = PlaybackSpeedLogic.label(playbackSpeed))
             }
         }
     }

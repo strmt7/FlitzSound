@@ -51,6 +51,33 @@ data class Playlist(
 )
 
 /**
+ * Playback-speed choices for the Android player. Pure Kotlin so
+ * cycling/labelling is unit-testable. Speeds are exact binary
+ * fractions, so equality against the player's reported speed is
+ * safe. Non-unity speed is not bit-perfect: the existing USB /
+ * native-sink honesty labelling already drops its claim then.
+ */
+object PlaybackSpeedLogic {
+    val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+    /** Next speed in the cycle; unknown speeds restart at 1x. */
+    fun next(current: Float): Float {
+        val index = SPEEDS.indexOf(current)
+        return if (index < 0) 1f else SPEEDS[(index + 1) % SPEEDS.size]
+    }
+
+    fun label(speed: Float): String = when (speed) {
+        0.5f -> "0.5\u00d7"
+        0.75f -> "0.75\u00d7"
+        1f -> "1\u00d7"
+        1.25f -> "1.25\u00d7"
+        1.5f -> "1.5\u00d7"
+        2f -> "2\u00d7"
+        else -> "$speed\u00d7"
+    }
+}
+
+/**
  * Which persisted URI grant, if any, is the library folder to
  * restore on launch. Pure Kotlin (the caller maps Android
  * UriPermission values in) so selection is unit-testable.
