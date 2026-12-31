@@ -73,6 +73,22 @@ public sealed partial class MainWindow : Window
     private long _smtcUpdateToken;
     private bool _playing;
 
+    // A-B repeat points (seconds), keyed to the queue index
+    // and path they were set on so they never loop a
+    // different track that follows. Null = unset. The timer
+    // polls the session position while a loop is armed; it
+    // is wired lazily on the first Set A so an unused loop
+    // costs nothing.
+    private double? _abStartSeconds;
+    private double? _abEndSeconds;
+    private int _abQueueIndex = -1;
+    private string _abPath = "";
+    private readonly DispatcherTimer _abTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(250),
+    };
+    private bool _abTimerWired;
+
     // Gapless queue advance: the queue plays through a
     // MediaPlaybackList, which Microsoft documents as rendering
     // items gaplessly (with encoder delay/padding compensation for
@@ -1737,6 +1753,7 @@ public sealed partial class MainWindow : Window
         // (playing, paused, ended-but-current) stays enabled.
         PlayPauseButton.IsEnabled = state.HasCurrent;
         PreviousButton.IsEnabled = state.PreviousEnabled;
+        RefreshAbUi(state.HasCurrent);
         NextButton.IsEnabled = state.NextEnabled;
         SeekBackButton.IsEnabled = state.HasCurrent;
         SeekForwardButton.IsEnabled = state.HasCurrent;
@@ -1950,6 +1967,97 @@ public sealed partial class MainWindow : Window
         if (!playing)
             SaveQueue(CurrentPositionMsForSave());
         UpdateTransport();
+    }
+
+    // A-B repeat: Set A marks the passage start, Set B the
+    // end (rejected unless TransportLogic.IsValidAbRepeat),
+    // and a 250 ms poll jumps back to A at B. Points are
+    // keyed to the queue index and path they were set on,
+    // so a following track is never looped by them.
+    private bool AbKeyMatchesCurrent() =>
+        TransportLogic.HasCurrent(_queueIndex, _queue.Count) &&
+        _abQueueIndex == _queueIndex &&
+        string.Equals(
+            _abPath, _queue[_queueIndex].Path,
+            StringComparison.OrdinalIgnoreCase);
+
+    private void RefreshAbUi(bool hasCurrent)
+    {
+        SetAButton.IsEnabled = hasCurrent;
+        SetBButton.IsEnabled = hasCurrent &&
+            _abStartSeconds != null && AbKeyMatchesCurrent();
+        ClearAbButton.IsEnabled = _abStartSeconds != null;
+        AbText.Text = "";
+        if (_abStartSeconds is double start &&
+            AbKeyMatchesCurrent())
+        {
+            AbText.Text = _abEndSeconds is double end
+                ? $"A-B loop {FormatAbTime(start)} - " +
+                  FormatAbTime(end)
+                : $"A set at {FormatAbTime(start)}; " +
+                  "play to B and click Set B";
+        }
+    }
+
+    private static string FormatAbTime(double seconds) =>
+        TimeSpan.FromSeconds(Math.Max(0, seconds))
+            .ToString(@"m\:ss");
+
+    private void OnSetAClicked(object sender, RoutedEventArgs e)
+    {
+        MediaPlaybackSession session = _player.PlaybackSession;
+        if (!TransportLogic.HasCurrent(_queueIndex, _queue.Count) ||
+            !session.CanSeek ||
+            session.NaturalDuration <= TimeSpan.Zero)
+            return;
+        _abStartSeconds = session.Position.TotalSeconds;
+        _abEndSeconds = null;
+        _abQueueIndex = _queueIndex;
+        _abPath = _queue[_queueIndex].Path;
+        if (!_abTimerWired)
+        {
+            _abTimer.Tick += (_, _) => EnforceAbRepeat();
+            _abTimerWired = true;
+        }
+        _abTimer.Start();
+        RefreshAbUi(true);
+    }
+
+    private void OnSetBClicked(object sender, RoutedEventArgs e)
+    {
+        MediaPlaybackSession session = _player.PlaybackSession;
+        if (_abStartSeconds is not double start ||
+            !AbKeyMatchesCurrent() || !session.CanSeek ||
+            !TransportLogic.IsValidAbRepeat(
+                start, session.Position.TotalSeconds,
+                session.NaturalDuration.TotalSeconds))
+            return;
+        _abEndSeconds = session.Position.TotalSeconds;
+        RefreshAbUi(true);
+    }
+
+    private void OnClearAbClicked(object sender, RoutedEventArgs e)
+    {
+        _abStartSeconds = null;
+        _abEndSeconds = null;
+        _abQueueIndex = -1;
+        _abPath = "";
+        _abTimer.Stop();
+        RefreshAbUi(
+            TransportLogic.HasCurrent(_queueIndex, _queue.Count));
+    }
+
+    private void EnforceAbRepeat()
+    {
+        if (_abStartSeconds is not double start ||
+            _abEndSeconds is not double end ||
+            !AbKeyMatchesCurrent())
+            return;
+        MediaPlaybackSession session = _player.PlaybackSession;
+        if (session.CanSeek &&
+            TransportLogic.ShouldLoopAbRepeat(
+                session.Position.TotalSeconds, start, end))
+            session.Position = TimeSpan.FromSeconds(start);
     }
 
     private void OnPlayPauseClicked(object sender, RoutedEventArgs e) =>

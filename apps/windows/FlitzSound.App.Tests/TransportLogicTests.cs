@@ -33,6 +33,8 @@ internal static class TransportLogicTests
                    SingleTrackNoLabel));
         tests.Add(("transport/playing-paused-stopped",
                    PlayingPausedStopped));
+        tests.Add(("transport/ab-repeat-loop-bounds",
+                   AbRepeatLoopBounds));
         tests.Add(("transport/has-current-bounds",
                    HasCurrentBounds));
         tests.Add(("transport/seek-skip-target-clamps",
@@ -215,6 +217,55 @@ internal static class TransportLogicTests
             TransportStatus.Stopped,
             TransportLogic.Compute(-1, 2, true).Status,
             "no current is stopped even if flagged playing");
+    }
+
+    private static void AbRepeatLoopBounds()
+    {
+        Check.Equal(
+            1.0, TransportLogic.AbRepeatMinLoopSeconds,
+            "1s minimum loop");
+        Check.True(
+            TransportLogic.IsValidAbRepeat(10, 20, 60), "valid");
+        Check.True(
+            TransportLogic.IsValidAbRepeat(10, 11, 60),
+            "exactly the minimum");
+        // Too short, backwards, negative, past the end, and
+        // NaN points all reject.
+        Check.True(
+            !TransportLogic.IsValidAbRepeat(10, 10.5, 60),
+            "too short");
+        Check.True(
+            !TransportLogic.IsValidAbRepeat(20, 10, 60),
+            "backwards");
+        Check.True(
+            !TransportLogic.IsValidAbRepeat(-1, 10, 60),
+            "negative start");
+        Check.True(
+            !TransportLogic.IsValidAbRepeat(10, 61, 60),
+            "past the end");
+        Check.True(
+            !TransportLogic.IsValidAbRepeat(double.NaN, 10, 60),
+            "NaN start");
+        // Unknown duration applies no end bound.
+        Check.True(
+            TransportLogic.IsValidAbRepeat(10, 61, 0),
+            "unknown duration");
+        Check.True(
+            !TransportLogic.ShouldLoopAbRepeat(19.5, 10, 20),
+            "before B");
+        Check.True(
+            TransportLogic.ShouldLoopAbRepeat(20, 10, 20),
+            "at B loops");
+        Check.True(
+            TransportLogic.ShouldLoopAbRepeat(25, 10, 20),
+            "past B loops");
+        // A degenerate loop never traps playback.
+        Check.True(
+            !TransportLogic.ShouldLoopAbRepeat(20, 19.5, 20),
+            "degenerate loop");
+        Check.True(
+            !TransportLogic.ShouldLoopAbRepeat(double.NaN, 10, 20),
+            "NaN position");
     }
 
     private static void HasCurrentBounds()

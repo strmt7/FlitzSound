@@ -139,6 +139,21 @@
                                HorizontalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="12"
                                 HorizontalAlignment="Center">
+                        <Button x:Name="SetAButton" Content="Set A"
+                                MinWidth="72" IsEnabled="False"
+                                Click="OnSetAClicked" />
+                        <Button x:Name="SetBButton" Content="Set B"
+                                MinWidth="72" IsEnabled="False"
+                                Click="OnSetBClicked" />
+                        <Button x:Name="ClearAbButton" Content="Clear A-B"
+                                MinWidth="96" IsEnabled="False"
+                                Click="OnClearAbClicked" />
+                    </StackPanel>
+                    <TextBlock x:Name="AbText" Text=""
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
                         <Button x:Name="SeekBackButton" Content="-10s"
                                 MinWidth="72" IsEnabled="False"
                                 Click="OnSeekBackClicked" />

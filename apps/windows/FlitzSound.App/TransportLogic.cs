@@ -80,6 +80,40 @@ internal sealed record SmtcTimeline(
 internal static class TransportLogic
 {
     /// <summary>
+    /// A-B repeat: loop one passage of the current track
+    /// (practice, language study, re-hearing a phrase);
+    /// mirrors Android AbRepeatLogic (P68). Pure so the loop
+    /// bounds are unit-testable. A loop needs at least
+    /// AbRepeatMinLoopSeconds between the points so a stray
+    /// double-click cannot trap playback in a sub-second
+    /// stutter; a non-positive or NaN duration means
+    /// unknown/live and applies no end bound. NaN points or
+    /// position never validate and never loop.
+    /// </summary>
+    internal const double AbRepeatMinLoopSeconds = 1;
+
+    internal static bool IsValidAbRepeat(
+        double startSeconds, double endSeconds,
+        double durationSeconds) =>
+        !double.IsNaN(startSeconds) &&
+        !double.IsNaN(endSeconds) &&
+        startSeconds >= 0 &&
+        endSeconds - startSeconds >= AbRepeatMinLoopSeconds &&
+        (durationSeconds <= 0 || double.IsNaN(durationSeconds) ||
+         endSeconds <= durationSeconds);
+
+    /// <summary>
+    /// True once playback reaches B and must jump back to A.
+    /// A degenerate (too-short) loop never fires.
+    /// </summary>
+    internal static bool ShouldLoopAbRepeat(
+        double positionSeconds, double startSeconds,
+        double endSeconds) =>
+        !double.IsNaN(positionSeconds) &&
+        endSeconds - startSeconds >= AbRepeatMinLoopSeconds &&
+        positionSeconds >= endSeconds;
+
+    /// <summary>
     /// A queue position names a current track only inside the
     /// queue. Both out-of-range sides occur in MainWindow: -1
     /// before anything has played (including a replaced queue
