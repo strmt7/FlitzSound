@@ -85,8 +85,8 @@ internal static class TransportLogicTests
                    VolumePercentGain));
         tests.Add(("transport/volume-step-percent",
                    VolumeStepPercent));
-        tests.Add(("transport/dropped-audio-name",
-                   DroppedAudioName));
+        tests.Add(("transport/supported-audio-name",
+                   SupportedAudioName));
         tests.Add(("transport/volume-label-unity",
                    VolumeLabelUnity));
         tests.Add(("transport/smtc-timeline-present",
@@ -727,32 +727,32 @@ internal static class TransportLogicTests
             "zero steps leaves the percent unchanged");
     }
 
-    private static void DroppedAudioName()
+    private static void SupportedAudioName()
     {
         string[] extensions =
             { ".fls", ".flsound", ".flac", ".mp3", ".wav",
               ".m4a", ".aac", ".ogg", ".opus", ".wma" };
-        Check.True(TransportLogic.IsDroppedAudioFileName(
+        Check.True(TransportLogic.IsSupportedAudioFileName(
             "Song.fls", extensions), "own format counts");
-        Check.True(TransportLogic.IsDroppedAudioFileName(
+        Check.True(TransportLogic.IsSupportedAudioFileName(
             "Song.FLAC", extensions), "extension case ignored");
-        Check.True(TransportLogic.IsDroppedAudioFileName(
+        Check.True(TransportLogic.IsSupportedAudioFileName(
             "archive.tar.mp3", extensions),
             "final extension decides");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             "notes.mp3.txt", extensions),
             "audio extension not final does not count");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             "cover.jpg", extensions), "unsupported type refused");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             "README", extensions), "no extension refused");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             ".flac", extensions), "no stem refused");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             "Song.", extensions), "trailing dot refused");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             "", extensions), "blank name refused");
-        Check.True(!TransportLogic.IsDroppedAudioFileName(
+        Check.True(!TransportLogic.IsSupportedAudioFileName(
             null, extensions), "null name refused");
     }
 

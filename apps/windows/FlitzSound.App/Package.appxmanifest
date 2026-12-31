@@ -45,6 +45,35 @@
           </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
+        <!-- Common formats the player already plays (the same
+             list as MainWindow.AudioExtensions, minus the own
+             .fls/.flsound above): without this association
+             FlitzSound cannot be chosen in Explorer "Open with"
+             or Default apps for them at all, so a .flac/.mp3
+             could only be opened from inside the app (picker
+             or drag-and-drop). Declaring the association only
+             makes the app an eligible handler; it does not
+             take over the default - that stays the user's
+             choice in Windows. Kept a separate association so
+             common files are not labelled "FlitzSound audio"
+             or described as the lossless own format. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+        <uap:FileTypeAssociation Name="flitzsoundcommon">
+          <uap:DisplayName>Audio file</uap:DisplayName>
+          <uap:Logo>Images\Square44x44Logo.png</uap:Logo>
+          <uap:InfoTip>Play in FlitzSound</uap:InfoTip>
+          <uap:SupportedFileTypes>
+            <uap:FileType>.flac</uap:FileType>
+            <uap:FileType>.mp3</uap:FileType>
+            <uap:FileType>.wav</uap:FileType>
+            <uap:FileType>.m4a</uap:FileType>
+            <uap:FileType>.aac</uap:FileType>
+            <uap:FileType>.ogg</uap:FileType>
+            <uap:FileType>.opus</uap:FileType>
+            <uap:FileType>.wma</uap:FileType>
+          </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>

@@ -413,18 +413,21 @@ internal static class TransportLogic
     }
 
     /// <summary>
-    /// Whether a dropped file's name carries one of the
-    /// supported audio extensions (MainWindow.AudioExtensions,
-    /// the same list the file picker filters to). The match is
-    /// on the final extension only, case-insensitively, so
+    /// Whether a file's name carries one of the supported
+    /// audio extensions (MainWindow.AudioExtensions, the same
+    /// list the file picker filters to). Shared by drag-and-
+    /// drop and file activation, so both accept exactly the
+    /// names the picker offers. The match is on the final
+    /// extension only, case-insensitively, so
     /// "Song.FLAC" and "archive.tar.flac" count and
     /// "notes.flac.txt" does not. A name with no stem before
     /// the dot (".flac"), no dot at all, a trailing dot, or a
     /// blank name is not an audio file to open: Explorer drops
-    /// carry real file names, and guessing at near-misses would
-    /// queue files the picker would never have offered.
+    /// and activations carry real file names, and guessing at
+    /// near-misses would queue files the picker would never
+    /// have offered.
     /// </summary>
-    internal static bool IsDroppedAudioFileName(
+    internal static bool IsSupportedAudioFileName(
         string? name, IReadOnlyList<string> extensions)
     {
         if (string.IsNullOrEmpty(name)) return false;

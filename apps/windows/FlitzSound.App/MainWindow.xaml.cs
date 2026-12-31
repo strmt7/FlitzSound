@@ -55,7 +55,9 @@ public sealed partial class MainWindow : Window
     private List<LibraryEntry> _displayedTracks = new();
     private List<Playlist> _playlists = new();
     private bool _refreshingList;
-    private static readonly string[] AudioExtensions =
+    // internal: App's file-activation filter checks the
+    // same list, so picker, drop and activation agree.
+    internal static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
     private int _queueIndex = -1;
     // Kept alive while SMTC may read the thumbnail stream.
@@ -223,7 +225,8 @@ public sealed partial class MainWindow : Window
         await OpenFilesAsync(files);
     }
 
-    // Shared by the file picker and .fls/.flsound file activation
+    // Shared by the file picker, drag-and-drop and file
+    // activation (own and common formats)
     // (App.OnLaunched): replace library+queue with these files and
     // play the first. Compile-verified in CI only; activation on a
     // real Windows 11 install is checklist item B3 in
@@ -267,7 +270,7 @@ public sealed partial class MainWindow : Window
     }
 
     // A drop opens exactly like the file picker: the supported
-    // audio files (TransportLogic.IsDroppedAudioFileName over
+    // audio files (TransportLogic.IsSupportedAudioFileName over
     // the same AudioExtensions the picker filters to) replace
     // library+queue and the first plays, via OpenFilesAsync.
     // Dropped folders expand deep, sorted by path, as the
@@ -292,7 +295,7 @@ public sealed partial class MainWindow : Window
             {
                 if (item is StorageFile file)
                 {
-                    if (TransportLogic.IsDroppedAudioFileName(
+                    if (TransportLogic.IsSupportedAudioFileName(
                             file.Name, AudioExtensions))
                         files.Add(file);
                     else
