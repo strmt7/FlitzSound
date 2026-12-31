@@ -17,15 +17,14 @@ def check(name, cond):
 schema = json.loads((ROOT / "bench/confirmation-row.schema.json").read_text())
 V = jsonschema.Draft202012Validator(schema); V.check_schema(schema)
 
-# Landed inputs refuse: only pin nulls (FLAC rows + tool pins), nothing else.
+# Landed inputs validate clean since wave406 filled the ffmpeg/ffprobe
+# tool pins from CI capture 53005133218 (FLAC rows filled wave405).
 m = json.loads((ROOT / "bench/corpus-public.validation87.draft.json").read_text())
 pins = json.loads((ROOT / "bench/competitor-pins.draft.json").read_text())
 tp = json.loads((ROOT / "bench/tool-pins.draft.json").read_text())
 dec = ROOT / "bench/decisions/D-2ND-1.md"
 errs = sd.validate(m, pins, tp, str(dec), sd.sha256_file(dec))
-check("landed draft refuses", bool(errs))
-check("refusal reasons are pin nulls only",
-      all("null" in e for e in errs))
+check("landed draft validates clean (pins filled)", errs == [])
 check("decision hash binds (no decision reason)",
       not any("decision" in e for e in errs))
 
@@ -65,10 +64,10 @@ with tempfile.TemporaryDirectory() as d:
     check("tampered distributed sha -> ERROR, not decoded",
           row2["status"] == "ERROR" and row2["decode_argv"] == [])
 
-# CLI: dry-validate on landed defaults refuses rc2; self-test passes.
+# CLI: dry-validate on landed defaults passes rc0 (pins filled wave406).
 r = subprocess.run([sys.executable, str(HERE / "second_decoder_confirm.py"),
                     "--dry-validate", "--min-mem-available-mib", "0",
                     "--decision-sha256", sd.sha256_file(dec)],
                    capture_output=True, text=True)
-check("CLI dry-validate refuses rc2 on draft pins", r.returncode == 2)
+check("CLI dry-validate passes rc0 on filled pins", r.returncode == 0)
 print(f"test_second_decoder_confirm PASS ({len(passed)} checks)")
