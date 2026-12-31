@@ -31,6 +31,23 @@ data class QueueState(
     val shuffle: Boolean = false,
 )
 
+/**
+ * Which saved metadata values may be stamped back onto a restored
+ * MediaItem. A blank value must become null (field absent), never
+ * an empty string: Media3 populates player metadata from the
+ * MediaItem above media-derived (extractor) values for every
+ * non-null field, so restoring "" for a single picked/viewed file
+ * -- saved with no item metadata, its tags only ever in the
+ * extractor -- blanked the session/notification title, artist
+ * and album after process death, where the same file showed its
+ * tags before. Non-blank values pass through untrimmed, exactly
+ * as saved. Track/disc already restore this way (only when > 0).
+ */
+object QueueRestoreLogic {
+    fun metadataValue(value: String): String? =
+        value.takeIf { it.isNotBlank() }
+}
+
 object QueueStateCodec {
     private const val VERSION = 1
     const val MAX_ITEMS = 10_000

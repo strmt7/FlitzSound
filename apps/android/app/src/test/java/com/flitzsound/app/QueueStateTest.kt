@@ -48,6 +48,16 @@ class QueueStateTest {
     }
 
     @Test
+    fun restoredBlankMetadataIsAbsentNotEmpty() {
+        // Blank must restore as null so extractor tags can surface;
+        // an empty string would override them (see QueueRestoreLogic).
+        assertNull(QueueRestoreLogic.metadataValue(""))
+        assertNull(QueueRestoreLogic.metadataValue("   "))
+        assertEquals("Song", QueueRestoreLogic.metadataValue("Song"))
+        assertEquals(" Song ", QueueRestoreLogic.metadataValue(" Song "))
+    }
+
+    @Test
     fun outOfRangeIndexRejected() {
         val encoded = QueueStateCodec.encode(
             QueueState(listOf(QueueItem("content://a/1")), 5, 0),

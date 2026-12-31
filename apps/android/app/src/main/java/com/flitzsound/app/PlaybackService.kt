@@ -242,10 +242,10 @@ class PlaybackService : MediaSessionService() {
                         .setUri(Uri.parse(item.id))
                         .setMediaMetadata(
                             MediaMetadata.Builder()
-                                .setTitle(item.title)
-                                .setArtist(item.artist)
-                                .setAlbumTitle(item.album)
-                                .setAlbumArtist(item.albumArtist)
+                                .setTitle(QueueRestoreLogic.metadataValue(item.title))
+                                .setArtist(QueueRestoreLogic.metadataValue(item.artist))
+                                .setAlbumTitle(QueueRestoreLogic.metadataValue(item.album))
+                                .setAlbumArtist(QueueRestoreLogic.metadataValue(item.albumArtist))
                                 .setTrackNumber(
                                     item.trackNumber.takeIf { it > 0 },
                                 )
