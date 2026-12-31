@@ -210,6 +210,55 @@ internal static class TransportLogic
         return slot < queueIndex ? slot : slot + 1;
     }
 
+    /// <summary>
+    /// In-app volume, as a slider percent mapped to the
+    /// MediaPlayer gain. The Windows player had no volume
+    /// control at all - the player gain sat at its unity
+    /// default and the only way to turn playback down was the
+    /// system mixer, which scales every app. The default here
+    /// is exactly that old behaviour (100%, unmuted, unity
+    /// gain); anything below unity scales the samples, so the
+    /// label says so plainly instead of letting a scaled
+    /// output pass as untouched, mirroring the Android
+    /// player's unity-volume check for its bit-perfect chain.
+    /// A non-finite percent (a corrupt persisted setting)
+    /// falls back to unity, never to silence or a throw on
+    /// the gain set; out-of-range values clamp.
+    /// </summary>
+    internal static double VolumePercentToGain(double percent) =>
+        double.IsFinite(percent)
+            ? Math.Clamp(percent, 0, 100) / 100.0
+            : 1.0;
+
+    /// <summary>The slider percent for a gain, the inverse of
+    /// VolumePercentToGain; non-finite gain reads as unity.</summary>
+    internal static double GainToVolumePercent(double gain) =>
+        double.IsFinite(gain)
+            ? Math.Clamp(gain, 0, 1) * 100.0
+            : 100.0;
+
+    /// <summary>Whether playback reaches the output unscaled:
+    /// unmuted at full percent. 99.6% displays rounded to
+    /// 100% but is not unity, so this tests the percent
+    /// itself, not the rounded label.</summary>
+    internal static bool IsUnityVolume(double percent, bool muted) =>
+        !muted && VolumePercentToGain(percent) == 1.0;
+
+    /// <summary>The volume readout: muted wins over the
+    /// percent (the slider position is kept for unmute), full
+    /// percent is named unity, and anything below it is
+    /// named scaled.</summary>
+    internal static string VolumeLabel(double percent, bool muted)
+    {
+        if (muted) return "Volume: muted";
+        double clamped = GainToVolumePercent(
+            VolumePercentToGain(percent));
+        long shown = (long)Math.Round(clamped);
+        return IsUnityVolume(percent, muted)
+            ? "Volume: 100% (unity)"
+            : $"Volume: {shown}% (scaled, not unity)";
+    }
+
     internal static TransportState Compute(
         int queueIndex, int queueCount, bool playing) =>
         Compute(queueIndex, queueCount, playing,

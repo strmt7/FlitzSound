@@ -110,6 +110,15 @@ public sealed partial class MainWindow : Window
     private bool _shuffleEnabled;
     private int _shuffleNextIndex = -1;
     private int _shuffleForQueueIndex = -1;
+    // In-app volume: percent + mute, persisted like
+    // repeat/shuffle. Defaults are the pre-control behaviour
+    // exactly (100%, unmuted, unity gain); below unity the
+    // readout names the output scaled (TransportLogic.
+    // VolumeLabel). The guard keeps reflecting the state into
+    // the slider from re-entering the change handler.
+    private double _volumePercent = 100;
+    private bool _muted;
+    private bool _updatingVolumeSlider;
     private int _libraryGeneration; // invalidates stale async library scans
     private bool _restoringOutputSetting;
 
@@ -153,6 +162,7 @@ public sealed partial class MainWindow : Window
         _seekTimer.Start();
         RestoreOutputSetting();
         RestoreRepeatShuffle();
+        RestoreVolume();
         RestorePlaylists();
         RefreshLibraryView();
         UpdateTransport();
@@ -1493,6 +1503,78 @@ public sealed partial class MainWindow : Window
         catch
         {
             // Persistence is best-effort; see RestoreRepeatShuffle.
+        }
+    }
+
+    // Moving the slider while muted unmutes: the user is
+    // plainly asking for that level, and leaving mute on
+    // would make the drag appear to do nothing.
+    private void OnVolumeValueChanged(
+        object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingVolumeSlider) return;
+        _volumePercent = e.NewValue;
+        if (_volumePercent > 0) _muted = false;
+        ApplyVolume(save: true);
+    }
+
+    private void OnMuteClicked(object sender, RoutedEventArgs e)
+    {
+        _muted = MuteButton.IsChecked == true;
+        ApplyVolume(save: true);
+    }
+
+    // Single place that pushes volume state to the player and
+    // reflects it in the controls, so restore, slider, and
+    // mute can never disagree. The slider position survives
+    // mute, so unmuting returns to the previous level.
+    private void ApplyVolume(bool save)
+    {
+        _player.Volume =
+            TransportLogic.VolumePercentToGain(_volumePercent);
+        _player.IsMuted = _muted;
+        _updatingVolumeSlider = true;
+        VolumeSlider.Value = TransportLogic.GainToVolumePercent(
+            TransportLogic.VolumePercentToGain(_volumePercent));
+        _updatingVolumeSlider = false;
+        MuteButton.IsChecked = _muted;
+        VolumeText.Text =
+            TransportLogic.VolumeLabel(_volumePercent, _muted);
+        if (save) SaveVolume();
+    }
+
+    // Best-effort persistence, exactly as repeat/shuffle: a
+    // corrupt or out-of-range saved percent is clamped by
+    // the gain mapping, a non-finite one falls back to
+    // unity, and no saved value leaves the unity default.
+    private void RestoreVolume()
+    {
+        try
+        {
+            var values = ApplicationData.Current.LocalSettings.Values;
+            if (values["VolumePercent"] is double percent)
+                _volumePercent = percent;
+            if (values["Muted"] is bool muted)
+                _muted = muted;
+        }
+        catch
+        {
+            // See RestoreOutputSetting.
+        }
+        ApplyVolume(save: false);
+    }
+
+    private void SaveVolume()
+    {
+        try
+        {
+            var values = ApplicationData.Current.LocalSettings.Values;
+            values["VolumePercent"] = _volumePercent;
+            values["Muted"] = _muted;
+        }
+        catch
+        {
+            // Persistence is best-effort; see RestoreVolume.
         }
     }
 

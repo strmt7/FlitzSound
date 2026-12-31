@@ -77,6 +77,10 @@ internal static class TransportLogicTests
                    ShufflePickNeverCurrent));
         tests.Add(("transport/next-enabled-wraps",
                    NextEnabledWraps));
+        tests.Add(("transport/volume-percent-gain",
+                   VolumePercentGain));
+        tests.Add(("transport/volume-label-unity",
+                   VolumeLabelUnity));
     }
 
     private static void EmptyQueue()
@@ -548,6 +552,52 @@ internal static class TransportLogicTests
             .NextEnabled, "next disabled at last track without wrap");
         Check.True(!TransportLogic.Compute(0, 1, true, 0)
             .NextEnabled, "next disabled when target is current");
+    }
+
+    private static void VolumePercentGain()
+    {
+        Check.Equal(1.0, TransportLogic.VolumePercentToGain(100),
+            "full percent is unity gain");
+        Check.Equal(0.0, TransportLogic.VolumePercentToGain(0),
+            "zero percent is silence");
+        Check.Equal(0.5, TransportLogic.VolumePercentToGain(50),
+            "half percent is half gain");
+        Check.Equal(1.0, TransportLogic.VolumePercentToGain(150),
+            "over-range percent clamps to unity");
+        Check.Equal(0.0, TransportLogic.VolumePercentToGain(-5),
+            "negative percent clamps to silence");
+        Check.Equal(1.0,
+            TransportLogic.VolumePercentToGain(double.NaN),
+            "non-finite percent falls back to unity");
+        Check.Equal(100.0, TransportLogic.GainToVolumePercent(1),
+            "unity gain is full percent");
+        Check.Equal(25.0, TransportLogic.GainToVolumePercent(0.25),
+            "quarter gain is 25 percent");
+        Check.Equal(100.0,
+            TransportLogic.GainToVolumePercent(double.NaN),
+            "non-finite gain reads as unity");
+    }
+
+    private static void VolumeLabelUnity()
+    {
+        Check.True(TransportLogic.IsUnityVolume(100, false),
+            "full percent unmuted is unity");
+        Check.True(!TransportLogic.IsUnityVolume(100, true),
+            "muted is not unity");
+        Check.True(!TransportLogic.IsUnityVolume(99.6, false),
+            "99.6 percent rounds to 100 but is not unity");
+        Check.Equal("Volume: 100% (unity)",
+            TransportLogic.VolumeLabel(100, false),
+            "unity label");
+        Check.Equal("Volume: muted",
+            TransportLogic.VolumeLabel(100, true),
+            "muted label wins over percent");
+        Check.Equal("Volume: 70% (scaled, not unity)",
+            TransportLogic.VolumeLabel(70, false),
+            "scaled label below unity");
+        Check.Equal("Volume: 0% (scaled, not unity)",
+            TransportLogic.VolumeLabel(0, false),
+            "zero percent is scaled silence, not mute");
     }
 
     private static void FormatTimeSeconds()

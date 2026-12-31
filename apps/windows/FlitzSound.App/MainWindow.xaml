@@ -90,6 +90,22 @@
                                       MinWidth="96"
                                       Click="OnShuffleClicked" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <ToggleButton x:Name="MuteButton"
+                                      Content="Mute"
+                                      MinWidth="96"
+                                      Click="OnMuteClicked" />
+                        <Slider x:Name="VolumeSlider" Width="360"
+                                Minimum="0" Maximum="100" Value="100"
+                                StepFrequency="1"
+                                VerticalAlignment="Center"
+                                ValueChanged="OnVolumeValueChanged" />
+                    </StackPanel>
+                    <TextBlock x:Name="VolumeText"
+                               Text="Volume: 100% (unity)"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
                     <ToggleSwitch x:Name="ExclusiveToggle"
                                   Header="WASAPI exclusive probe (experimental)"
                                   OffContent="Shared"
