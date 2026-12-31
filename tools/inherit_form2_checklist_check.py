@@ -218,19 +218,20 @@ def wrapper_constants():
 
     scan_module(tree)
     for name in _CRITICAL_GLOBALS:
-        if module_stores.get(name, 0) > 1:
+        if module_stores.get(name, 0) != 1:
             raise ValueError(f"{name} stored "
-                             f"{module_stores[name]} times at "
-                             "module level (rebinding?)")
+                             f"{module_stores.get(name, 0)} times at "
+                             "module level (missing/rebinding?)")
     defs = {}
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef,
                              ast.AsyncFunctionDef)):
             defs[node.name] = defs.get(node.name, 0) + 1
     for name in _KEY_FUNCTIONS:
-        if defs.get(name, 0) > 1:
-            raise ValueError(f"{name} defined {defs[name]} "
-                             "times (redefinition?)")
+        if defs.get(name, 0) != 1:
+            raise ValueError(f"{name} defined "
+                             f"{defs.get(name, 0)} times "
+                             "(missing/redefinition?)")
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef,
                              ast.AsyncFunctionDef)):
@@ -246,7 +247,97 @@ def wrapper_constants():
                     for sub in ast.walk(node)):
                 raise ValueError("critical global rebound via "
                                  "global store in function")
-    return ast.literal_eval(found[0].value), text
+    # Value checks: existence/substring presence alone lets
+    # GIB=1 (trivial floor), COMPILE_FLAGS="-O0", a bogus
+    # pinned_commit, or tampered labels pass while every
+    # substring check stays green. Pin the scalar critical
+    # globals and the filled CONSTANTS values this checker
+    # claims to re-derive.
+    def const_eval(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and isinstance(
+                node.op, (ast.USub, ast.UAdd, ast.Invert)):
+            v = const_eval(node.operand)
+            return -v if isinstance(node.op, ast.USub) else \
+                +v if isinstance(node.op, ast.UAdd) else ~v
+        if isinstance(node, ast.BinOp) and isinstance(
+                node.op, (ast.Add, ast.Sub, ast.Mult,
+                          ast.LShift, ast.RShift,
+                          ast.BitOr, ast.BitAnd)):
+            a, b = const_eval(node.left), const_eval(node.right)
+            if isinstance(node.op, ast.Add):
+                return a + b
+            if isinstance(node.op, ast.Sub):
+                return a - b
+            if isinstance(node.op, ast.Mult):
+                return a * b
+            if isinstance(node.op, ast.LShift):
+                return a << b
+            if isinstance(node.op, ast.RShift):
+                return a >> b
+            if isinstance(node.op, ast.BitOr):
+                return a | b
+            return a & b
+        if isinstance(node, (ast.Tuple, ast.List)):
+            return tuple(const_eval(e) for e in node.elts)
+        if isinstance(node, ast.Dict):
+            return {const_eval(k): const_eval(v)
+                    for k, v in zip(node.keys, node.values)}
+        raise ValueError("non-constant critical global value")
+
+    assigned = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            tgt, val = node.targets[0], node.value
+            if isinstance(tgt, ast.Name):
+                assigned[tgt.id] = val
+            elif isinstance(tgt, ast.Tuple) and isinstance(
+                    val, ast.Tuple) and \
+                    len(tgt.elts) == len(val.elts):
+                for e, v in zip(tgt.elts, val.elts):
+                    if isinstance(e, ast.Name):
+                        assigned[e.id] = v
+    expected_globals = {
+        "GIB": 1 << 30,
+        "COMPILE_FLAGS": "-O3 -fopenmp -std=c++20 -I core/include",
+        "EXPECTED_ACCOUNTING_ARM": "fix+re-register",
+        "EXPECTED_HELDOUT_FLAC": 105,
+        "EXPECTED_HELDOUT_WAV": 6,
+        "CALIB_N": 3,
+        "PRECALIB_TRACKS": 3,
+        "HEADER_LINE_CAP": 1 << 20,
+        "EXTENT_CAP": 1 << 22,
+        "VALUE_LO": -(1 << 62),
+        "VALUE_HI": (1 << 62) - 1,
+        "STAGES": ("calib3", "gate-topk3", "gate-topk8"),
+        "_STAGE_TOPK": {"calib3": 3, "gate-topk3": 3,
+                        "gate-topk8": 8},
+        "_STAGE_TRACKS": {"calib3": 3, "gate-topk3": 105,
+                          "gate-topk8": 105},
+    }
+    for name, want in expected_globals.items():
+        if name not in assigned:
+            raise ValueError(f"{name} has no constant assignment")
+        got = const_eval(assigned[name])
+        if got != want or type(got) is not type(want):
+            raise ValueError(f"{name}={got!r}, expected {want!r}")
+    consts = ast.literal_eval(found[0].value)
+    pin = consts.get("pinned_commit")
+    if pin is not None and not (
+            isinstance(pin, str)
+            and re.fullmatch(r"[0-9a-f]{40}", pin)):
+        raise ValueError(f"pinned_commit not 40 lowercase hex: "
+                         f"{pin!r}")
+    if consts.get("splits_label") != \
+            "wave5-ai-data/splits387.json":
+        raise ValueError("splits_label mismatch: "
+                         f"{consts.get('splits_label')!r}")
+    if consts.get("dumpdir_label") != \
+            "wave191-registration/staged-dumps":
+        raise ValueError("dumpdir_label mismatch: "
+                         f"{consts.get('dumpdir_label')!r}")
+    return consts, text
 
 
 def _main_inner():
