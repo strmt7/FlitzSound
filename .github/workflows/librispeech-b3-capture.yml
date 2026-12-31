@@ -1,0 +1,129 @@
+# LibriSpeech dev-clean B3 capture (Public Benchmark Protocol v1).
+#
+# Manual dispatch only. Discharges the evidence for the 5
+# archive-member tracks whose fetch.member_path / fetch.archive_sha256
+# are null in bench/corpus-public.validation87.draft.json (B3, 10
+# validator blockers): downloads dev-clean.tar.gz from BOTH recorded
+# https archive_urls (www.openslr.org and the openslr.trmal.net
+# mirror), asserts the two downloads are byte-identical (so one
+# archive_sha256 honestly covers all 5 rows), cross-checks the MD5
+# already recorded in 4/5 tracks' licence_evidence, locates each
+# track's member inside the archive, extracts only those 5 members,
+# and asserts each member's SHA-256 and byte size equal the manifest's
+# distributed_sha256 / distributed_bytes. Uploads
+# librispeech-b3-capture.json; edits nothing. The 10 fields are
+# filled from that artefact only, in a separate disclosed commit,
+# clearing the per-track B3 freeze_blockers in the same commit.
+# Any mismatch fails the job: stop, keep B3 null, disclose; never
+# guess a member_path or record a hash from a different archive.
+name: librispeech-b3-capture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: librispeech-b3-capture
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Resolve B3 tracks and archive URLs from manifest
+        run: |
+          python3 - <<'EOF'
+          import json, os, re
+          m = json.load(open("bench/corpus-public.validation87.draft.json"))
+          tracks = [t for t in m["tracks"]
+                    if t["fetch"]["type"] == "archive-member"]
+          assert len(tracks) == 5, len(tracks)
+          urls = sorted({t["fetch"]["archive_url"] for t in tracks})
+          assert all(u.startswith("https://") and
+                     u.endswith("/resources/12/dev-clean.tar.gz")
+                     for u in urls), urls
+          assert len(urls) == 2, urls
+          md5s = set()
+          for t in tracks:
+              assert t["fetch"]["member_path"] is None
+              assert t["fetch"]["archive_sha256"] is None
+              assert re.search(r"\d+-\d+-\d+$", t["id"]), t["id"]
+              md5s.update(re.findall(r"archive md5 ([0-9a-f]{32})",
+                                     t["licence_evidence"] or ""))
+          assert len(md5s) == 1, md5s
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"B3_URL_A={urls[0]}\nB3_URL_B={urls[1]}\n"
+                      f"B3_RECORDED_MD5={md5s.pop()}\n")
+          EOF
+      # GITHUB_ENV only takes effect in later steps (flac-pin lesson,
+      # first dispatch 52954530781), so fetch/capture are separate.
+      - name: Fetch dev-clean archive from both recorded URLs
+        run: |
+          curl -fsSL -o dev-clean-a.tar.gz "$B3_URL_A"
+          curl -fsSL -o dev-clean-b.tar.gz "$B3_URL_B"
+          cmp dev-clean-a.tar.gz dev-clean-b.tar.gz
+          echo "$B3_RECORDED_MD5  dev-clean-a.tar.gz" | md5sum -c -
+          sha256sum dev-clean-a.tar.gz
+      - name: Locate and verify the 5 members, capture B3 values
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, re, subprocess, sys, tarfile
+          sys.path.insert(0, "tools")
+          import second_decoder_confirm as sd
+          m = json.load(open("bench/corpus-public.validation87.draft.json"))
+          tracks = [t for t in m["tracks"]
+                    if t["fetch"]["type"] == "archive-member"]
+          archive_sha256 = sd.sha256_file("dev-clean-a.tar.gz")
+          wanted = {}
+          for t in tracks:
+              utt = re.search(r"(\d+-\d+-\d+)$", t["id"]).group(1)
+              wanted[utt] = t
+          found = {}
+          with tarfile.open("dev-clean-a.tar.gz", "r:gz") as tar:
+              for member in tar:
+                  base = member.name.rsplit("/", 1)[-1]
+                  if not base.endswith(".flac"):
+                      continue
+                  utt = base[:-len(".flac")]
+                  if utt not in wanted:
+                      continue
+                  assert utt not in found, f"duplicate member for {utt}"
+                  data = tar.extractfile(member).read()
+                  t = wanted[utt]
+                  assert len(data) == t["distributed_bytes"], \
+                      (t["id"], len(data), t["distributed_bytes"])
+                  digest = hashlib.sha256(data).hexdigest()
+                  assert digest == t["distributed_sha256"], \
+                      (t["id"], digest, t["distributed_sha256"])
+                  found[utt] = {"track_id": t["id"],
+                                "member_path": member.name,
+                                "archive_sha256": archive_sha256,
+                                "distributed_sha256": digest,
+                                "distributed_bytes": len(data)}
+          assert set(found) == set(wanted), \
+              f"missing members: {sorted(set(wanted) - set(found))}"
+          capture = {
+              "schema": "flitzsound-librispeech-b3-capture/1",
+              "archive_urls": [os.environ["B3_URL_A"],
+                               os.environ["B3_URL_B"]],
+              "archive_sha256": archive_sha256,
+              "archive_md5": os.environ["B3_RECORDED_MD5"],
+              "archive_bytes": os.path.getsize("dev-clean-a.tar.gz"),
+              "both_urls_byte_identical": True,
+              "tracks": [found[u] for u in sorted(found)],
+              "note": "Fill fetch.member_path + fetch.archive_sha256 for "
+                      "these 5 tracks and clear their B3 freeze_blockers "
+                      "from this capture only (expected validator delta "
+                      "-10). Member bytes were asserted against the "
+                      "manifest distributed_sha256/distributed_bytes; "
+                      "no audio was decoded and no ratio measured.",
+          }
+          json.dump(capture, open("librispeech-b3-capture.json", "w"),
+                    indent=1, sort_keys=True)
+          print(json.dumps(capture, indent=1, sort_keys=True))
+          EOF
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: librispeech-b3-capture
+          path: librispeech-b3-capture.json
+          if-no-files-found: error

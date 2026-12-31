@@ -1,0 +1,167 @@
+# FFmpeg 9.1 pin capture (Public Benchmark Protocol v1, D-2ND-1).
+#
+# Manual dispatch only. Fetches the hash-pinned official source
+# tarball recorded in bench/tool-pins.draft.json (decision:
+# bench/decisions/ffmpeg-pin-source.md), re-verifies its SHA-256 and
+# the release PGP signature, builds a minimal explicit static
+# ffmpeg+ffprobe (WAV confirmation surface only), pilot-checks the
+# exact D-2ND-1 argv on synthetic WAVs (mechanics only, no corpus
+# audio, no ratio), and uploads ffmpeg-pin-capture.json holding the
+# CI-anchored values still null in the tool-pins draft:
+# binary_sha256 + verbatim version_output for both tools.
+# Those values are filled from this artefact only, in a separate
+# disclosed commit; this workflow edits nothing. Any hash, signature,
+# configure, or pilot mismatch fails the job: stop, keep the tool
+# pins unpinned, disclose. Never widen the configure surface or drop
+# signature/hash checks to pass.
+name: ffmpeg-pin
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ffmpeg-pin
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Resolve pinned FFmpeg source from tool-pins draft
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          tp = json.load(open("bench/tool-pins.draft.json"))
+          rows = [tp[n] for n in ("ffmpeg", "ffprobe")]
+          assert len({(r["source_url"], r["source_sha256"], r["version"])
+                      for r in rows}) == 1, "tools must share one source"
+          r = rows[0]
+          assert r["source_url"] == \
+              "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", r["source_url"]
+          assert r["version"] == "9.1"
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"FFMPEG_URL={r['source_url']}\n"
+                      f"FFMPEG_SHA256={r['source_sha256']}\n")
+          EOF
+      # GITHUB_ENV only takes effect in later steps (flac-pin lesson,
+      # first dispatch 52954530781), so fetch/build/capture are
+      # separate steps.
+      - name: Fetch pinned FFmpeg source, verify hash and PGP signature
+        run: |
+          curl -fsSL -o ffmpeg-9.1.tar.xz "$FFMPEG_URL"
+          echo "$FFMPEG_SHA256  ffmpeg-9.1.tar.xz" | sha256sum -c -
+          curl -fsSL -o ffmpeg-9.1.tar.xz.asc "$FFMPEG_URL.asc"
+          curl -fsSL -o ffmpeg-devel.asc https://ffmpeg.org/ffmpeg-devel.asc
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          gpg --batch --import ffmpeg-devel.asc
+          # Release signing key fingerprint from ffmpeg.org/download.html
+          # (checked 2026-12-31); refuse any other key.
+          gpg --batch --with-colons --list-keys | \
+            grep -q '^fpr:::::::::FCF986EA15E6E293A5644F10B4322F04D67658D8:'
+          gpg --batch --verify ffmpeg-9.1.tar.xz.asc ffmpeg-9.1.tar.xz
+          tar -xf ffmpeg-9.1.tar.xz
+          test -d ffmpeg-9.1
+      - name: Build minimal static ffmpeg+ffprobe (confirmation surface only)
+        run: |
+          cd ffmpeg-9.1
+          ./configure \
+            --disable-autodetect --disable-everything \
+            --disable-doc --disable-ffplay --disable-network \
+            --disable-shared --enable-static \
+            --enable-ffmpeg --enable-ffprobe \
+            --enable-protocol=file,pipe \
+            --enable-demuxer=wav \
+            --enable-decoder=pcm_s16le,pcm_s24le \
+            --enable-encoder=pcm_s16le,pcm_s24le \
+            --enable-muxer=s16le,s24le
+          make -j"$(nproc)" ffmpeg ffprobe
+          test -x ffmpeg && test -x ffprobe
+      - name: Capture pin values and pilot D-2ND-1 argv (synthetic WAVs)
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, platform, struct, subprocess, sys
+          sys.path.insert(0, "tools")
+          import second_decoder_confirm as sd
+          def run(argv, **kw):
+              return subprocess.run(argv, capture_output=True, timeout=300, **kw)
+          tools = {}
+          for name in ("ffmpeg", "ffprobe"):
+              path = f"ffmpeg-9.1/{name}"
+              v = run([path, "-version"])
+              assert v.returncode == 0, (name, v.stderr.decode())
+              version_output = (v.stdout + v.stderr).decode().strip()
+              assert "ffmpeg version 9.1" in version_output or \
+                  "ffprobe version 9.1" in version_output, version_output
+              tools[name] = {"binary_path": path,
+                             "binary_sha256": sd.sha256_file(path),
+                             "version_output": version_output}
+          licence = {}
+          for name in sorted(os.listdir("ffmpeg-9.1")):
+              if name.startswith("COPYING"):
+                  licence[name] = sd.sha256_file(f"ffmpeg-9.1/{name}")
+          assert licence, "no COPYING* licence file in tarball tree"
+          # Synthetic WAVs at the two D-2ND-1 WAV shapes; mechanics only.
+          pilot = {}
+          for label, bits, ch, rate in (("16bit-stereo", 16, 2, 44100),
+                                        ("24bit-mono", 24, 1, 96000)):
+              frames = 4800
+              if bits == 16:
+                  pcm = b"".join(struct.pack("<h", (i * 37) % 2000 - 1000)
+                                 for i in range(frames * ch))
+              else:
+                  pcm = b"".join(((i * 91) % 200000 - 100000).to_bytes(
+                      3, "little", signed=True) for i in range(frames * ch))
+              wav = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + \
+                  struct.pack("<IHHIIHH", 16, 1, ch, rate,
+                              rate * ch * bits // 8, ch * bits // 8, bits) + \
+                  b"data" + struct.pack("<I", len(pcm)) + pcm
+              src = f"pilot-{label}.wav"
+              open(src, "wb").write(wav)
+              probe = run(["ffmpeg-9.1/ffprobe", "-v", "error",
+                           "-select_streams", "a:0", "-show_entries",
+                           "stream=sample_rate,channels,bits_per_raw_sample",
+                           "-of", "json", src])
+              assert probe.returncode == 0, probe.stderr.decode()
+              st = json.loads(probe.stdout)["streams"][0]
+              assert (int(st["sample_rate"]), int(st["channels"]),
+                      int(st["bits_per_raw_sample"])) == (rate, ch, bits), st
+              dec = run(["ffmpeg-9.1/ffmpeg", "-v", "error", "-i", src,
+                         "-map", "0:a:0", "-c:a", f"pcm_s{bits}le",
+                         "-f", f"s{bits}le", "-"])
+              assert dec.returncode == 0, dec.stderr.decode()
+              assert dec.stdout == pcm, f"{label}: raw decode PCM mismatch"
+              pilot[label] = {"ffprobe_shape_ok": True,
+                              "raw_decode_pcm_match": True,
+                              "pcm_sha256": hashlib.sha256(pcm).hexdigest()}
+          capture = {
+              "schema": "flitzsound-ffmpeg-pin-capture/1",
+              "url": os.environ["FFMPEG_URL"],
+              "sha256": os.environ["FFMPEG_SHA256"],
+              "version": "9.1",
+              "pgp_signing_key_fingerprint":
+                  "FCF986EA15E6E293A5644F10B4322F04D67658D8",
+              "licence_files_sha256": licence,
+              "tools": tools,
+              "compiler": subprocess.run(["cc", "--version"],
+                                         capture_output=True,
+                                         text=True).stdout.splitlines()[0],
+              "runner": platform.platform(), "cpu": platform.machine(),
+              "pilot_synthetic_wav": pilot,
+              "note": "Fill ffmpeg/ffprobe binary_sha256 + version_output "
+                      "(verbatim, full -version text) in "
+                      "bench/tool-pins.draft.json from this capture only; "
+                      "argv_verified flips only with this pilot attached. "
+                      "Confirmation run still needs the B3 archive pins "
+                      "and its own dispatch; no ratio is measured here.",
+          }
+          json.dump(capture, open("ffmpeg-pin-capture.json", "w"),
+                    indent=1, sort_keys=True)
+          print(json.dumps(capture, indent=1, sort_keys=True))
+          EOF
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ffmpeg-pin-capture
+          path: ffmpeg-pin-capture.json
+          if-no-files-found: error
