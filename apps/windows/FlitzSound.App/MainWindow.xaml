@@ -7,6 +7,30 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
     <Grid>
+        <!-- Transport keyboard shortcuts. The window had none:
+             every transport action needed a mouse click (or a
+             media key, which many keyboards lack), unlike the
+             seek/volume sliders, which at least step from the
+             keyboard once focused. Ctrl-chords only, on the
+             root grid so they work wherever focus sits in the
+             window: Space stays unbound because it activates
+             the focused button/list row, and plain arrows keep
+             their list/slider meanings. Handlers reuse the
+             button paths, so enablement guards are identical. -->
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="P"
+                                 Invoked="OnPlayPauseAccelerator" />
+            <KeyboardAccelerator Modifiers="Control" Key="Left"
+                                 Invoked="OnPreviousAccelerator" />
+            <KeyboardAccelerator Modifiers="Control" Key="Right"
+                                 Invoked="OnNextAccelerator" />
+            <KeyboardAccelerator Modifiers="Control" Key="M"
+                                 Invoked="OnMuteAccelerator" />
+            <KeyboardAccelerator Modifiers="Control" Key="Up"
+                                 Invoked="OnVolumeUpAccelerator" />
+            <KeyboardAccelerator Modifiers="Control" Key="Down"
+                                 Invoked="OnVolumeDownAccelerator" />
+        </Grid.KeyboardAccelerators>
         <NavigationView x:Name="NavView" IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False" PaneDisplayMode="LeftCompact"
                         SelectionChanged="OnNavSelectionChanged">
@@ -61,13 +85,16 @@
                                HorizontalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="12"
                                 HorizontalAlignment="Center">
-                        <Button x:Name="PreviousButton" Content="Previous"
+                        <Button x:Name="PreviousButton"
+                                ToolTipService.ToolTip="Previous (Ctrl+Left)" Content="Previous"
                                 MinWidth="96" IsEnabled="False"
                                 Click="OnPreviousClicked" />
-                        <Button x:Name="PlayPauseButton" Content="Play"
+                        <Button x:Name="PlayPauseButton"
+                                ToolTipService.ToolTip="Play/Pause (Ctrl+P)" Content="Play"
                                 MinWidth="120" IsEnabled="False"
                                 Click="OnPlayPauseClicked" />
-                        <Button x:Name="NextButton" Content="Next"
+                        <Button x:Name="NextButton"
+                                ToolTipService.ToolTip="Next (Ctrl+Right)" Content="Next"
                                 MinWidth="96" IsEnabled="False"
                                 Click="OnNextClicked" />
                     </StackPanel>
@@ -93,10 +120,12 @@
                     <StackPanel Orientation="Horizontal" Spacing="12"
                                 HorizontalAlignment="Center">
                         <ToggleButton x:Name="MuteButton"
+                                      ToolTipService.ToolTip="Mute (Ctrl+M)"
                                       Content="Mute"
                                       MinWidth="96"
                                       Click="OnMuteClicked" />
-                        <Slider x:Name="VolumeSlider" Width="360"
+                        <Slider x:Name="VolumeSlider"
+                                ToolTipService.ToolTip="Volume (Ctrl+Up / Ctrl+Down)" Width="360"
                                 Minimum="0" Maximum="100" Value="100"
                                 StepFrequency="1"
                                 VerticalAlignment="Center"

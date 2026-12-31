@@ -83,6 +83,8 @@ internal static class TransportLogicTests
                    NextEnabledWraps));
         tests.Add(("transport/volume-percent-gain",
                    VolumePercentGain));
+        tests.Add(("transport/volume-step-percent",
+                   VolumeStepPercent));
         tests.Add(("transport/volume-label-unity",
                    VolumeLabelUnity));
         tests.Add(("transport/smtc-timeline-present",
@@ -690,6 +692,37 @@ internal static class TransportLogicTests
         Check.Equal(100.0,
             TransportLogic.GainToVolumePercent(double.NaN),
             "non-finite gain reads as unity");
+    }
+
+    private static void VolumeStepPercent()
+    {
+        Check.Equal(55.0,
+            TransportLogic.SteppedVolumePercent(50, +1),
+            "one step up adds five percent");
+        Check.Equal(45.0,
+            TransportLogic.SteppedVolumePercent(50, -1),
+            "one step down removes five percent");
+        Check.Equal(100.0,
+            TransportLogic.SteppedVolumePercent(100, +1),
+            "stepping up at unity stays at unity");
+        Check.Equal(100.0,
+            TransportLogic.SteppedVolumePercent(98, +1),
+            "stepping up clamps at unity, never amplifies");
+        Check.Equal(0.0,
+            TransportLogic.SteppedVolumePercent(0, -1),
+            "stepping down at silence stays silent");
+        Check.Equal(0.0,
+            TransportLogic.SteppedVolumePercent(3, -1),
+            "stepping down clamps at silence");
+        Check.Equal(100.0,
+            TransportLogic.SteppedVolumePercent(double.NaN, +1),
+            "non-finite percent steps from the unity fallback");
+        Check.Equal(95.0,
+            TransportLogic.SteppedVolumePercent(double.NaN, -1),
+            "non-finite percent steps down from unity");
+        Check.Equal(50.0,
+            TransportLogic.SteppedVolumePercent(50, 0),
+            "zero steps leaves the percent unchanged");
     }
 
     private static void VolumeLabelUnity()

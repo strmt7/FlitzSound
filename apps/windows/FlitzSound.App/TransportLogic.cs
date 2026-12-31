@@ -389,6 +389,29 @@ internal static class TransportLogic
             : $"Volume: {shown}% (scaled, not unity)";
     }
 
+    /// <summary>Percent one keyboard volume step moves
+    /// (Ctrl+Up / Ctrl+Down): five slider steps, so the full
+    /// range is twenty presses.</summary>
+    internal const double VolumeStepPercent = 5;
+
+    /// <summary>
+    /// The volume percent after a keyboard step. Clamps into
+    /// [0, 100] exactly as the gain mapping does, so stepping
+    /// up at unity stays at unity (never past it into
+    /// amplification this player does not offer) and stepping
+    /// down at silence stays silent. A non-finite current
+    /// percent (a corrupt persisted setting) steps from the
+    /// unity fallback VolumePercentToGain uses.
+    /// </summary>
+    internal static double SteppedVolumePercent(
+        double percent, int steps)
+    {
+        double current = GainToVolumePercent(
+            VolumePercentToGain(percent));
+        return Math.Clamp(
+            current + steps * VolumeStepPercent, 0, 100);
+    }
+
     internal static TransportState Compute(
         int queueIndex, int queueCount, bool playing) =>
         Compute(queueIndex, queueCount, playing,

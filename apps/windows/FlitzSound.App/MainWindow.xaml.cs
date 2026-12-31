@@ -1744,6 +1744,76 @@ public sealed partial class MainWindow : Window
     private void OnPlayPauseClicked(object sender, RoutedEventArgs e) =>
         SetPlaying(!_playing);
 
+    // Keyboard accelerators (MainWindow.xaml): each one calls
+    // exactly the path its button calls, so the guards are the
+    // same - SetPlaying refuses without a current track,
+    // PreviousAsync decides restart vs step-back (play history
+    // included), and MoveToQueueItemAsync ignores the -1
+    // EffectiveManualNextIndex returns when Next is
+    // unavailable. Handled is set so the chord does not also
+    // reach the focused control (e.g. Ctrl+Left/Right moving
+    // a list selection as well as changing track).
+    private void OnPlayPauseAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        SetPlaying(!_playing);
+    }
+
+    private async void OnPreviousAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await PreviousAsync();
+    }
+
+    private async void OnNextAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await MoveToQueueItemAsync(EffectiveManualNextIndex());
+    }
+
+    private void OnMuteAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        _muted = !_muted;
+        ApplyVolume(save: true);
+    }
+
+    private void OnVolumeUpAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        StepVolume(+1);
+    }
+
+    private void OnVolumeDownAccelerator(
+        KeyboardAccelerator sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        StepVolume(-1);
+    }
+
+    // One keyboard volume step. Stepping up while muted
+    // unmutes (the user is asking for sound, as with the
+    // slider drag); stepping down keeps mute, so a muted
+    // player cannot start sounding from a volume-down press.
+    private void StepVolume(int steps)
+    {
+        _volumePercent = TransportLogic.SteppedVolumePercent(
+            _volumePercent, steps);
+        if (steps > 0 && _volumePercent > 0) _muted = false;
+        ApplyVolume(save: true);
+    }
+
     private void PopPlayHistory(int index)
     {
         if (_playHistory.Count > 0 &&
