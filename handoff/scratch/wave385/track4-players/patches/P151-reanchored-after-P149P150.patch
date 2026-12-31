@@ -1,0 +1,174 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index fca8a3a..07ab9c7 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1815,6 +1815,53 @@ object LibraryLogic {
+         return if (removed == 0) playlists to 0
+         else updated to removed
+     }
++    /**
++     * Returns [playlists] with each line separator
++     * U+2028 and paragraph separator U+2029 in each
++     * playlist name replaced by a plain space,
++     * paired with how many names changed. Names
++     * copied from web pages, PDFs or documents can
++     * carry these Zl/Zp separators: they render as
++     * a line break inside the single-line playlist
++     * row and never match a clean copy in exact-name
++     * operations such as merge same-name playlists
++     * (P120). Earlier steps do not cover them: P143
++     * replaces only Zs spaces, P145 removes
++     * zero-width characters, P147 bidi controls and
++     * P149 soft hyphens. A space (not removal) is
++     * used because the separators divide words or
++     * lines, so "Road\u2028Trip" becomes
++     * "Road Trip", not "RoadTrip"; runs of spaces
++     * are not collapsed (P125) and leading/trailing
++     * results are not trimmed. Newlines, tabs, case
++     * and all other characters are kept as-is.
++     * Replacing may make two names identical; no
++     * playlist or track is removed. Order and
++     * tracks are unchanged, unchanged playlists are
++     * kept as-is, and the input is untouched. When
++     * no name changes the input is returned
++     * unchanged with 0, so the caller need not save
++     * again. Explicit only; no format change.
++     */
++    fun replaceLineSeparatorsInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.map { c ->
++                if (c == '\u2028' || c == '\u2029') ' '
++                else c
++            }.joinToString("")
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index b559181..01c7069 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1358,6 +1358,31 @@ fun NowPlayingScreen(
+             "Removed soft hyphens from " +
+                 "$removed playlist name(s)"
+     }
++    // Replacing line/paragraph separators in
++    // playlist names normalises web/document copies
++    // so exact-name operations (merge same-name,
++    // P120) can match clean copies; no playlist or
++    // track is removed and no library need be
++    // loaded. When no name changes the list is not
++    // saved again.
++    fun replaceLineSeparatorsInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceLineSeparatorsInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No line or paragraph separators " +
++                    "in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced line or paragraph " +
++                "separators in $replaced " +
++                "playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -2912,6 +2937,17 @@ fun NowPlayingScreen(
+                                         "from playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    replaceLineSeparatorsInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace line or " +
++                                        "paragraph separators " +
++                                        "in playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index 975d87c..426a390 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1578,6 +1578,57 @@ class LibraryLogicTest {
+         )
+     }
+     @Test
++    fun replaceLineSeparatorsNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\u2028Trip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("Night\u2029\u2029Drive",
++                     listOf("3")),
++            Playlist("Road\nTrip_now.here", listOf("4")),
++            Playlist("", emptyList()),
++        )
++        // U+2028/U+2029 become one space each (not
++        // removed, runs not collapsed), so the first
++        // name now shares the second playlist's exact
++        // name (merge same-name, P120, can recombine
++        // them); newline, underscore, dot and the
++        // empty name are kept. Order and tracks
++        // unchanged; input untouched.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceLineSeparatorsInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   "Night  Drive",
++                   "Road\nTrip_now.here", ""),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("Road\u2028Trip", playlists[0].name)
++        // Idempotent, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceLineSeparatorsInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceLineSeparatorsInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
++    @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(
+             Playlist("Road: trip\n2026", listOf("content://a/1:2", "content://b")),

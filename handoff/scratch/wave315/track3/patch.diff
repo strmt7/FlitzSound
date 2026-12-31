@@ -1,0 +1,125 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..6beafe0 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -156,4 +156,29 @@ object LibraryLogic {
+     }
+ 
++    /**
++     * Returns [playlists] with every track id removed from
++     * the playlist at [playlistIndex], keeping the playlist
++     * itself (name and position), paired with how many ids
++     * were removed, or null when the index names nothing:
++     * fail closed. Clearing is explicit, never automatic;
++     * deleting the playlist stays a separate action. Other
++     * playlists and the input are untouched.
++     * No format change.
++     */
++    fun clearPlaylistTracks(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++    ): Pair<List<Playlist>, Int>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = emptyList())
++            } else {
++                playlist
++            }
++        }
++        return updated to target.trackIds.size
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..9c95dd5 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -304,4 +304,32 @@ fun NowPlayingScreen(
+     }
+ 
++    // Clearing keeps the playlist but removes all its
++    // tracks; deleting the playlist is separate. Rows
++    // carry no index, so identical playlists fail closed
++    // instead of editing the first match, and an already
++    // empty playlist is not saved.
++    fun clearPlaylist(playlist: Playlist) {
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be cleared"
++            return
++        }
++        val result = LibraryLogic.clearPlaylistTracks(
++            playlists,
++            playlists.indexOf(playlist),
++        )
++        if (result == null) {
++            folderStatus = "Playlist could not be cleared"
++            return
++        }
++        val (updated, removed) = result
++        if (removed == 0) {
++            folderStatus = "\"${playlist.name}\" is already empty"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Removed $removed track(s) " +
++            "from \"${playlist.name}\""
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -749,6 +777,11 @@ fun NowPlayingScreen(
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = { clearPlaylist(playlist) },
++                            ) {
++                                Text(text = "Clear")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..ffb9429 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -87,4 +87,37 @@ class LibraryLogicTest {
+     }
+ 
++    @Test
++    fun clearPlaylistTracksEmptiesPlaylistOrFailsClosed() {
++        val playlists = listOf(
++            Playlist("A", listOf("1", "2", "3")),
++            Playlist("B", listOf("9")),
++        )
++        // Playlist kept in place, tracks gone; the other
++        // playlist and the input are untouched.
++        val (updated, removed) =
++            LibraryLogic.clearPlaylistTracks(playlists, 0)!!
++        assertEquals(
++            listOf(
++                Playlist("A", emptyList()),
++                Playlist("B", listOf("9")),
++            ),
++            updated,
++        )
++        assertEquals(3, removed)
++        assertEquals(3, playlists[0].trackIds.size)
++        // Already empty: same playlist back, zero removed.
++        val empty = listOf(Playlist("E", emptyList()))
++        assertEquals(
++            empty to 0,
++            LibraryLogic.clearPlaylistTracks(empty, 0),
++        )
++        // Bad indices fail closed.
++        assertNull(LibraryLogic.clearPlaylistTracks(playlists, -1))
++        assertNull(LibraryLogic.clearPlaylistTracks(playlists, 2))
++        assertNull(
++            LibraryLogic.clearPlaylistTracks(emptyList(), 0),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {

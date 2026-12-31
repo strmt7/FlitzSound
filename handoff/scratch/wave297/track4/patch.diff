@@ -1,0 +1,109 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,35 @@
++    /**
++     * Returns [playlists] plus a copy of the playlist at
++     * [playlistIndex], inserted immediately after it, or null
++     * when the index names nothing or the list is already at
++     * the MAX_PLAYLISTS cap decodePlaylists enforces (one copy
++     * past it would make the whole persisted set undecodable
++     * on the next launch). The copy is named "<name> (copy)",
++     * then "<name> (copy 2)" and so on, first unused name, so
++     * it stays distinguishable from the original for the
++     * rename/reorder guards; a blank name copies as
++     * "Playlist (copy)". Track ids are copied in order and
++     * the input list is not mutated. No format change.
++     */
++    fun duplicatePlaylist(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++    ): List<Playlist>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        if (playlists.size >= MAX_PLAYLISTS) return null
++        val names = playlists.mapTo(mutableSetOf()) { it.name }
++        val base = target.name.ifBlank { "Playlist" }
++        var copyName = "$base (copy)"
++        var suffix = 2
++        while (copyName in names) {
++            copyName = "$base (copy $suffix)"
++            suffix++
++        }
++        val copy = Playlist(copyName, target.trackIds.toList())
++        return playlists.toMutableList().apply {
++            add(playlistIndex + 1, copy)
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,23 @@
++    // A playlist could only be recreated by hand (re-adding
++    // every track in order) to keep a backup before editing
++    // or deleting it. Rows carry no index and identical
++    // playlists cannot be told apart: fail closed instead of
++    // duplicating the first match, as with reorder.
++    fun duplicatePlaylist(playlist: Playlist) {
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be duplicated"
++            return
++        }
++        val index = playlists.indexOf(playlist)
++        val updated = LibraryLogic.duplicatePlaylist(playlists, index)
++        if (updated == null) {
++            folderStatus = "Playlist could not be duplicated"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Duplicated \"${playlist.name}\" as " +
++            "\"${updated[index + 1].name}\""
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -749,6 +749,11 @@
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = { duplicatePlaylist(playlist) },
++                            ) {
++                                Text(text = "Duplicate")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -99,2 +99,27 @@
++    @Test
++    fun duplicatePlaylistCopiesAfterOriginalWithUnusedName() {
++        val playlists = listOf(
++            Playlist("Road", listOf("a", "b")),
++            Playlist("Road (copy)", listOf("c")),
++            Playlist("", emptyList()),
++        )
++        val updated = LibraryLogic.duplicatePlaylist(playlists, 0)!!
++        // Inserted after the original; "(copy)" was taken, so
++        // the first unused name is "(copy 2)". Input untouched.
++        assertEquals(4, updated.size)
++        assertEquals(Playlist("Road (copy 2)", listOf("a", "b")), updated[1])
++        assertEquals(playlists[1], updated[2])
++        assertEquals(3, playlists.size)
++        // Blank names copy under a readable base name.
++        assertEquals(
++            "Playlist (copy)",
++            LibraryLogic.duplicatePlaylist(playlists, 2)!![3].name,
++        )
++        // Bad indices fail closed, never a partial copy.
++        assertNull(LibraryLogic.duplicatePlaylist(playlists, -1))
++        assertNull(LibraryLogic.duplicatePlaylist(playlists, 3))
++        assertNull(LibraryLogic.duplicatePlaylist(emptyList(), 0))
++    }
++
+     @Test
+     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {

@@ -1,0 +1,178 @@
+--- a/tools/inherit_extended_analyze.py
++++ b/tools/inherit_extended_analyze.py
+@@ -7,11 +7,87 @@
+ concentration, and the gate ratio stratified by frame size.
+ 
+ Usage: analyze_per_leaf.py per_leaf.jsonl
+-Exit 3 on any assertion failure.
++Exit 3 on any invalid input (fail closed: no stdout is emitted).
++Rows must match the inherit_extended_probe per-leaf schema exactly
++(same field set and bounds the form-2 wrapper enforces); anything
++else is refused rather than silently aggregated into a gate ratio.
+ """
+ import json
+ import sys
+ from collections import defaultdict
++
++ROW_FIELDS = {
++    "track", "frame", "stream", "seg_off", "seg_len",
++    "frame_samples", "header_frame_samples", "order", "shift",
++    "n_primary", "base_bits", "inherit_frame_bits",
++    "codebook_frame_bits", "codebook_frame_age",
++    "inherit_track_bits", "codebook_track_bits",
++    "codebook_track_age", "union_frame_bits", "union_track_bits",
++    "incr_frame_bits", "incr_track_bits",
++}
++_NONNEG_FIELDS = (
++    "frame", "stream", "seg_off", "frame_samples",
++    "header_frame_samples", "order", "shift", "n_primary",
++    "base_bits", "union_frame_bits", "union_track_bits",
++    "incr_frame_bits", "incr_track_bits",
++)
++_INT64_MAX = 2 ** 63 - 1
++
++
++def _is_int(v):
++    return type(v) is int and -_INT64_MAX - 1 <= v <= _INT64_MAX
++
++
++def _no_dupes(pairs):
++    obj = {}
++    for k, v in pairs:
++        if k in obj:
++            raise ValueError(f"duplicate JSON key {k!r}")
++        obj[k] = v
++    return obj
++
++
++def _reject_constant(name):
++    raise ValueError(f"non-JSON constant {name}")
++
++
++def validate_row(row, lineno):
++    """Refuse any row the probe could not have emitted."""
++    def bad(msg):
++        raise ValueError(f"line {lineno}: {msg}")
++    if type(row) is not dict:
++        bad("row is not a JSON object")
++    if set(row) != ROW_FIELDS:
++        bad(f"fields {sorted(row)} != per-leaf schema")
++    if type(row["track"]) is not str or not row["track"]:
++        bad("track must be a non-empty string")
++    for f in _NONNEG_FIELDS:
++        if not _is_int(row[f]) or row[f] < 0:
++            bad(f"{f} must be a non-negative int64")
++    if not _is_int(row["seg_len"]) or row["seg_len"] < 1:
++        bad("seg_len must be an int64 >= 1")
++    base = row["base_bits"]
++    for scope in ("frame", "track"):
++        inh = row[f"inherit_{scope}_bits"]
++        cod = row[f"codebook_{scope}_bits"]
++        age = row[f"codebook_{scope}_age"]
++        for name, v in ((f"inherit_{scope}_bits", inh),
++                        (f"codebook_{scope}_bits", cod)):
++            if v is not None and (not _is_int(v) or v < 0):
++                bad(f"{name} must be null or a non-negative int64")
++        if (cod is None) != (age is None):
++            bad(f"codebook_{scope} bits/age pairing")
++        if age is not None and (not _is_int(age)
++                                or not 2 <= age <= 32):
++            bad(f"codebook_{scope}_age not in 2..32")
++        form0 = base if inh is None else min(base, inh)
++        uni = form0 if cod is None else min(form0, cod)
++        if row[f"union_{scope}_bits"] != uni:
++            bad(f"union_{scope}_bits != recomputed")
++        if row[f"incr_{scope}_bits"] != form0 - uni:
++            bad(f"incr_{scope}_bits != recomputed")
++    return (row["track"], row["frame"], row["stream"],
++            row["seg_off"])
+ 
+ 
+ def scope_stats(rows_key_inherit, rows_key_codebook, rows_key_age):
+@@ -37,12 +113,14 @@
+         st["codebook_applicable"] += 1
+         if cod < base:
+             st["codebook_wins_base"] += 1
+-        assert age is not None and 2 <= age <= 32, row
++        if age is None or not 2 <= age <= 32:
++            raise ValueError(f"codebook age out of range: {row!r}")
+         st["best_age_hist"][age - 2] += 1
+         if cod < form0:
+             st["codebook_admitted"] += 1
+             st["age_hist"][age - 2] += 1
+-    assert uni <= form0 <= base, row
++    if not uni <= form0 <= base:
++        raise ValueError(f"union<=form0<=base violated: {row!r}")
+     st["denom"] += base
+     st["form0"] += form0
+     st["uni"] += uni
+@@ -52,7 +130,8 @@
+ 
+ def finish(st):
+     incr = st["form0"] - st["uni"]
+-    assert sum(st["age_hist"]) == st["codebook_admitted"]
++    if sum(st["age_hist"]) != st["codebook_admitted"]:
++        raise ValueError("age_hist sum != codebook_admitted")
+     return {
+         "denom_bits": st["denom"], "form0_bits": st["form0"],
+         "union_bits": st["uni"], "incremental_bits": incr,
+@@ -85,21 +164,36 @@
+     strata_act = defaultdict(lambda: scope_stats(
+         "inherit_frame_bits", "codebook_frame_bits",
+         "codebook_frame_age"))
++    with open(path, "rb") as fh:
++        text = fh.read().decode("utf-8")
++    if text and not text.endswith("\n"):
++        raise ValueError("per-leaf: not LF-terminated")
++    if "\r" in text:
++        raise ValueError("per-leaf: CR present")
+     n = 0
+-    with open(path) as fh:
+-        for line in fh:
+-            line = line.strip()
+-            if not line:
+-                continue
+-            row = json.loads(line)
+-            n += 1
+-            incr_f = add(frame, row)
+-            add(track, row)
+-            assert incr_f == row["incr_frame_bits"], row
+-            per_track[row["track"]][0] += incr_f
+-            per_track[row["track"]][1] += row["base_bits"]
+-            add(strata_hdr[row.get("header_frame_samples")], row)
+-            add(strata_act[row["frame_samples"]], row)
++    prev_key = None
++    for lineno, line in enumerate(text.split("\n")[:-1] if text
++                                  else [], 1):
++        if not line:
++            raise ValueError(f"line {lineno}: blank line")
++        row = json.loads(line, object_pairs_hook=_no_dupes,
++                         parse_constant=_reject_constant)
++        key = validate_row(row, lineno)
++        if prev_key is not None and key <= prev_key:
++            raise ValueError(
++                f"line {lineno}: rows not strictly increasing "
++                "(unsorted or duplicate key)")
++        prev_key = key
++        n += 1
++        incr_f = add(frame, row)
++        add(track, row)
++        if incr_f != row["incr_frame_bits"]:
++            raise ValueError(f"line {lineno}: incr_frame_bits "
++                             "!= recomputed")
++        per_track[row["track"]][0] += incr_f
++        per_track[row["track"]][1] += row["base_bits"]
++        add(strata_hdr[row["header_frame_samples"]], row)
++        add(strata_act[row["frame_samples"]], row)
+ 
+     out = {"rows": n, "frame": finish(frame), "track": finish(track)}
+     total_incr = out["frame"]["incremental_bits"]
+@@ -131,6 +225,6 @@
+         sys.exit(2)
+     try:
+         sys.exit(main(sys.argv[1]))
+-    except AssertionError as exc:
+-        print(f"ASSERTION FAILED: {exc}", file=sys.stderr)
++    except (ValueError, OSError, RecursionError) as exc:
++        print(f"INVALID INPUT: {exc}", file=sys.stderr)
+         sys.exit(3)

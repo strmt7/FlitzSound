@@ -1,5 +1,7 @@
 # FlitzSound
 
+> **Continuing development?** Start with [docs/FUTURE_IMPLEMENTATION_PLAN.md](docs/FUTURE_IMPLEMENTATION_PLAN.md) (complete handoff plan, 2026-12-31) and [handoff/MANIFEST.md](handoff/MANIFEST.md) (bundled patch queues, preregistrations, and inventories).
+
 A completely lossless sound compression format and an elegant, simple media
 player for **Windows 11** and **Android**, from the Flitz family
 ([FlitzZip](https://github.com/strmt7/FlitzZip),

@@ -1,0 +1,126 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..109d5d0 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,39 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] with leading/trailing whitespace
++     * trimmed from every playlist name, paired with how many
++     * names changed. Padding left by an import or a rename
++     * elsewhere otherwise keeps a copy apart forever from
++     * exact-name operations such as merge same-name
++     * playlists (P120), which matches names exactly. Only
++     * the ends are trimmed: case and inner spacing are
++     * kept, so "My  Mix" stays distinct from "My Mix". A
++     * name that is all whitespace is left as-is rather than
++     * trimmed to blank (rename likewise rejects a blank
++     * name, P82). Trimming may make two names identical
++     * (" mix " and "mix"); no playlist or track is removed,
++     * and merge same-name can then recombine them if the
++     * user asks. Order and tracks are unchanged, unchanged
++     * playlists are kept as-is, and the input is untouched.
++     * When no name changes the input is returned unchanged
++     * with 0, so the caller need not save again. Explicit
++     * only; no format change.
++     */
++    fun trimPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var trimmed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.trim()
++            if (name.isEmpty() || name == playlist.name) {
++                playlist
++            } else {
++                trimmed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (trimmed == 0) playlists to 0
++        else updated to trimmed
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..2dc479a 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,18 @@ fun NowPlayingScreen(
++    // Trimming playlist names removes padding left by
++    // imports so exact-name operations (merge same-name,
++    // P120) can match copies; no playlist or track is
++    // removed and no library need be loaded. When no name
++    // changes the list is not saved again.
++    fun trimAllPlaylistNames() {
++        val (updated, trimmed) =
++            LibraryLogic.trimPlaylistNames(playlists)
++        if (trimmed == 0) {
++            folderStatus = "No playlist names to trim"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Trimmed $trimmed playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +708,9 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = {
++                                    trimAllPlaylistNames()
++                                },
++                            ) {
++                                Text(text = "Trim playlist names")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..df0f49c 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,44 @@ class LibraryLogicTest {
++    @Test
++    fun trimPlaylistNamesTrimsEndsOrReportsNone() {
++        val playlists = listOf(
++            Playlist("  mix  ", listOf("1")),
++            Playlist("mix", listOf("2")),
++            Playlist("My  Mix", listOf("3")),
++            Playlist("   ", listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("\tRoad trip\n", listOf("5")),
++        )
++        // Ends are trimmed, so "  mix  " becomes "mix" and
++        // now shares the second playlist's exact name (merge
++        // same-name, P120, can recombine them); case and
++        // inner spacing are kept, and all-whitespace/empty
++        // names are left as-is, not trimmed to blank. Order
++        // and tracks unchanged; input untouched.
++        val (updated, trimmed) =
++            LibraryLogic.trimPlaylistNames(playlists)
++        assertEquals(2, trimmed)
++        assertEquals(
++            listOf("mix", "mix", "My  Mix", "   ", "",
++                   "Road trip"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("  mix  ", playlists[0].name)
++        // Idempotent: nothing left to trim (the all-whitespace
++        // name stays), and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.trimPlaylistNames(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.trimPlaylistNames(emptyList()),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

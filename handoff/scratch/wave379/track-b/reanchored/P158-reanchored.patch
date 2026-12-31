@@ -1,0 +1,196 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 8b62b60..9d4bd29 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -126,6 +126,8 @@ internal static class PlaylistCodecTests
+                    ReplaceTabs));
+         tests.Add(("playlists/replace-vt-ff-nel",
+                    ReplaceVtFfAndNel));
++        tests.Add(("playlists/replace-cr-lf",
++                   ReplaceCrAndLf));
+     }
+ 
+     private static void RemoveTrackAt()
+@@ -2433,6 +2435,62 @@ internal static class PlaylistCodecTests
+                    "empty returns input");
+     }
+ 
++    private static void ReplaceCrAndLf()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\nTrip", new[] { "1" }),
++            new("Road Trip", new[] { "2" }),
++            new("\rNight\r\nDrive", new[] { "3" }),
++            new("Road\tTrip\u000B2026\u2028now.here",
++                new[] { "4" }),
++            new("", new string[0]),
++        };
++        // Each U+000D/U+000A becomes one space (not
++        // removed, 1-for-1 so the CRLF pair becomes
++        // two spaces, runs not collapsed, leading CR
++        // kept as a leading space), so the first
++        // name now equals the second playlist's
++        // exact name; tab, vertical tab, U+2028, dot
++        // and the empty name are kept. Order/paths
++        // unchanged, input untouched, unchanged
++        // playlists kept as-is.
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceCrAndLfInPlaylistNames(playlists);
++        Check.Equal(2, replaced, "names changed");
++        Check.Equal("Road Trip", updated[0].Name,
++                    "line feed");
++        Check.Equal("Road Trip", updated[1].Name,
++                    "clean copy");
++        Check.Equal(" Night  Drive", updated[2].Name,
++                    "leading CR + CRLF, not collapsed");
++        Check.Equal("Road\tTrip\u000B2026\u2028now.here",
++                    updated[3].Name,
++                    "tab/VT/U+2028 kept");
++        Check.Equal("", updated[4].Name, "empty kept");
++        Check.True(ReferenceEquals(playlists[1], updated[1]),
++                   "unchanged playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[3], updated[3]),
++                   "kept-chars playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[0].Paths,
++                                   updated[0].Paths),
++                   "paths preserved");
++        Check.Equal("Road\nTrip", playlists[0].Name,
++                    "input untouched");
++        // Idempotent; empty list: input returned, 0.
++        var (again, againCount) = PlaylistCodec
++            .ReplaceCrAndLfInPlaylistNames(updated);
++        Check.Equal(0, againCount, "idempotent count");
++        Check.True(ReferenceEquals(updated, again),
++                   "no-change returns input");
++        var empty = new List<Playlist>();
++        var (emptyOut, emptyCount) = PlaylistCodec
++            .ReplaceCrAndLfInPlaylistNames(empty);
++        Check.Equal(0, emptyCount, "empty count");
++        Check.True(ReferenceEquals(empty, emptyOut),
++                   "empty returns input");
++    }
++
+     private static void UnicodeRoundTrip()
+     {
+         // Lengths are UTF-16 code units: a surrogate pair
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index a2562f6..528f194 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -314,6 +314,10 @@
+                                 Content="Replace vertical tab / form feed / NEL in playlist names"
+                                 Visibility="Collapsed"
+                                 Click="OnReplaceVtFfAndNelClicked" />
++                        <Button x:Name="ReplaceCrAndLfButton"
++                                Content="Replace carriage return / line feed in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceCrAndLfClicked" />
+                     </StackPanel>
+                     <ListView x:Name="LibraryList" Width="560" Height="240"
+                               HorizontalAlignment="Center"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 1c2db49..483f217 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -863,6 +863,8 @@ public sealed partial class MainWindow : Window
+         ReplaceTabsButton.Visibility = NewPlaylistButton.Visibility;
+         ReplaceVtFfAndNelButton.Visibility =
+             NewPlaylistButton.Visibility;
++        ReplaceCrAndLfButton.Visibility =
++            NewPlaylistButton.Visibility;
+ 
+         if (_openGroup != null)
+         {
+@@ -3179,6 +3181,26 @@ public sealed partial class MainWindow : Window
+             $"in {replaced} playlist name(s).";
+     }
+ 
++    private void OnReplaceCrAndLfClicked(
++        object sender, RoutedEventArgs e)
++    {
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceCrAndLfInPlaylistNames(_playlists);
++        if (replaced == 0)
++        {
++            StatusText.Text =
++                "No carriage return or line feed " +
++                "in playlist names.";
++            return;
++        }
++        _playlists = new List<Playlist>(updated);
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            "Replaced carriage return / line feed " +
++            $"in {replaced} playlist name(s).";
++    }
++
+     private void RestorePlaylists()
+     {
+         // Each source is read independently so one failing
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index c4e203a..0b970cc 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1898,6 +1898,60 @@ internal static class PlaylistCodec
+             : (updated, replaced);
+     }
+ 
++    /// <summary>
++    /// Returns the playlists with each carriage
++    /// return (U+000D) and line feed (U+000A) in a
++    /// name replaced by a plain space, plus how
++    /// many names changed. Names pasted from
++    /// documents, messages or other systems can
++    /// carry embedded CR/LF: they break the name
++    /// over lines (or are clipped) in the
++    /// single-line playlist row and never match a
++    /// clean copy in exact-name operations. Earlier
++    /// steps do not cover them: P152 replaces
++    /// U+2028/U+2029, P154 tabs and P156
++    /// U+000B/U+000C/U+0085. A space, not removal,
++    /// because each divides words or lines
++    /// ("Road\nTrip" becomes "Road Trip"); the
++    /// replacement is 1-for-1, so a CRLF pair
++    /// becomes two spaces. Space runs are not
++    /// collapsed and nothing is trimmed. Tab,
++    /// U+000B/U+000C/U+0085, U+2028/U+2029 and all
++    /// other characters are kept; order, paths and
++    /// unchanged playlists are preserved, the input
++    /// is untouched, and when nothing changes it
++    /// is returned as-is with 0 so the caller need
++    /// not save. Explicit only; no format change,
++    /// and no effect on playback or bit-perfect
++    /// labelling. Windows parity with Android P157.
++    /// </summary>
++    internal static (IReadOnlyList<Playlist> Playlists,
++                     int Replaced)
++        ReplaceCrAndLfInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var updated = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name
++                .Replace('\u000D', ' ')
++                .Replace('\u000A', ' ');
++            if (name == playlist.Name)
++            {
++                updated.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                updated.Add(playlist with { Name = name });
++            }
++        }
++        return replaced == 0
++            ? (playlists, 0)
++            : (updated, replaced);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

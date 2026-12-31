@@ -1,0 +1,31 @@
+--- a/tools/inherit_form2_wrapper.py	2026-12-29 17:26:53.883135164 +0000
++++ b/tools/inherit_form2_wrapper.py	2026-12-29 17:26:53.910330960 +0000
+@@ -2063,13 +2063,18 @@
+             reasons.append("topk8 incremental < gate (non-monotone)")
+         grow = {_row_key(r): r for r in gate["rows"]}
+         trow = {_row_key(r): r for r in topk8["rows"]}
++        if len(grow) != len(gate["rows"]) or \
++                len(trow) != len(topk8["rows"]):
++            reasons.append("gate/topk8 duplicate row keys")
+         if set(grow) != set(trow):
+             reasons.append("gate/topk8 row key sets differ")
+         else:
+             for k in grow:
+                 a, b = grow[k], trow[k]
+                 for f in ("base_bits","inherit_frame_bits",
+-                          "inherit_track_bits","seg_len","n_primary"):
++                          "inherit_track_bits","seg_len","n_primary",
++                          "frame_samples","header_frame_samples",
++                          "order","shift"):
+                     if a[f] != b[f]:
+                         reasons.append(f"gate/topk8 row {f} drift at {k}")
+                         break
+@@ -2186,6 +2191,8 @@
+     for name in existing_names:
+         m = pat.match(name)
+         if m:
++            if len(m.group(1)) > 9:
++                raise Abort(f"malformed attempt name {name!r}")
+             if m.group(1) != str(int(m.group(1))) or int(m.group(1)) < 1:
+                 raise Abort(f"malformed attempt name {name!r}")
+             best = max(best, int(m.group(1)))

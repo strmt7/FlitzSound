@@ -1,0 +1,178 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,4 +158,44 @@
++    /**
++     * Returns [playlists] with the playlist at [sourceIndex]
++     * merged into the playlist at [destinationIndex]: the
++     * destination keeps its name and position and gains the
++     * source's track ids appended in order, repeats kept,
++     * and the source playlist is removed. Null when either
++     * index names nothing, both name the same playlist, or
++     * the combined track count would pass the MAX_TRACKS cap
++     * decodePlaylists enforces (one track past it would make
++     * the whole persisted set undecodable on the next
++     * launch): fail closed instead of merging partially.
++     * Other playlists and the input are untouched.
++     * No format change.
++     */
++    fun mergePlaylists(
++        playlists: List<Playlist>,
++        sourceIndex: Int,
++        destinationIndex: Int,
++    ): List<Playlist>? {
++        val source = playlists.getOrNull(sourceIndex) ?: return null
++        val destination =
++            playlists.getOrNull(destinationIndex) ?: return null
++        if (sourceIndex == destinationIndex) return null
++        if (source.trackIds.size >
++            MAX_TRACKS - destination.trackIds.size
++        ) {
++            return null
++        }
++        val merged = destination.copy(
++            trackIds = destination.trackIds + source.trackIds,
++        )
++        return playlists.mapIndexedNotNull { index, playlist ->
++            when (index) {
++                sourceIndex -> null
++                destinationIndex -> merged
++                else -> playlist
++            }
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+     // every field is "<length>:<chars>".
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,4 +306,56 @@
++    // Two-tap playlist merge: the first Merge tap arms a
++    // source playlist, the second Merge tap on another
++    // playlist merges the source into it and removes it.
++    // Rows carry no index and identical playlists cannot be
++    // told apart, so those fail closed instead of merging
++    // the first match; tapping the armed source cancels.
++    var mergeSource by remember { mutableStateOf<Playlist?>(null) }
++
++    fun mergePlaylist(playlist: Playlist) {
++        val source = mergeSource
++        if (source == null) {
++            when {
++                playlists.size < 2 -> folderStatus =
++                    "Create another playlist before merging"
++                playlists.count { it == playlist } != 1 ->
++                    folderStatus =
++                        "Identical playlists cannot be merged"
++                else -> {
++                    mergeSource = playlist
++                    folderStatus = "Tap Merge on the playlist " +
++                        "to merge \"${playlist.name}\" into"
++                }
++            }
++            return
++        }
++        mergeSource = null
++        if (source == playlist) {
++            folderStatus = "Merge cancelled"
++            return
++        }
++        val updated = if (
++            playlists.count { it == source } == 1 &&
++            playlists.count { it == playlist } == 1
++        ) {
++            LibraryLogic.mergePlaylists(
++                playlists,
++                playlists.indexOf(source),
++                playlists.indexOf(playlist),
++            )
++        } else {
++            null
++        }
++        if (updated == null) {
++            folderStatus = "Could not merge \"${source.name}\" " +
++                "into \"${playlist.name}\"; nothing merged"
++        } else {
++            updatePlaylists(updated)
++            folderStatus = "Merged \"${source.name}\" into " +
++                "\"${playlist.name}\""
++        }
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+     }
+@@ -748,7 +800,12 @@
+                                 Text(
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = { mergePlaylist(playlist) },
++                            ) {
++                                Text(text = "Merge")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -89,3 +89,53 @@
++    @Test
++    fun mergePlaylistsAppendsRemovesSourceOrFailsClosed() {
++        val playlists = listOf(
++            Playlist("A", listOf("1", "2")),
++            Playlist("B", listOf("2", "3")),
++            Playlist("C", emptyList()),
++        )
++        // Destination keeps name and position, source ids
++        // append in order with repeats kept, source removed.
++        assertEquals(
++            listOf(
++                Playlist("A", listOf("1", "2")),
++                Playlist("B", listOf("2", "3", "1", "2")),
++            ),
++            LibraryLogic.mergePlaylists(playlists, 0, 1),
++        )
++        // Merging a later playlist into an earlier one.
++        assertEquals(
++            listOf(
++                Playlist("A", listOf("1", "2", "2", "3")),
++                Playlist("C", emptyList()),
++            ),
++            LibraryLogic.mergePlaylists(playlists, 1, 0),
++        )
++        // An empty source merges away; the input is untouched.
++        assertEquals(
++            listOf(playlists[0], playlists[1]),
++            LibraryLogic.mergePlaylists(playlists, 2, 0),
++        )
++        assertEquals(3, playlists.size)
++        // Same playlist and bad indices fail closed.
++        assertNull(LibraryLogic.mergePlaylists(playlists, 1, 1))
++        assertNull(LibraryLogic.mergePlaylists(playlists, -1, 0))
++        assertNull(LibraryLogic.mergePlaylists(playlists, 0, 3))
++        // Combined size past the decode cap fails closed;
++        // exactly at the cap still merges.
++        val full = Playlist("Full", List(100_000) { "x" })
++        assertNull(
++            LibraryLogic.mergePlaylists(
++                listOf(full, Playlist("One", listOf("y"))), 1, 0,
++            ),
++        )
++        assertEquals(
++            100_000,
++            LibraryLogic.mergePlaylists(
++                listOf(full, Playlist("Empty", emptyList())), 1, 0,
++            )!![0].trackIds.size,
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {
+         assertNull(LibraryLogic.decodePlaylists("garbage"))

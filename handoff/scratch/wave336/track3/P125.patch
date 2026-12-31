@@ -1,0 +1,130 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..c4ddefc 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,40 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] with every run of whitespace in
++     * each playlist name collapsed to a single space (and
++     * the ends trimmed), paired with how many names
++     * changed. Trimming ends (P123) deliberately keeps
++     * inner spacing, so "My  Mix" from one import and
++     * "My Mix" from another still never match exact-name
++     * operations such as merge same-name playlists (P120);
++     * this is the explicit inner-spacing normalisation
++     * step. Case is kept. A name that is all whitespace
++     * is left as-is rather than collapsed to blank.
++     * Collapsing may make two names identical; no playlist
++     * or track is removed, and merge same-name can then
++     * recombine them if the user asks. Order and tracks
++     * are unchanged, unchanged playlists are kept as-is,
++     * and the input is untouched. When no name changes
++     * the input is returned unchanged with 0, so the
++     * caller need not save again. Explicit only; no
++     * format change.
++     */
++    fun collapsePlaylistNameSpaces(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var collapsed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name
++                .replace(Regex("\\s+"), " ").trim()
++            if (name.isEmpty() || name == playlist.name) {
++                playlist
++            } else {
++                collapsed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (collapsed == 0) playlists to 0
++        else updated to collapsed
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..892c0bf 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,19 @@ fun NowPlayingScreen(
++    // Collapsing playlist name spaces normalises inner
++    // whitespace left by imports so exact-name operations
++    // (merge same-name, P120) can match copies; no
++    // playlist or track is removed and no library need
++    // be loaded. When no name changes the list is not
++    // saved again.
++    fun collapseAllPlaylistNameSpaces() {
++        val (updated, collapsed) =
++            LibraryLogic.collapsePlaylistNameSpaces(playlists)
++        if (collapsed == 0) {
++            folderStatus = "No playlist name spaces to collapse"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Collapsed spaces in $collapsed playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +709,9 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = {
++                                    collapseAllPlaylistNameSpaces()
++                                },
++                            ) {
++                                Text(text = "Collapse playlist name spaces")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..2d3abbb 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,46 @@ class LibraryLogicTest {
++    @Test
++    fun collapsePlaylistNameSpacesCollapsesRunsOrReportsNone() {
++        val playlists = listOf(
++            Playlist("My  Mix", listOf("1")),
++            Playlist("My Mix", listOf("2")),
++            Playlist("  Road \t trip  ", listOf("3")),
++            Playlist("   ", listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("a\nb", listOf("5")),
++        )
++        // Inner runs collapse to one space, so "My  Mix"
++        // becomes "My Mix" and now shares the second
++        // playlist's exact name (merge same-name, P120,
++        // can recombine them); ends are trimmed, case is
++        // kept, and all-whitespace/empty names are left
++        // as-is, not collapsed to blank. Order and tracks
++        // unchanged; input untouched.
++        val (updated, collapsed) =
++            LibraryLogic.collapsePlaylistNameSpaces(playlists)
++        assertEquals(3, collapsed)
++        assertEquals(
++            listOf("My Mix", "My Mix", "Road trip", "   ",
++                   "", "a b"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("My  Mix", playlists[0].name)
++        // Idempotent: nothing left to collapse (the
++        // all-whitespace name stays), and the empty list:
++        // unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.collapsePlaylistNameSpaces(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.collapsePlaylistNameSpaces(emptyList()),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

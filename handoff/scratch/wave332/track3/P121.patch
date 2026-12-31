@@ -1,0 +1,111 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/UsbOutput.kt b/apps/android/app/src/main/java/com/flitzsound/app/UsbOutput.kt
+index f53832e..9d70b2b 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/UsbOutput.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/UsbOutput.kt
+@@ -78,11 +78,25 @@ object UsbOutputLogic {
+         NativePcm.ENCODING_PCM_32BIT,
+     )
+ 
++    /**
++     * A track format may carry the bit-perfect label only when
++     * every field is known and native: claimable encoding,
++     * mono/stereo channel mask, positive sample rate. An
++     * unknown mask (0) or rate cannot "exactly match"
++     * anything, even if a mixer option happens to report the
++     * same unknown values.
++     */
++    fun isClaimableTrackFormat(track: PcmFormat): Boolean =
++        track.encoding in CLAIMABLE_ENCODINGS &&
++            (track.channelMask == AudioFormat.CHANNEL_OUT_MONO ||
++                track.channelMask == AudioFormat.CHANNEL_OUT_STEREO) &&
++            track.sampleRate > 0
++
+     fun selectExactBitPerfect(
+         options: List<MixerOption>,
+         track: PcmFormat,
+     ): MixerOption? {
+-        if (track.encoding !in CLAIMABLE_ENCODINGS) return null
++        if (!isClaimableTrackFormat(track)) return null
+         return options.firstOrNull { it.bitPerfect && it.format == track }
+     }
+ 
+@@ -95,7 +109,8 @@ object UsbOutputLogic {
+      * the mixer preference itself matches on paper.
+      */
+     fun sinkChainIsDirect(sink: SinkOutput, track: PcmFormat): Boolean =
+-        sink.direct && !sink.processed && sink.format == track
++        isClaimableTrackFormat(track) &&
++            sink.direct && !sink.processed && sink.format == track
+ 
+     fun describe(format: PcmFormat): String {
+         val encoding = when (format.encoding) {
+@@ -122,6 +137,15 @@ object UsbOutputLogic {
+         deviceName: String? = null,
+         track: PcmFormat? = null,
+     ): UsbOutputStatus {
++        // Label guard: the preferred claim is never emitted
++        // without a known, claimable track format to match
++        // exactly, whatever the caller believed. Downgrade to
++        // the honest mixed-output state instead.
++        if (kind == UsbOutputKind.BIT_PERFECT_PREFERRED &&
++            (track == null || !isClaimableTrackFormat(track))
++        ) {
++            return status(UsbOutputKind.NO_EXACT_MATCH, deviceName, track)
++        }
+         val device = deviceName?.takeIf { it.isNotBlank() } ?: "USB audio device"
+         val message = when (kind) {
+             UsbOutputKind.NO_USB_DEVICE ->
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/UsbOutputLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/UsbOutputLogicTest.kt
+index a580585..a79cc1c 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/UsbOutputLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/UsbOutputLogicTest.kt
+@@ -75,6 +75,49 @@ class UsbOutputLogicTest {
+         }
+     }
+ 
++    @Test
++    fun unknownMaskOrRateIsNeverClaimed() {
++        // Unknown/multichannel mask or non-positive rate cannot
++        // exactly match, even against an identical mixer option.
++        val invalid = listOf(
++            track.copy(channelMask = 0),
++            track.copy(channelMask = 0x3c),
++            track.copy(sampleRate = 0),
++            track.copy(sampleRate = -44100),
++        )
++        for (format in invalid) {
++            val options = listOf(MixerOption(format, bitPerfect = true))
++            assertNull(
++                "invalid $format must not be selected",
++                UsbOutputLogic.selectExactBitPerfect(options, format),
++            )
++            assertFalse(
++                UsbOutputLogic.sinkChainIsDirect(
++                    SinkOutput(format, direct = true, processed = false),
++                    format,
++                ),
++            )
++        }
++    }
++
++    @Test
++    fun preferredLabelRequiresKnownClaimableTrack() {
++        for (format in listOf(null, track.copy(sampleRate = 0))) {
++            val status = UsbOutputLogic.status(
++                UsbOutputKind.BIT_PERFECT_PREFERRED, "DAC", format,
++            )
++            assertEquals(UsbOutputKind.NO_EXACT_MATCH, status.kind)
++            assertFalse(status.message.contains("bit-perfect preferred"))
++            assertTrue(status.message.contains("mixed output"))
++        }
++        assertEquals(
++            UsbOutputKind.BIT_PERFECT_PREFERRED,
++            UsbOutputLogic.status(
++                UsbOutputKind.BIT_PERFECT_PREFERRED, "DAC", track,
++            ).kind,
++        )
++    }
++
+     @Test
+     fun sinkChainMustBeDirectUnprocessedAndExact() {
+         val pcm24 = track.copy(encoding = 21, sampleRate = 96000)

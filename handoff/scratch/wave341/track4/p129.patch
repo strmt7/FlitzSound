@@ -1,0 +1,141 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,41 @@
++    /**
++     * Returns [playlists] with each underscore in each
++     * playlist name replaced by a space, paired with how
++     * many names changed. Playlists imported from files
++     * often keep filename underscores ("road_trip"), so
++     * they never match a spaced copy ("road trip") in
++     * exact-name operations such as merge same-name
++     * playlists (P120); trimming ends (P123), collapsing
++     * inner spaces (P125) and lowercasing (P127) all
++     * deliberately keep underscores. Case and existing
++     * spacing are kept exactly as-is, and no trimming or
++     * collapsing is done here, so "__" becomes two spaces
++     * (P125 can collapse them if asked). Replacing may
++     * make two names identical; no playlist or track is
++     * removed, and merge same-name can then recombine
++     * them if the user asks. Order and tracks are
++     * unchanged, unchanged playlists are kept as-is, and
++     * the input is untouched. When no name changes the
++     * input is returned unchanged with 0, so the caller
++     * need not save again. Explicit only; no format
++     * change.
++     */
++    fun replaceUnderscoresInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.replace('_', ' ')
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,23 @@
++    // Replacing underscores in playlist names spaces
++    // out filename-style imports ("road_trip") so
++    // exact-name operations (merge same-name, P120)
++    // can match spaced copies; no playlist or track
++    // is removed and no library need be loaded. When
++    // no name changes the list is not saved again.
++    fun replaceUnderscoresInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic.replaceUnderscoresInPlaylistNames(
++                playlists,
++            )
++        if (replaced == 0) {
++            folderStatus =
++                "No playlist name underscores to replace"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced underscores in $replaced playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +692,12 @@
++                            TextButton(
++                                onClick = {
++                                    replaceUnderscoresInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace underscores " +
++                                        "in playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,52 @@
++    @Test
++    fun replaceUnderscoresInPlaylistNamesSpacesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("road_trip", listOf("1")),
++            Playlist("road trip", listOf("2")),
++            Playlist("My__Mix_", listOf("3")),
++            Playlist("   ", listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("CAF\u00c9_2026", listOf("5")),
++        )
++        // Underscores become spaces, so "road_trip"
++        // becomes "road trip" and now shares the second
++        // playlist's exact name (merge same-name, P120,
++        // can recombine them); case and existing spacing
++        // are kept, "__" becomes two spaces with no
++        // collapsing, and all-whitespace/empty names are
++        // unchanged. Order and tracks unchanged; input
++        // untouched.
++        val (updated, replaced) =
++            LibraryLogic.replaceUnderscoresInPlaylistNames(
++                playlists,
++            )
++        assertEquals(3, replaced)
++        assertEquals(
++            listOf("road trip", "road trip", "My  Mix ",
++                   "   ", "", "CAF\u00c9 2026"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("road_trip", playlists[0].name)
++        // Idempotent: nothing left to replace, and the
++        // empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.replaceUnderscoresInPlaylistNames(
++                updated,
++            ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.replaceUnderscoresInPlaylistNames(
++                emptyList(),
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

@@ -1,0 +1,170 @@
+--- a/tools/pool_scaling_meta.py
++++ b/tools/pool_scaling_meta.py
+@@ -11,12 +11,16 @@
+ frozen performer-hash split from tools/corpus_splits.py. Only tracks
+ with a residual dump in <dumpdir> are emitted; a dump with no
+ manifest entry is an error (no unlicensed/unknown material).
++
++Fail-closed: malformed manifests/dumps refuse with no partial output
++rather than emitting an empty, partial or mis-grouped meta.tsv.
+ """
+-import glob
+ import hashlib
+ import json
+ import os
++import re
+ import sys
++import unicodedata
+ 
+ 
+ def split_for(performer: str) -> str:
+@@ -27,37 +31,133 @@
+     return "train" if bucket < 60 else "validation" if bucket < 80 else "heldout"
+ 
+ 
++def fail(msg: str) -> None:
++    raise SystemExit(f"pool_scaling_meta: {msg}")
++
++
++def no_dup_keys(pairs):
++    obj = {}
++    for key, value in pairs:
++        if key in obj:
++            raise ValueError(f"duplicate JSON key: {key!r}")
++        obj[key] = value
++    return obj
++
++
++def reject_constant(name):
++    raise ValueError(f"non-JSON constant: {name}")
++
++
++def clean_str(track, key, stem_hint):
++    value = track.get(key)
++    if not isinstance(value, str) or not value.strip():
++        fail(f"track {stem_hint!r}: {key} must be a non-empty string")
++    if value != value.strip():
++        fail(f"track {stem_hint!r}: {key} has surrounding whitespace")
++    if any(ord(c) < 32 or ord(c) == 127 for c in value):
++        fail(f"track {stem_hint!r}: {key} contains a control character")
++    return value
++
++
+ def main() -> int:
++    if len(sys.argv) < 3:
++        print(__doc__.splitlines()[3], file=sys.stderr)
++        return 2
+     dumpdir, manifests = sys.argv[1], sys.argv[2:]
++    if not os.path.isdir(dumpdir):
++        fail(f"dumpdir is not a directory: {dumpdir}")
+     tracks = {}
++    performers = {}  # normalized performer -> raw form first seen
+     for path in manifests:
+-        with open(path) as fh:
+-            for track in json.load(fh).get("tracks", []):
+-                stem = track["file"].rsplit(".", 1)[0]
+-                if stem in tracks:
+-                    raise SystemExit(f"duplicate manifest stem: {stem}")
+-                tracks[stem] = track
+-    dumps = sorted(
+-        os.path.basename(p)[:-6]
+-        for p in glob.glob(os.path.join(dumpdir, "*.jsonl"))
+-    )
++        try:
++            with open(path, encoding="utf-8") as fh:
++                manifest = json.load(
++                    fh,
++                    object_pairs_hook=no_dup_keys,
++                    parse_constant=reject_constant,
++                )
++        except (OSError, ValueError) as exc:
++            fail(f"cannot parse manifest {path}: {exc}")
++        if not isinstance(manifest, dict):
++            fail(f"manifest {path}: top level must be an object")
++        entries = manifest.get("tracks")
++        if not isinstance(entries, list) or not entries:
++            fail(f"manifest {path}: tracks must be a non-empty list")
++        for track in entries:
++            if not isinstance(track, dict):
++                fail(f"manifest {path}: track entry must be an object")
++            fname = clean_str(track, "file", track.get("file"))
++            if "/" in fname or "\\" in fname:
++                fail(f"track file must be a basename: {fname!r}")
++            stem, dot, ext = fname.rpartition(".")
++            if not dot or not stem or not re.fullmatch(r"[a-z0-9]+", ext):
++                fail(f"track file has no canonical extension: {fname!r}")
++            if stem in tracks:
++                fail(f"duplicate manifest stem: {stem}")
++            performer = clean_str(track, "performer", stem)
++            if unicodedata.normalize("NFC", performer) != performer:
++                fail(f"track {stem!r}: performer is not NFC-normalized")
++            normalized = performer.strip().lower()
++            if performers.setdefault(normalized, performer) != performer:
++                fail(
++                    "performer spelled inconsistently: "
++                    f"{performers[normalized]!r} vs {performer!r}"
++                )
++            clean_str(track, "slice", stem)
++            source_item = clean_str(track, "source_item", stem)
++            album = source_item.rstrip("/").rsplit("/", 1)[-1]
++            if not album:
++                fail(f"track {stem!r}: source_item has no album basename")
++            clean_str(track, "licence", stem)
++            if "split" in track and track["split"] != split_for(performer):
++                fail(
++                    f"track {stem!r}: manifest split {track['split']!r} "
++                    f"contradicts computed split {split_for(performer)!r}"
++                )
++            tracks[stem] = track
++    dumps = []
++    for name in sorted(os.listdir(dumpdir)):
++        full = os.path.join(dumpdir, name)
++        if name.endswith(".jsonl"):
++            dumps.append(name[:-6])
++        elif name.lower().endswith(".jsonl") or ".jsonl." in name.lower():
++            fail(f"dump-like file with non-canonical name: {name!r}")
++        elif os.path.isdir(full):
++            fail(f"unexpected subdirectory in dumpdir: {name!r}")
++    if not dumps:
++        fail(f"no .jsonl dumps in {dumpdir}")
++    rows = []
+     for stem in dumps:
+         track = tracks.get(stem)
+         if track is None:
+-            raise SystemExit(f"dump with no manifest entry: {stem}")
+-        album = (track.get("source_item") or "").rstrip("/").rsplit("/", 1)[-1]
++            fail(f"dump with no manifest entry: {stem}")
++        dump_path = os.path.join(dumpdir, stem + ".jsonl")
++        if os.path.islink(dump_path) or not os.path.isfile(dump_path):
++            fail(f"dump is not a regular file: {dump_path}")
++        if os.path.getsize(dump_path) == 0:
++            fail(f"dump is empty: {dump_path}")
++        with open(dump_path, "rb") as fh:
++            first = fh.readline(1 << 20)
++        try:
++            header = json.loads(first)
++        except ValueError:
++            fail(f"dump first line is not JSON: {dump_path}")
++        if not isinstance(header, dict):
++            fail(f"dump first line is not a JSON object: {dump_path}")
++        album = track["source_item"].rstrip("/").rsplit("/", 1)[-1]
+         performer = track["performer"]
+         fields = [
+             stem,
+             performer,
+             album,
+-            track.get("slice", ""),
++            track["slice"],
+             split_for(performer),
+         ]
+         for field in fields:
+-            if "\t" in field or "\n" in field:
+-                raise SystemExit(f"tab/newline in meta field: {field!r}")
+-        print("\t".join(fields))
++            if any(ord(c) < 32 or ord(c) == 127 for c in field):
++                fail(f"control character in meta field: {field!r}")
++        rows.append("\t".join(fields))
++    sys.stdout.write("\n".join(rows) + "\n")
+     return 0
+ 
+ 

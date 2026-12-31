@@ -1,0 +1,214 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 9d4bd29..f59379c 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -128,6 +128,8 @@ internal static class PlaylistCodecTests
+                    ReplaceVtFfAndNel));
+         tests.Add(("playlists/replace-cr-lf",
+                    ReplaceCrAndLf));
++        tests.Add(("playlists/remove-other-control-characters",
++                   RemoveOtherControlCharacters));
+     }
+ 
+     private static void RemoveTrackAt()
+@@ -2491,6 +2493,66 @@ internal static class PlaylistCodecTests
+                    "empty returns input");
+     }
+ 
++    private static void RemoveOtherControlCharacters()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\u0007Trip", new[] { "1" }),
++            new("RoadTrip", new[] { "2" }),
++            new("\u0000Night\u001B\u007FDrive\u009F",
++                new[] { "3" }),
++            new("Road\tTrip\n2026\u000B\u000C\r\u0085now.here",
++                new[] { "4" }),
++            new("", new string[0]),
++        };
++        // Bell, NUL, escape, DEL and a C1 control
++        // are removed with nothing inserted, so
++        // the first name now equals the second
++        // playlist's exact name; the whitespace
++        // controls tab, LF, VT, FF, CR and NEL,
++        // the dot and the empty name are kept.
++        // Order/paths unchanged, input untouched,
++        // unchanged playlists kept as-is.
++        var (updated, removed) = PlaylistCodec
++            .RemoveOtherControlCharactersFromPlaylistNames(
++                playlists);
++        Check.Equal(2, removed, "names changed");
++        Check.Equal("RoadTrip", updated[0].Name,
++                    "bell removed");
++        Check.Equal("RoadTrip", updated[1].Name,
++                    "clean copy");
++        Check.Equal("NightDrive", updated[2].Name,
++                    "NUL/escape/DEL/C1 removed");
++        Check.Equal(
++            "Road\tTrip\n2026\u000B\u000C\r\u0085now.here",
++            updated[3].Name,
++            "tab/LF/VT/FF/CR/NEL kept");
++        Check.Equal("", updated[4].Name, "empty kept");
++        Check.True(ReferenceEquals(playlists[1], updated[1]),
++                   "unchanged playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[3], updated[3]),
++                   "kept-chars playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[0].Paths,
++                                   updated[0].Paths),
++                   "paths preserved");
++        Check.Equal("Road\u0007Trip", playlists[0].Name,
++                    "input untouched");
++        // Idempotent; empty list: input returned, 0.
++        var (again, againCount) = PlaylistCodec
++            .RemoveOtherControlCharactersFromPlaylistNames(
++                updated);
++        Check.Equal(0, againCount, "idempotent count");
++        Check.True(ReferenceEquals(updated, again),
++                   "no-change returns input");
++        var empty = new List<Playlist>();
++        var (emptyOut, emptyCount) = PlaylistCodec
++            .RemoveOtherControlCharactersFromPlaylistNames(
++                empty);
++        Check.Equal(0, emptyCount, "empty count");
++        Check.True(ReferenceEquals(empty, emptyOut),
++                   "empty returns input");
++    }
++
+     private static void UnicodeRoundTrip()
+     {
+         // Lengths are UTF-16 code units: a surrogate pair
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 528f194..f3f4adc 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -318,6 +318,10 @@
+                                 Content="Replace carriage return / line feed in playlist names"
+                                 Visibility="Collapsed"
+                                 Click="OnReplaceCrAndLfClicked" />
++                        <Button x:Name="RemoveOtherControlCharactersButton"
++                                Content="Remove other control characters in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnRemoveOtherControlCharactersClicked" />
+                     </StackPanel>
+                     <ListView x:Name="LibraryList" Width="560" Height="240"
+                               HorizontalAlignment="Center"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 483f217..7c109f2 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -865,6 +865,8 @@ public sealed partial class MainWindow : Window
+             NewPlaylistButton.Visibility;
+         ReplaceCrAndLfButton.Visibility =
+             NewPlaylistButton.Visibility;
++        RemoveOtherControlCharactersButton.Visibility =
++            NewPlaylistButton.Visibility;
+ 
+         if (_openGroup != null)
+         {
+@@ -3201,6 +3203,27 @@ public sealed partial class MainWindow : Window
+             $"in {replaced} playlist name(s).";
+     }
+ 
++    private void OnRemoveOtherControlCharactersClicked(
++        object sender, RoutedEventArgs e)
++    {
++        var (updated, removed) = PlaylistCodec
++            .RemoveOtherControlCharactersFromPlaylistNames(
++                _playlists);
++        if (removed == 0)
++        {
++            StatusText.Text =
++                "No other control characters " +
++                "in playlist names.";
++            return;
++        }
++        _playlists = new List<Playlist>(updated);
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            "Removed other control characters " +
++            $"from {removed} playlist name(s).";
++    }
++
+     private void RestorePlaylists()
+     {
+         // Each source is read independently so one failing
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 0b970cc..4010a2e 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1952,6 +1952,73 @@ internal static class PlaylistCodec
+             : (updated, replaced);
+     }
+ 
++    /// <summary>
++    /// Returns the playlists with each other control
++    /// character removed from a name, plus how many
++    /// names changed. The removed set is the C0
++    /// controls U+0000-U+0008 and U+000E-U+001F, DEL
++    /// U+007F, and the C1 controls U+0080-U+009F
++    /// except U+0085. Names pasted or imported from
++    /// other systems can carry such invisible
++    /// controls (bell, escape, NUL, ...): they do
++    /// not show in the playlist row, yet a name
++    /// carrying one never matches a clean copy in
++    /// exact-name operations, and the length-
++    /// prefixed codec round-trips them faithfully.
++    /// Removal, not a space, because these controls
++    /// do not divide words. The whitespace controls
++    /// are kept for their own replace-with-space
++    /// steps: tab U+0009 (P154), line feed U+000A
++    /// and carriage return U+000D (P158), vertical
++    /// tab U+000B, form feed U+000C and NEL U+0085
++    /// (P156); U+2028/U+2029 (P152) and all other
++    /// characters are kept. Removing may make two
++    /// names identical; no playlist or track is
++    /// removed. Order, paths and unchanged
++    /// playlists are preserved, the input is
++    /// untouched, and when nothing changes it is
++    /// returned as-is with 0 so the caller need not
++    /// save. Explicit only; no format change, and
++    /// no effect on playback or bit-perfect
++    /// labelling. Windows parity with Android P159.
++    /// </summary>
++    internal static (IReadOnlyList<Playlist> Playlists,
++                     int Removed)
++        RemoveOtherControlCharactersFromPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var updated = new List<Playlist>(playlists.Count);
++        int removed = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            var builder = new System.Text.StringBuilder(
++                playlist.Name.Length);
++            foreach (char c in playlist.Name)
++            {
++                bool other = c <= '\u0008' ||
++                    (c >= '\u000E' && c <= '\u001F') ||
++                    c == '\u007F' ||
++                    (c >= '\u0080' && c <= '\u009F' &&
++                     c != '\u0085');
++                if (!other)
++                    builder.Append(c);
++            }
++            string name = builder.ToString();
++            if (name == playlist.Name)
++            {
++                updated.Add(playlist);
++            }
++            else
++            {
++                removed++;
++                updated.Add(playlist with { Name = name });
++            }
++        }
++        return removed == 0
++            ? (playlists, 0)
++            : (updated, removed);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

@@ -1,0 +1,168 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..6c44f2f 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/lowercase-playlist-names",
++                   LowercasePlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +38,62 @@ internal static class PlaylistCodecTests
++    private static void LowercasePlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("My Mix", new List<string> { @"C:\1.fls" }),
++            new("my mix", new List<string> { @"C:\2.fls" }),
++            new("  Road  Trip  ",
++                new List<string> { @"C:\3.fls" }),
++            new("   ", new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("CAF\u00C9 2026",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Case lowers invariantly, so "My Mix" becomes
++        // "my mix" and now shares the second playlist's
++        // exact name (merge same-name, P122, can recombine
++        // them); spacing is kept exactly, and
++        // all-whitespace/empty names are unchanged. Order
++        // and tracks unchanged; the unchanged playlist is
++        // kept as the same object and the input is
++        // untouched.
++        var result =
++            PlaylistCodec.LowercasePlaylistNames(playlists);
++        Check.Equal(3, result.Lowered,
++                    "lowercase-playlist-names lowered");
++        Check.Equal(6, result.Playlists.Count,
++                    "lowercase-playlist-names kept count");
++        Check.Equal("my mix", result.Playlists[0].Name,
++                    "lowercase-playlist-names first");
++        Check.Equal("my mix", result.Playlists[1].Name,
++                    "lowercase-playlist-names second kept");
++        Check.Equal("  road  trip  ",
++                    result.Playlists[2].Name,
++                    "lowercase-playlist-names spacing kept");
++        Check.Equal("   ", result.Playlists[3].Name,
++                    "lowercase-playlist-names all-ws kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "lowercase-playlist-names empty kept");
++        Check.Equal("caf\u00E9 2026",
++                    result.Playlists[5].Name,
++                    "lowercase-playlist-names accented");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "lowercase-playlist-names unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "lowercase-playlist-names tracks kept");
++        Check.Equal("My Mix", playlists[0].Name,
++                    "lowercase-playlist-names input kept");
++        // Idempotent: nothing left to lowercase, and the
++        // empty list.
++        Check.Equal(0, PlaylistCodec
++            .LowercasePlaylistNames(result.Playlists)
++            .Lowered,
++            "lowercase-playlist-names none left");
++        Check.Equal(0, PlaylistCodec
++            .LowercasePlaylistNames(new List<Playlist>())
++            .Lowered,
++            "lowercase-playlist-names empty list");
++    }
++
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..9f0357c 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="LowercasePlaylistNamesButton"
++                                Content="Lowercase playlist names"
++                                Visibility="Collapsed"
++                                Click="OnLowercasePlaylistNamesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..1bbb5b1 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        LowercasePlaylistNamesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +433,27 @@ public sealed partial class MainWindow : Window
++    // Lowercasing playlist names normalises case left by
++    // imports so exact-name operations (merge same-name,
++    // P122) can match copies; no playlist or track is
++    // removed and no library need be loaded. Order and
++    // count are unchanged, so the selected index stays
++    // valid as-is. When no name changes the list is not
++    // saved again. Mirrors Android
++    // lowercaseAllPlaylistNames (P127).
++    private void OnLowercasePlaylistNamesClicked(object sender, RoutedEventArgs e)
++    {
++        var result =
++            PlaylistCodec.LowercasePlaylistNames(_playlists);
++        if (result.Lowered == 0)
++        {
++            StatusText.Text =
++                "No playlist names to lowercase.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Lowercased {result.Lowered} playlist name(s).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..c13fcee 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,44 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with each playlist name
++    /// lowercased (invariant culture, so the result does
++    /// not depend on the UI locale), paired with how
++    /// many names changed. Trimming ends (P124) and
++    /// collapsing inner spaces (P126) deliberately keep
++    /// case, so "My Mix" from one import and "my mix"
++    /// from another still never match exact-name
++    /// operations such as merge same-name playlists
++    /// (P122); this is the explicit case normalisation
++    /// step. Spacing is kept exactly as-is. Lowercasing
++    /// may make two names identical; no playlist or
++    /// track is removed, and merge same-name can then
++    /// recombine them if the user asks. Order and
++    /// tracks are unchanged, unchanged playlists are
++    /// kept as-is, and the input is untouched. When no
++    /// name changes the count is 0, so the caller need
++    /// not save again. Explicit only; no format change.
++    /// Mirrors Android lowercasePlaylistNames (P127).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Lowered)
++        LowercasePlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int lowered = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name.ToLowerInvariant();
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                lowered++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, lowered);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {

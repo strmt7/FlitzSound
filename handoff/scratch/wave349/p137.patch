@@ -1,0 +1,152 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,46 @@
++    /**
++     * Returns [playlists] with each curly double quote
++     * (U+201C/U+201D) in each playlist name replaced by
++     * the straight double quote, paired with how many
++     * names changed. Playlists imported from files or
++     * other apps often keep typographic quotes
++     * ("\u201CRock\u201D"), so they never match a
++     * straight-quoted copy ("\"Rock\"") in exact-name
++     * operations such as merge same-name playlists
++     * (P120); trimming ends (P123), collapsing inner
++     * spaces (P125), lowercasing (P127), replacing
++     * underscores (P129), replacing hyphens (P131),
++     * replacing dots (P133) and replacing curly
++     * apostrophes (P135) all deliberately keep double
++     * quotes as-is. Only the two curly double quotes
++     * are replaced; curly single quotes, the backtick
++     * and other punctuation are kept. Case and spacing
++     * are kept exactly as-is. Replacing may make two
++     * names identical; no playlist or track is removed,
++     * and merge same-name can then recombine them if
++     * the user asks. Order and tracks are unchanged,
++     * unchanged playlists are kept as-is, and the input
++     * is untouched. When no name changes the input is
++     * returned unchanged with 0, so the caller need not
++     * save again. Explicit only; no format change.
++     */
++    fun replaceCurlyDoubleQuotesInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name
++                .replace('\u201C', '"')
++                .replace('\u201D', '"')
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,24 @@
++    // Replacing curly double quotes in playlist names
++    // straightens typographic imports ("\u201CRock\u201D")
++    // so exact-name operations (merge same-name, P120)
++    // can match straight-quoted copies; no playlist or
++    // track is removed and no library need be loaded.
++    // When no name changes the list is not saved again.
++    fun replaceCurlyDoubleQuotesInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCurlyDoubleQuotesInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No curly double quotes in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Straightened double quotes in " +
++                "$replaced playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +692,13 @@
++                            TextButton(
++                                onClick = {
++                                    replaceCurlyDoubleQuotesInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace curly " +
++                                        "double quotes in " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,56 @@
++    @Test
++    fun replaceCurlyDoubleQuotesStraightensOrReportsNone() {
++        val playlists = listOf(
++            Playlist("\u201CRock\u201D", listOf("1")),
++            Playlist("\"Rock\"", listOf("2")),
++            Playlist("\u201CRoad Trip\u201D", listOf("3")),
++            Playlist("\u2018Don\u2019t `Stop`\u2019",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("road_trip-here.now", listOf("5")),
++        )
++        // Curly double quotes become straight double
++        // quotes, so the first name now shares the
++        // second playlist's exact name (merge same-name,
++        // P120, can recombine them); curly single
++        // quotes, backtick, underscore, hyphen and dot
++        // are kept, and the empty name is unchanged.
++        // Order and tracks unchanged; input untouched.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCurlyDoubleQuotesInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("\"Rock\"", "\"Rock\"",
++                   "\"Road Trip\"",
++                   "\u2018Don\u2019t `Stop`\u2019", "",
++                   "road_trip-here.now"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("\u201CRock\u201D", playlists[0].name)
++        // Idempotent: nothing left to replace, and the
++        // empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceCurlyDoubleQuotesInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceCurlyDoubleQuotesInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

@@ -1,0 +1,169 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,57 @@
++    /**
++     * Returns [playlists] with each zero-width
++     * character in each playlist name removed, paired
++     * with how many names changed. The removed set is
++     * only U+200B (zero-width space), U+2060 (word
++     * joiner) and U+FEFF (zero-width no-break space,
++     * also the byte-order mark). Playlists imported
++     * from files or other apps, especially web or
++     * typeset sources, often keep such characters,
++     * which are invisible, so a name that looks like
++     * "Road Trip" never matches a clean copy in
++     * exact-name operations such as merge same-name
++     * playlists (P120); every earlier normalisation
++     * step (P123-P144) deliberately keeps them as-is.
++     * Only the set above is removed, and no space is
++     * inserted in its place. U+200C (zero-width
++     * non-joiner) and U+200D (zero-width joiner) are
++     * kept: they carry joining meaning in scripts
++     * such as Persian and Indic and in emoji
++     * sequences, so removing them could change the
++     * rendered name. Soft hyphens, tabs, spaces
++     * (including U+00A0, P141, and the other Unicode
++     * spaces, P143), typographic dashes, curly
++     * quotes and other punctuation are also kept,
++     * and runs of spaces are not collapsed (P125).
++     * Case and other spacing are kept exactly as-is.
++     * Removing may make two names identical; no
++     * playlist or track is removed, and merge
++     * same-name can then recombine them if the user
++     * asks. Order and tracks are unchanged, unchanged
++     * playlists are kept as-is, and the input is
++     * untouched. When no name changes the input is
++     * returned unchanged with 0, so the caller need
++     * not save again. Explicit only; no format
++     * change.
++     */
++    fun removeZeroWidthCharactersFromPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var removed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.filterNot { c ->
++                c == '\u200B' || c == '\u2060' ||
++                    c == '\uFEFF'
++            }
++            if (name == playlist.name) {
++                playlist
++            } else {
++                removed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (removed == 0) playlists to 0
++        else updated to removed
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,25 @@
++    // Removing zero-width characters from playlist
++    // names normalises web/typeset imports so
++    // exact-name operations (merge same-name, P120)
++    // can match clean copies; no playlist or track
++    // is removed and no library need be loaded.
++    // When no name changes the list is not saved
++    // again.
++    fun removeZeroWidthCharactersFromAllPlaylistNames() {
++        val (updated, removed) =
++            LibraryLogic
++                .removeZeroWidthCharactersFromPlaylistNames(
++                    playlists,
++                )
++        if (removed == 0) {
++            folderStatus =
++                "No zero-width characters in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Removed zero-width characters from " +
++                "$removed playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +715,13 @@
++                            TextButton(
++                                onClick = {
++                                    removeZeroWidthCharactersFromAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Remove zero-width " +
++                                        "characters from " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,61 @@
++    @Test
++    fun removeZeroWidthCharactersNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("\uFEFFRoad Trip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("Night\u200B\u2060Drive",
++                     listOf("3")),
++            Playlist("Road\u200C\u200DTrip_now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("road\u200B trip-here.now",
++                     listOf("5")),
++        )
++        // The byte-order mark, zero-width space and
++        // word joiner are removed with no space
++        // inserted, so the first name now shares the
++        // second playlist's exact name (merge
++        // same-name, P120, can recombine them); the
++        // zero-width non-joiner and joiner (joining
++        // meaning), underscore, dot and empty name
++        // are kept. Order and tracks unchanged;
++        // input untouched.
++        val (updated, removed) =
++            LibraryLogic
++                .removeZeroWidthCharactersFromPlaylistNames(
++                    playlists,
++                )
++        assertEquals(3, removed)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   "NightDrive",
++                   "Road\u200C\u200DTrip_now.here", "",
++                   "road trip-here.now"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("\uFEFFRoad Trip", playlists[0].name)
++        // Idempotent: nothing left to remove (the
++        // remaining U+200C/U+200D are kept by
++        // design), and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .removeZeroWidthCharactersFromPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .removeZeroWidthCharactersFromPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

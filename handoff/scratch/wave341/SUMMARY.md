@@ -1,0 +1,13 @@
+# Wave341 coordinator summary 2026-12-29 (12:21Z supervision)
+calib3-a1 WITHHELD: GAP-3 F not met. RAM sampler first call, 11 samples 12:23:00-12:28:00Z, max MemAvailable 1,694,008 kB (sample1) < floor 2,097,152, longest run >=floor 0/5, last 901,532 kB, balloon 5,282,008->6,075,732 kB inflating (583,236 kB avail / balloon 6,392,892 kB at 12:31Z end check). Supervisor's 1,991,720 kB post-reboot peak had already decayed before sample1. No attempt consumed, nothing landed, floor not lowered, lock PID21606 + binary left in place.
+HEAD start=end feda993dc2e9fc0e1ce8a2272715bea4aaf4f616, remote only refs/heads/main same SHA, 0 open PRs, 0 tags, gh strmt7, exact-head CI 52431148006 completed SUCCESS (headSha verified). Disk 106G free.
+Tracks (scratch only, coordinator re-ran all 6 checkers sequentially, all rc0, logs track*_recheck.log):
+1. Audit wave340 as-worded: load-bearing numbers PASS; 2 minor fail-as-worded (Track A "sole immediate blocker" vs two listed; Track D "22/22" = 21 checks + summary token).
+2. RAM-watcher proposal: install-with-conditions, dry-run only, nothing installed. Bare flock cannot exclude across exec calls; persistent claim record + supervision adopting identical claim protocol first is mandatory; disable only after calib3-a1 actually runs, not on wake; hook samples are trigger, fresh GAP-3 F re-verify required.
+3. H15 preregistration amendment NOT RUN: original proxy gates undershot exact gates (selector/coverage uncharged); amended P=Delta_net*c_nz*30M bits, kill P<=144,656 / advance P>=361,648 (=18,082/45,206 B on 90,411,667 B).
+4. P129 Android replace underscores in playlist names with spaces, scratch patch +120/-0 uncompiled, apply-checks after P127+P128, land numeric order post-form-2.
+5. ai449 corpus_total patch audit: NEW defect — EXPECT_CUMULATIVE pin covered rounds 6-10 only, fabricated splits on round 0-5 basename accepted (extra5 lie rc0); refreshed scratch patch extends pin rounds 0-5, lie refused, NOT landed.
+6. calib3-a1 exact invocation sequence extracted (fresh GAP-3 F -> lock PID-dead reverify -> rm lock only -> wrapper calib3 splits387.json staged-dumps -> 5 artefacts); attempt not consumed; 7 as-worded protocol/runbook discrepancies flagged; nothing invoked.
+AI Mode3/h48 integrated unchanged, corpus-449 gated untrained; pool/component closed negative (preregistration only). Held-out 33/33 90,411,667 B -5.36% FLAC-8, -0.99% Monkey's, +1.15% OptimFROG max, NOT SOTA — carried unchanged.
+Pending Greg decisions (named only): RAM/host sizing, pin-mechanics confirmation unrecorded, F7/F1, G3 freeze, H13 threshold.
+No compression gain claimed waves199-341. No release/tag.

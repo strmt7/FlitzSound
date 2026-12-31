@@ -1,0 +1,178 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 3e668a7..d57ebd5 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -120,6 +120,8 @@ internal static class PlaylistCodecTests
+                    QueuePositionRoundTrip));
+         tests.Add(("queue/restored-position-guards",
+                    QueueRestoredPosition));
++        tests.Add(("playlists/replace-line-separators",
++                   ReplaceLineSeparators));
+     }
+ 
+     private static void RemoveTrackAt()
+@@ -2275,6 +2277,53 @@ internal static class PlaylistCodecTests
+             "overflowing nested field length");
+     }
+ 
++    private static void ReplaceLineSeparators()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\u2028Trip", new[] { "1" }),
++            new("Road Trip", new[] { "2" }),
++            new("Night\u2029\u2029Drive", new[] { "3" }),
++            new("Road\nTrip_now.here", new[] { "4" }),
++            new("", new string[0]),
++        };
++        // U+2028/U+2029 become one space each (not
++        // removed, runs not collapsed), so the first
++        // name now equals the second playlist's exact
++        // name; newline, underscore, dot and the empty
++        // name are kept. Order/paths unchanged, input
++        // untouched, unchanged playlists kept as-is.
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceLineSeparatorsInPlaylistNames(playlists);
++        Check.Equal(2, replaced, "names changed");
++        Check.Equal("Road Trip", updated[0].Name, "U+2028");
++        Check.Equal("Road Trip", updated[1].Name, "clean copy");
++        Check.Equal("Night  Drive", updated[2].Name,
++                    "double U+2029, not collapsed");
++        Check.Equal("Road\nTrip_now.here", updated[3].Name,
++                    "newline kept");
++        Check.Equal("", updated[4].Name, "empty kept");
++        Check.True(ReferenceEquals(playlists[1], updated[1]),
++                   "unchanged playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[0].Paths,
++                                   updated[0].Paths),
++                   "paths preserved");
++        Check.Equal("Road\u2028Trip", playlists[0].Name,
++                    "input untouched");
++        // Idempotent; empty list: input returned, 0.
++        var (again, againCount) = PlaylistCodec
++            .ReplaceLineSeparatorsInPlaylistNames(updated);
++        Check.Equal(0, againCount, "idempotent count");
++        Check.True(ReferenceEquals(updated, again),
++                   "no-change returns input");
++        var empty = new List<Playlist>();
++        var (emptyOut, emptyCount) = PlaylistCodec
++            .ReplaceLineSeparatorsInPlaylistNames(empty);
++        Check.Equal(0, emptyCount, "empty count");
++        Check.True(ReferenceEquals(empty, emptyOut),
++                   "empty returns input");
++    }
++
+     private static void UnicodeRoundTrip()
+     {
+         // Lengths are UTF-16 code units: a surrogate pair
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 2bacca5..3f68a26 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -302,6 +302,10 @@
+                             <ComboBoxItem Content="Artist" />
+                             <ComboBoxItem Content="Album" />
+                         </ComboBox>
++                        <Button x:Name="ReplaceLineSeparatorsButton"
++                                Content="Replace line separators in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceLineSeparatorsClicked" />
+                     </StackPanel>
+                     <ListView x:Name="LibraryList" Width="560" Height="240"
+                               HorizontalAlignment="Center"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 3d35a40..978f062 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -858,6 +858,8 @@ public sealed partial class MainWindow : Window
+         SearchCountText.Text = searching
+             ? $"{filtered.Count} of {_library.Count} tracks match"
+             : "";
++        ReplaceLineSeparatorsButton.Visibility =
++            NewPlaylistButton.Visibility;
+ 
+         if (_openGroup != null)
+         {
+@@ -3118,6 +3120,25 @@ public sealed partial class MainWindow : Window
+               $"\"{name}\".";
+     }
+ 
++    private void OnReplaceLineSeparatorsClicked(
++        object sender, RoutedEventArgs e)
++    {
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceLineSeparatorsInPlaylistNames(_playlists);
++        if (replaced == 0)
++        {
++            StatusText.Text =
++                "No line or paragraph separators in playlist names.";
++            return;
++        }
++        _playlists = new List<Playlist>(updated);
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Replaced line or paragraph separators in " +
++            $"{replaced} playlist name(s).";
++    }
++
+     private void RestorePlaylists()
+     {
+         // Each source is read independently so one failing
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 602e508..8c40b23 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1754,6 +1754,52 @@ internal static class PlaylistCodec
+         }
+         return (result, removed);
+     }
++    /// <summary>
++    /// Returns the playlists with each U+2028 line
++    /// separator and U+2029 paragraph separator in a
++    /// name replaced by a plain space, plus how many
++    /// names changed. Names copied from web pages,
++    /// PDFs or documents can carry these Zl/Zp
++    /// separators: they break the single-line playlist
++    /// row and never match a clean copy in exact-name
++    /// operations. A space, not removal, because the
++    /// separators divide words ("Road\u2028Trip" becomes
++    /// "Road Trip"); space runs are not collapsed and
++    /// nothing is trimmed. Newlines, tabs and all
++    /// other characters are kept; order, paths and
++    /// unchanged playlists are preserved, the input is
++    /// untouched, and when nothing changes it is
++    /// returned as-is with 0 so the caller need not
++    /// save. Explicit only; no format change.
++    /// Windows parity with Android P151.
++    /// </summary>
++    internal static (IReadOnlyList<Playlist> Playlists,
++                     int Replaced)
++        ReplaceLineSeparatorsInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var updated = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name
++                .Replace('\u2028', ' ')
++                .Replace('\u2029', ' ');
++            if (name == playlist.Name)
++            {
++                updated.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                updated.Add(playlist with { Name = name });
++            }
++        }
++        return replaced == 0
++            ? (playlists, 0)
++            : (updated, replaced);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

@@ -1,0 +1,11 @@
+# Wave346 (2026-12-29 14:51Z supervision)
+calib3-a1 WITHHELD: RAM sampler first tool call, 12 samples 14:53:41-14:59:11Z, MemAvailable max 625,224 / min 514,992 / last 622,448 kB, 0/12 >=2,097,152 kB, longest run >=floor 0/5, Balloon 6,384,488->6,443,824 kB. GAP-3 F not met, floor not lowered, no attempt consumed, nothing landed, stale lock+binary left.
+HEAD feda993dc2e9fc0e1ce8a2272715bea4aaf4f616 unchanged = origin/main, remote only refs/heads/main, 0 open PRs, 0 tags, exact-head CI 52431148006 completed SUCCESS re-verified end, no stacked runs, untracked exactly docs/corpus/.inherit-form2-parent.lock + inherit-form2-bf0b415. VM end: MemAvailable 569,996 kB, Balloon 6,443,824 kB, load 1.09, disk 30% (106G avail).
+Tracks (coordinator re-ran all 6 checkers sequentially, rc=0 all, rc recorded in trackN_recheck.log):
+1 audit wave345: 14 material PASS, 0 FAIL-as-worded, 4 minor/unverifiable groups.
+2 H191 preregistered NOT RUN (per-leaf charged boustrophedon alternate-128-subblock reversal scan, distinct from H190 second-difference), kill <=18,082B / advance >=45,206B on 90,411,667B.
+3 P134 Windows replace-dots playlist parity +145/-0, stacked after P133 apply ok, UNCOMPILED static only, not landed (freeze).
+4 NEW tools/check_16kb_alignment.py fail-open (missing ABI passes, other .so ignored, args ignored; medium-low false-green CI gate), scratch patch +27/-1, checker pass, valid-path byte-identical, not landed.
+5 ai449 checker-suite readiness: manifest OK 449=244/87/118, self-tests pass, gated untrained, B2-A/I2-A not foreclosed (landing still owed post-form-2), real-corpus audio verify not re-run (heavy).
+6 form-2/calib3 readiness: sequence pin bf0b415 -> pin-fill cf02bb3 -> precalib feda993 -> calib3 -> extrapolation -> gate -> GAP-10 A verdict append valid; no blocker beyond RAM + stale lock (operator removal at run time) + external-only GAP-3F/gate-floor(a) enforcement.
+AI Mode3/h48 unchanged, corpus-449 gated untrained; pool/component closed negative; held-out 33/33 90,411,667B -5.36% FLAC-8 / -0.99% Monkey's / +1.15% OptimFROG-max NOT SOTA unchanged. No compression gain claimed waves199-346. Pending Greg unchanged: RAM/host, pin-mechanics confirmation unrecorded, F7/F1, G3, H13. No release/tag.

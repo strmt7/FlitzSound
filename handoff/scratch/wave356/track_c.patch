@@ -1,0 +1,293 @@
+--- a/tools/pool_container.py
++++ b/tools/pool_container.py
+@@ -85,10 +85,38 @@
+     pass
+ 
+ 
++def _is_int(value):
++    return type(value) is int  # bool is not an int here
++
++
++def _validate_name(name):
++    if not isinstance(name, str) or not name or \
++            len(name.encode()) > MAX_NAME or \
++            any(c in name for c in "\n\r\0"):
++        raise PoolError(f"bad track name {name!r}")
++    return name
++
++
++def _validate_names(names, allow_empty=False):
++    if not isinstance(names, (list, tuple)) or \
++            (not names and not allow_empty):
++        raise PoolError("bad name list")
++    for name in names:
++        _validate_name(name)
++    if len(set(names)) != len(names):
++        raise PoolError("duplicate track names")
++    return list(names)
++
++
+ def manifest_hash(names):
+-    """SHA-256 of the sorted training-track manifest."""
++    """SHA-256 of the sorted training-track manifest.
++
++    Names are validated (unique, no newline/NUL): with a newline in a
++    name, ["a\nb"] and ["a", "b"] would hash identically and defeat
++    the exact-remaining-tracks deletion check.
++    """
+     h = hashlib.sha256()
+-    for name in sorted(names):
++    for name in sorted(_validate_names(names, allow_empty=True)):
+         h.update(name.encode())
+         h.update(b"\n")
+     return h.digest()
+@@ -96,6 +124,9 @@
+ 
+ def container_overhead_bytes(names, table_bytes):
+     """Exact v1 overhead; identical formula in pool_archive_v1.cpp."""
++    if not _is_int(table_bytes) or table_bytes < 0:
++        raise PoolError("bad table_bytes")
++    names = _validate_names(names, allow_empty=True)
+     total = HEADER_LEN + FOOTER_LEN
+     if table_bytes:
+         total += SHARED_HEADER_LEN + table_bytes
+@@ -106,6 +137,8 @@
+ 
+ def admit_pool(gross_saving_bits, names, table_bytes):
+     """Exact-size admission: strictly smaller charged total wins."""
++    if not _is_int(gross_saving_bits) or gross_saving_bits < 0:
++        raise PoolError("bad gross_saving_bits")
+     return gross_saving_bits > 8 * container_overhead_bytes(names,
+                                                              table_bytes)
+ 
+@@ -113,24 +146,46 @@
+ class Track:
+     def __init__(self, name, payload, profile=PROFILE_STANDALONE,
+                  standalone_len=None, shared_sha256=b"\0" * 32):
+-        if not name or len(name.encode()) > MAX_NAME:
+-            raise PoolError(f"bad track name {name!r}")
+-        if profile not in (PROFILE_STANDALONE, PROFILE_POOL):
++        _validate_name(name)
++        if profile not in (PROFILE_STANDALONE, PROFILE_POOL) or \
++                not _is_int(profile):
+             raise PoolError("bad profile")
++        if not isinstance(payload, (bytes, bytearray, memoryview)):
++            raise PoolError("payload must be bytes-like")
++        payload = bytes(payload)
+         if len(payload) > MAX_PAYLOAD:
+             raise PoolError("payload too large")
++        if standalone_len is None:
++            standalone_len = len(payload)
++        if not _is_int(standalone_len) or standalone_len < 0 or \
++                standalone_len > MAX_PAYLOAD:
++            raise PoolError("bad standalone_len")
++        if profile == PROFILE_STANDALONE and \
++                standalone_len != len(payload):
++            raise PoolError("standalone_len != payload length")
++        if profile == PROFILE_POOL and standalone_len == 0:
++            raise PoolError("pool track with zero standalone_len")
++        if not isinstance(shared_sha256, (bytes, bytearray, memoryview)) \
++                or len(shared_sha256) != 32:
++            raise PoolError("shared_sha256 must be 32 bytes")
+         self.name = name
+         self.payload = payload
+         self.profile = profile
+-        self.standalone_len = (len(payload) if standalone_len is None
+-                               else standalone_len)
+-        self.shared_sha256 = shared_sha256
++        self.standalone_len = standalone_len
++        self.shared_sha256 = bytes(shared_sha256)
+ 
+ 
+ class SharedState:
+     """One pool delta table + provenance of what trained it."""
+ 
+     def __init__(self, table, table_kind, alpha, training_names):
++        if not isinstance(table, (bytes, bytearray, memoryview)) \
++                or not table:
++            raise PoolError("shared table must be non-empty bytes-like")
++        if not _is_int(table_kind) or not 0 <= table_kind <= 0xFFFFFFFF \
++                or not _is_int(alpha) or not 0 <= alpha <= 0xFFFFFFFF:
++            raise PoolError("bad table_kind/alpha")
++        training_names = _validate_names(training_names)
+         self.table = bytes(table)
+         self.table_kind = table_kind      # e.g. 2 = K2, 12288 cells
+         self.alpha = alpha
+@@ -158,13 +213,25 @@
+         + struct.pack("<QQQ", offset, len(track.payload),
+                       track.standalone_len) \
+         + hashlib.sha256(track.payload).digest() \
+-        + track.shared_sha256[:16] \
++        + (track.shared_sha256[:16]
++           if track.profile == PROFILE_POOL else b"\0" * 16) \
+         + struct.pack("<I", crc32c_final(track.payload)) \
+         + name
+ 
+ 
+ def build_archive(tracks, shared=None, pool_id=None, counter=1):
+     """Serialize a complete .flpool archive (bytes)."""
++    if not isinstance(tracks, (list, tuple)) or \
++            not all(isinstance(t, Track) for t in tracks):
++        raise PoolError("tracks must be Track objects")
++    if shared is not None and not isinstance(shared, SharedState):
++        raise PoolError("shared must be a SharedState")
++    if not _is_int(counter) or not 1 <= counter <= 0xFFFFFFFFFFFFFFFF:
++        raise PoolError("bad counter")
++    if pool_id is not None and \
++            (not isinstance(pool_id, (bytes, bytearray, memoryview))
++             or len(pool_id) != 16):
++        raise PoolError("pool_id must be exactly 16 bytes")
+     if len(tracks) > MAX_TRACKS:
+         raise PoolError("too many tracks")
+     names = [t.name for t in tracks]
+@@ -181,6 +248,7 @@
+         raise PoolError("pool-profile track without shared state")
+     if pool_id is None:
+         pool_id = os.urandom(16)
++    pool_id = bytes(pool_id)
+     shared_block = b""
+     if shared is not None:
+         shared_block = _pack_shared(shared) + shared.table
+@@ -215,11 +283,13 @@
+         data = self.data
+         if len(data) < HEADER_LEN + FOOTER_LEN:
+             raise PoolError("archive too small")
+-        magic, version, hlen, _flags, pool_id, counter, count, \
++        magic, version, hlen, flags, pool_id, counter, count, \
+             shared_len = struct.unpack_from("<8sHHI16sQIQ", data, 0)
+         index_offset, = struct.unpack_from("<Q", data, 52)
+         if magic != MAGIC or version != VERSION or hlen != HEADER_LEN:
+             raise PoolError("bad header")
++        if flags != 0 or data[60:64] != b"\0" * 4 or counter == 0:
++            raise PoolError("nonzero header flags/reserved or zero counter")
+         if count > MAX_TRACKS or shared_len > len(data) or \
+                 index_offset > len(data) - FOOTER_LEN:
+             raise PoolError("implausible lengths")
+@@ -229,6 +299,8 @@
+             "<8sQQ", footer, 0)
+         if fmagic != FOOTER_MAGIC or f_index_offset != index_offset:
+             raise PoolError("bad footer")
++        if footer[56:64] != b"\0" * 8:
++            raise PoolError("nonzero footer reserved")
+         if index_offset + index_len != len(data) - FOOTER_LEN:
+             raise PoolError("index does not end at footer")
+         # Shared state.
+@@ -242,7 +314,9 @@
+             manifest = data[pos + 48:pos + 80]
+             crc, = struct.unpack_from("<I", data, pos + 80)
+             table = data[pos + SHARED_HEADER_LEN:pos + shared_len]
+-            if table_len != len(table):
++            if data[pos + 84:pos + SHARED_HEADER_LEN] != b"\0" * 12:
++                raise PoolError("nonzero shared reserved")
++            if table_len != len(table) or table_len == 0:
+                 raise PoolError("shared table length mismatch")
+             if hashlib.sha256(table).digest() != sha:
+                 raise PoolError("shared state SHA-256 mismatch")
+@@ -258,11 +332,19 @@
+             pos += shared_len
+         # Index.
+         self.tracks = []
++        seen_names = set()
++        # Payloads must tile [header+shared, index) contiguously, in
++        # index order: no gaps (hidden bytes), no overlaps, and the
++        # shared block may not overlap the index/footer.
++        expect_offset = pos
+         ipos = index_offset
+         for _ in range(count):
+             if ipos + INDEX_FIXED_LEN > index_offset + index_len:
+                 raise PoolError("index truncated")
+-            name_len, profile, _r = struct.unpack_from("<HBB", data, ipos)
++            name_len, profile, reserved = struct.unpack_from(
++                "<HBB", data, ipos)
++            if reserved != 0:
++                raise PoolError("nonzero index reserved")
+             if name_len == 0 or name_len > MAX_NAME:
+                 raise PoolError("bad name length")
+             offset, plen, standalone_len = struct.unpack_from(
+@@ -274,9 +356,15 @@
+                 name = data[ipos + 80:ipos + 80 + name_len].decode()
+             except UnicodeDecodeError as exc:
+                 raise PoolError("index name is not UTF-8") from exc
+-            if offset < pos or offset + plen > index_offset or \
+-                    plen > MAX_PAYLOAD:
+-                raise PoolError(f"{name}: payload out of bounds")
++            if name in seen_names:
++                raise PoolError(f"duplicate track name {name!r}")
++            seen_names.add(name)
++            if offset != expect_offset or \
++                    offset + plen > index_offset or plen > MAX_PAYLOAD:
++                raise PoolError(
++                    f"{name}: payload not contiguous/in bounds "
++                    f"(offset {offset}, expected {expect_offset})")
++            expect_offset += plen
+             payload = data[offset:offset + plen]
+             if hashlib.sha256(payload).digest() != sha:
+                 raise PoolError(f"{name}: payload SHA-256 mismatch")
+@@ -288,12 +376,31 @@
+                 if shared_pin != self.shared.sha256[:16]:
+                     raise PoolError(
+                         f"{name}: shared-state pin mismatch, refusing")
++                track_shared = self.shared.sha256
++            elif profile == PROFILE_STANDALONE:
++                # Zero pin (current writer), or the current shared
++                # pin (legacy parse->rebuild archives); anything else
++                # is a stale/garbage pin and fails closed. Rebuilds
++                # normalise standalone pins to zero.
++                allowed = {b"\0" * 16}
++                if self.shared is not None:
++                    allowed.add(self.shared.sha256[:16])
++                if shared_pin not in allowed:
++                    raise PoolError(
++                        f"{name}: standalone shared-state pin mismatch")
++                track_shared = b"\0" * 32
++            else:
++                raise PoolError(f"{name}: bad profile {profile}")
+             track = Track(name, payload, profile, standalone_len,
+-                          self.shared.sha256 if self.shared else b"\0" * 32)
++                          track_shared)
+             self.tracks.append(track)
+             ipos += INDEX_FIXED_LEN + name_len
+         if ipos != index_offset + index_len:
+             raise PoolError("index length mismatch")
++        if expect_offset != index_offset:
++            raise PoolError(
++                "payload region does not end at index "
++                "(gap/overlap/shared-block overrun)")
+         # Whole-archive hash over header+shared+index.
+         expect = hashlib.sha256(
+             data[:HEADER_LEN + shared_len] +
+@@ -346,7 +453,15 @@
+     """
+     with open(path, "rb") as fh:
+         old = Archive(fh.read())
+-    remove = set(remove_names)
++    remove_list = _validate_names(remove_names)
++    known = {t.name for t in old.tracks}
++    unknown = [n for n in remove_list if n not in known]
++    if unknown:
++        raise PoolError(f"cannot remove unknown tracks: {unknown}")
++    if new_shared is not None and \
++            not isinstance(new_shared, SharedState):
++        raise PoolError("new_shared must be a SharedState or None")
++    remove = set(remove_list)
+     remaining = [t for t in old.tracks if t.name not in remove]
+     if len(remaining) == len(old.tracks):
+         raise PoolError("nothing to remove")
+@@ -365,6 +480,8 @@
+         for t in remaining:
+             if t.profile == PROFILE_POOL:
+                 t.shared_sha256 = new_shared.sha256
++            else:
++                t.shared_sha256 = b"\0" * 32
+     return write_archive_atomic(path, remaining, new_shared,
+                                 old.pool_id, old.counter + 1)
+ 
+@@ -456,7 +573,7 @@
+ 
+ 
+ if __name__ == "__main__":
+-    if len(sys.argv) >= 2 and sys.argv[1] == "selftest":
++    if len(sys.argv) in (2, 3) and sys.argv[1] == "selftest":
+         selftest(sys.argv[2] if len(sys.argv) > 2 else None)
+     else:
+         print(__doc__)

@@ -1,0 +1,143 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..c6b14b2 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,53 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] with every group of playlists
++     * sharing the exact same name merged into one, paired
++     * with how many playlists were merged away. The first
++     * playlist of a name keeps its position and name; the
++     * tracks of later same-name playlists are appended in
++     * order, skipping track ids already present, so a
++     * re-import that split one playlist into same-name
++     * copies recombines without repeating tracks (this
++     * also drops pre-existing repeats inside a merged
++     * group). Names match exactly: different case or
++     * surrounding whitespace is a different playlist and
++     * stays separate. Survivors keep their relative
++     * order; the input is untouched. When no name repeats
++     * the input is returned unchanged with 0, so the
++     * caller need not save again. This is not merging two
++     * picked playlists (P102) and not removing exact
++     * duplicate playlists (P118): same-name playlists
++     * with different tracks all contribute theirs.
++     * Explicit only; no format change.
++     */
++    fun mergeSameNamePlaylists(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        if (playlists.map { it.name }.toSet().size ==
++            playlists.size
++        ) {
++            return playlists to 0
++        }
++        val order = mutableListOf<String>()
++        val tracksByName =
++            mutableMapOf<String, MutableList<String>>()
++        for (playlist in playlists) {
++            var tracks = tracksByName[playlist.name]
++            if (tracks == null) {
++                tracks = mutableListOf()
++                tracksByName[playlist.name] = tracks
++                order.add(playlist.name)
++            }
++            for (trackId in playlist.trackIds) {
++                if (trackId !in tracks) {
++                    tracks.add(trackId)
++                }
++            }
++        }
++        val merged = order.map { name ->
++            Playlist(name, tracksByName.getValue(name).toList())
++        }
++        return merged to (playlists.size - merged.size)
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..42be895 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,18 @@ fun NowPlayingScreen(
++    // Merging same-name playlists recombines copies left
++    // by re-importing or duplicating then editing; tracks
++    // already present are not repeated and no library
++    // need be loaded. When no name repeats the list is
++    // not saved again.
++    fun consolidateSameNamePlaylists() {
++        val (updated, merged) =
++            LibraryLogic.mergeSameNamePlaylists(playlists)
++        if (merged == 0) {
++            folderStatus = "No same-name playlists to merge"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Merged $merged same-name playlist(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +708,9 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = {
++                                    consolidateSameNamePlaylists()
++                                },
++                            ) {
++                                Text(text = "Merge same-name")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..b97e382 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,47 @@ class LibraryLogicTest {
++    @Test
++    fun mergeSameNamePlaylistsMergesFirstOrReportsNone() {
++        val playlists = listOf(
++            Playlist("mix", listOf("1", "2")),
++            Playlist("other", listOf("3")),
++            Playlist("mix", listOf("2", "4")),
++            Playlist("Mix", listOf("5")),
++            Playlist("mix", emptyList()),
++        )
++        // Both later "mix" copies merge into the first at
++        // its position, track "2" not repeated; "Mix" is a
++        // different name and stays. Input untouched.
++        val (updated, merged) =
++            LibraryLogic.mergeSameNamePlaylists(playlists)
++        assertEquals(2, merged)
++        assertEquals(
++            listOf("mix", "other", "Mix"),
++            updated.map { it.name },
++        )
++        assertEquals(listOf("1", "2", "4"), updated[0].trackIds)
++        assertEquals(listOf("3"), updated[1].trackIds)
++        assertEquals(listOf("5"), updated[2].trackIds)
++        assertEquals(5, playlists.size)
++        // No name repeated, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.mergeSameNamePlaylists(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.mergeSameNamePlaylists(emptyList()),
++        )
++        // Triple same name: first kept, both later counted,
++        // tracks unioned in first-seen order.
++        val triple = listOf(
++            Playlist("a", listOf("1")),
++            Playlist("a", listOf("2", "1")),
++            Playlist("a", listOf("3")),
++        )
++        assertEquals(
++            listOf(Playlist("a", listOf("1", "2", "3"))) to 2,
++            LibraryLogic.mergeSameNamePlaylists(triple),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

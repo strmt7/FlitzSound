@@ -1,0 +1,164 @@
+--- a/tools/ai_convert_adapters.py	2026-12-29 21:30:49.577357961 +0000
++++ b/tools/ai_convert_adapters.py	2026-12-29 21:30:49.579800442 +0000
+@@ -3,32 +3,137 @@
+ text format tools/ai_pertrack_eval.cpp reads. Every adapter
+ kind is affine in h2, so each becomes u[64], c plus its
+ raw/entropy int8 charge. Usage:
+-  ai_convert_adapters.py val_adapters.json base.pt out.txt"""
+-import json, math, sys, torch
+-dump=json.load(open(sys.argv[1])); sd=torch.load(sys.argv[2])
+-hw=sd["head.weight"].numpy().reshape(-1); hb=float(sd["head.bias"][0])
++  ai_convert_adapters.py val_adapters.json base.pt out.txt
++
++Fail closed: every field is validated (exact vec length per
++kind, finite numbers, int8 qb charged for the shipped vec,
++no duplicate JSON keys, token-safe names) and the output is
++built in memory and replaced atomically, so a bad input can
++neither emit a silently wrong adapters.txt nor clobber a
++previous good one."""
++import json, math, os, sys, tempfile
++import numpy as np
++import torch
++
++VEC_LEN = {"scale": 2, "head": 65, "film": 128, "filmhead": 193}
++
++def die(msg):
++    raise SystemExit(f"ai_convert_adapters: error: {msg}")
++
++def no_dupes(pairs):
++    obj = {}
++    for k, v in pairs:
++        if k in obj:
++            die(f"duplicate JSON key {k!r}")
++        obj[k] = v
++    return obj
++
++def token(name, what):
++    # Consumer reads names with fscanf("%255s"): one token, <=255 chars.
++    if (not isinstance(name, str) or not name or len(name) > 255
++            or any(c.isspace() or not c.isprintable() for c in name)):
++        die(f"{what} name {name!r} is not a single printable token")
++    return name
++
++def vec_of(a, kind, what):
++    if not isinstance(a, dict) or not {"vec", "qb"} <= set(a) \
++            or set(a) - {"vec", "qb", "ntrain"}:
++        die(f"{what}: expected object with vec/qb[/ntrain], got {sorted(a) if isinstance(a, dict) else type(a).__name__}")
++    vec, qb = a["vec"], a["qb"]
++    if not isinstance(vec, list) or len(vec) != VEC_LEN[kind]:
++        die(f"{what}: {kind} vec must be a list of {VEC_LEN[kind]} numbers")
++    if any(isinstance(x, bool) or not isinstance(x, (int, float))
++           or not math.isfinite(x) for x in vec):
++        die(f"{what}: vec entries must be finite numbers")
++    if not isinstance(qb, list) or any(
++            isinstance(x, bool) or not isinstance(x, int)
++            or not -128 <= x <= 127 for x in qb):
++        die(f"{what}: qb entries must be int8 integers")
++    # qb empty is the producer's "ship no adapter" presence-bit
++    # case and is only honest when the shipped delta is zero.
++    if len(qb) != len(vec) and not (not qb and all(x == 0 for x in vec)):
++        die(f"{what}: qb length {len(qb)} does not charge vec length {len(vec)}")
++    return vec, qb
++
+ def charge(qb):
+     if len(qb)==0: return 1.0,1.0
+     from collections import Counter
+     n=len(qb); ent=-sum((c/n)*math.log2(c/n) for c in Counter(qb).values())*n+32
+     return 8*n+32, ent
+-def uc(kind,vec):
+-    import numpy as np
+-    v=np.array(vec,dtype=np.float64)
+-    if kind=="scale": return (1+v[0])*hw, (1+v[0])*hb+v[1]
+-    if kind=="head": return hw+v[:64], hb+v[64]
+-    if kind=="film": return (1+v[:64])*hw, float(v[64:]@hw)+hb
+-    if kind=="filmhead":
+-        w=hw+v[128:192]; return (1+v[:64])*w, float(v[64:128]@w)+hb+v[192]
+-    raise ValueError(kind)
+-with open(sys.argv[3],"w") as f:
+-    for key,d in dump.items():
+-        f.write(f"KIND {key}\n")
+-        for track,a in sorted(d["per_track"].items()):
+-            u,c=uc(d["kind"],a["vec"]); raw,ent=charge(a["qb"])
+-            f.write(f"TRACK {track} {raw:.1f} {ent:.3f} {c:.9g} "+" ".join(f"{x:.9g}" for x in u)+"\n")
+-        if d["pool"]:
+-            u,c=uc(d["kind"],d["pool"]["vec"]); raw,ent=charge(d["pool"]["qb"])
+-            f.write(f"POOL {raw:.1f} {ent:.3f} {c:.9g} "+" ".join(f"{x:.9g}" for x in u)+"\n")
+-    f.write("END\n")
+-print("wrote",sys.argv[3],list(dump))
++
++def main(argv):
++    if len(argv) != 4:
++        die("usage: ai_convert_adapters.py val_adapters.json base.pt out.txt")
++    src, base_path, out_path = argv[1], argv[2], argv[3]
++    if os.path.abspath(out_path) in (os.path.abspath(src),
++                                      os.path.abspath(base_path)):
++        die("output path must differ from input paths")
++    with open(src) as fh:
++        dump = json.load(fh, object_pairs_hook=no_dupes,
++                         parse_constant=lambda c: die(f"non-finite constant {c}"))
++    if not isinstance(dump, dict) or not dump:
++        die("adapter dump must be a non-empty object")
++    sd = torch.load(base_path)
++    try:
++        hw_arr = np.asarray(sd["head.weight"].numpy(), dtype=np.float64)
++        hb_arr = np.asarray(sd["head.bias"], dtype=np.float64)
++    except Exception as e:
++        die(f"unreadable head weight/bias: {e}")
++    if hw_arr.shape not in ((64,), (1, 64)) or hb_arr.size != 1:
++        die(f"head.weight shape {hw_arr.shape}, head.bias size {hb_arr.size}; want (1,64) and 1")
++    hw = hw_arr.reshape(-1); hb = float(hb_arr.reshape(-1)[0])
++    if not np.all(np.isfinite(hw)) or not math.isfinite(hb):
++        die("head weight/bias must be finite")
++
++    def uc(kind, vec):
++        v = np.array(vec, dtype=np.float64)
++        if kind=="scale": return (1+v[0])*hw, (1+v[0])*hb+v[1]
++        if kind=="head": return hw+v[:64], hb+v[64]
++        if kind=="film": return (1+v[:64])*hw, float(v[64:]@hw)+hb
++        if kind=="filmhead":
++            w=hw+v[128:192]; return (1+v[:64])*w, float(v[64:128]@w)+hb+v[192]
++        die(f"unknown kind {kind!r}")  # unreachable: checked below
++
++    lines = []
++    for key, d in dump.items():
++        token(key, "kind")
++        if not isinstance(d, dict) or set(d) - {"kind", "step", "per_track", "pool"} \
++                or not {"kind", "per_track", "pool"} <= set(d):
++            die(f"{key}: expected object with kind/per_track/pool[/step]")
++        kind = d["kind"]
++        if kind not in VEC_LEN:
++            die(f"{key}: unknown kind {kind!r}")
++        if not isinstance(d["per_track"], dict) or not d["per_track"]:
++            die(f"{key}: per_track must be a non-empty object")
++        lines.append(f"KIND {key}\n")
++        for track, a in sorted(d["per_track"].items()):
++            token(track, "track")
++            vec, qb = vec_of(a, kind, f"{key}/{track}")
++            u, c = uc(kind, vec); raw, ent = charge(qb)
++            if len(u) != 64 or not np.all(np.isfinite(u)) or not math.isfinite(c):
++                die(f"{key}/{track}: non-finite u/c")
++            lines.append(f"TRACK {track} {raw:.1f} {ent:.3f} {c:.9g} "
++                         + " ".join(f"{x:.9g}" for x in u) + "\n")
++        if d["pool"] is not None:
++            vec, qb = vec_of(d["pool"], kind, f"{key}/pool")
++            u, c = uc(kind, vec); raw, ent = charge(qb)
++            if len(u) != 64 or not np.all(np.isfinite(u)) or not math.isfinite(c):
++                die(f"{key}/pool: non-finite u/c")
++            lines.append(f"POOL {raw:.1f} {ent:.3f} {c:.9g} "
++                         + " ".join(f"{x:.9g}" for x in u) + "\n")
++    lines.append("END\n")
++    # Replace atomically only after every record validated.
++    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(out_path)),
++                               prefix=".adapters-", suffix=".tmp")
++    try:
++        with os.fdopen(fd, "w") as f:
++            f.writelines(lines)
++        os.replace(tmp, out_path)
++    except BaseException:
++        try: os.unlink(tmp)
++        except OSError: pass
++        raise
++    print("wrote", out_path, list(dump))
++
++if __name__ == "__main__":
++    main(sys.argv)

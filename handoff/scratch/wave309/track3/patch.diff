@@ -1,0 +1,226 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..d5bbcb5 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -203,4 +203,50 @@ object LibraryLogic {
+         }
+         return if (pos == encoded.length) playlists else null
+     }
++
++    /**
++     * Parses an extended M3U (.m3u) playlist: "#EXTM3U",
++     * "#EXTINF:" and other "#" lines are ignored except
++     * "#PLAYLIST:<name>", and every other non-blank line
++     * is a track id (URI), in order, repeats kept. Null
++     * when there are no entries, more than the track cap,
++     * a second "#PLAYLIST:" line makes the name ambiguous,
++     * or any entry is not in [library]: an import must
++     * never silently drop a track it cannot resolve, so
++     * the caller reports and imports nothing instead.
++     * Relative/absolute file paths from other players
++     * therefore do not resolve here. The name is the
++     * "#PLAYLIST:" value, else [fallbackName], else
++     * "Imported playlist". No format change.
++     */
++    fun parsePlaylistM3u(
++        text: String,
++        library: List<LibraryTrack>,
++        fallbackName: String,
++    ): Playlist? {
++        val known = library.mapTo(HashSet()) { it.id }
++        var name: String? = null
++        val ids = mutableListOf<String>()
++        for (raw in text.removePrefix("\uFEFF").lines()) {
++            val line = raw.trim()
++            when {
++                line.isEmpty() -> Unit
++                line.startsWith("#PLAYLIST:") -> {
++                    if (name != null) return null
++                    name = line.removePrefix("#PLAYLIST:").trim()
++                }
++                line.startsWith("#") -> Unit
++                else -> {
++                    if (line !in known) return null
++                    ids += line
++                    if (ids.size > MAX_TRACKS) return null
++                }
++            }
++        }
++        if (ids.isEmpty()) return null
++        val chosen = name?.takeIf { it.isNotEmpty() }
++            ?: fallbackName.trim().takeIf { it.isNotEmpty() }
++            ?: "Imported playlist"
++        return Playlist(chosen, ids)
++    }
+ }
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..648a9f1 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -456,6 +456,71 @@ fun NowPlayingScreen(
+         }
+     }
+ 
++    // Importing a .m3u playlist file: parse it against
++    // the loaded library and append it only when every
++    // entry resolves. A cancelled pick, an empty library,
++    // an unreadable/oversized file, or any unresolved
++    // entry is reported and nothing is imported rather
++    // than silently dropping tracks.
++    val importPlaylistPicker = rememberLauncherForActivityResult(
++        ActivityResultContracts.OpenDocument()
++    ) { uri: Uri? ->
++        if (uri == null) {
++            folderStatus = "Import cancelled; nothing imported"
++        } else if (library.isEmpty()) {
++            folderStatus = "Load a library first; nothing imported"
++        } else {
++            folderStatus = "Importing playlist\u2026"
++            scope.launch {
++                val text = try {
++                    withContext(Dispatchers.IO) {
++                        context.contentResolver.openInputStream(uri)
++                            ?.bufferedReader(Charsets.UTF_8)
++                            ?.use { reader ->
++                                val out = StringBuilder()
++                                val buffer = CharArray(8192)
++                                while (true) {
++                                    val read = reader.read(buffer)
++                                    if (read < 0) break
++                                    out.append(buffer, 0, read)
++                                    if (out.length > 4_194_304) {
++                                        return@use null
++                                    }
++                                }
++                                out.toString()
++                            }
++                    }
++                } catch (e: kotlinx.coroutines.CancellationException) {
++                    throw e
++                } catch (e: Exception) {
++                    null
++                }
++                val picked = (uri.lastPathSegment ?: "")
++                    .substringAfterLast('/')
++                    .substringAfterLast(':')
++                val fallback = when {
++                    picked.endsWith(".m3u8", ignoreCase = true) ->
++                        picked.dropLast(5)
++                    picked.endsWith(".m3u", ignoreCase = true) ->
++                        picked.dropLast(4)
++                    else -> picked
++                }
++                val imported = text?.let {
++                    LibraryLogic.parsePlaylistM3u(it, library, fallback)
++                }
++                if (imported == null) {
++                    folderStatus = "Could not import playlist: " +
++                        "unreadable, empty, or tracks not in " +
++                        "the loaded library; nothing imported"
++                } else {
++                    updatePlaylists(playlists + imported)
++                    folderStatus = "Imported \"${imported.name}\" " +
++                        "(${imported.trackIds.size} track(s))"
++                }
++            }
++        }
++    }
++
+     val folderPicker = rememberLauncherForActivityResult(
+         ActivityResultContracts.OpenDocumentTree()
+     ) { uri: Uri? ->
+@@ -715,6 +780,21 @@ fun NowPlayingScreen(
+                             ) {
+                                 Text(text = "New from library")
+                             }
++                            TextButton(
++                                onClick = {
++                                    importPlaylistPicker.launch(
++                                        arrayOf(
++                                            "audio/x-mpegurl",
++                                            "audio/mpegurl",
++                                            "application/x-mpegurl",
++                                            "text/plain",
++                                            "application/octet-stream",
++                                        ),
++                                    )
++                                },
++                            ) {
++                                Text(text = "Import .m3u")
++                            }
+                         }
+                     }
+                     items(playlists) { playlist ->
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..a8a517c 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -87,5 +87,68 @@ class LibraryLogicTest {
+     }
+ 
++    @Test
++    fun parsePlaylistM3uImportsTracksOrFailsClosed() {
++        val library = listOf(
++            LibraryTrack(id = "content://media/1", title = "Song A"),
++            LibraryTrack(id = "content://media/2", title = "Song B"),
++        )
++        // Header/EXTINF ignored, #PLAYLIST names it, order
++        // and repeats kept, CRLF and blank lines tolerated.
++        assertEquals(
++            Playlist(
++                "Mix",
++                listOf(
++                    "content://media/1", "content://media/2",
++                    "content://media/1",
++                ),
++            ),
++            LibraryLogic.parsePlaylistM3u(
++                "#EXTM3U\r\n#PLAYLIST:Mix\r\n" +
++                    "#EXTINF:61,Artist A - Song A\r\n" +
++                    "content://media/1\r\n\r\n" +
++                    "#EXTINF:-1,Unknown artist - Song B\r\n" +
++                    "content://media/2\ncontent://media/1\n",
++                library, "fallback",
++            ),
++        )
++        // No #PLAYLIST: fallback name, then the default.
++        assertEquals(
++            "From file",
++            LibraryLogic.parsePlaylistM3u(
++                "content://media/2\n", library, "From file",
++            )?.name,
++        )
++        assertEquals(
++            "Imported playlist",
++            LibraryLogic.parsePlaylistM3u(
++                "content://media/2\n", library, "  ",
++            )?.name,
++        )
++        // Empty, an unresolved entry (including a relative
++        // path from another player), or an ambiguous name:
++        // null, never a partial import with a track dropped.
++        assertNull(
++            LibraryLogic.parsePlaylistM3u("#EXTM3U\n", library, "x"),
++        )
++        assertNull(
++            LibraryLogic.parsePlaylistM3u(
++                "content://media/1\ncontent://media/9\n",
++                library, "x",
++            ),
++        )
++        assertNull(
++            LibraryLogic.parsePlaylistM3u(
++                "Music/song.flac\n", library, "x",
++            ),
++        )
++        assertNull(
++            LibraryLogic.parsePlaylistM3u(
++                "#PLAYLIST:A\n#PLAYLIST:B\ncontent://media/1\n",
++                library, "x",
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {
+         assertNull(LibraryLogic.decodePlaylists("garbage"))

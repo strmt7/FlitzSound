@@ -1,0 +1,43 @@
+Fix P104/P108: Rotate/Dedupe buttons were inserted into the
+Playlists header Row, where `playlist` is not in scope (it is bound
+only inside items(playlists) { playlist -> ... }), so the stacked
+tree cannot compile. Move both buttons into the per-playlist row,
+after Merge. Apply after P120 (end of T7) as a named fix-forward
+commit; do not edit the landed P104/P108 commits.
+
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -2523,16 +2523,6 @@
+                                 Text(text = "New from library")
+                             }
+                             TextButton(
+-                                onClick = { rotatePlaylist(playlist) },
+-                            ) {
+-                                Text(text = "Rotate")
+-                            }
+-                            TextButton(
+-                                onClick = { dedupePlaylist(playlist) },
+-                            ) {
+-                                Text(text = "Dedupe")
+-                            }
+-                            TextButton(
+                                 onClick = {
+                                     importPlaylistPicker.launch(
+                                         arrayOf(
+@@ -2597,6 +2587,16 @@
+                                 onClick = { mergePlaylist(playlist) },
+                             ) {
+                                 Text(text = "Merge")
++                            }
++                            TextButton(
++                                onClick = { dedupePlaylist(playlist) },
++                            ) {
++                                Text(text = "Dedupe")
++                            }
++                            TextButton(
++                                onClick = { rotatePlaylist(playlist) },
++                            ) {
++                                Text(text = "Rotate")
+                             }
+                             TextButton(
+                                 onClick = { exportPlaylistM3u(playlist) },

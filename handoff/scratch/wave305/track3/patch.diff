@@ -1,0 +1,133 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,32 @@
+
++    /**
++     * Plain-text track listing of [playlist] for sharing:
++     * the playlist name, then one numbered
++     * "artist \u2014 title" line per track, in playlist
++     * order, repeats kept. Null when the playlist is empty
++     * or any track is outside [library]: a shared listing
++     * must never silently drop a track or guess at its
++     * metadata, so the caller reports and shares nothing
++     * instead. Blank artist/title display as the usual
++     * "Unknown \u2026" labels. No format change.
++     */
++    fun formatPlaylistShareText(
++        playlist: Playlist,
++        library: List<LibraryTrack>,
++    ): String? {
++        if (playlist.trackIds.isEmpty()) return null
++        val byId = library.associateBy { it.id }
++        val tracks = playlist.trackIds.map { byId[it] ?: return null }
++        return buildString {
++            append(playlist.name)
++            tracks.forEachIndexed { index, track ->
++                append('\n')
++                append(index + 1)
++                append(". ")
++                append(track.displayArtist)
++                append(" \u2014 ")
++                append(track.displayTitle)
++            }
++        }
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,37 @@
+
++
++    // A playlist exists only inside the app; sharing sends
++    // its numbered track listing as plain text through the
++    // system share sheet. An empty playlist, or one with a
++    // track outside the loaded library, is reported and
++    // nothing is shared rather than silently dropping the
++    // track. Identical playlists need no guard: the row
++    // object itself is shared, nothing is looked up.
++    fun sharePlaylist(playlist: Playlist) {
++        val text = LibraryLogic.formatPlaylistShareText(
++            playlist, library,
++        )
++        if (text == null) {
++            folderStatus = if (playlist.trackIds.isEmpty()) {
++                "\"${playlist.name}\" is empty; nothing to share"
++            } else {
++                "Playlist tracks are not in the loaded " +
++                    "library; load it first"
++            }
++            return
++        }
++        val send = Intent(Intent.ACTION_SEND).apply {
++            type = "text/plain"
++            putExtra(Intent.EXTRA_SUBJECT, playlist.name)
++            putExtra(Intent.EXTRA_TEXT, text)
++        }
++        try {
++            context.startActivity(
++                Intent.createChooser(send, "Share playlist"),
++            )
++        } catch (e: android.content.ActivityNotFoundException) {
++            folderStatus = "No app available to share with"
++        }
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -749,6 +749,11 @@
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = { sharePlaylist(playlist) },
++                            ) {
++                                Text(text = "Share")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -89,2 +89,40 @@
++    @Test
++    fun formatPlaylistShareTextListsTracksOrFailsClosed() {
++        val library = listOf(
++            track("a", "Song A", "Artist A"),
++            track("b", "Song B", "Artist B"),
++            track("c", ""),
++        )
++        // Numbered in playlist order, repeat kept, blank
++        // metadata shown as the usual Unknown labels.
++        assertEquals(
++            "Mix\n1. Artist B \u2014 Song B" +
++                "\n2. Artist A \u2014 Song A" +
++                "\n3. Artist B \u2014 Song B" +
++                "\n4. Unknown artist \u2014 Unknown title",
++            LibraryLogic.formatPlaylistShareText(
++                Playlist("Mix", listOf("b", "a", "b", "c")),
++                library,
++            ),
++        )
++        // Empty, or any track outside the loaded library:
++        // null, never a listing with a track dropped.
++        assertNull(
++            LibraryLogic.formatPlaylistShareText(
++                Playlist("Empty", emptyList()), library,
++            ),
++        )
++        assertNull(
++            LibraryLogic.formatPlaylistShareText(
++                Playlist("Mix", listOf("a", "missing")), library,
++            ),
++        )
++        assertNull(
++            LibraryLogic.formatPlaylistShareText(
++                Playlist("Mix", listOf("a")), emptyList(),
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {

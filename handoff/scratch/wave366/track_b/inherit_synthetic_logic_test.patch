@@ -1,0 +1,173 @@
+--- a/tools/inherit_synthetic_logic_test.py
++++ b/tools/inherit_synthetic_logic_test.py
+@@ -8,6 +8,7 @@
+ No dumps are read; no codec quantity is measured.
+ """
+ import json
++import os
+ import subprocess
+ import sys
+ import tempfile
+@@ -15,6 +16,14 @@
+ from pathlib import Path
+ 
+ 
++def check(cond, msg=""):
++    # Explicit raise, NOT assert: bare asserts vanish under
++    # `python -O` / PYTHONOPTIMIZE, which would print PASS and
++    # exit 0 with every check in this file skipped.
++    if not cond:
++        raise AssertionError(msg)
++
++
+ def ue_bits(v):  # codec.cpp: 2*(bit_width(v+1)-1)+1
+     return 2 * ((v + 1).bit_length() - 1) + 1
+ 
+@@ -30,20 +39,20 @@
+     # Age coding table from EXTENSION_SPEC section 1.
+     expect = {2: 1, 3: 3, 4: 3, 5: 5, 8: 5, 9: 7, 16: 7, 17: 9, 32: 9}
+     for age, bits in expect.items():
+-        assert ue_bits(age - 2) == bits, (age, bits)
++        check(ue_bits(age - 2) == bits, (age, bits))
+     # Header: hdr = 14 + cb + nlms; inherit = 11 + nlms.
+     hdr, cb, nlms = 14 + 300 + 20, 300, 20
+-    assert header(hdr, cb, 1) == 11 + nlms
+-    assert header(hdr, cb, 2) == 12 + nlms
+-    assert header(hdr, cb, 32) == 20 + nlms
++    check(header(hdr, cb, 1) == 11 + nlms)
++    check(header(hdr, cb, 2) == 12 + nlms)
++    check(header(hdr, cb, 32) == 20 + nlms)
+ 
+     # Ring cap 32, age = distance from newest.
+     ring = deque(maxlen=32)
+     for i in range(40):
+         ring.append(i)
+-    assert len(ring) == 32 and ring[0] == 8 and ring[-1] == 39
++    check(len(ring) == 32 and ring[0] == 8 and ring[-1] == 39)
+     ages = {entry: len(ring) - idx for idx, entry in enumerate(ring)}
+-    assert ages[39] == 1 and ages[38] == 2 and ages[8] == 32
++    check(ages[39] == 1 and ages[38] == 2 and ages[8] == 32)
+ 
+     # Dedupe identical (order, shift, coeffs) keeps smallest age.
+     entries = [(5, (1, 2)), (3, (1, 2)), (2, (9,))]  # (age, coeffs)
+@@ -51,7 +60,7 @@
+     for age, coeffs in entries:
+         if coeffs not in seen or age < seen[coeffs]:
+             seen[coeffs] = age
+-    assert seen[(1, 2)] == 3
++    check(seen[(1, 2)] == 3)
+ 
+     # Union / incremental / histograms on synthetic rows.
+     rows = [
+@@ -69,40 +78,84 @@
+         denom += base; form0 += f0; uni += u
+         if cod is not None and cod < f0:
+             admitted += 1; age_hist[age - 2] += 1
+-    assert (denom, form0, uni) == (4000, 3700, 3640)
+-    assert form0 - uni == 60 and admitted == 2
+-    assert age_hist[0] == 1 and age_hist[3] == 1
+-    assert abs(100.0 * 60 / 4000 - 1.5) < 1e-12
++    check((denom, form0, uni) == (4000, 3700, 3640))
++    check(form0 - uni == 60 and admitted == 2)
++    check(age_hist[0] == 1 and age_hist[3] == 1)
++    check(abs(100.0 * 60 / 4000 - 1.5) < 1e-12)
+ 
+     # inherit_extended_analyze.py on synthetic JSONL (logic only).
+-    def row(track, base, inh, cod, age):
++    def row(track, base, inh, cod, age, inh_t, cod_t, age_t):
+         f0 = base if inh is None else min(base, inh)
+         u = f0 if cod is None else min(f0, cod)
++        t0 = base if inh_t is None else min(base, inh_t)
++        ut = t0 if cod_t is None else min(t0, cod_t)
+         return {"track": track, "frame": 0, "stream": 0,
+                 "seg_off": 0, "seg_len": 16384,
+                 "frame_samples": 65536, "header_frame_samples": 65536,
+                 "order": 12, "shift": 12, "n_primary": 16372,
+                 "base_bits": base, "inherit_frame_bits": inh,
+                 "codebook_frame_bits": cod, "codebook_frame_age": age,
+-                "inherit_track_bits": inh, "codebook_track_bits": cod,
+-                "codebook_track_age": age, "union_frame_bits": u,
+-                "union_track_bits": u, "incr_frame_bits": f0 - u,
+-                "incr_track_bits": f0 - u}
+-    synth = [row("a", 1000, 900, 850, 2), row("b", 1000, None, None, None)]
+-    here = Path(__file__).parent
++                "inherit_track_bits": inh_t, "codebook_track_bits": cod_t,
++                "codebook_track_age": age_t, "union_frame_bits": u,
++                "union_track_bits": ut, "incr_frame_bits": f0 - u,
++                "incr_track_bits": t0 - ut}
++    synth = [row("a", 1000, 900, 850, 2, 950, 880, 4),
++             row("b", 1000, None, None, None, None, None, None)]
++    here = Path(__file__).resolve().parent
+     with tempfile.NamedTemporaryFile(
+             "w", suffix=".jsonl", delete=False) as fh:
+         for r in synth:
+             fh.write(json.dumps(r) + "\n")
+         path = fh.name
+-    out = subprocess.run(
+-        [sys.executable, str(here / "inherit_extended_analyze.py"), path],
+-        capture_output=True, text=True)
+-    assert out.returncode == 0, out.stderr
++    # Child must not inherit PYTHONOPTIMIZE (its own asserts are
++    # load-bearing), must not hang forever, and the temp file
++    # must not leak.
++    env = {k: v for k, v in os.environ.items()
++           if k != "PYTHONOPTIMIZE"}
++    try:
++        out = subprocess.run(
++            [sys.executable,
++             str(here / "inherit_extended_analyze.py"), path],
++            capture_output=True, text=True, env=env, timeout=10)
++    finally:
++        os.unlink(path)
++    check(out.returncode == 0, out.stderr)
+     got = json.loads(out.stdout)
+-    assert got["frame"]["incremental_bits"] == 50
+-    assert got["frame"]["denom_bits"] == 2000
+-    assert got["tracks_with_incr_gt0"] == 1
++    # Full expected output (hand-computed), not 3 fields: a broken
++    # track scope, gate pct, age histogram, strata or row count
++    # must fail this test, since the wrapper trusts its exit code.
++    age_f = [1] + [0] * 30
++    age_t = [0, 0, 1] + [0] * 28
++    exp_frame = {"denom_bits": 2000, "form0_bits": 1900,
++                 "union_bits": 1850, "incremental_bits": 50,
++                 "incremental_pct": 2.5, "form0_pct": 5.0,
++                 "leaves": 2, "inherit_applicable": 1,
++                 "codebook_applicable": 1, "codebook_admitted": 1,
++                 "codebook_wins_base": 1, "age_hist": age_f,
++                 "best_age_hist": age_f}
++    exp_track = {"denom_bits": 2000, "form0_bits": 1950,
++                 "union_bits": 1880, "incremental_bits": 70,
++                 "incremental_pct": 3.5, "form0_pct": 2.5,
++                 "leaves": 2, "inherit_applicable": 1,
++                 "codebook_applicable": 1, "codebook_admitted": 1,
++                 "codebook_wins_base": 1, "age_hist": age_t,
++                 "best_age_hist": age_t}
++    check(got.get("rows") == 2, got.get("rows"))
++    check(got.get("frame") == exp_frame, got.get("frame"))
++    check(got.get("track") == exp_track, got.get("track"))
++    check(got.get("tracks_with_incr_gt0") == 1)
++    check(got.get("tracks_total") == 2)
++    check(got.get("max_track_share_of_incr") == 1.0)
++    check(got.get("gate_frame_pct") == 2.5)
++    check(got.get("gate_pass_ge_0.03pct") is True)
++    check(got.get("strata_by_header_frame_samples")
++          == {"65536": exp_frame})
++    check(got.get("strata_by_frame_samples") == {"65536": exp_frame})
++    check(got.get("top_tracks") == [
++        {"track": "a", "incr_frame_bits": 50, "denom_bits": 1000,
++         "share_of_incr": 1.0},
++        {"track": "b", "incr_frame_bits": 0, "denom_bits": 1000,
++         "share_of_incr": 0.0}], got.get("top_tracks"))
+     print("synthetic logic test: PASS "
+           "(age coding, ring, dedupe, union, analyze script; "
+           "no compression evidence)")
+@@ -110,4 +163,8 @@
+ 
+ 
+ if __name__ == "__main__":
++    if len(sys.argv) != 1:
++        print("usage: inherit_synthetic_logic_test.py (no args)",
++              file=sys.stderr)
++        sys.exit(2)
+     sys.exit(main())

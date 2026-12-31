@@ -1,0 +1,70 @@
+--- a/tools/ai_mlp_weights_to_pt.py
++++ b/tools/ai_mlp_weights_to_pt.py
+@@ -1,18 +1,53 @@
+ #!/usr/bin/env python3
+ """FLSMLPW1 binary weights -> torch state_dict .pt (body.0/body.2/
+ head naming for tools/ai_mlp_int_export.py; depth 2 only)."""
+-import struct, sys
++import os, struct, sys
+ import numpy as np, torch
+-data=open(sys.argv[1],'rb').read()
+-assert data[:8]==b'FLSMLPW1'
+-hidden,depth=struct.unpack_from('<ii',data,8);off=16
+-assert depth==2,depth
+-sd={}
+-names=['body.0','body.2','head']
+-for name in names:
+-    inn,outn=struct.unpack_from('<ii',data,off);off+=8
+-    w=np.frombuffer(data,dtype='<f4',count=inn*outn,offset=off).reshape(outn,inn).copy();off+=4*inn*outn
+-    b=np.frombuffer(data,dtype='<f4',count=outn,offset=off).copy();off+=4*outn
+-    sd[name+'.weight']=torch.from_numpy(w);sd[name+'.bias']=torch.from_numpy(b)
+-assert off==len(data)
+-torch.save(sd,sys.argv[2]);print('wrote',sys.argv[2],'hidden',hidden)
++
++def die(msg):
++    print(f"ai_mlp_weights_to_pt: {msg}", file=sys.stderr)
++    sys.exit(3)
++
++if len(sys.argv) != 3:
++    print("usage: ai_mlp_weights_to_pt.py weights.bin out.pt",
++          file=sys.stderr)
++    sys.exit(2)
++try:
++    data = open(sys.argv[1], 'rb').read()
++except OSError as e:
++    die(str(e))
++if os.path.exists(sys.argv[2]) and \
++        os.path.samefile(sys.argv[1], sys.argv[2]):
++    die("output path is the input file")
++# Producer (tools/ai_mlp_train_fast.cpp): magic, int32 hidden, depth;
++# depth-2 layers are exactly (64,hidden), (hidden,hidden), (hidden,1),
++# each int32 in, int32 out, float32 weights[out*in], bias[out].
++if len(data) < 16 or data[:8] != b'FLSMLPW1':
++    die("bad magic or truncated header")
++hidden, depth = struct.unpack_from('<ii', data, 8)
++if depth != 2:
++    die(f"depth {depth} != 2")
++if hidden < 1:
++    die(f"hidden {hidden} < 1")
++shapes = [(64, hidden), (hidden, hidden), (hidden, 1)]
++expected = 16 + sum(8 + 4 * (inn * outn + outn) for inn, outn in shapes)
++if len(data) != expected:
++    die(f"file size {len(data)} != expected {expected} "
++        f"for hidden {hidden}")
++sd = {}
++names = ['body.0', 'body.2', 'head']
++off = 16
++for name, (inn, outn) in zip(names, shapes):
++    got_in, got_out = struct.unpack_from('<ii', data, off); off += 8
++    if (got_in, got_out) != (inn, outn):
++        die(f"{name} dims {got_in}x{got_out} != {inn}x{outn}")
++    w = np.frombuffer(data, dtype='<f4', count=inn * outn,
++                      offset=off).reshape(outn, inn).copy()
++    off += 4 * inn * outn
++    b = np.frombuffer(data, dtype='<f4', count=outn, offset=off).copy()
++    off += 4 * outn
++    if not (np.isfinite(w).all() and np.isfinite(b).all()):
++        die(f"{name} has non-finite weights/bias")
++    sd[name + '.weight'] = torch.from_numpy(w)
++    sd[name + '.bias'] = torch.from_numpy(b)
++torch.save(sd, sys.argv[2]); print('wrote', sys.argv[2], 'hidden', hidden)

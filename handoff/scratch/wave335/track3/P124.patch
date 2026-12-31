@@ -1,0 +1,163 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..b897df9 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/trim-playlist-names",
++                   TrimPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +40,57 @@ internal static class PlaylistCodecTests
++    private static void TrimPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("  mix  ", new List<string> { @"C:\1.fls" }),
++            new("mix", new List<string> { @"C:\2.fls" }),
++            new("My  Mix", new List<string> { @"C:\3.fls" }),
++            new("   ", new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("\tRoad trip\n",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Ends are trimmed, so "  mix  " becomes "mix" and
++        // now shares the second playlist's exact name
++        // (merge same-name, P122, can recombine them);
++        // case and inner spacing are kept, and
++        // all-whitespace/empty names are left as-is, not
++        // trimmed to blank. Order and tracks unchanged;
++        // the unchanged playlist is kept as the same
++        // object and the input is untouched.
++        var result =
++            PlaylistCodec.TrimPlaylistNames(playlists);
++        Check.Equal(2, result.Trimmed,
++                    "trim-playlist-names trimmed");
++        Check.Equal(6, result.Playlists.Count,
++                    "trim-playlist-names kept count");
++        Check.Equal("mix", result.Playlists[0].Name,
++                    "trim-playlist-names first trimmed");
++        Check.Equal("mix", result.Playlists[1].Name,
++                    "trim-playlist-names second kept");
++        Check.Equal("My  Mix", result.Playlists[2].Name,
++                    "trim-playlist-names inner spacing kept");
++        Check.Equal("   ", result.Playlists[3].Name,
++                    "trim-playlist-names all-whitespace kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "trim-playlist-names empty kept");
++        Check.Equal("Road trip", result.Playlists[5].Name,
++                    "trim-playlist-names tab/newline trimmed");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "trim-playlist-names unchanged as-is");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "trim-playlist-names tracks kept");
++        Check.Equal("  mix  ", playlists[0].Name,
++                    "trim-playlist-names input untouched");
++        // Idempotent: nothing left to trim (the
++        // all-whitespace name stays), and the empty list.
++        Check.Equal(0, PlaylistCodec
++            .TrimPlaylistNames(result.Playlists).Trimmed,
++            "trim-playlist-names none left");
++        Check.Equal(0, PlaylistCodec
++            .TrimPlaylistNames(new List<Playlist>()).Trimmed,
++            "trim-playlist-names empty list");
++    }
++
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..a9aedf9 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="TrimPlaylistNamesButton"
++                                Content="Trim playlist names"
++                                Visibility="Collapsed"
++                                Click="OnTrimPlaylistNamesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..ceca951 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        TrimPlaylistNamesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +435,27 @@ public sealed partial class MainWindow : Window
++    // Trimming playlist names removes padding left by
++    // imports so exact-name operations (merge same-name,
++    // P122) can match copies; no playlist or track is
++    // removed and no library need be loaded. Order and
++    // count are unchanged, so the selected index stays
++    // valid as-is. When no name changes the list is not
++    // saved again. Mirrors Android trimAllPlaylistNames
++    // (P123).
++    private void OnTrimPlaylistNamesClicked(object sender, RoutedEventArgs e)
++    {
++        var result =
++            PlaylistCodec.TrimPlaylistNames(_playlists);
++        if (result.Trimmed == 0)
++        {
++            StatusText.Text =
++                "No playlist names to trim.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Trimmed {result.Trimmed} playlist name(s).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..e1122ed 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,44 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with leading/trailing
++    /// whitespace trimmed from every playlist name, paired
++    /// with how many names changed. Padding left by an
++    /// import or a rename elsewhere otherwise keeps a copy
++    /// apart forever from exact-name operations such as
++    /// merge same-name playlists (P122), which matches
++    /// names exactly. Only the ends are trimmed: case and
++    /// inner spacing are kept, so "My  Mix" stays distinct
++    /// from "My Mix". A name that is all whitespace is
++    /// left as-is rather than trimmed to blank. Trimming
++    /// may make two names identical (" mix " and "mix");
++    /// no playlist or track is removed, and merge
++    /// same-name can then recombine them if the user
++    /// asks. Order and tracks are unchanged, unchanged
++    /// playlists are kept as-is, and the input is
++    /// untouched. When no name changes the count is 0,
++    /// so the caller need not save again. Explicit only;
++    /// no format change. Mirrors Android
++    /// trimPlaylistNames (P123).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Trimmed)
++        TrimPlaylistNames(IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int trimmed = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name.Trim();
++            if (name.Length == 0 || name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                trimmed++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, trimmed);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {

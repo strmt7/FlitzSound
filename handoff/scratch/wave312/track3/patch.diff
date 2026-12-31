@@ -1,0 +1,189 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,2 @@
++        tests.Add(("playlists/merge-playlists", MergePlaylists));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +39,43 @@
++    private static void MergePlaylists()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new List<string> { @"C:\a.fls", @"C:\b.fls" }),
++            new("Favourites", new List<string> { @"C:\b.fls" }),
++            new("Empty", new List<string>()),
++        };
++        // Destination keeps name/position, source paths
++        // appended in order with repeats kept, source gone,
++        // other playlists and the input untouched.
++        List<Playlist>? merged = PlaylistCodec.MergePlaylists(
++            playlists, 1, 0);
++        Check.True(merged != null, "merge not null");
++        Check.Equal(2, merged!.Count, "merge count");
++        Check.Equal("Road", merged[0].Name, "merge destination name");
++        Check.Equal(3, merged[0].Paths.Count, "merge path count");
++        Check.Equal(@"C:\a.fls", merged[0].Paths[0], "merge first path");
++        Check.Equal(@"C:\b.fls", merged[0].Paths[1], "merge second path");
++        Check.Equal(@"C:\b.fls", merged[0].Paths[2], "merge repeat kept");
++        Check.Equal("Empty", merged[1].Name, "merge other kept");
++        Check.Equal(3, playlists.Count, "merge input untouched");
++        Check.Equal(2, playlists[0].Paths.Count,
++                    "merge input paths untouched");
++        // Later into earlier and earlier into later both
++        // work; an empty source merges away.
++        Check.Equal("Favourites",
++            PlaylistCodec.MergePlaylists(playlists, 0, 1)![0].Name,
++            "merge earlier into later");
++        Check.Equal(2,
++            PlaylistCodec.MergePlaylists(playlists, 2, 0)!.Count,
++            "empty source merges away");
++        // Same playlist or an index naming nothing: null,
++        // never a partial merge.
++        Check.True(PlaylistCodec.MergePlaylists(
++            playlists, 0, 0) == null, "merge same playlist");
++        Check.True(PlaylistCodec.MergePlaylists(
++            playlists, -1, 0) == null, "merge source below range");
++        Check.True(PlaylistCodec.MergePlaylists(
++            playlists, 0, 3) == null, "merge destination past end");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="MergePlaylistButton"
++                                Content="Merge playlist"
++                                Visibility="Collapsed"
++                                Click="OnMergePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -55,1 +55,2 @@
++    private Playlist? _mergeSource;
+     private bool _refreshingList;
+@@ -296,1 +297,2 @@
++        MergePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +435,73 @@
++    // Merging two playlists, mirroring Android (P102):
++    // select a playlist and click Merge to arm it as the
++    // source, then select another playlist (which also
++    // starts playing it, as any playlist selection does)
++    // and click Merge again to append the source's tracks
++    // to it and remove the source. Clicking Merge while
++    // the armed source is still selected cancels. The
++    // armed source is kept by reference and re-resolved
++    // at merge time, so deleting, sorting or otherwise
++    // replacing playlists in between fails closed with
++    // nothing merged instead of merging the wrong one.
++    private void OnMergePlaylistClicked(object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count < 2)
++        {
++            _mergeSource = null;
++            StatusText.Text =
++                "Create at least two playlists first; " +
++                "nothing merged.";
++            return;
++        }
++        if (_selectedPlaylistIndex < 0 ||
++            _selectedPlaylistIndex >= _playlists.Count)
++        {
++            StatusText.Text = "Select a playlist first.";
++            return;
++        }
++        Playlist selected = _playlists[_selectedPlaylistIndex];
++        if (_mergeSource == null)
++        {
++            _mergeSource = selected;
++            StatusText.Text =
++                $"Merging \"{selected.Name}\": select the " +
++                "destination playlist, then click Merge " +
++                "playlist again.";
++            return;
++        }
++        if (ReferenceEquals(_mergeSource, selected))
++        {
++            _mergeSource = null;
++            StatusText.Text = "Merge cancelled; nothing merged.";
++            return;
++        }
++        int sourceIndex = -1;
++        for (int i = 0; i < _playlists.Count; i++)
++            if (ReferenceEquals(_playlists[i], _mergeSource))
++                sourceIndex = i;
++        Playlist source = _mergeSource;
++        _mergeSource = null;
++        List<Playlist>? merged = sourceIndex < 0
++            ? null
++            : PlaylistCodec.MergePlaylists(
++                _playlists, sourceIndex, _selectedPlaylistIndex);
++        if (merged == null)
++        {
++            StatusText.Text =
++                "That playlist changed since Merge was " +
++                "clicked; nothing merged.";
++            return;
++        }
++        int destinationIndex = _selectedPlaylistIndex -
++            (sourceIndex < _selectedPlaylistIndex ? 1 : 0);
++        _playlists = merged;
++        _selectedPlaylistIndex = destinationIndex;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Merged \"{source.Name}\" into " +
++            $"\"{selected.Name}\" " +
++            $"({merged[destinationIndex].Paths.Count} track(s)).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,43 @@
++    /// <summary>
++    /// Merges two playlists into one: the destination keeps
++    /// its name and position and gains the source's paths
++    /// appended in order, repeats kept; the source playlist
++    /// is removed and every other playlist is untouched.
++    /// Null when either index names nothing or both name
++    /// the same playlist, so the caller reports and merges
++    /// nothing instead of guessing. The merged path count
++    /// is the sum of two already-persisted counts and the
++    /// wire format is unchanged, so no new cap applies here
++    /// (unlike the P101 import bound on untrusted input).
++    /// The input list and its playlists are not modified.
++    /// Mirrors Android mergePlaylists (P102), keyed by path
++    /// instead of track id.
++    /// </summary>
++    internal static List<Playlist>? MergePlaylists(
++        IReadOnlyList<Playlist> playlists,
++        int sourceIndex,
++        int destinationIndex)
++    {
++        if (sourceIndex < 0 ||
++            sourceIndex >= playlists.Count ||
++            destinationIndex < 0 ||
++            destinationIndex >= playlists.Count ||
++            sourceIndex == destinationIndex)
++            return null;
++        Playlist source = playlists[sourceIndex];
++        Playlist destination = playlists[destinationIndex];
++        var paths = new List<string>(destination.Paths);
++        paths.AddRange(source.Paths);
++        var merged = new List<Playlist>(playlists.Count - 1);
++        for (int i = 0; i < playlists.Count; i++)
++        {
++            if (i == sourceIndex)
++                continue;
++            merged.Add(i == destinationIndex
++                ? new Playlist(destination.Name, paths)
++                : playlists[i]);
++        }
++        return merged;
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

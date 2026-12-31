@@ -1,0 +1,193 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index 580c521..074e36a 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1855,6 +1855,66 @@ object LibraryLogic {
+         else updated to replaced
+     }
+ 
++    /**
++     * Returns [playlists] with each vertical tab
++     * U+000B, form feed U+000C and next-line
++     * U+0085 (NEL) in each playlist name replaced
++     * by a plain space, paired with how many names
++     * changed. Names copied from legacy documents,
++     * terminals or other systems can carry these
++     * whitespace/line-break controls: they render
++     * unpredictably (or invisibly) in the
++     * single-line playlist row and never match a
++     * clean copy in exact-name operations such as
++     * merge same-name playlists (P120). Earlier
++     * steps do not cover them: P141/P143 replace
++     * NBSP/Zs spaces, P151 replaces U+2028/U+2029
++     * and P153 replaces tabs, while P123 trims
++     * only the ends and P125 collapses runs (and
++     * does not cover U+0085). A space (not
++     * removal) is used because each divides words
++     * or lines, so "Road\u000BTrip" becomes
++     * "Road Trip", not "RoadTrip"; runs are not
++     * collapsed (P125) and leading/trailing
++     * results are not trimmed (P123). Tab,
++     * newline, carriage return, U+2028/U+2029,
++     * case and all other characters are kept.
++     * Replacing may make two names identical; no
++     * playlist or track is removed. Order and
++     * tracks are unchanged, unchanged playlists
++     * are kept as-is, and the input is untouched.
++     * When no name changes the input is returned
++     * with 0, so the caller need not save again.
++     * Explicit only; no format change, and no
++     * effect on playback or on bit-perfect
++     * labelling, which still requires an exact
++     * PCM format match.
++     */
++    fun replaceVtFfAndNelInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.map { c ->
++                if (c == '\u000B' || c == '\u000C' ||
++                    c == '\u0085'
++                ) {
++                    ' '
++                } else {
++                    c
++                }
++            }.joinToString("")
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 0cd888a..f0ce580 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1381,6 +1381,31 @@ fun NowPlayingScreen(
+             "Replaced tabs in $replaced playlist name(s)"
+     }
+ 
++    // Replacing vertical tab / form feed / NEL in
++    // playlist names normalises legacy-document
++    // copies so exact-name operations (merge
++    // same-name, P120) can match clean copies; no
++    // playlist or track is removed and no library
++    // need be loaded. When no name changes the
++    // list is not saved again.
++    fun replaceVtFfAndNelInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceVtFfAndNelInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No vertical tab, form feed or NEL " +
++                    "in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced vertical tab / form feed / " +
++                "NEL in $replaced playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -2946,6 +2971,17 @@ fun NowPlayingScreen(
+                                         "playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    replaceVtFfAndNelInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace vertical " +
++                                        "tab / form feed / NEL " +
++                                        "in playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index fa7f0f2..e65829f 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1606,6 +1606,63 @@ class LibraryLogicTest {
+         )
+     }
+ 
++    @Test
++    fun replaceVtFfAndNelNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\u000BTrip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("\u000CNight\u0085\u0085Drive",
++                     listOf("3")),
++            Playlist("Road\tTrip\n2026\r\u2028now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++        )
++        // Each U+000B/U+000C/U+0085 becomes one
++        // space (not removed, runs not collapsed,
++        // leading result not trimmed), so the first
++        // name now shares the second playlist's
++        // exact name (merge same-name, P120, can
++        // recombine them); tab, newline, carriage
++        // return, U+2028, dot and the empty name
++        // are kept. Order/tracks unchanged, input
++        // untouched, unchanged playlists kept as-is.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceVtFfAndNelInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   " Night  Drive",
++                   "Road\tTrip\n2026\r\u2028now.here",
++                   ""),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertTrue(updated[3] === playlists[3])
++        assertEquals("Road\u000BTrip", playlists[0].name)
++        // Idempotent, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceVtFfAndNelInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceVtFfAndNelInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(

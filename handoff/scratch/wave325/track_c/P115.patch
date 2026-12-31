@@ -1,0 +1,191 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..f84e727 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/sort-playlists-by-track-count",
++                   SortPlaylistsByTrackCount));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,70 @@ internal static class PlaylistCodecTests
++    private static void SortPlaylistsByTrackCount()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("small", new List<string> { @"C:\1.fls" }),
++            new("big", new List<string>
++                { @"C:\1.fls", @"C:\2.fls", @"C:\3.fls" }),
++            new("empty", new List<string>()),
++            new("also-big", new List<string>
++                { @"C:\4.fls", @"C:\5.fls", @"C:\6.fls" }),
++        };
++        // Largest first; equal counts order by name, so
++        // also-big precedes big; paths travel and the
++        // input is untouched.
++        var result =
++            PlaylistCodec.SortPlaylistsByTrackCount(playlists);
++        Check.Equal(true, result.Changed, "by-size changed");
++        Check.Equal("also-big", result.Playlists[0].Name,
++                    "by-size first");
++        Check.Equal(@"C:\4.fls", result.Playlists[0].Paths[0],
++                    "by-size paths travel");
++        Check.Equal("big", result.Playlists[1].Name,
++                    "by-size second");
++        Check.Equal("small", result.Playlists[2].Name,
++                    "by-size third");
++        Check.Equal("empty", result.Playlists[3].Name,
++                    "by-size last");
++        Check.Equal("small", playlists[0].Name,
++                    "by-size input untouched");
++        // Already ordered, empty, and single: unchanged.
++        Check.Equal(false, PlaylistCodec
++            .SortPlaylistsByTrackCount(result.Playlists).Changed,
++            "by-size already ordered");
++        Check.Equal(false, PlaylistCodec
++            .SortPlaylistsByTrackCount(new List<Playlist>()).Changed,
++            "by-size empty");
++        Check.Equal(false, PlaylistCodec
++            .SortPlaylistsByTrackCount(new List<Playlist>
++            {
++                new("A", new List<string>()),
++            }).Changed, "by-size single");
++        // Equal size and identical name: relative order is
++        // kept, so this list is already ordered even though
++        // the two playlists differ.
++        var tied = new List<Playlist>
++        {
++            new("Same", new List<string> { @"C:\2.fls" }),
++            new("Same", new List<string> { @"C:\1.fls" }),
++        };
++        var tiedResult =
++            PlaylistCodec.SortPlaylistsByTrackCount(tied);
++        Check.Equal(false, tiedResult.Changed,
++                    "by-size identical names stable");
++        Check.Equal(@"C:\2.fls", tiedResult.Playlists[0].Paths[0],
++                    "by-size stable order kept");
++        // Case-only name ties at equal size break by exact
++        // name ("Apple" before "apple").
++        var cased = PlaylistCodec.SortPlaylistsByTrackCount(
++            new List<Playlist>
++            {
++                new("apple", new List<string> { @"C:\1.fls" }),
++                new("Apple", new List<string> { @"C:\2.fls" }),
++            });
++        Check.Equal("Apple", cased.Playlists[0].Name,
++                    "by-size case tie exact first");
++        Check.Equal("apple", cased.Playlists[1].Name,
++                    "by-size case tie exact second");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..3df59e6 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="SortPlaylistsBySizeButton"
++                                Content="Sort playlists by size"
++                                Visibility="Collapsed"
++                                Click="OnSortPlaylistsBySizeClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..eb18bda 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        SortPlaylistsBySizeButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +435,41 @@ public sealed partial class MainWindow : Window
++    // Sorting by size orders the playlist list itself,
++    // largest first; track order inside each playlist is
++    // untouched. An already ordered list is not saved
++    // again. The selected index is remapped by reference,
++    // so a later delete or rename still acts on the
++    // playlist the user picked, not whichever playlist
++    // landed at its old position. Mirrors Android
++    // sortPlaylistsBySize (P114).
++    private void OnSortPlaylistsBySizeClicked(object sender, RoutedEventArgs e)
++    {
++        Playlist? selected =
++            _selectedPlaylistIndex >= 0 &&
++            _selectedPlaylistIndex < _playlists.Count
++                ? _playlists[_selectedPlaylistIndex] : null;
++        var result =
++            PlaylistCodec.SortPlaylistsByTrackCount(_playlists);
++        if (!result.Changed)
++        {
++            StatusText.Text =
++                "Playlists are already sorted by size.";
++            return;
++        }
++        _playlists = result.Playlists;
++        _selectedPlaylistIndex = -1;
++        if (selected != null)
++        {
++            for (int i = 0; i < _playlists.Count; i++)
++            {
++                if (object.ReferenceEquals(_playlists[i], selected))
++                {
++                    _selectedPlaylistIndex = i;
++                    break;
++                }
++            }
++        }
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text = "Sorted playlists by size.";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..a034ff9 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,47 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists ordered by track count,
++    /// largest first, paired with whether the order
++    /// actually changed. Equal counts order by name
++    /// (ordinal ignore-case first, exact name breaking
++    /// case-only ties) and the original index breaks the
++    /// rest, so identically named playlists of equal size
++    /// keep their relative order even though List.Sort is
++    /// unstable. Fewer than two playlists, or an already
++    /// ordered list, is returned (as a copy) with false;
++    /// track order inside each playlist and the input are
++    /// untouched. This orders the playlist list itself by
++    /// size, unlike sorting by name (P111) or sorting one
++    /// playlist's paths. No format change. Mirrors Android
++    /// sortPlaylistsByTrackCount (P114).
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Changed)
++        SortPlaylistsByTrackCount(IReadOnlyList<Playlist> playlists)
++    {
++        var order = new List<int>(playlists.Count);
++        for (int i = 0; i < playlists.Count; i++)
++            order.Add(i);
++        order.Sort((x, y) =>
++        {
++            int bySize = playlists[y].Paths.Count.CompareTo(
++                playlists[x].Paths.Count);
++            if (bySize != 0) return bySize;
++            int primary = string.Compare(
++                playlists[x].Name, playlists[y].Name,
++                StringComparison.OrdinalIgnoreCase);
++            if (primary != 0) return primary;
++            int exact = string.Compare(
++                playlists[x].Name, playlists[y].Name,
++                StringComparison.Ordinal);
++            return exact != 0 ? exact : x.CompareTo(y);
++        });
++        var sorted = new List<Playlist>(playlists.Count);
++        bool changed = false;
++        for (int i = 0; i < order.Count; i++)
++        {
++            sorted.Add(playlists[order[i]]);
++            changed |= order[i] != i;
++        }
++        return (sorted, changed);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

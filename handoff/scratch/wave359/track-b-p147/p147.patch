@@ -1,0 +1,175 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,59 @@
++    /**
++     * Returns [playlists] with each bidirectional
++     * control character in each playlist name
++     * removed, paired with how many names changed.
++     * The removed set is only U+202A-U+202E
++     * (embedding, override and pop-directional
++     * formatting) and U+2066-U+2069 (isolate
++     * formatting). Playlists imported from files or
++     * other apps, especially web or copied RTL/LTR
++     * mixed sources, often keep such characters,
++     * which are invisible yet can reorder how the
++     * rest of the name renders, so a name that
++     * looks like "Road Trip" never matches a clean
++     * copy in exact-name operations such as merge
++     * same-name playlists (P120); every earlier
++     * normalisation step (P123-P146) deliberately
++     * keeps them as-is. Only the set above is
++     * removed, and no space is inserted in its
++     * place. The directional marks U+200E, U+200F
++     * and U+061C are kept: they are ordinary
++     * characters that can legitimately fix
++     * punctuation placement in mixed-direction
++     * names, unlike the embedding/override/isolate
++     * controls above. Zero-width characters
++     * (P145), soft hyphens, tabs, spaces, dashes,
++     * quotes and other punctuation are also kept,
++     * and runs of spaces are not collapsed (P125).
++     * Case and other spacing are kept exactly
++     * as-is. Removing may make two names
++     * identical; no playlist or track is removed,
++     * and merge same-name can then recombine them
++     * if the user asks. Order and tracks are
++     * unchanged, unchanged playlists are kept
++     * as-is, and the input is untouched. When no
++     * name changes the input is returned unchanged
++     * with 0, so the caller need not save again.
++     * Explicit only; no format change.
++     */
++    fun removeBidiControlsFromPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var removed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.filterNot { c ->
++                c in '\u202A'..'\u202E' ||
++                    c in '\u2066'..'\u2069'
++            }
++            if (name == playlist.name) {
++                playlist
++            } else {
++                removed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (removed == 0) playlists to 0
++        else updated to removed
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,26 @@
++    // Removing bidirectional control characters
++    // from playlist names normalises web/copied
++    // imports so exact-name operations (merge
++    // same-name, P120) can match clean copies; no
++    // playlist or track is removed and no library
++    // need be loaded. When no name changes the
++    // list is not saved again.
++    fun removeBidiControlsFromAllPlaylistNames() {
++        val (updated, removed) =
++            LibraryLogic
++                .removeBidiControlsFromPlaylistNames(
++                    playlists,
++                )
++        if (removed == 0) {
++            folderStatus =
++                "No bidi control characters in " +
++                    "playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Removed bidi control characters from " +
++                "$removed playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +692,13 @@
++                            TextButton(
++                                onClick = {
++                                    removeBidiControlsFromAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Remove bidi control " +
++                                        "characters from " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,64 @@
++    @Test
++    fun removeBidiControlsNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("\u202ARoad Trip\u202C",
++                     listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("Night\u202E\u2066Drive\u2069",
++                     listOf("3")),
++            Playlist("Road\u200E\u200F\u061CTrip_now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("road\u2067 trip-here.now\u2068",
++                     listOf("5")),
++        )
++        // Embedding, override and isolate controls
++        // are removed with no space inserted, so
++        // the first name now shares the second
++        // playlist's exact name (merge same-name,
++        // P120, can recombine them); the
++        // directional marks U+200E/U+200F/U+061C,
++        // underscore, dot and empty name are kept.
++        // Order and tracks unchanged; input
++        // untouched.
++        val (updated, removed) =
++            LibraryLogic
++                .removeBidiControlsFromPlaylistNames(
++                    playlists,
++                )
++        assertEquals(3, removed)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   "NightDrive",
++                   "Road\u200E\u200F\u061CTrip_now.here",
++                   "",
++                   "road trip-here.now"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("\u202ARoad Trip\u202C",
++                     playlists[0].name)
++        // Idempotent: nothing left to remove (the
++        // remaining directional marks are kept by
++        // design), and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .removeBidiControlsFromPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .removeBidiControlsFromPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

@@ -1,0 +1,163 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..7d4240e 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,43 @@ object LibraryLogic {
+ 
++    /**
++     * Returns [playlists] with the playlist at [playlistIndex]
++     * reordered by album artist, album, disc, track, then
++     * title (unnumbered last, as in [albumTrackOrder]),
++     * paired with whether the order changed, or null when the
++     * index names nothing or any track id is absent from
++     * [libraryTracks] or duplicated there. A track whose
++     * metadata is not loaded cannot be ordered honestly, so
++     * sorting fails closed rather than dropping it or
++     * guessing its place; repeats stay, other playlists and
++     * the input are untouched. No format change.
++     */
++    fun sortPlaylistTracks(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++        libraryTracks: List<LibraryTrack>,
++    ): Pair<List<Playlist>, Boolean>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        val byId = libraryTracks.associateBy { it.id }
++        if (byId.size != libraryTracks.size) return null
++        val tracks = target.trackIds.map { byId[it] ?: return null }
++        val sortedIds = tracks.sortedWith(
++            compareBy(
++                { it.displayAlbumArtist.lowercase() },
++                { it.displayAlbum.lowercase() },
++                { if (it.discNumber > 0) it.discNumber else Int.MAX_VALUE },
++                { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
++                { it.displayTitle.lowercase() },
++            ),
++        ).map { it.id }
++        if (sortedIds == target.trackIds) return playlists to false
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = sortedIds)
++            } else {
++                playlist
++            }
++        }
++        return updated to true
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..af1efee 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,42 @@ fun NowPlayingScreen(
+ 
++    // A playlist built by "+" taps is in tap order, and the
++    // only fix was deleting and rebuilding it. Sorting is
++    // explicit, against the loaded library's metadata only,
++    // and refuses when any track is not loaded (its place
++    // would be a guess). Rows carry no index, so identical
++    // playlists fail closed.
++    fun sortPlaylist(playlist: Playlist) {
++        if (playlist.trackIds.size < 2) {
++            folderStatus = "\"${playlist.name}\" is already sorted"
++            return
++        }
++        if (library.isEmpty()) {
++            folderStatus = "Load a library first"
++            return
++        }
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be sorted"
++            return
++        }
++        val result = LibraryLogic.sortPlaylistTracks(
++            playlists,
++            playlists.indexOf(playlist),
++            library,
++        )
++        if (result == null) {
++            folderStatus =
++                "Playlist tracks are not in the loaded library; " +
++                    "load it first"
++            return
++        }
++        val (updated, changed) = result
++        if (!changed) {
++            folderStatus = "\"${playlist.name}\" is already sorted"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Sorted \"${playlist.name}\" by artist and album"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -753,2 +793,7 @@ fun NowPlayingScreen(
+                             }
++                            TextButton(
++                                onClick = { sortPlaylist(playlist) },
++                            ) {
++                                Text(text = "Sort")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..7c97a0b 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -88,3 +88,55 @@ class LibraryLogicTest {
+ 
++    @Test
++    fun sortPlaylistTracksOrdersByArtistAlbumAndFailsClosed() {
++        val library = listOf(
++            track("b2", "B2", "Solo", "Greatest", trackNumber = 2),
++            track("a1", "A1", "Solo", "Greatest", trackNumber = 1),
++            track("z1", "Z1", "Another", "First", trackNumber = 1),
++            track("un", "Unnumbered", "Solo", "Greatest"),
++        )
++        val playlists = listOf(
++            Playlist("Mix", listOf("b2", "un", "z1", "a1", "b2")),
++            Playlist("Other", listOf("b2")),
++        )
++        val (updated, changed) = LibraryLogic
++            .sortPlaylistTracks(playlists, 0, library)!!
++        // Album artist, album, track (unnumbered last); the
++        // repeat stays, the other playlist and input are
++        // untouched.
++        assertTrue(changed)
++        assertEquals(
++            Playlist("Mix", listOf("z1", "a1", "b2", "b2", "un")),
++            updated[0],
++        )
++        assertEquals(playlists[1], updated[1])
++        assertEquals("b2", playlists[0].trackIds.first())
++        // Already sorted is a reported no-op, not an error.
++        val (same, none) = LibraryLogic
++            .sortPlaylistTracks(updated, 0, library)!!
++        assertTrue(!none)
++        assertEquals(updated, same)
++        // A track outside the loaded library, a duplicated
++        // library id, and bad indices all fail closed.
++        assertNull(
++            LibraryLogic.sortPlaylistTracks(
++                listOf(Playlist("Mix", listOf("a1", "gone"))),
++                0, library,
++            ),
++        )
++        assertNull(
++            LibraryLogic.sortPlaylistTracks(
++                playlists, 0, library + library.first(),
++            ),
++        )
++        assertNull(
++            LibraryLogic.sortPlaylistTracks(playlists, -1, library),
++        )
++        assertNull(
++            LibraryLogic.sortPlaylistTracks(
++                emptyList(), 0, library,
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {

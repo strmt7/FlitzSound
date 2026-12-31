@@ -1,0 +1,155 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..d34f1c6 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/remove-empty-playlists",
++                   RemoveEmptyPlaylists));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,54 @@ internal static class PlaylistCodecTests
++    private static void RemoveEmptyPlaylists()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("stub-a", new List<string>()),
++            new("big", new List<string>
++                { @"C:\1.fls", @"C:\2.fls" }),
++            new("stub-b", new List<string>()),
++            new("small", new List<string> { @"C:\3.fls" }),
++        };
++        // Only the empty playlists go; survivors keep their
++        // relative order and paths, input untouched.
++        var result =
++            PlaylistCodec.RemoveEmptyPlaylists(playlists);
++        Check.Equal(2, result.Removed, "remove-empty removed");
++        Check.Equal(2, result.Playlists.Count,
++                    "remove-empty kept count");
++        Check.Equal("big", result.Playlists[0].Name,
++                    "remove-empty first");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "remove-empty paths travel");
++        Check.Equal("small", result.Playlists[1].Name,
++                    "remove-empty second");
++        Check.Equal(4, playlists.Count,
++                    "remove-empty input untouched");
++        // None empty, and the empty list: unchanged with 0.
++        Check.Equal(0, PlaylistCodec
++            .RemoveEmptyPlaylists(result.Playlists).Removed,
++            "remove-empty none empty");
++        Check.Equal(0, PlaylistCodec
++            .RemoveEmptyPlaylists(new List<Playlist>()).Removed,
++            "remove-empty empty list");
++        // All empty: everything is pruned and counted.
++        var stubs = PlaylistCodec.RemoveEmptyPlaylists(
++            new List<Playlist>
++            {
++                new("a", new List<string>()),
++                new("b", new List<string>()),
++            });
++        Check.Equal(2, stubs.Removed, "remove-empty all removed");
++        Check.Equal(0, stubs.Playlists.Count,
++                    "remove-empty all pruned");
++        // A single non-empty playlist is kept as-is.
++        var single = PlaylistCodec.RemoveEmptyPlaylists(
++            new List<Playlist>
++            {
++                new("A", new List<string> { @"C:\1.fls" }),
++            });
++        Check.Equal(0, single.Removed, "remove-empty single kept");
++        Check.Equal("A", single.Playlists[0].Name,
++                    "remove-empty single name");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..ee878a4 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="RemoveEmptyPlaylistsButton"
++                                Content="Remove empty playlists"
++                                Visibility="Collapsed"
++                                Click="OnRemoveEmptyPlaylistsClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..260b202 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        RemoveEmptyPlaylistsButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +435,42 @@ public sealed partial class MainWindow : Window
++    // Removing empty playlists prunes stubs from the list
++    // itself; no track is removed from any playlist. When
++    // none is empty the list is not saved again. The
++    // selected index is remapped by reference, so a later
++    // delete or rename still acts on the playlist the user
++    // picked; if the selected playlist was itself an empty
++    // stub it is gone, so the selection clears. Mirrors
++    // Android pruneEmptyPlaylists (P116).
++    private void OnRemoveEmptyPlaylistsClicked(object sender, RoutedEventArgs e)
++    {
++        Playlist? selected =
++            _selectedPlaylistIndex >= 0 &&
++            _selectedPlaylistIndex < _playlists.Count
++                ? _playlists[_selectedPlaylistIndex] : null;
++        var result =
++            PlaylistCodec.RemoveEmptyPlaylists(_playlists);
++        if (result.Removed == 0)
++        {
++            StatusText.Text =
++                "No empty playlists to remove.";
++            return;
++        }
++        _playlists = result.Playlists;
++        _selectedPlaylistIndex = -1;
++        if (selected != null)
++        {
++            for (int i = 0; i < _playlists.Count; i++)
++            {
++                if (object.ReferenceEquals(_playlists[i], selected))
++                {
++                    _selectedPlaylistIndex = i;
++                    break;
++                }
++            }
++        }
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed {result.Removed} empty playlist(s).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..f5e6665 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,26 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with every empty playlist (no
++    /// tracks) removed, paired with how many were removed.
++    /// Non-empty playlists keep their relative order, names,
++    /// and track order; the input is untouched. When none
++    /// is empty the list is returned (as a copy) with 0, so
++    /// the caller need not save again. This prunes the
++    /// playlist list itself (e.g. stubs left after clearing
++    /// or merging, which sort-by-size, P115, sinks to the
++    /// bottom); it never removes tracks from a playlist.
++    /// Explicit only; no format change. Mirrors Android
++    /// removeEmptyPlaylists (P116).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)
++        RemoveEmptyPlaylists(IReadOnlyList<Playlist> playlists)
++    {
++        var kept = new List<Playlist>(playlists.Count);
++        foreach (Playlist playlist in playlists)
++        {
++            if (playlist.Paths.Count > 0)
++                kept.Add(playlist);
++        }
++        return (kept, playlists.Count - kept.Count);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

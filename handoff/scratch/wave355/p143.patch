@@ -1,0 +1,168 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,59 @@
++    /**
++     * Returns [playlists] with each other Unicode space
++     * separator in each playlist name replaced by a
++     * regular space, paired with how many names
++     * changed. The replaced set is every Unicode space
++     * separator (general category Zs) except the
++     * regular space itself and the non-breaking space
++     * U+00A0 (that is P141): U+1680, U+2000-U+200A,
++     * U+202F (narrow non-breaking space), U+205F and
++     * U+3000 (ideographic space). Playlists imported
++     * from files or other apps, especially CJK or
++     * typeset sources, often keep such spaces, which
++     * look like regular spaces, so they never match a
++     * regular-space copy ("Road Trip") in exact-name
++     * operations such as merge same-name playlists
++     * (P120); every earlier normalisation step
++     * (P123-P141) deliberately keeps them as-is. Only
++     * the set above is replaced; U+00A0, tabs,
++     * zero-width characters, typographic dashes,
++     * curly quotes and other punctuation are kept,
++     * and runs are not collapsed (that is P125). Case
++     * and other spacing are kept exactly as-is.
++     * Replacing may make two names identical; no
++     * playlist or track is removed, and merge same-name
++     * can then recombine them if the user asks. Order
++     * and tracks are unchanged, unchanged playlists are
++     * kept as-is, and the input is untouched. When no
++     * name changes the input is returned unchanged
++     * with 0, so the caller need not save again.
++     * Explicit only; no format change.
++     */
++    fun replaceOtherUnicodeSpacesInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.map { c ->
++                if (c == '\u1680' ||
++                    c in '\u2000'..'\u200A' ||
++                    c == '\u202F' || c == '\u205F' ||
++                    c == '\u3000'
++                ) {
++                    ' '
++                } else {
++                    c
++                }
++            }.joinToString("")
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,24 @@
++    // Replacing other Unicode spaces in playlist
++    // names normalises typographic/CJK imports so
++    // exact-name operations (merge same-name, P120)
++    // can match regular-space copies; no playlist or
++    // track is removed and no library need be loaded.
++    // When no name changes the list is not saved again.
++    fun replaceOtherUnicodeSpacesInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceOtherUnicodeSpacesInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No other Unicode spaces in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced other Unicode spaces in " +
++                "$replaced playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +714,13 @@
++                            TextButton(
++                                onClick = {
++                                    replaceOtherUnicodeSpacesInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace other " +
++                                        "Unicode spaces in " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,59 @@
++    @Test
++    fun replaceOtherUnicodeSpacesNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\u3000Trip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("Night\u202F\u202FDrive", listOf("3")),
++            Playlist("Road\u00A0Trip_now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("road\u2003trip-here.now",
++                     listOf("5")),
++        )
++        // Ideographic, narrow non-breaking and em
++        // spaces become regular spaces, so the first
++        // name now shares the second playlist's exact
++        // name (merge same-name, P120, can recombine
++        // them); a run is not collapsed (that is
++        // P125), and the non-breaking space (P141),
++        // underscore, dot and empty name are kept.
++        // Order and tracks unchanged; input untouched.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceOtherUnicodeSpacesInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(3, replaced)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   "Night  Drive",
++                   "Road\u00A0Trip_now.here", "",
++                   "road trip-here.now"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("Road\u3000Trip", playlists[0].name)
++        // Idempotent: nothing left to replace (the
++        // remaining U+00A0 is P141's, not this step's),
++        // and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceOtherUnicodeSpacesInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceOtherUnicodeSpacesInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

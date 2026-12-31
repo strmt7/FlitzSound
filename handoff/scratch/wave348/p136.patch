@@ -1,0 +1,176 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@
++        tests.Add(("playlists/replace-curly-apostrophes",
++                   ReplaceCurlyApostrophesInPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +38,65 @@
++    private static void ReplaceCurlyApostrophesInPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Don\u2019t Stop", new List<string> { @"C:\1.fls" }),
++            new("Don't Stop", new List<string> { @"C:\2.fls" }),
++            new("\u2018Road Trip\u2019",
++                new List<string> { @"C:\3.fls" }),
++            new("\u201CRock\u201D `n` Roll",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("road_trip-here.now",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Curly single quotes become straight
++        // apostrophes, so the first name now shares the
++        // second playlist's exact name (merge same-name,
++        // P122, can recombine them); curly double
++        // quotes, backtick, underscore, hyphen and dot
++        // are kept, and the empty name is unchanged.
++        // Order and tracks unchanged; the unchanged
++        // playlist is kept as the same object and the
++        // input is untouched.
++        var result = PlaylistCodec
++            .ReplaceCurlyApostrophesInPlaylistNames(playlists);
++        Check.Equal(2, result.Replaced,
++                    "replace-curly replaced");
++        Check.Equal(6, result.Playlists.Count,
++                    "replace-curly kept count");
++        Check.Equal("Don't Stop", result.Playlists[0].Name,
++                    "replace-curly first");
++        Check.Equal("Don't Stop", result.Playlists[1].Name,
++                    "replace-curly second kept");
++        Check.Equal("'Road Trip'", result.Playlists[2].Name,
++                    "replace-curly quoted");
++        Check.Equal("\u201CRock\u201D `n` Roll",
++                    result.Playlists[3].Name,
++                    "replace-curly double quotes kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "replace-curly empty kept");
++        Check.Equal("road_trip-here.now",
++                    result.Playlists[5].Name,
++                    "replace-curly punctuation kept");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "replace-curly unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "replace-curly tracks kept");
++        Check.Equal("Don\u2019t Stop", playlists[0].Name,
++                    "replace-curly input kept");
++        // Idempotent: nothing left to replace, and the
++        // empty list.
++        Check.Equal(0, PlaylistCodec
++            .ReplaceCurlyApostrophesInPlaylistNames(
++                result.Playlists)
++            .Replaced,
++            "replace-curly none left");
++        Check.Equal(0, PlaylistCodec
++            .ReplaceCurlyApostrophesInPlaylistNames(
++                new List<Playlist>())
++            .Replaced,
++            "replace-curly empty list");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="ReplaceCurlyApostrophesButton"
++                                Content="Replace curly apostrophes in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceCurlyApostrophesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@
++        ReplaceCurlyApostrophesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +433,28 @@
++    // Replacing curly apostrophes in playlist names
++    // straightens typographic imports ("Don\u2019t
++    // Stop") so exact-name operations (merge same-name,
++    // P122) can match straight-apostrophe copies; no
++    // playlist or track is removed and no library need
++    // be loaded. Order and count are unchanged, so the
++    // selected index stays valid as-is. When no name
++    // changes the list is not saved again. Mirrors
++    // Android replaceCurlyApostrophesInAllPlaylistNames
++    // (P135).
++    private void OnReplaceCurlyApostrophesClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .ReplaceCurlyApostrophesInPlaylistNames(_playlists);
++        if (result.Replaced == 0)
++        {
++            StatusText.Text =
++                "No curly apostrophes in playlist names.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Straightened apostrophes in {result.Replaced} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,52 @@
++    /// <summary>
++    /// Returns the playlists with each curly single
++    /// quote (U+2018/U+2019) in each playlist name
++    /// replaced by the straight apostrophe, paired
++    /// with how many names changed. Playlists imported
++    /// from files or other apps often keep typographic
++    /// apostrophes ("Don\u2019t Stop"), so they never
++    /// match a straight-apostrophe copy ("Don't Stop")
++    /// in exact-name operations such as merge same-name
++    /// playlists (P122); trimming ends (P124),
++    /// collapsing inner spaces (P126), lowercasing
++    /// (P128), replacing underscores (P130), replacing
++    /// hyphens (P132) and replacing dots (P134) all
++    /// deliberately keep apostrophes as-is. Only the
++    /// two curly single quotes are replaced; curly
++    /// double quotes, the backtick and other
++    /// punctuation are kept. Case and spacing are kept
++    /// exactly as-is. Replacing may make two names
++    /// identical; no playlist or track is removed, and
++    /// merge same-name can then recombine them if the
++    /// user asks. Order and tracks are unchanged,
++    /// unchanged playlists are kept as-is, and the
++    /// input is untouched. When no name changes the
++    /// count is 0, so the caller need not save again.
++    /// Explicit only; no format change. Mirrors Android
++    /// replaceCurlyApostrophesInPlaylistNames (P135).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Replaced)
++        ReplaceCurlyApostrophesInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name
++                .Replace('\u2019', '\'')
++                .Replace('\u2018', '\'');
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, replaced);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {

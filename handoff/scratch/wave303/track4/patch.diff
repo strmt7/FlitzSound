@@ -1,0 +1,126 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,31 @@
+
++    /**
++     * Returns [playlists] with the playlist at [playlistIndex]
++     * in reverse track order, paired with whether the order
++     * changed, or null when the index names nothing. Unlike
++     * sorting, reversing needs no metadata, so it works even
++     * when no library is loaded and no track is dropped or
++     * guessed at; repeats stay, other playlists and the
++     * input are untouched, and reversing again restores the
++     * original order exactly. A playlist that reads the same
++     * reversed (fewer than two tracks, or a palindrome) is
++     * an unchanged no-op. No format change.
++     */
++    fun reversePlaylistTracks(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++    ): Pair<List<Playlist>, Boolean>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        val reversedIds = target.trackIds.reversed()
++        if (reversedIds == target.trackIds) return playlists to false
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = reversedIds)
++            } else {
++                playlist
++            }
++        }
++        return updated to true
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,31 @@
+
++    // A playlist built by "+" taps plays oldest-added first;
++    // reversing it plays newest first (and reversing again
++    // undoes it exactly). No library need be loaded, since
++    // no metadata is consulted. Rows carry no index, so
++    // identical playlists fail closed.
++    fun reversePlaylist(playlist: Playlist) {
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be reversed"
++            return
++        }
++        val result = LibraryLogic.reversePlaylistTracks(
++            playlists,
++            playlists.indexOf(playlist),
++        )
++        if (result == null) {
++            folderStatus = "That playlist no longer exists"
++            return
++        }
++        val (updated, changed) = result
++        if (!changed) {
++            folderStatus =
++                "\"${playlist.name}\" reads the same reversed"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Reversed \"${playlist.name}\"; reverse again to undo"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -756,7 +756,12 @@
+                                     updatePlaylists(playlists - playlist)
+                                     folderStatus = "Deleted \"${playlist.name}\""
+                                 },
+                             ) {
+                                 Text(text = "Delete")
+                             }
++                            TextButton(
++                                onClick = { reversePlaylist(playlist) },
++                            ) {
++                                Text(text = "Reverse")
++                            }
+                         }
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -89,2 +89,39 @@
++    @Test
++    fun reversePlaylistTracksReversesAndFailsClosed() {
++        val playlists = listOf(
++            Playlist("Mix", listOf("a", "b", "c", "b")),
++            Playlist("Other", listOf("a")),
++        )
++        val (updated, changed) = LibraryLogic
++            .reversePlaylistTracks(playlists, 0)!!
++        // Exact reverse, repeat kept; the other playlist and
++        // the input are untouched, and reversing again is an
++        // exact undo.
++        assertTrue(changed)
++        assertEquals(
++            Playlist("Mix", listOf("b", "c", "b", "a")),
++            updated[0],
++        )
++        assertEquals(playlists[1], updated[1])
++        assertEquals("a", playlists[0].trackIds.first())
++        val (restored, again) = LibraryLogic
++            .reversePlaylistTracks(updated, 0)!!
++        assertTrue(again)
++        assertEquals(playlists, restored)
++        // A palindrome (and a single track) reads the same
++        // reversed: a reported no-op, not an error.
++        val (same, none) = LibraryLogic.reversePlaylistTracks(
++            listOf(Playlist("Pal", listOf("a", "b", "a"))), 0,
++        )!!
++        assertTrue(!none)
++        assertEquals(listOf("a", "b", "a"), same[0].trackIds)
++        // Bad indices fail closed.
++        assertNull(LibraryLogic.reversePlaylistTracks(playlists, -1))
++        assertNull(LibraryLogic.reversePlaylistTracks(playlists, 2))
++        assertNull(
++            LibraryLogic.reversePlaylistTracks(emptyList(), 0),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {

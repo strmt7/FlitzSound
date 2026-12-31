@@ -1,0 +1,170 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..06cceed 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/rotate-playlist-paths",
++                   RotatePlaylistPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,61 @@ internal static class PlaylistCodecTests
++    private static void RotatePlaylistPaths()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new List<string>
++            {
++                @"C:\a.fls", @"C:\b.fls", @"C:\c.fls",
++            }),
++            new("Favourites", new List<string>
++            {
++                @"C:\x.fls",
++            }),
++        };
++        // First path moves to the end; the other playlist
++        // and the input are untouched.
++        var result = PlaylistCodec.RotatePlaylistPaths(
++            playlists, 0);
++        Check.True(result != null, "rotate not null");
++        Check.Equal(true, result!.Value.Changed,
++                    "rotate changed");
++        Check.Equal(@"C:\b.fls",
++                    result.Value.Playlists[0].Paths[0],
++                    "rotate new first");
++        Check.Equal(@"C:\a.fls",
++                    result.Value.Playlists[0].Paths[2],
++                    "rotate first to end");
++        Check.Equal(1, result.Value.Playlists[1].Paths.Count,
++                    "rotate other playlist untouched");
++        Check.Equal(@"C:\a.fls", playlists[0].Paths[0],
++                    "rotate input untouched");
++        // Rotating a full cycle restores the original order.
++        var cycled = playlists;
++        for (int i = 0; i < 3; i++)
++            cycled = PlaylistCodec.RotatePlaylistPaths(
++                cycled, 0)!.Value.Playlists;
++        Check.Equal(@"C:\a.fls", cycled[0].Paths[0],
++                    "rotate full cycle restores");
++        // Too short, or every position identical: unchanged.
++        Check.Equal(false, PlaylistCodec.RotatePlaylistPaths(
++            playlists, 1)!.Value.Changed, "rotate single");
++        var same = new List<Playlist>
++        {
++            new("Same", new List<string>
++            {
++                @"C:\s.fls", @"C:\s.fls",
++            }),
++        };
++        Check.Equal(false, PlaylistCodec.RotatePlaylistPaths(
++            same, 0)!.Value.Changed, "rotate identical");
++        // An index naming nothing: null, never a partial
++        // rotation.
++        Check.True(PlaylistCodec.RotatePlaylistPaths(
++            playlists, -1) == null, "rotate below range");
++        Check.True(PlaylistCodec.RotatePlaylistPaths(
++            playlists, 2) == null, "rotate past end");
++        Check.True(PlaylistCodec.RotatePlaylistPaths(
++            new List<Playlist>(), 0) == null,
++            "rotate empty set");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..0793279 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="RotatePlaylistButton"
++                                Content="Rotate playlist"
++                                Visibility="Collapsed"
++                                Click="OnRotatePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..cf8d330 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        RotatePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +434,35 @@ public sealed partial class MainWindow : Window
++    // Rotating moves the first track to the end, so the
++    // next track starts the playlist; the rest keep their
++    // order. A playlist whose order cannot change is not
++    // saved. Mirrors Android rotatePlaylist (P108).
++    private void OnRotatePlaylistClicked(object sender, RoutedEventArgs e)
++    {
++        if (_selectedPlaylistIndex < 0 ||
++            _selectedPlaylistIndex >= _playlists.Count)
++        {
++            StatusText.Text = "Select a playlist first.";
++            return;
++        }
++        Playlist selected = _playlists[_selectedPlaylistIndex];
++        var result = PlaylistCodec.RotatePlaylistPaths(
++            _playlists, _selectedPlaylistIndex);
++        if (result == null)
++        {
++            StatusText.Text = "Playlist could not be rotated.";
++            return;
++        }
++        if (!result.Value.Changed)
++        {
++            StatusText.Text =
++                $"\"{selected.Name}\" is unchanged by rotating.";
++            return;
++        }
++        _playlists = result.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Rotated \"{selected.Name}\": " +
++            "first track moved to the end.";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..f7a78cb 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,42 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with the first path of the
++    /// playlist at <paramref name="playlistIndex"/> moved
++    /// to its end, paired with whether the order actually
++    /// changed; null when the index names nothing, so the
++    /// caller reports and changes nothing instead of
++    /// guessing. Rotating again moves the next path to the
++    /// end, so repeated clicks walk the starting track
++    /// forward without reordering the rest; a playlist
++    /// with fewer than two distinct positions is returned
++    /// unchanged with false. Other playlists and the input
++    /// are untouched. No format change. Mirrors Android
++    /// rotatePlaylistTracks (P108), keyed by path instead
++    /// of track id.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Changed)?
++        RotatePlaylistPaths(
++            IReadOnlyList<Playlist> playlists,
++            int playlistIndex)
++    {
++        if (playlistIndex < 0 ||
++            playlistIndex >= playlists.Count)
++            return null;
++        Playlist target = playlists[playlistIndex];
++        var updated = new List<Playlist>(playlists);
++        if (target.Paths.Count < 2)
++            return (updated, false);
++        var rotated = new List<string>(target.Paths.Count);
++        for (int i = 1; i < target.Paths.Count; i++)
++            rotated.Add(target.Paths[i]);
++        rotated.Add(target.Paths[0]);
++        bool changed = false;
++        for (int i = 0; i < rotated.Count; i++)
++            changed |= rotated[i] != target.Paths[i];
++        if (!changed)
++            return (updated, false);
++        updated[playlistIndex] =
++            new Playlist(target.Name, rotated);
++        return (updated, true);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

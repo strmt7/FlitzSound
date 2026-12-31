@@ -1,0 +1,195 @@
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,37 @@
++    /// <summary>
++    /// Returns the playlists with the paths of the one at
++    /// <paramref name="index"/> in reverse order, plus
++    /// whether the order changed, or null when the index
++    /// names nothing. Unlike sorting, reversing needs no
++    /// metadata, so it works even when no library is loaded
++    /// and no path is dropped or guessed at; repeats stay,
++    /// other playlists and the input are untouched, and
++    /// reversing again restores the original order exactly.
++    /// A playlist that reads the same reversed (fewer than
++    /// two paths, or a palindrome) is an unchanged no-op.
++    /// No format change. Mirrors Android
++    /// reversePlaylistTracks (P94), keyed by path instead
++    /// of track id.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Changed)?
++        ReversePlaylistPaths(
++            IReadOnlyList<Playlist> playlists, int index)
++    {
++        if (index < 0 || index >= playlists.Count)
++            return null;
++        IReadOnlyList<string> paths = playlists[index].Paths;
++        var reversed = new List<string>(paths.Count);
++        for (int i = paths.Count - 1; i >= 0; i--)
++            reversed.Add(paths[i]);
++        bool changed = false;
++        for (int i = 0; i < paths.Count; i++)
++            changed |= !string.Equals(paths[i], reversed[i],
++                StringComparison.Ordinal);
++        if (!changed)
++            return (new List<Playlist>(playlists), false);
++        var updated = new List<Playlist>(playlists);
++        updated[index] = new Playlist(
++            playlists[index].Name, reversed);
++        return (updated, true);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="ReversePlaylistButton"
++                                Content="Reverse playlist"
++                                Visibility="Collapsed"
++                                Click="OnReversePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        ReversePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,77 @@
++    // A playlist plays in the order it was built ("New
++    // playlist from library" copies library order, stacked
++    // manual reorder moves one track one step per click),
++    // with no way to play it back-to-front short of
++    // deleting and rebuilding it; reversing plays it in
++    // exact reverse order and reversing again undoes it.
++    // No library need be loaded, since no metadata is
++    // consulted. The dialog chooses the playlist
++    // explicitly instead of reading the list selection
++    // (selecting a row plays or opens it and the refresh
++    // clears the selection, as with rename/move/prune/
++    // sort); the snapshot is rechecked by reference after
++    // the await, so a playlist changed meanwhile is never
++    // reversed instead.
++    private async void OnReversePlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to reverse yet.";
++            return;
++        }
++        var snapshot = new List<Playlist>(_playlists);
++        var labels = new List<string>();
++        foreach (Playlist playlist in snapshot)
++            labels.Add(
++                $"{playlist.Name} ({playlist.Paths.Count} tracks)");
++        var list = new ListView
++        {
++            ItemsSource = labels,
++            SelectedIndex = 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Reverse playlist",
++            Content = list,
++            PrimaryButtonText = "Reverse",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], snapshot[index]))
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not reversed.";
++            return;
++        }
++        Playlist target = snapshot[index];
++        var outcome = PlaylistCodec.ReversePlaylistPaths(
++            _playlists, index);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not reversed.";
++            return;
++        }
++        if (!outcome.Value.Changed)
++        {
++            StatusText.Text =
++                $"\"{target.Name}\" reads the same reversed.";
++            return;
++        }
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Reversed \"{target.Name}\"; reverse again to undo.";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/reverse-playlist-paths",
++                   ReversePlaylistPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,53 @@
++    private static void ReversePlaylistPaths()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new[] { "a.fls", "b.fls", "c.fls", "b.fls" }),
++            new("Other", new[] { "a.fls" }),
++        };
++        var outcome = PlaylistCodec.ReversePlaylistPaths(
++            playlists, 0);
++        Check.True(outcome != null, "reverse not null");
++        // Exact reverse with the repeat kept; the other
++        // playlist and the input are untouched, and
++        // reversing again restores the original exactly.
++        Check.True(outcome!.Value.Changed, "order changed");
++        string[] expected = { "b.fls", "c.fls", "b.fls", "a.fls" };
++        for (int i = 0; i < expected.Length; i++)
++            Check.Equal(expected[i],
++                outcome.Value.Playlists[0].Paths[i],
++                $"reversed path[{i}]");
++        Check.Equal("a.fls",
++            outcome.Value.Playlists[1].Paths[0],
++            "other playlist untouched");
++        Check.Equal("a.fls", playlists[0].Paths[0],
++            "input not mutated");
++        var restored = PlaylistCodec.ReversePlaylistPaths(
++            outcome.Value.Playlists, 0);
++        Check.True(restored != null && restored.Value.Changed,
++                   "reverse again changes");
++        for (int i = 0; i < playlists[0].Paths.Count; i++)
++            Check.Equal(playlists[0].Paths[i],
++                restored!.Value.Playlists[0].Paths[i],
++                $"restored path[{i}]");
++        // A palindrome (and a single path) reads the same
++        // reversed: a reported no-op, not an error.
++        var palindrome = new List<Playlist>
++            { new("Pal", new[] { "a.fls", "b.fls", "a.fls" }) };
++        var same = PlaylistCodec.ReversePlaylistPaths(
++            palindrome, 0);
++        Check.True(same != null && !same.Value.Changed,
++                   "palindrome no-op");
++        var single = PlaylistCodec.ReversePlaylistPaths(
++            playlists, 1);
++        Check.True(single != null && !single.Value.Changed,
++                   "single path no-op");
++        // Bad indices fail closed.
++        Check.True(PlaylistCodec.ReversePlaylistPaths(
++            playlists, -1) == null, "negative index");
++        Check.True(PlaylistCodec.ReversePlaylistPaths(
++            playlists, 2) == null, "past-end index");
++        Check.True(PlaylistCodec.ReversePlaylistPaths(
++            new List<Playlist>(), 0) == null, "empty list");
++    }
+     // Playlist record equality compares Paths by reference,

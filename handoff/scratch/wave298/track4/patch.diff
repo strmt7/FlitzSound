@@ -1,0 +1,129 @@
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,34 @@
++    /// <summary>
++    /// Returns the playlists plus a copy of the one at
++    /// <paramref name="index"/>, inserted immediately after
++    /// it, or null when the index names nothing. The copy is
++    /// named "&lt;name&gt; (copy)", then "&lt;name&gt; (copy 2)"
++    /// and so on, first unused name (exact match, as rename),
++    /// so it stays distinguishable from the original; a blank
++    /// name copies as "Playlist (copy)". Paths are copied in
++    /// order into a new list and the input is not mutated.
++    /// No format change. Mirrors Android duplicatePlaylist
++    /// (P88), minus its MAX_PLAYLISTS cap: this codec has no
++    /// playlist-count cap for Decode to enforce.
++    /// </summary>
++    internal static List<Playlist>? DuplicatePlaylist(
++        IReadOnlyList<Playlist> playlists, int index)
++    {
++        if (index < 0 || index >= playlists.Count)
++            return null;
++        var names = new HashSet<string>();
++        foreach (Playlist playlist in playlists)
++            names.Add(playlist.Name);
++        string baseName = string.IsNullOrWhiteSpace(
++            playlists[index].Name)
++            ? "Playlist" : playlists[index].Name;
++        string copyName = $"{baseName} (copy)";
++        for (int suffix = 2; names.Contains(copyName); suffix++)
++            copyName = $"{baseName} (copy {suffix})";
++        var updated = new List<Playlist>(playlists);
++        updated.Insert(index + 1, new Playlist(
++            copyName, new List<string>(playlists[index].Paths)));
++        return updated;
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="DuplicatePlaylistButton"
++                                Content="Duplicate playlist"
++                                Visibility="Collapsed"
++                                Click="OnDuplicatePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        DuplicatePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,30 @@
++    // A playlist could only be recreated by hand to keep a
++    // backup before editing or deleting it. Uses the same
++    // selected index as Delete: selecting a row plays it and
++    // records _selectedPlaylistIndex, which the refresh does
++    // not clear, so the button stays reachable afterwards.
++    private void OnDuplicatePlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_selectedPlaylistIndex < 0 ||
++            _selectedPlaylistIndex >= _playlists.Count)
++        {
++            StatusText.Text = "Select a playlist first.";
++            return;
++        }
++        int index = _selectedPlaylistIndex;
++        var updated = PlaylistCodec.DuplicatePlaylist(
++            _playlists, index);
++        if (updated == null)
++        {
++            StatusText.Text = "Playlist could not be duplicated.";
++            return;
++        }
++        string name = _playlists[index].Name;
++        _playlists = updated;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Duplicated \"{name}\" as \"{updated[index + 1].Name}\".";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/duplicate-copies-after-original",
++                   DuplicatePlaylist));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,37 @@
++    private static void DuplicatePlaylist()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new[] { "a.fls", "b.fls" }),
++            new("Road (copy)", new[] { "c.fls" }),
++            new("", new string[0]),
++        };
++        var updated = PlaylistCodec.DuplicatePlaylist(
++            playlists, 0);
++        Check.True(updated != null, "duplicate not null");
++        // Inserted after the original; "(copy)" was taken,
++        // so the first unused name is "(copy 2)".
++        Check.Equal(4, updated!.Count, "one copy added");
++        Check.Equal("Road (copy 2)", updated[1].Name,
++                    "first unused copy name");
++        Check.Equal(2, updated[1].Paths.Count,
++                    "paths copied");
++        Check.Equal("b.fls", updated[1].Paths[1],
++                    "path order preserved");
++        Check.Equal("Road (copy)", updated[2].Name,
++                    "other playlist untouched");
++        Check.Equal(3, playlists.Count, "input not mutated");
++        // Blank names copy under a readable base name.
++        var blank = PlaylistCodec.DuplicatePlaylist(
++            playlists, 2);
++        Check.Equal("Playlist (copy)", blank![3].Name,
++                    "blank-name base");
++        // Bad indices fail closed, never a partial copy.
++        Check.True(PlaylistCodec.DuplicatePlaylist(
++            playlists, -1) == null, "negative index");
++        Check.True(PlaylistCodec.DuplicatePlaylist(
++            playlists, 3) == null, "past-end index");
++        Check.True(PlaylistCodec.DuplicatePlaylist(
++            new List<Playlist>(), 0) == null, "empty list");
++    }
+     // Playlist record equality compares Paths by reference,

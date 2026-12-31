@@ -1,0 +1,99 @@
+--- a/tools/benchmark.py
++++ b/tools/benchmark.py
+@@ -34,15 +34,23 @@
+     while pos + 8 <= len(data):
+         chunk = data[pos:pos + 4]
+         length = struct.unpack_from("<I", data, pos + 4)[0]
++        if pos + 8 + length > len(data):
++            raise ValueError(f"{path}: truncated {chunk!r} chunk")
+         body = data[pos + 8:pos + 8 + length]
+         if chunk == b"fmt ":
++            if fmt is not None or length < 16:
++                raise ValueError(f"{path}: duplicate/short fmt")
+             fmt = struct.unpack_from("<HHIIHH", body, 0)
+         elif chunk == b"data":
++            if pcm is not None:
++                raise ValueError(f"{path}: duplicate data")
+             pcm = body
+         pos += 8 + length + (length & 1)
+     if fmt is None or pcm is None:
+         raise ValueError(f"{path}: missing fmt/data")
+-    _, channels, rate, _, _, bits = fmt
++    audio_format, channels, rate, _, _, bits = fmt
++    if audio_format != 1 or channels < 1 or rate < 1 or bits not in (8, 16, 24, 32) or not pcm:
++        raise ValueError(f"{path}: unsupported/empty PCM fmt={fmt} pcm={len(pcm)}")
+     return {"channels": channels, "sample_rate": rate, "bits": bits,
+             "pcm_bytes": len(pcm), "pcm_sha256": hashlib.sha256(pcm).hexdigest()}
+ 
+@@ -59,7 +67,7 @@
+ def decode_pcm_sha256(ffmpeg_decode_cmd, tmp: Path, bits: int):
+     """Decode to raw PCM via ffmpeg and hash it. Caller supplies input args."""
+     raw = tmp / "decoded.raw"
+-    fmt = {8: "s8", 16: "s16le", 24: "s24le", 32: "s32le"}[bits]
++    fmt = {8: "u8", 16: "s16le", 24: "s24le", 32: "s32le"}[bits]  # WAV 8-bit is unsigned
+     run(ffmpeg_decode_cmd + ["-f", fmt, "-y", str(raw)])
+     return hashlib.sha256(raw.read_bytes()).hexdigest()
+ 
+@@ -72,10 +80,13 @@
+     parser.add_argument("--json", default=None)
+     args = parser.parse_args()
+ 
+-    corpus = sorted(Path(args.corpus).glob("*.wav"))
++    corpus = sorted(p for p in Path(args.corpus).iterdir()
++                    if p.is_file() and p.suffix.lower() == ".wav")
+     if not corpus:
+         sys.exit(f"no .wav files in {args.corpus}")
+     efforts = [int(e) for e in args.efforts.split(",")]
++    if not efforts or len(set(efforts)) != len(efforts) or any(e < 1 for e in efforts):
++        sys.exit("--efforts must be distinct positive integers")
+ 
+     codecs = []
+     for effort in efforts:
+@@ -94,13 +105,20 @@
+             row = {"file": wav.name, **info, "codecs": {}}
+             for name, kind, spec in codecs:
+                 try:
++                    for stale in (tmp / "out.fls", tmp / "out.wav",
++                                  tmp / "out.bin", tmp / "decoded.raw"):
++                        stale.unlink(missing_ok=True)
+                     if kind == "flitz":
+                         encoded = tmp / "out.fls"
+                         elapsed = run([args.flitzsound, "encode", "--effort", str(spec),
+                                        str(wav), str(encoded)])
+                         decoded = tmp / "out.wav"
+                         run([args.flitzsound, "decode", str(encoded), str(decoded)])
+-                        verified = wav_pcm_info(decoded)["pcm_sha256"] == info["pcm_sha256"]
++                        dinfo = wav_pcm_info(decoded)
++                        verified = (dinfo["pcm_sha256"] == info["pcm_sha256"]
++                                    and dinfo["channels"] == info["channels"]
++                                    and dinfo["sample_rate"] == info["sample_rate"]
++                                    and dinfo["bits"] == info["bits"])
+                     else:
+                         encoded = tmp / "out.bin"
+                         elapsed = run(["ffmpeg", "-v", "error", "-y", "-i", str(wav),
+@@ -109,6 +127,8 @@
+                             ["ffmpeg", "-v", "error", "-i", str(encoded)], tmp,
+                             info["bits"])
+                         verified = sha == info["pcm_sha256"]
++                    if not encoded.is_file() or encoded.stat().st_size == 0:
++                        raise RuntimeError(f"{name}: encoder produced no output")
+                     row["codecs"][name] = {
+                         "bytes": encoded.stat().st_size,
+                         "percent_of_pcm": 100.0 * encoded.stat().st_size / info["pcm_bytes"],
+@@ -138,11 +158,15 @@
+         print(f"{name:<16} {total:>12} {100.0 * total / total_pcm:>7.2f}% "
+               f"{rel:>+9.2f}%  {'yes' if verified else 'NO'}")
+ 
++    ok = all("bytes" in r["codecs"].get(n, {})
++             and r["codecs"][n]["verified_lossless"]
++             for r in results for n in names)
+     if args.json:
+         Path(args.json).write_text(json.dumps(
+             {"corpus_files": [r["file"] for r in results], "results": results}, indent=2))
+         print(f"receipt: {args.json}")
++    return 0 if ok else 1
+ 
+ 
+ if __name__ == "__main__":
+-    main()
++    sys.exit(main())

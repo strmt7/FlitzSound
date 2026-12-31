@@ -1,0 +1,211 @@
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,44 @@
++    /// <summary>
++    /// Plain-text track listing of <paramref name="playlist"/>
++    /// for copying/sharing: the playlist name, then one
++    /// numbered "artist — title" line per track, in
++    /// playlist order, repeats kept. Null when the playlist
++    /// is empty, any path is absent from
++    /// <paramref name="library"/>, or the library lists a
++    /// path twice: a copied listing must never silently
++    /// drop a track or guess at its metadata, so the caller
++    /// reports and copies nothing instead. Path matching is
++    /// case-insensitive (Windows paths); blank metadata
++    /// displays as the usual "Unknown …" labels. No
++    /// format change. Mirrors Android
++    /// formatPlaylistShareText (P96), keyed by path instead
++    /// of track id.
++    /// </summary>
++    internal static string? FormatPlaylistShareText(
++        Playlist playlist,
++        IReadOnlyList<(string Path,
++            LibraryTrackMetadata Metadata)> library)
++    {
++        if (playlist.Paths.Count == 0)
++            return null;
++        var byPath = new Dictionary<string,
++            LibraryTrackMetadata>(
++            StringComparer.OrdinalIgnoreCase);
++        foreach ((string path, LibraryTrackMetadata meta)
++                 in library)
++            if (!byPath.TryAdd(path, meta))
++                return null;
++        var builder = new System.Text.StringBuilder();
++        builder.Append(playlist.Name);
++        for (int i = 0; i < playlist.Paths.Count; i++)
++        {
++            if (!byPath.TryGetValue(playlist.Paths[i],
++                    out LibraryTrackMetadata? meta))
++                return null;
++            builder.Append('\n').Append(i + 1).Append(". ")
++                .Append(meta.DisplayArtist)
++                .Append(" \u2014 ").Append(meta.DisplayTitle);
++        }
++        return builder.ToString();
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="CopyPlaylistButton"
++                                Content="Copy playlist listing"
++                                Visibility="Collapsed"
++                                Click="OnCopyPlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        CopyPlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,91 @@
++    // A playlist exists only inside the app; copying its
++    // numbered track listing to the clipboard is how it
++    // leaves (paste into mail/chat/notes), mirroring the
++    // Android share sheet (P96). An empty playlist, or one
++    // with a track outside the loaded library, is reported
++    // and nothing is copied rather than silently dropping
++    // the track. The dialog chooses the playlist explicitly
++    // instead of reading the list selection (selecting a
++    // row plays it and the refresh clears the selection, as
++    // with rename/move/prune/sort/reverse); the snapshot is
++    // rechecked by reference after the await, so a playlist
++    // changed meanwhile is never copied instead.
++    private async void OnCopyPlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to copy yet.";
++            return;
++        }
++        var snapshot = new List<Playlist>(_playlists);
++        var labels = new List<string>();
++        foreach (Playlist playlist in snapshot)
++            labels.Add(
++                $"{playlist.Name} ({playlist.Paths.Count} tracks)");
++        var list = new ListView
++        {
++            ItemsSource = labels,
++            SelectedIndex = 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Copy playlist listing",
++            Content = list,
++            PrimaryButtonText = "Copy",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], snapshot[index]))
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "nothing was copied.";
++            return;
++        }
++        Playlist target = snapshot[index];
++        var library = new List<(string, LibraryTrackMetadata)>();
++        foreach (LibraryEntry entry in _library)
++            if (!string.IsNullOrEmpty(entry.File.Path))
++                library.Add((entry.File.Path, entry.Metadata));
++        string? text = PlaylistCodec.FormatPlaylistShareText(
++            target, library);
++        if (text == null)
++        {
++            StatusText.Text = target.Paths.Count == 0
++                ? $"\"{target.Name}\" is empty; nothing to copy."
++                : "A track in that playlist is not in the " +
++                  "loaded library; nothing was copied.";
++            return;
++        }
++        try
++        {
++            var package =
++                new Windows.ApplicationModel.DataTransfer
++                    .DataPackage();
++            package.SetText(text);
++            Windows.ApplicationModel.DataTransfer.Clipboard
++                .SetContent(package);
++            Windows.ApplicationModel.DataTransfer.Clipboard
++                .Flush();
++        }
++        catch
++        {
++            // The clipboard can be locked by another app;
++            // report instead of crashing or claiming success.
++            StatusText.Text =
++                "The clipboard was unavailable; " +
++                "nothing was copied.";
++            return;
++        }
++        StatusText.Text =
++            $"Copied the \"{target.Name}\" track listing.";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/format-playlist-share-text",
++                   FormatPlaylistShareText));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,48 @@
++    private static void FormatPlaylistShareText()
++    {
++        LibraryTrackMetadata Meta(string title, string artist) =>
++            new(title, artist, "", artist, 0, 0);
++        var library = new List<(string, LibraryTrackMetadata)>
++        {
++            (@"C:\Music\a.fls", Meta("Song A", "Artist A")),
++            (@"C:\Music\b.fls", Meta("Song B", "Artist B")),
++            (@"C:\Music\c.fls", Meta("", "")),
++        };
++        // Numbered in playlist order, repeat kept, path
++        // matching case-insensitive, blank metadata shown
++        // as the usual Unknown labels.
++        var playlist = new Playlist("Mix", new[]
++        {
++            @"c:\music\B.FLS", @"C:\Music\a.fls",
++            @"C:\Music\b.fls", @"C:\Music\c.fls",
++        });
++        Check.Equal(
++            "Mix\n1. Artist B \u2014 Song B" +
++                "\n2. Artist A \u2014 Song A" +
++                "\n3. Artist B \u2014 Song B" +
++                "\n4. Unknown artist \u2014 Unknown title",
++            PlaylistCodec.FormatPlaylistShareText(
++                playlist, library),
++            "share text listing");
++        // Empty, any path outside the loaded library, or a
++        // duplicated library path: null, never a listing
++        // with a track dropped or guessed at.
++        Check.True(PlaylistCodec.FormatPlaylistShareText(
++            new Playlist("Empty", new string[0]), library)
++            == null, "empty playlist");
++        Check.True(PlaylistCodec.FormatPlaylistShareText(
++            new Playlist("Mix", new[]
++                { @"C:\Music\a.fls", @"C:\Music\gone.fls" }),
++            library) == null, "missing track");
++        Check.True(PlaylistCodec.FormatPlaylistShareText(
++            playlist, new List<(string, LibraryTrackMetadata)>())
++            == null, "empty library");
++        var duplicated =
++            new List<(string, LibraryTrackMetadata)>(library)
++            {
++                (@"c:\MUSIC\a.fls", Meta("Other", "Other")),
++            };
++        Check.True(PlaylistCodec.FormatPlaylistShareText(
++            playlist, duplicated) == null, "duplicated path");
++    }
+     // Playlist record equality compares Paths by reference,

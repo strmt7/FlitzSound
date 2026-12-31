@@ -1,0 +1,262 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..f8269d7 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -20,2 +20,4 @@ internal static class PlaylistCodecTests
+     {
++        tests.Add(("playlists/add-track-to-chosen-playlist",
++                   AddTrackToChosenPlaylist));
+         tests.Add(("playlists/wire-format-pinned", WireFormat));
+@@ -37,2 +39,68 @@ internal static class PlaylistCodecTests
+ 
++    private static void AddTrackToChosenPlaylist()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("First", new[] { "a.fls" }),
++            new("Last", new[] { "b.fls" }),
++        };
++        // A non-last playlist can be chosen; the last one
++        // and the input list stay untouched.
++        var outcome = PlaylistCodec.AddTrackToPlaylist(
++            playlists, 0, "c.fls");
++        Check.True(outcome != null, "chosen add not null");
++        Check.True(outcome!.Value.Added, "chosen add added");
++        Check.Equal(2,
++            outcome.Value.Playlists[0].Paths.Count,
++            "chosen playlist count");
++        Check.Equal("c.fls",
++            outcome.Value.Playlists[0].Paths[1],
++            "chosen playlist appended");
++        Check.Equal(1,
++            outcome.Value.Playlists[1].Paths.Count,
++            "last playlist untouched");
++        Check.Equal(1, playlists[0].Paths.Count,
++                    "input not mutated");
++        // Already in the chosen playlist: honest no-op.
++        var duplicate = PlaylistCodec.AddTrackToPlaylist(
++            outcome.Value.Playlists, 0, "c.fls");
++        Check.True(duplicate != null, "duplicate not null");
++        Check.True(!duplicate!.Value.Added,
++                   "duplicate not added");
++        Check.Equal(2,
++            duplicate.Value.Playlists[0].Paths.Count,
++            "duplicate count unchanged");
++        // Membership in another playlist does not block.
++        var elsewhere = PlaylistCodec.AddTrackToPlaylist(
++            playlists, 1, "a.fls");
++        Check.True(elsewhere!.Value.Added,
++                   "membership elsewhere allowed");
++        // No such playlist / no path: null, never a guess.
++        Check.True(PlaylistCodec.AddTrackToPlaylist(
++            playlists, -1, "c.fls") == null,
++            "negative index null");
++        Check.True(PlaylistCodec.AddTrackToPlaylist(
++            playlists, 2, "c.fls") == null,
++            "past-end index null");
++        Check.True(PlaylistCodec.AddTrackToPlaylist(
++            playlists, 0, "") == null, "empty path null");
++        // New single-track playlist fills the smallest
++        // unused number instead of colliding after deletions.
++        var grown = PlaylistCodec.NewPlaylistWithTrack(
++            new List<Playlist>
++            {
++                new("Playlist 2", new[] { "a.fls" }),
++            },
++            "c.fls");
++        Check.Equal(2, grown.Count, "new playlist count");
++        Check.Equal("Playlist 1", grown[1].Name,
++                    "new playlist gap-filled name");
++        Check.Equal("c.fls", grown[1].Paths[0],
++                    "new playlist holds the track");
++        var first = PlaylistCodec.NewPlaylistWithTrack(
++            new List<Playlist>(), "c.fls");
++        Check.Equal("Playlist 1", first[0].Name,
++                    "first playlist name");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..cf7e187 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -55,2 +55,6 @@
+                               SelectionChanged="OnLibrarySelectionChanged" />
++                    <Button x:Name="AddToPlaylistButton"
++                            Content="Add to playlist…"
++                            ToolTipService.ToolTip="Add the selected track to a playlist you choose"
++                            Click="OnAddToPlaylistClicked" />
+                     <TextBlock x:Name="StatusText" Text=""
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..308c681 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -448,2 +448,104 @@ public sealed partial class MainWindow : Window
+ 
++    // Add the selected library/group track to a playlist the
++    // user chooses. Before this, the only way to put a track
++    // in a playlist was "New playlist from library", which
++    // snapshots the whole library: a chosen track could never
++    // be added to an existing playlist, nor to a new
++    // single-track one. The dialog lists every playlist with
++    // its track count, marks ones already holding the track,
++    // and offers a new playlist; with no playlists at all it
++    // creates one directly. Selection is read from the
++    // displayed-track list, which is empty in the playlist,
++    // album/artist and queue list views, so those fail closed
++    // with a status instead of adding whatever row is shown.
++    private async void OnAddToPlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        int index = LibraryList.SelectedIndex;
++        if (index < 0 || index >= _displayedTracks.Count)
++        {
++            StatusText.Text =
++                "Select a track in the library first.";
++            return;
++        }
++        LibraryEntry entry = _displayedTracks[index];
++        string path = entry.File.Path;
++        if (string.IsNullOrEmpty(path))
++        {
++            StatusText.Text =
++                $"\"{entry.DisplayTitle}\" has no file path " +
++                "to store in a playlist.";
++            return;
++        }
++        if (_playlists.Count == 0)
++        {
++            _playlists = PlaylistCodec.NewPlaylistWithTrack(
++                _playlists, path);
++            SavePlaylists();
++            StatusText.Text =
++                $"Added \"{entry.DisplayTitle}\" to " +
++                $"\"{_playlists[^1].Name}\".";
++            return;
++        }
++        var choices = new List<string>();
++        foreach (Playlist playlist in _playlists)
++        {
++            bool already = false;
++            foreach (string existing in playlist.Paths)
++                already |= existing == path;
++            choices.Add(
++                $"{playlist.Name} " +
++                $"({playlist.Paths.Count} tracks)" +
++                (already ? " — already added" : ""));
++        }
++        var list = new ListView
++        {
++            ItemsSource = choices,
++            SelectedIndex = 0,
++            MaxHeight = 320,
++        };
++        var dialog = new ContentDialog
++        {
++            Title =
++                $"Add \"{entry.DisplayTitle}\" to playlist",
++            Content = list,
++            PrimaryButtonText = "Add",
++            SecondaryButtonText = "New playlist",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        ContentDialogResult result =
++            await dialog.ShowAsync();
++        if (result == ContentDialogResult.Secondary)
++        {
++            _playlists = PlaylistCodec.NewPlaylistWithTrack(
++                _playlists, path);
++            SavePlaylists();
++            StatusText.Text =
++                $"Added \"{entry.DisplayTitle}\" to " +
++                $"\"{_playlists[^1].Name}\".";
++            return;
++        }
++        if (result != ContentDialogResult.Primary)
++            return;
++        var outcome = PlaylistCodec.AddTrackToPlaylist(
++            _playlists, list.SelectedIndex, path);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                $"\"{entry.DisplayTitle}\" was not added.";
++            return;
++        }
++        string name =
++            outcome.Value.Playlists[list.SelectedIndex].Name;
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        StatusText.Text = outcome.Value.Added
++            ? $"Added \"{entry.DisplayTitle}\" to \"{name}\"."
++            : $"\"{entry.DisplayTitle}\" is already in " +
++              $"\"{name}\".";
++    }
++
+     private void RestorePlaylists()
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..85b5fc3 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -25,1 +25,59 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// The playlist set with <paramref name="path"/> appended
++    /// to the playlist at <paramref name="playlistIndex"/>
++    /// only, plus whether it was actually added: false (set
++    /// unchanged) when the track is already in that playlist,
++    /// so a duplicate add is reported honestly instead of
++    /// stacking copies. Membership in another playlist does
++    /// not block. Null when the index names no playlist or
++    /// the path is empty (a playlist persists paths only, so
++    /// a pathless track cannot be stored). The input list and
++    /// its playlists are not mutated.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Added)?
++        AddTrackToPlaylist(
++            IReadOnlyList<Playlist> playlists,
++            int playlistIndex, string path)
++    {
++        if (playlistIndex < 0 ||
++            playlistIndex >= playlists.Count ||
++            string.IsNullOrEmpty(path))
++            return null;
++        Playlist target = playlists[playlistIndex];
++        var updated = new List<Playlist>(playlists);
++        foreach (string existing in target.Paths)
++        {
++            if (existing == path)
++                return (updated, false);
++        }
++        var paths = new List<string>(target.Paths) { path };
++        updated[playlistIndex] =
++            new Playlist(target.Name, paths);
++        return (updated, true);
++    }
++
++    /// <summary>
++    /// The playlist set plus a new playlist holding only
++    /// <paramref name="path"/>, named "Playlist N" for the
++    /// smallest unused N &gt;= 1 so the name cannot collide
++    /// with an existing playlist after deletions. The caller
++    /// must not pass an empty path. Input not mutated.
++    /// </summary>
++    internal static List<Playlist> NewPlaylistWithTrack(
++        IReadOnlyList<Playlist> playlists, string path)
++    {
++        var names = new HashSet<string>();
++        foreach (Playlist playlist in playlists)
++            names.Add(playlist.Name);
++        int number = 1;
++        while (names.Contains($"Playlist {number}"))
++            number++;
++        return new List<Playlist>(playlists)
++        {
++            new Playlist(
++                $"Playlist {number}",
++                new List<string> { path }),
++        };
++    }
++
+     internal static string Encode(IReadOnlyList<Playlist> playlists)

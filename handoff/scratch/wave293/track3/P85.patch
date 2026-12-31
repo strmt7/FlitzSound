@@ -1,0 +1,190 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..5ab6b33 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -21,1 +21,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/move-swaps-and-rejects",
++                   MovePlaylist));
+         tests.Add(("playlists/wire-format-pinned", WireFormat));
+@@ -37,2 +39,48 @@ internal static class PlaylistCodecTests
+ 
++    private static void MovePlaylist()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("A", new[] { "a.fls" }),
++            new("B", new[] { "b.fls", "c.fls" }),
++            new("C", new[] { "d.fls" }),
++        };
++        var down = PlaylistCodec.MovePlaylist(playlists, 0, 1);
++        Check.True(down != null && down.Value.Moved,
++            "move down applied");
++        Check.Equal("B", down!.Value.Playlists[0].Name,
++            "down order first");
++        Check.Equal("A", down.Value.Playlists[1].Name,
++            "down order second");
++        Check.Equal(1, down.Value.Playlists[1].Paths.Count,
++            "paths preserved");
++        Check.Equal("A", playlists[0].Name,
++            "input not mutated");
++        var up = PlaylistCodec.MovePlaylist(playlists, 2, -1);
++        Check.True(up != null && up.Value.Moved,
++            "move up applied");
++        Check.Equal("C", up!.Value.Playlists[1].Name,
++            "up order");
++        // Edge and zero moves are no-ops, never wrap/clamp.
++        var edge = PlaylistCodec.MovePlaylist(playlists, 0, -1);
++        Check.True(edge != null && !edge.Value.Moved,
++            "first up is no-op");
++        Check.Equal("A", edge!.Value.Playlists[0].Name,
++            "edge keeps order");
++        var last = PlaylistCodec.MovePlaylist(playlists, 2, 1);
++        Check.True(last != null && !last.Value.Moved,
++            "last down is no-op");
++        var zero = PlaylistCodec.MovePlaylist(playlists, 1, 0);
++        Check.True(zero != null && !zero.Value.Moved,
++            "zero delta is no-op");
++        Check.True(PlaylistCodec.MovePlaylist(
++            playlists, -1, 1) == null, "negative index");
++        Check.True(PlaylistCodec.MovePlaylist(
++            playlists, 3, -1) == null, "past-end index");
++        var hostile = PlaylistCodec.MovePlaylist(
++            playlists, 1, int.MaxValue);
++        Check.True(hostile != null && !hostile.Value.Moved,
++            "overflowing delta fails closed");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..be72e7c 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="MovePlaylistButton"
++                                Content="Move playlist"
++                                Visibility="Collapsed"
++                                Click="OnMovePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..d479a3a 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        MovePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -432,2 +433,77 @@ public sealed partial class MainWindow : Window
+ 
++    // Playlists are stuck in creation order: the list shows
++    // persisted order and no control moves one. The dialog
++    // chooses the playlist explicitly instead of reading the
++    // list selection (selecting a row plays/opens it and the
++    // refresh clears the selection, as with rename). The name
++    // snapshot is rechecked after the dialog, so a playlist
++    // changed meanwhile is never silently moved instead;
++    // the dialog index itself stays authoritative, so
++    // duplicate names move correctly.
++    private async void OnMovePlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to move yet.";
++            return;
++        }
++        var names = new List<string>();
++        foreach (Playlist playlist in _playlists)
++            names.Add(playlist.Name);
++        int selected = LibraryList.SelectedIndex;
++        var list = new ListView
++        {
++            ItemsSource = names,
++            SelectedIndex = selected >= 0 &&
++                selected < names.Count ? selected : 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Move playlist",
++            Content = list,
++            PrimaryButtonText = "Move up",
++            SecondaryButtonText = "Move down",
++            CloseButtonText = "Cancel",
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        ContentDialogResult result = await dialog.ShowAsync();
++        if (result == ContentDialogResult.None)
++            return;
++        int delta = result == ContentDialogResult.Primary
++            ? -1 : 1;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            _playlists[index].Name != names[index])
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not moved.";
++            return;
++        }
++        var outcome = PlaylistCodec.MovePlaylist(
++            _playlists, index, delta);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not moved.";
++            return;
++        }
++        if (!outcome.Value.Moved)
++        {
++            StatusText.Text =
++                $"\"{names[index]}\" is already " +
++                (delta < 0 ? "first." : "last.");
++            return;
++        }
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Moved \"{names[index]}\" " +
++            (delta < 0 ? "up." : "down.");
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..a2b0543 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -40,2 +40,33 @@ internal static class PlaylistCodec
+ 
++    /// <summary>
++    /// Move the playlist at <paramref name="index"/> by
++    /// <paramref name="delta"/> positions (the UI passes -1/+1),
++    /// preserving every playlist's name and paths. Returns null
++    /// when the index names no playlist; a move that would
++    /// leave the list and a zero delta are honest no-ops
++    /// (Moved false, list unchanged) rather than wrapping or
++    /// clamping onto a neighbour the user did not choose.
++    /// Input is not mutated; the persisted order is simply the
++    /// list order, so no format change.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Moved)?
++        MovePlaylist(
++            IReadOnlyList<Playlist> playlists, int index,
++            int delta)
++    {
++        if (index < 0 || index >= playlists.Count)
++            return null;
++        // long arithmetic: a hostile delta must not overflow
++        // into a valid-looking target.
++        long target = (long)index + delta;
++        if (delta == 0 || target < 0 ||
++            target >= playlists.Count)
++            return (new List<Playlist>(playlists), false);
++        var updated = new List<Playlist>(playlists);
++        Playlist moved = updated[index];
++        updated.RemoveAt(index);
++        updated.Insert((int)target, moved);
++        return (updated, true);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

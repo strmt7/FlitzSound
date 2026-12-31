@@ -1,0 +1,171 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..0afa2b6 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/collapse-playlist-name-spaces",
++                   CollapsePlaylistNameSpaces));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +40,59 @@ internal static class PlaylistCodecTests
++    private static void CollapsePlaylistNameSpaces()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("My  Mix", new List<string> { @"C:\1.fls" }),
++            new("My Mix", new List<string> { @"C:\2.fls" }),
++            new("  Road \t trip  ",
++                new List<string> { @"C:\3.fls" }),
++            new("   ", new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("a\nb", new List<string> { @"C:\5.fls" }),
++        };
++        // Inner runs collapse to one space, so "My  Mix"
++        // becomes "My Mix" and now shares the second
++        // playlist's exact name (merge same-name, P122,
++        // can recombine them); ends are trimmed, case is
++        // kept, and all-whitespace/empty names are left
++        // as-is, not collapsed to blank. Order and tracks
++        // unchanged; the unchanged playlist is kept as
++        // the same object and the input is untouched.
++        var result =
++            PlaylistCodec.CollapsePlaylistNameSpaces(playlists);
++        Check.Equal(3, result.Collapsed,
++                    "collapse-playlist-name-spaces collapsed");
++        Check.Equal(6, result.Playlists.Count,
++                    "collapse-playlist-name-spaces kept count");
++        Check.Equal("My Mix", result.Playlists[0].Name,
++                    "collapse-playlist-name-spaces first");
++        Check.Equal("My Mix", result.Playlists[1].Name,
++                    "collapse-playlist-name-spaces second kept");
++        Check.Equal("Road trip", result.Playlists[2].Name,
++                    "collapse-playlist-name-spaces tab run");
++        Check.Equal("   ", result.Playlists[3].Name,
++                    "collapse-playlist-name-spaces all-ws kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "collapse-playlist-name-spaces empty kept");
++        Check.Equal("a b", result.Playlists[5].Name,
++                    "collapse-playlist-name-spaces newline run");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "collapse-playlist-name-spaces unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "collapse-playlist-name-spaces tracks kept");
++        Check.Equal("My  Mix", playlists[0].Name,
++                    "collapse-playlist-name-spaces input kept");
++        // Idempotent: nothing left to collapse (the
++        // all-whitespace name stays), and the empty list.
++        Check.Equal(0, PlaylistCodec
++            .CollapsePlaylistNameSpaces(result.Playlists)
++            .Collapsed,
++            "collapse-playlist-name-spaces none left");
++        Check.Equal(0, PlaylistCodec
++            .CollapsePlaylistNameSpaces(new List<Playlist>())
++            .Collapsed,
++            "collapse-playlist-name-spaces empty list");
++    }
++
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..15f3f51 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="CollapsePlaylistNameSpacesButton"
++                                Content="Collapse playlist name spaces"
++                                Visibility="Collapsed"
++                                Click="OnCollapsePlaylistNameSpacesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..9532ea6 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        CollapsePlaylistNameSpacesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +435,27 @@ public sealed partial class MainWindow : Window
++    // Collapsing playlist name spaces normalises inner
++    // whitespace left by imports so exact-name operations
++    // (merge same-name, P122) can match copies; no
++    // playlist or track is removed and no library need
++    // be loaded. Order and count are unchanged, so the
++    // selected index stays valid as-is. When no name
++    // changes the list is not saved again. Mirrors
++    // Android collapseAllPlaylistNameSpaces (P125).
++    private void OnCollapsePlaylistNameSpacesClicked(object sender, RoutedEventArgs e)
++    {
++        var result =
++            PlaylistCodec.CollapsePlaylistNameSpaces(_playlists);
++        if (result.Collapsed == 0)
++        {
++            StatusText.Text =
++                "No playlist name spaces to collapse.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Collapsed spaces in {result.Collapsed} playlist name(s).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..b2ed35f 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,50 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with every run of whitespace
++    /// in each playlist name collapsed to a single space
++    /// (and the ends trimmed), paired with how many names
++    /// changed. Trimming ends (P124) deliberately keeps
++    /// inner spacing, so "My  Mix" from one import and
++    /// "My Mix" from another still never match exact-name
++    /// operations such as merge same-name playlists
++    /// (P122); this is the explicit inner-spacing
++    /// normalisation step. Case is kept. A name that is
++    /// all whitespace is left as-is rather than collapsed
++    /// to blank. Collapsing may make two names identical;
++    /// no playlist or track is removed, and merge
++    /// same-name can then recombine them if the user
++    /// asks. Order and tracks are unchanged, unchanged
++    /// playlists are kept as-is, and the input is
++    /// untouched. When no name changes the count is 0,
++    /// so the caller need not save again. Explicit only;
++    /// no format change. Mirrors Android
++    /// collapsePlaylistNameSpaces (P125).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Collapsed)
++        CollapsePlaylistNameSpaces(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int collapsed = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            // A null separator splits on any whitespace;
++            // RemoveEmptyEntries drops the runs and the
++            // ends, so joining with one space collapses.
++            string name = string.Join(" ", playlist.Name.Split(
++                (char[]?)null,
++                StringSplitOptions.RemoveEmptyEntries));
++            if (name.Length == 0 || name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                collapsed++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, collapsed);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {

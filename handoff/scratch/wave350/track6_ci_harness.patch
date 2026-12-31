@@ -1,0 +1,67 @@
+diff -ruN a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml	2026-12-29 16:54:05.412597611 +0000
++++ b/.github/workflows/ci.yml	2026-12-29 16:54:05.469954234 +0000
+@@ -21,7 +21,7 @@
+   # 60s, C API 0.5s) while every other job finished in <=7m, so
+   # it alone set the wall time for the whole workflow. Unlike the
+   # sanitizers/Windows matrices this stays FULL-SIZE (no
+-  # FLITZSOUND_TEST_QUICK): the union of the 23 shards is all 26
++  # FLITZSOUND_TEST_QUICK): the union of the 23 shards is all 27
+   # test groups exactly once, plus the C API tests, fuzz smoke
+   # 2000 and the Python decoder conformance check on the core
+   # shard -- exactly what the old serial ctest + conformance
+@@ -218,7 +218,7 @@
+   # Windows core: 11 shards + quick fixtures (sanitizers: 12).
+   # Serial full-size ctest here ran >1h45m without finishing
+   # (archival e8/9/10 searches); core-linux remains the full-size
+-  # normative run. Union of shards = all 26 groups + C API + fuzz.
++  # normative run. Union of shards = all 27 groups + C API + fuzz.
+   core-windows:
+     runs-on: windows-2025
+     timeout-minutes: 30
+diff -ruN a/tests/fuzz_decode.cpp b/tests/fuzz_decode.cpp
+--- a/tests/fuzz_decode.cpp	2026-12-29 16:54:05.406999582 +0000
++++ b/tests/fuzz_decode.cpp	2026-12-29 16:54:05.469388834 +0000
+@@ -337,6 +337,10 @@
+     // (defaults to the raw-mutation count). Lets a long crafted-frame
+     // campaign run without inflating campaign 1.
+     const int crc_iterations = argc > 3 ? std::atoi(argv[3]) : iterations;
++    if (iterations <= 0 || crc_iterations <= 0) {
++        std::fprintf(stderr, "fuzz iterations must be positive\n");
++        return 2;
++    }
+     // Seed: a real encoded file with tags, two channels, several frames.
+     flitzsound::AudioBuffer audio;
+     audio.sample_rate = 44100;
+diff -ruN a/tests/test_codec.cpp b/tests/test_codec.cpp
+--- a/tests/test_codec.cpp	2026-12-29 16:54:05.399597611 +0000
++++ b/tests/test_codec.cpp	2026-12-29 16:54:05.468821090 +0000
+@@ -34,7 +34,8 @@
+ // admission assertions) so sanitizer shards finish in minutes.
+ // The Release core-linux job always runs the full-size suite.
+ bool quick() {
+-    static const bool q = std::getenv("FLITZSOUND_TEST_QUICK") != nullptr;
++    const char* e = std::getenv("FLITZSOUND_TEST_QUICK");
++    static const bool q = e != nullptr && std::strcmp(e, "1") == 0;
+     return q;
+ }
+ 
+@@ -2583,6 +2584,18 @@
+         {"epoch:3", [] { test_epoch_trial(3); }},
+         {"epoch:4", [] { test_epoch_trial(4); }},
+     };
++    // Reject unknown/duplicate shard names: a typo beside a valid
++    // group must not silently drop coverage with rc 0.
++    for (int i = 1; i < argc; ++i) {
++        bool known = false;
++        for (const auto& g : groups) known |= std::strcmp(argv[i], g.name) == 0;
++        for (int j = 1; j < i; ++j)
++            if (std::strcmp(argv[i], argv[j]) == 0) known = false;
++        if (!known) {
++            std::fprintf(stderr, "unknown/duplicate test group: %s\n", argv[i]);
++            return 2;
++        }
++    }
+     int ran = 0;
+     for (const auto& g : groups) {
+         bool wanted = argc < 2 && std::strchr(g.name, ':') == nullptr;

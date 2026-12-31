@@ -1,0 +1,128 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..94a1b21 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,1 +158,25 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] in reverse order, paired with
++     * whether the order actually changed. Fewer than two
++     * playlists, or a list that reads the same reversed
++     * (mirrored positions hold equal playlists), is
++     * returned unchanged with false; track order inside
++     * each playlist and the input are untouched. This
++     * flips the playlist list itself (oldest-first vs
++     * newest-first, or descending after sorting by name),
++     * unlike reversing one playlist's tracks. Explicit
++     * only; no format change.
++     */
++    fun reversePlaylists(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Boolean> {
++        if (playlists.size < 2) return playlists to false
++        val reversed = playlists.reversed()
++        return if (reversed == playlists) {
++            playlists to false
++        } else {
++            reversed to true
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..fea77fe 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,1 +306,17 @@ fun NowPlayingScreen(
++    // Reversing flips the playlist list itself; track
++    // order inside each playlist is untouched and no
++    // library need be loaded. A list unchanged by
++    // reversal is not saved again.
++    fun reversePlaylistOrder() {
++        val (updated, changed) =
++            LibraryLogic.reversePlaylists(playlists)
++        if (!changed) {
++            folderStatus =
++                "Reversing would not change the playlist order"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Reversed playlist order"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -692,2 +708,7 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = { reversePlaylistOrder() },
++                            ) {
++                                Text(text = "Reverse order")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..a5c98d0 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,63 @@ class LibraryLogicTest {
++    @Test
++    fun reversePlaylistsFlipsListOrReportsUnchanged() {
++        val playlists = listOf(
++            Playlist("banana", listOf("1")),
++            Playlist("Apple", listOf("2")),
++            Playlist("cherry", listOf("3")),
++        )
++        // Whole list flips; tracks travel with their
++        // playlist and the input is untouched.
++        val (updated, changed) =
++            LibraryLogic.reversePlaylists(playlists)
++        assertEquals(
++            listOf("cherry", "Apple", "banana"),
++            updated.map { it.name },
++        )
++        assertEquals(listOf("3"), updated[0].trackIds)
++        assertEquals(true, changed)
++        assertEquals(
++            listOf("banana", "Apple", "cherry"),
++            playlists.map { it.name },
++        )
++        // Reversing again restores the original order.
++        assertEquals(
++            playlists to true,
++            LibraryLogic.reversePlaylists(updated),
++        )
++        // Empty and single: unchanged.
++        assertEquals(
++            emptyList<Playlist>() to false,
++            LibraryLogic.reversePlaylists(emptyList()),
++        )
++        val single = listOf(Playlist("A", emptyList()))
++        assertEquals(
++            single to false,
++            LibraryLogic.reversePlaylists(single),
++        )
++        // A list reading the same reversed is unchanged,
++        // but same-named playlists with different tracks
++        // at mirrored positions do change order.
++        val mirrored = listOf(
++            Playlist("Same", listOf("1")),
++            Playlist("Mid", emptyList()),
++            Playlist("Same", listOf("1")),
++        )
++        assertEquals(
++            mirrored to false,
++            LibraryLogic.reversePlaylists(mirrored),
++        )
++        val swapped = listOf(
++            Playlist("Same", listOf("2")),
++            Playlist("Same", listOf("1")),
++        )
++        assertEquals(
++            listOf(
++                Playlist("Same", listOf("1")),
++                Playlist("Same", listOf("2")),
++            ) to true,
++            LibraryLogic.reversePlaylists(swapped),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

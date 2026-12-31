@@ -1,0 +1,103 @@
+--- a/tools/pool_probe.py
++++ b/tools/pool_probe.py
+@@ -19,9 +19,20 @@
+ LEVEL = ["-3", "-q", "-f"]
+ 
+ def residuals(path):
+-    w = wave.open(path)
+-    n, ch, sw = w.getnframes(), w.getnchannels(), w.getsampwidth()
+-    raw = np.frombuffer(w.readframes(n), dtype="<i2" if sw == 2 else "<i4")
++    with wave.open(path) as w:
++        n, ch, sw = w.getnframes(), w.getnchannels(), w.getsampwidth()
++        if sw != 2:
++            raise ValueError(f"{path}: sampwidth {sw} != 2 (16-bit only)")
++        if ch not in (1, 2):
++            raise ValueError(f"{path}: channels {ch} not in (1, 2)")
++        if n < 2:
++            raise ValueError(f"{path}: {n} frames, need >= 2")
++        data = w.readframes(n)
++    if len(data) != n * ch * sw:
++        raise ValueError(
++            f"{path}: truncated WAV, header {n} frames but "
++            f"{len(data)} of {n * ch * sw} data bytes present")
++    raw = np.frombuffer(data, dtype="<i2")
+     x = raw.reshape(-1, ch).astype(np.int64)
+     if ch == 2:
+         mid = (x[:, 0] + x[:, 1]) >> 1
+@@ -35,16 +46,35 @@
+         r[2:] = s[2:] - (2 * s[1:-1] - s[:-2])
+         r[1] = s[1] - s[0]
+         zz = np.where(r >= 0, 2 * r, -2 * r - 1).astype(np.uint32)
++        if zz.size and int(zz.max()) > 0xFFFF:
++            # Refuse rather than silently truncate to the low 16 bits:
++            # a wider encoding would change every historical size and
++            # must be re-measured deliberately, not smuggled in here.
++            raise ValueError(
++                f"{path}: zigzag residual {int(zz.max())} exceeds "
++                "uint16 plane; refusing lossy truncation")
+         out.append(zz.astype("<u2").tobytes())  # low plane bytes interleaved
+     return b"".join(out)
+ 
+ def zstd_size(data, extra=()):
+     p = subprocess.run(["zstd", *LEVEL, *extra, "-c"], input=data,
+                        capture_output=True)
+-    assert p.returncode == 0, p.stderr
++    if p.returncode != 0:
++        raise RuntimeError(f"zstd failed rc={p.returncode}: {p.stderr!r}")
+     return len(p.stdout)
+ 
+ def measure(paths, tmp):
++    if not paths:
++        raise ValueError("measure: empty pool")
++    resolved = [os.path.realpath(p) for p in paths]
++    if len(set(resolved)) != len(resolved):
++        raise ValueError("measure: duplicate track path in pool")
++    rates = set()
++    for p in paths:
++        with wave.open(p) as w:
++            rates.add(w.getframerate())
++    if len(rates) != 1:
++        raise ValueError(f"measure: mixed sample rates {sorted(rates)}")
+     blobs = [residuals(p) for p in paths]
+     standalone = sum(zstd_size(b) for b in blobs)
+     # dictionary trained on pool itself, charged once
+@@ -65,7 +95,13 @@
+     return dict(n=len(paths), standalone=standalone, dict_bytes=dict_bytes,
+                 pool_dict=pool_dict, pool_concat=pool_concat)
+ 
+-def main():
++def main(argv=None):
++    if argv is None:
++        argv = sys.argv[1:]
++    if argv:
++        print(f"usage: pool_probe.py (no arguments), got {argv!r}",
++              file=sys.stderr)
++        return 2
+     loyalty = sorted(glob.glob(f"{CORPUS}/extra3-excerpts/*loyalty*.wav")) + \
+               sorted(glob.glob(f"{CORPUS}/extra-excerpts/*loyalty*.wav"))
+     cross = sorted(glob.glob(f"{CORPUS}/extra3-excerpts/*.wav"))[:25]
+@@ -73,13 +109,15 @@
+     allx = sorted(glob.glob(f"{CORPUS}/extra3-excerpts/*.wav")) + \
+            sorted(glob.glob(f"{CORPUS}/extra4-excerpts/*.wav"))
+     cross = allx[::3][:25]
++    if len(loyalty) < 25 or len(cross) < 25:
++        print(f"pool too small: same={len(loyalty)} cross={len(cross)}, "
++              "need >= 25 each; refusing clamped/mislabelled sizes",
++              file=sys.stderr)
++        return 2
+     results = {}
+     with tempfile.TemporaryDirectory() as tmp:
+         for name, pool in [("same", loyalty), ("cross", cross)]:
+             for n in (1, 5, 10, 25):
+-                if n > len(pool):
+-                    print(f"{name} n={n}: only {len(pool)} available")
+-                    n = len(pool)
+                 r = measure(pool[:n], tmp)
+                 results[f"{name}{r['n']}"] = r
+                 print(name, r, flush=True)
+@@ -90,4 +128,4 @@
+     print(json.dumps(results, indent=1))
+ 
+ if __name__ == "__main__":
+-    main()
++    sys.exit(main())

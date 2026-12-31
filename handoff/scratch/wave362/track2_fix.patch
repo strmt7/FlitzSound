@@ -1,0 +1,76 @@
+--- a/tools/inherit_form2_wrapper_test.py
++++ b/tools/inherit_form2_wrapper_test.py
+@@ -181,11 +181,18 @@
+                            for t in state["row_tracks"])
+             with open(os.path.join(repo_root, argv[5]), "w") as fh:
+                 fh.write(rows if state["scored"] else "")
+-        elif "inherit_extended_analyze.py" in argv[1]:
++        elif len(argv) > 1 and \
++                "inherit_extended_analyze.py" in argv[1]:
+             with open(spec["stdout_path"], "wb") as fh:
+                 fh.write(_analyzer_text(
+                     state["analyzer_empty"],
+                     state["analyzer_tracks"]))
++        elif argv == ["python3",
++                      "tools/inherit_synthetic_logic_test.py"]:
++            pass  # synthetic-logic child: exit 0, no artefacts
++        else:
++            raise AssertionError(
++                f"unexpected measure argv: {argv!r}")
+         return result
+ 
+     deps = {"constants": constants, "repo_root": repo_root,
+@@ -206,6 +213,10 @@
+ 
+ 
+ def main():
++    if len(sys.argv) != 1:
++        print("usage: inherit_form2_wrapper_test.py",
++              file=sys.stderr)
++        return 2
+     w = load("inherit_form2_wrapper")
+     n = 0
+ 
+@@ -922,6 +933,7 @@
+     chk = load("inherit_form2_checklist_check")
+     with tempfile.TemporaryDirectory() as td:
+         os.makedirs(os.path.join(td, "tools"))
++        _orig_root = chk.ROOT
+         chk.ROOT = td
+         variants = (
+             "CONSTANTS = {'pinned_commit': None}\n"
+@@ -956,6 +968,7 @@
+     finally:
+         chk.amendment_section, chk.wrapper_constants = \
+             _orig_sec, _orig_consts
++        chk.ROOT = _orig_root
+ 
+     # 13c. Precalib staging: partial manifest write, filename
+     # traversal, duplicate/traversal/shape splits, splits
+@@ -1074,12 +1087,15 @@
+             os.makedirs(os.path.join(td, "tools"))
+             os.mkfifo(os.path.join(
+                 td, "tools", "inherit_form2_wrapper.py"))
++            _orig_root2 = chk.ROOT
+             chk.ROOT = td
+             try:
+                 chk.wrapper_constants()
+                 raise AssertionError("checklist FIFO wrapper ok")
+             except ValueError:
+                 ok(True, "checklist FIFO wrapper refused, no hang")
++            finally:
++                chk.ROOT = _orig_root2
+ 
+     # 13d. dry-run meminfo failure is a refusal (4), not a
+     # traceback.
+@@ -1091,6 +1107,10 @@
+     finally:
+         w.read_memavailable_bytes = _orig_mem
+ 
++    if n != 91:
++        print(f"FAIL check count {n} != 91 (test shrinkage?)",
++              file=sys.stderr)
++        return 1
+     print(f"inherit_form2_wrapper_test: PASS ({n} checks, "
+           f"synthetic only, no gate reading)")
+     return 0

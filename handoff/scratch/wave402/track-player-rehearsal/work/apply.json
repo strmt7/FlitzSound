@@ -1,0 +1,1181 @@
+{
+ "base": "ff7b97ff999139923f57a229197f660df2b0d933",
+ "base_subject": "Wave401 Android SDK36 edge-to-edge insets standalone before player T1 (queue P53 brought forward)",
+ "entries": [
+  {
+   "n": "P1",
+   "path": "wave208/track3/patches/0001-P1-player-smtc-metadata-race.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P2",
+   "path": "wave208/track3/patches/0002-P2-player-android-group-label-trim.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P3",
+   "path": "wave208/track3/patches/0003-P3-player-smtc-token-long.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P4",
+   "path": "wave208/track3/patches/0004-P4-player-android-group-label-tests.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P5",
+   "path": "wave211/track4/patches/0005-P5-player-windows-common-format-smtc-metadata.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P6",
+   "path": "wave212/track4/patches/0006-P6-player-android-fls-tag-trim.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P7",
+   "path": "wave213/track5/patches/0007-P7-player-android-restored-blank-metadata.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P8",
+   "path": "wave214/track5/patches/0008-P8-player-windows-stale-playlist-delete.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P9",
+   "path": "wave215/track5/patches/0009-P9-player-android-duplicate-add-status.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P10",
+   "path": "wave216/track3/patches/0010-P10-player-windows-pathless-playlist-snapshot.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P11",
+   "path": "wave217/track3/patches/0011-P11-player-android-mediastore-pre33-permission.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P12",
+   "path": "wave218/track2/patches/0012-P12-player-windows-playlist-localsettings-cap.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P13",
+   "path": "wave219/track3/patches/0013-P13-player-android-silent-playback-error.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P14",
+   "path": "wave220/track3/patches/0014-P14-player-windows-failed-preload-stalls-queue.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P15",
+   "path": "wave221/track3/patches/0015-P15-player-android-controller-connect-dispose.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P16",
+   "path": "wave222/track3/P16.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P17",
+   "path": "wave223/track3/P17.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P18",
+   "path": "wave224/track3/P18.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P19",
+   "path": "wave225/track3/P19.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P20",
+   "path": "wave226/track3/P20.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P21",
+   "path": "wave227/track3/P21.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P22",
+   "path": "wave228/track3/P22.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P23",
+   "path": "wave229/track3/P23.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P24",
+   "path": "wave230/track3/P24.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P25",
+   "path": "wave231/track3/P25.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P26",
+   "path": "wave232/track3/P26.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P27",
+   "path": "wave233/track3/P27.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P28-REGEN",
+   "path": "wave401/track-player-step7/patches/P28-regenerated-after-insets.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P29",
+   "path": "wave235/track3/P29.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P30",
+   "path": "wave236/track3/P30.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P31",
+   "path": "wave237/track3/P31.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P32",
+   "path": "wave238/track3/P32.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P33",
+   "path": "wave239/track3/P33.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P34",
+   "path": "wave240/track3/P34.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P35",
+   "path": "wave241/track3/P35.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P36",
+   "path": "wave242/track3/P36.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P37",
+   "path": "wave243/track3/P37.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P38",
+   "path": "wave244/track3/P38.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P39",
+   "path": "wave245/track3/P39.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P40",
+   "path": "wave246/track3/P40.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P41",
+   "path": "wave247/track3/P41.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P42",
+   "path": "wave248/track3/P42.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P43",
+   "path": "wave249/track3/P43.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P44",
+   "path": "wave250/track3/P44.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P45",
+   "path": "wave251/track3/P45.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P46",
+   "path": "wave252/track3/P46.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P47",
+   "path": "wave253/track3/P47.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P48",
+   "path": "wave254/track3/P48.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P49",
+   "path": "wave255/track3/P49.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P50-REGEN",
+   "path": "wave401/track-player-step7/patches/P50-regenerated-after-insets.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P51",
+   "path": "wave257/track3/P51.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P52-REGEN",
+   "path": "wave401/track-player-step7/patches/P52-regenerated-after-insets.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P53-SKIPPED",
+   "path": "wave259/track3/P53.patch",
+   "check_rc": "-",
+   "apply_rc": "-",
+   "note": "dropped: duplicates landed insets commit ff7b97f"
+  },
+  {
+   "n": "P54",
+   "path": "wave260/track3/P54.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P55",
+   "path": "wave261/track3/P55.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P56",
+   "path": "wave262/track3/P56.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P57",
+   "path": "wave263/track3/P57.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P58",
+   "path": "wave264/track3/P58.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P59",
+   "path": "wave265/track3/P59.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P60",
+   "path": "wave266/track3/P60.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "FIX-P50",
+   "path": "wave393/track2-player-t5/patches/FIX-P50-duplicate-build-import.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "FIX-P58",
+   "path": "wave393/track2-player-t5/patches/FIX-P58-album-artist-api30-guard.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P61",
+   "path": "wave267/track3/P61.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P62",
+   "path": "wave268/track3/P62.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P63",
+   "path": "wave269/track3/P63.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P64",
+   "path": "wave270/track3/P64.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P65",
+   "path": "wave271/track3/P65.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P66",
+   "path": "wave272/track3/P66.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P67",
+   "path": "wave273/track3/P67.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P68",
+   "path": "wave274/track3/P68.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P69",
+   "path": "wave275/track3/P69.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P70",
+   "path": "wave276/track3/P70.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P71",
+   "path": "wave277/track3/P71.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P72",
+   "path": "wave278/track3/P72.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P73",
+   "path": "wave279/track3/P73.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P74",
+   "path": "wave280/track3/P74.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P75",
+   "path": "wave281/track3/P75.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P76",
+   "path": "wave282/track3/P76.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P77",
+   "path": "wave283/track3/P77.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P78",
+   "path": "wave284/track3/P78.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P79",
+   "path": "wave285/track3/P79.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P80",
+   "path": "wave286/track3/P80.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P81",
+   "path": "wave289/track3/P81.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P82",
+   "path": "wave290/track3/P82.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P83",
+   "path": "wave291/track3/P83.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P84",
+   "path": "wave292/track3/P84.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P85",
+   "path": "wave293/track3/P85.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P86",
+   "path": "wave294/track3/P86.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P87",
+   "path": "wave295/track5/P87.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P88",
+   "path": "wave297/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P89",
+   "path": "wave298/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P90",
+   "path": "wave299/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P91",
+   "path": "wave300/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P92",
+   "path": "wave301/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P93",
+   "path": "wave302/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P94",
+   "path": "wave303/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P95",
+   "path": "wave304/track4/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P96",
+   "path": "wave305/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P97",
+   "path": "wave306/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P98",
+   "path": "wave307/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P99",
+   "path": "wave308/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P100",
+   "path": "wave309/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P101",
+   "path": "wave310/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P102",
+   "path": "wave311/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P103",
+   "path": "wave312/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P104",
+   "path": "wave313/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P105",
+   "path": "wave314/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P106",
+   "path": "wave315/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P107",
+   "path": "wave316/track3/P107.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P108",
+   "path": "wave317/track3/P108.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P109",
+   "path": "wave318/track3/P109.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P110",
+   "path": "wave320/track3/P110.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P111",
+   "path": "wave321/track_c/P111.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P112",
+   "path": "wave322/track_c/P112.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P113",
+   "path": "wave323/track_c/P113.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P114",
+   "path": "wave324/track_c/P114.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P115",
+   "path": "wave325/track_c/P115.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P116",
+   "path": "wave326/track-c/P116.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P117",
+   "path": "wave328/track-c/P117.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P118",
+   "path": "wave329/player118/P118.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P119",
+   "path": "wave330/track3/patch.diff",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P120",
+   "path": "wave331/track3/P120.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "FIX-P104-P108",
+   "path": "wave395/track2-player-t7/patches/FIX-P104-P108-rotate-dedupe-row-scope.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P121",
+   "path": "wave332/track3/P121.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P122",
+   "path": "wave333/track3/P122.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P123",
+   "path": "wave334/track3/P123.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P124",
+   "path": "wave335/track3/P124.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P125",
+   "path": "wave336/track3/P125.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P126",
+   "path": "wave337/track3/p126.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P127",
+   "path": "wave338/track3/p127.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P128",
+   "path": "wave340/trackC/p128.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P129",
+   "path": "wave341/track4/p129.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P130",
+   "path": "wave342/track3/P130.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P131",
+   "path": "wave343/track3/p131.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P132",
+   "path": "wave344/track3/p132.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P133",
+   "path": "wave345/track3/p133.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P134",
+   "path": "wave346/track3/P134.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P135",
+   "path": "wave347/track3_P135.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P136",
+   "path": "wave348/p136.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P137",
+   "path": "wave349/p137.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P138",
+   "path": "wave350/p138.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P139",
+   "path": "wave351/p139.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P140",
+   "path": "wave352/track3_P140.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P141",
+   "path": "wave353/track3_P141.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P142",
+   "path": "wave354/p142.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P143",
+   "path": "wave355/p143.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P144",
+   "path": "wave379/track-b/reanchored/P144-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P145",
+   "path": "wave357/track-b-p145/p145.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P146",
+   "path": "wave379/track-b/reanchored/P146-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P147",
+   "path": "wave359/track-b-p147/p147.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P148",
+   "path": "wave379/track-b/reanchored/P148-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P149",
+   "path": "wave385/track4-players/patches/P149-android-remove-soft-hyphens.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P150",
+   "path": "wave385/track4-players/patches/P150-windows-remove-soft-hyphens.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P151",
+   "path": "wave385/track4-players/patches/P151-reanchored-after-P149P150.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P152",
+   "path": "wave379/track-b/reanchored/P152-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P153",
+   "path": "wave379/track-b/reanchored/P153-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P154",
+   "path": "wave379/track-b/reanchored/P154-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P155",
+   "path": "wave379/track-b/reanchored/P155-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P156",
+   "path": "wave379/track-b/reanchored/P156-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P157",
+   "path": "wave379/track-b/reanchored/P157-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P158",
+   "path": "wave379/track-b/reanchored/P158-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P159",
+   "path": "wave379/track-b/reanchored/P159-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "P160",
+   "path": "wave379/track-b/reanchored/P160-reanchored.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  },
+  {
+   "n": "LAYOUT-FINAL",
+   "path": "wave398/track-player-layout/patches/FIX-layout-overflow-flowrow-scrollviewer-final.patch",
+   "check_rc": 0,
+   "apply_rc": 0,
+   "note": ""
+  }
+ ],
+ "negative_controls": [
+  {
+   "n": 28,
+   "original_path": "wave234/track3/P28.patch",
+   "original_check_rc": 1,
+   "expected": "rc1 fail (context moved by insets)"
+  },
+  {
+   "n": 50,
+   "original_path": "wave256/track3/P50.patch",
+   "original_check_rc": 1,
+   "expected": "rc1 fail (context moved by insets)"
+  },
+  {
+   "n": 52,
+   "original_path": "wave258/track3/P52.patch",
+   "original_check_rc": 1,
+   "expected": "rc1 fail (context moved by insets)"
+  }
+ ],
+ "base_invariants_grep": "90:        enableEdgeToEdge()\n518:        modifier = Modifier.fillMaxSize().safeDrawingPadding()\nactivity-ktx-count=1\nimePadding-anywhere=0\n",
+ "final_invariants_grep": "111:        enableEdgeToEdge()\n2219:        modifier = Modifier.fillMaxSize().safeDrawingPadding()\nactivity-ktx-count=1\nimePadding-anywhere=0\n",
+ "applied_steps": 163,
+ "skipped": [
+  "P53-SKIPPED"
+ ],
+ "bad": []
+}

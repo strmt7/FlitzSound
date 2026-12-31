@@ -1,0 +1,132 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..8e21d28 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,32 @@ object LibraryLogic {
+ 
++    /**
++     * Returns [playlists] with every track id of the playlist
++     * at [playlistIndex] that is absent from [libraryTrackIds]
++     * removed, paired with how many ids were removed, or null
++     * when the index names nothing or [libraryTrackIds] is
++     * empty. An empty library proves nothing about which ids
++     * are gone, so it must never prune a playlist to nothing:
++     * fail closed instead. Kept ids keep their order and any
++     * repeats; other playlists and the input are untouched.
++     * No format change.
++     */
++    fun pruneMissingPlaylistTracks(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++        libraryTrackIds: Set<String>,
++    ): Pair<List<Playlist>, Int>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        if (libraryTrackIds.isEmpty()) return null
++        val kept = target.trackIds.filter { it in libraryTrackIds }
++        val removed = target.trackIds.size - kept.size
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = kept)
++            } else {
++                playlist
++            }
++        }
++        return updated to removed
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..84d1fbc 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,37 @@ fun NowPlayingScreen(
+ 
++    // Playing a playlist already reports ids that are no
++    // longer in the loaded library, but they stayed persisted
++    // forever, inflating the count and re-warning on every
++    // play. Pruning is explicit and against the currently
++    // loaded library only; with none loaded it refuses, so a
++    // not-yet-scanned library cannot erase a playlist. Rows
++    // carry no index, so identical playlists fail closed.
++    fun prunePlaylist(playlist: Playlist) {
++        if (library.isEmpty()) {
++            folderStatus = "Load a library first"
++            return
++        }
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be pruned"
++            return
++        }
++        val result = LibraryLogic.pruneMissingPlaylistTracks(
++            playlists,
++            playlists.indexOf(playlist),
++            library.mapTo(mutableSetOf()) { it.id },
++        )
++        if (result == null) {
++            folderStatus = "Playlist could not be pruned"
++            return
++        }
++        val (updated, removed) = result
++        if (removed == 0) {
++            folderStatus = "No missing tracks in \"${playlist.name}\""
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Removed $removed missing track(s) " +
++            "from \"${playlist.name}\""
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -753,2 +788,7 @@ fun NowPlayingScreen(
+                             }
++                            TextButton(
++                                onClick = { prunePlaylist(playlist) },
++                            ) {
++                                Text(text = "Prune")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..2673832 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -98,2 +98,40 @@ class LibraryLogicTest {
+ 
++    @Test
++    fun pruneMissingPlaylistTracksKeepsOrderAndFailsClosed() {
++        val playlists = listOf(
++            Playlist("Road", listOf("a", "gone", "b", "a", "lost")),
++            Playlist("Other", listOf("gone")),
++        )
++        val (updated, removed) = LibraryLogic
++            .pruneMissingPlaylistTracks(playlists, 0, setOf("a", "b"))!!
++        // Missing ids go; kept order and repeats stay, the
++        // other playlist and the input are untouched.
++        assertEquals(2, removed)
++        assertEquals(Playlist("Road", listOf("a", "b", "a")), updated[0])
++        assertEquals(playlists[1], updated[1])
++        assertEquals(5, playlists[0].trackIds.size)
++        // Nothing missing is a reported no-op, not an error.
++        val (same, none) = LibraryLogic
++            .pruneMissingPlaylistTracks(playlists, 1, setOf("gone"))!!
++        assertEquals(0, none)
++        assertEquals(playlists, same)
++        // An empty library proves nothing: never prune to
++        // nothing. Bad indices fail closed too.
++        assertNull(
++            LibraryLogic.pruneMissingPlaylistTracks(
++                playlists, 0, emptySet(),
++            ),
++        )
++        assertNull(
++            LibraryLogic.pruneMissingPlaylistTracks(
++                playlists, -1, setOf("a"),
++            ),
++        )
++        assertNull(
++            LibraryLogic.pruneMissingPlaylistTracks(
++                emptyList(), 0, setOf("a"),
++            ),
++        )
++    }
++
+     @Test

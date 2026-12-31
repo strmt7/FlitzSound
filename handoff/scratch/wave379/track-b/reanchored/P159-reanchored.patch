@@ -1,0 +1,192 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index 4f3882f..d48ad65 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1972,6 +1972,63 @@ object LibraryLogic {
+         else updated to replaced
+     }
+ 
++    /**
++     * Returns [playlists] with each other control
++     * character removed from each playlist name,
++     * paired with how many names changed. The
++     * removed set is the C0 controls U+0000-U+0008
++     * and U+000E-U+001F, DEL U+007F, and the C1
++     * controls U+0080-U+009F except U+0085. Names
++     * pasted or imported from other systems can
++     * carry such invisible controls (bell, escape,
++     * NUL, ...): they do not show in the playlist
++     * row, yet a name carrying one never matches a
++     * clean copy in exact-name operations such as
++     * merge same-name playlists (P120), and the
++     * length-prefixed codec below round-trips them
++     * faithfully. Removal (not a space) because
++     * these controls do not divide words. The
++     * whitespace controls are kept for their own
++     * replace-with-space steps: tab U+0009 (P153),
++     * line feed U+000A and carriage return U+000D
++     * (P157), vertical tab U+000B, form feed
++     * U+000C and NEL U+0085 (P155); U+2028/U+2029
++     * (P151) and all other characters are kept.
++     * Removing may make two names identical; no
++     * playlist or track is removed. Order and
++     * tracks are unchanged, unchanged playlists
++     * are kept as-is, and the input is untouched.
++     * When no name changes the input is returned
++     * with 0, so the caller need not save again.
++     * Explicit only; no format change, and no
++     * effect on playback or on bit-perfect
++     * labelling, which still requires an exact
++     * PCM format match. Windows parity would be
++     * P160.
++     */
++    fun removeOtherControlCharactersFromPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var removed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.filterNot { c ->
++                c in '\u0000'..'\u0008' ||
++                    c in '\u000E'..'\u001F' ||
++                    c == '\u007F' ||
++                    (c in '\u0080'..'\u009F' &&
++                        c != '\u0085')
++            }
++            if (name == playlist.name) {
++                playlist
++            } else {
++                removed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (removed == 0) playlists to 0
++        else updated to removed
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 5a12a53..ce85cac 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1431,6 +1431,33 @@ fun NowPlayingScreen(
+                 "in $replaced playlist name(s)"
+     }
+ 
++    // Removing other control characters from
++    // playlist names normalises pasted/imported
++    // copies carrying invisible C0/C1 controls so
++    // exact-name operations (merge same-name,
++    // P120) can match clean copies; whitespace
++    // controls are kept for their own steps, no
++    // playlist or track is removed and no library
++    // need be loaded. When no name changes the
++    // list is not saved again.
++    fun removeOtherControlCharactersFromAllPlaylistNames() {
++        val (updated, removed) =
++            LibraryLogic
++                .removeOtherControlCharactersFromPlaylistNames(
++                    playlists,
++                )
++        if (removed == 0) {
++            folderStatus =
++                "No other control characters " +
++                    "in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Removed other control characters " +
++                "from $removed playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -3018,6 +3045,17 @@ fun NowPlayingScreen(
+                                         "in playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    removeOtherControlCharactersFromAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Remove other " +
++                                        "control characters " +
++                                        "in playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index c9afa99..a2b783e 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1721,6 +1721,63 @@ class LibraryLogicTest {
+         )
+     }
+ 
++    @Test
++    fun removeOtherControlCharactersNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\u0007Trip", listOf("1")),
++            Playlist("RoadTrip", listOf("2")),
++            Playlist("\u0000Night\u001B\u007FDrive\u009F",
++                     listOf("3")),
++            Playlist("Road\tTrip\n2026\u000B\u000C\r\u0085now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++        )
++        // Bell, NUL, escape, DEL and a C1 control
++        // are removed with nothing inserted, so
++        // the first name now shares the second
++        // playlist's exact name (merge same-name,
++        // P120, can recombine them); the whitespace
++        // controls tab, LF, VT, FF, CR and NEL, the
++        // dot and the empty name are kept. Order/
++        // tracks unchanged, input untouched,
++        // unchanged playlists kept as-is.
++        val (updated, removed) =
++            LibraryLogic
++                .removeOtherControlCharactersFromPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, removed)
++        assertEquals(
++            listOf("RoadTrip", "RoadTrip",
++                   "NightDrive",
++                   "Road\tTrip\n2026\u000B\u000C\r\u0085now.here",
++                   ""),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertTrue(updated[3] === playlists[3])
++        assertEquals("Road\u0007Trip", playlists[0].name)
++        // Idempotent, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .removeOtherControlCharactersFromPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .removeOtherControlCharactersFromPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(

@@ -1,0 +1,196 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..2e07011 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -21,2 +21,4 @@ internal static class PlaylistCodecTests
+         tests.Add(("playlists/wire-format-pinned", WireFormat));
++        tests.Add(("playlists/rename-trims-and-rejects",
++                   RenamePlaylist));
+         tests.Add(("playlists/round-trip-separators",
+@@ -37,2 +39,43 @@ internal static class PlaylistCodecTests
+ 
++    private static void RenamePlaylist()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Playlist 1", new[] { "a.fls", "b.fls" }),
++            new("Road", new[] { "c.fls" }),
++        };
++        var renamed = PlaylistCodec.RenamePlaylist(
++            playlists, 0, "  Evening  ");
++        Check.True(renamed != null, "rename not null");
++        Check.True(renamed!.Value.Renamed, "rename applied");
++        Check.Equal("Evening",
++            renamed.Value.Playlists[0].Name, "name trimmed");
++        Check.Equal(2,
++            renamed.Value.Playlists[0].Paths.Count,
++            "paths preserved");
++        Check.Equal("Road",
++            renamed.Value.Playlists[1].Name, "other untouched");
++        Check.Equal("Playlist 1", playlists[0].Name,
++            "input not mutated");
++        var duplicate = PlaylistCodec.RenamePlaylist(
++            playlists, 0, "Road");
++        Check.True(duplicate != null &&
++            !duplicate.Value.Renamed, "duplicate is no-op");
++        Check.Equal("Playlist 1",
++            duplicate!.Value.Playlists[0].Name,
++            "duplicate keeps name");
++        var same = PlaylistCodec.RenamePlaylist(
++            playlists, 1, " Road ");
++        Check.True(same != null && !same.Value.Renamed,
++            "same name is no-op");
++        Check.True(PlaylistCodec.RenamePlaylist(
++            playlists, -1, "X") == null, "negative index");
++        Check.True(PlaylistCodec.RenamePlaylist(
++            playlists, 2, "X") == null, "past-end index");
++        Check.True(PlaylistCodec.RenamePlaylist(
++            playlists, 0, "   ") == null, "blank name");
++        Check.True(PlaylistCodec.RenamePlaylist(
++            playlists, 0, null) == null, "null name");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..ffc8880 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -43,2 +43,6 @@
+                                 Click="OnBackClicked" />
++                        <Button x:Name="RenamePlaylistButton"
++                                Content="Rename playlist"
++                                Visibility="Collapsed"
++                                Click="OnRenamePlaylistClicked" />
+                         <Button x:Name="NewPlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..aeaa6a3 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -288,2 +288,5 @@ public sealed partial class MainWindow : Window
+         var items = new List<string>();
++        RenamePlaylistButton.Visibility =
++            _view == LibraryView.Playlists && _openGroup == null
++                ? Visibility.Visible : Visibility.Collapsed;
+         _displayedGroups = new List<LibraryGroup>();
+@@ -432,2 +435,85 @@ public sealed partial class MainWindow : Window
+ 
++    // Playlists only ever get auto-generated names
++    // ("Playlist N"), with no way to rename one. The dialog
++    // chooses the playlist explicitly instead of reading the
++    // list selection: selecting a playlist row plays/opens it
++    // and the refresh clears the selection, so a selection-
++    // based rename could never be reached. The name snapshot
++    // is rechecked after the dialog, so a playlist changed
++    // meanwhile is never silently renamed instead.
++    private async void OnRenamePlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to rename yet.";
++            return;
++        }
++        var names = new List<string>();
++        foreach (Playlist playlist in _playlists)
++            names.Add(playlist.Name);
++        int selected = LibraryList.SelectedIndex;
++        var list = new ListView
++        {
++            ItemsSource = names,
++            SelectedIndex = selected >= 0 &&
++                selected < names.Count ? selected : 0,
++            MaxHeight = 240,
++        };
++        var box = new TextBox
++        {
++            Text = names[list.SelectedIndex],
++            Header = "New name",
++        };
++        list.SelectionChanged += (_, _) =>
++        {
++            if (list.SelectedIndex >= 0)
++                box.Text = names[list.SelectedIndex];
++        };
++        var panel = new StackPanel { Spacing = 12 };
++        panel.Children.Add(list);
++        panel.Children.Add(box);
++        var dialog = new ContentDialog
++        {
++            Title = "Rename playlist",
++            Content = panel,
++            PrimaryButtonText = "Rename",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            _playlists[index].Name != names[index])
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not renamed.";
++            return;
++        }
++        var outcome = PlaylistCodec.RenamePlaylist(
++            _playlists, index, box.Text);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                "Playlist name cannot be empty.";
++            return;
++        }
++        if (!outcome.Value.Renamed)
++        {
++            StatusText.Text =
++                $"\"{box.Text.Trim()}\" is already the " +
++                "name of a playlist.";
++            return;
++        }
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Renamed playlist to \"{_playlists[index].Name}\".";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..ea3d6b8 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -40,2 +40,31 @@ internal static class PlaylistCodec
+ 
++    /// <summary>
++    /// Rename one playlist, preserving its paths and every
++    /// other playlist. Returns null for a bad index or a name
++    /// blank after trimming; the stored name is trimmed.
++    /// Renaming to the current name or to a name another
++    /// playlist already uses (exact match) is a no-op
++    /// (Renamed false, list unchanged) so playlists stay
++    /// distinguishable by name. Input is not mutated.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Renamed)?
++        RenamePlaylist(
++            IReadOnlyList<Playlist> playlists, int index,
++            string? newName)
++    {
++        string name = newName?.Trim() ?? "";
++        if (index < 0 || index >= playlists.Count ||
++            name.Length == 0)
++            return null;
++        for (int i = 0; i < playlists.Count; i++)
++        {
++            if (playlists[i].Name == name)
++                return (new List<Playlist>(playlists), false);
++        }
++        var updated = new List<Playlist>(playlists);
++        updated[index] = new Playlist(
++            name, playlists[index].Paths);
++        return (updated, true);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

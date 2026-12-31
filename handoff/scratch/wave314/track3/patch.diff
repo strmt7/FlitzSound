@@ -1,0 +1,169 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/dedupe-playlist-paths",
++                   DedupePlaylistPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,68 @@
++    private static void DedupePlaylistPaths()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new List<string>
++            {
++                @"C:\a.fls", @"C:\b.fls", @"C:\a.fls",
++                @"C:\c.fls", @"C:\b.fls",
++            }),
++            new("Favourites", new List<string>
++            {
++                @"C:\x.fls", @"C:\x.fls",
++            }),
++        };
++        // First occurrences keep their order; the other
++        // playlist and the input are untouched.
++        var result = PlaylistCodec.DedupePlaylistPaths(
++            playlists, 0);
++        Check.True(result != null, "dedupe not null");
++        Check.Equal(2, result!.Value.Removed, "dedupe removed");
++        Check.Equal(2, result.Value.Playlists.Count,
++                    "dedupe playlist count");
++        Check.Equal("Road", result.Value.Playlists[0].Name,
++                    "dedupe name kept");
++        Check.Equal(3, result.Value.Playlists[0].Paths.Count,
++                    "dedupe path count");
++        Check.Equal(@"C:\a.fls",
++                    result.Value.Playlists[0].Paths[0],
++                    "dedupe first path");
++        Check.Equal(@"C:\b.fls",
++                    result.Value.Playlists[0].Paths[1],
++                    "dedupe second path");
++        Check.Equal(@"C:\c.fls",
++                    result.Value.Playlists[0].Paths[2],
++                    "dedupe third path");
++        Check.Equal(2, result.Value.Playlists[1].Paths.Count,
++                    "dedupe other playlist untouched");
++        Check.Equal(5, playlists[0].Paths.Count,
++                    "dedupe input untouched");
++        // No repeats, and an empty playlist: same paths
++        // back, zero removed. Paths differing only in case
++        // are distinct spellings and both stay.
++        var clean = new List<Playlist>
++        {
++            new("Clean", new List<string>
++            {
++                @"C:\a.fls", @"c:\A.fls",
++            }),
++            new("Empty", new List<string>()),
++        };
++        Check.Equal(0, PlaylistCodec.DedupePlaylistPaths(
++            clean, 0)!.Value.Removed, "dedupe clean removed");
++        Check.Equal(2, PlaylistCodec.DedupePlaylistPaths(
++            clean, 0)!.Value.Playlists[0].Paths.Count,
++            "dedupe case variants kept");
++        Check.Equal(0, PlaylistCodec.DedupePlaylistPaths(
++            clean, 1)!.Value.Removed, "dedupe empty removed");
++        // An index naming nothing: null, never a partial
++        // dedupe.
++        Check.True(PlaylistCodec.DedupePlaylistPaths(
++            playlists, -1) == null, "dedupe below range");
++        Check.True(PlaylistCodec.DedupePlaylistPaths(
++            playlists, 2) == null, "dedupe past end");
++        Check.True(PlaylistCodec.DedupePlaylistPaths(
++            new List<Playlist>(), 0) == null, "dedupe empty set");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="DedupePlaylistButton"
++                                Content="Dedupe playlist"
++                                Visibility="Collapsed"
++                                Click="OnDedupePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        DedupePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,35 @@
++    // Repeated paths can enter a playlist through merge or
++    // import; dedupe removes them explicitly, keeping the
++    // first occurrence. A playlist with no repeats is not
++    // saved. Mirrors Android dedupePlaylist (P104).
++    private void OnDedupePlaylistClicked(object sender, RoutedEventArgs e)
++    {
++        if (_selectedPlaylistIndex < 0 ||
++            _selectedPlaylistIndex >= _playlists.Count)
++        {
++            StatusText.Text = "Select a playlist first.";
++            return;
++        }
++        Playlist selected = _playlists[_selectedPlaylistIndex];
++        var result = PlaylistCodec.DedupePlaylistPaths(
++            _playlists, _selectedPlaylistIndex);
++        if (result == null)
++        {
++            StatusText.Text = "Playlist could not be deduped.";
++            return;
++        }
++        if (result.Value.Removed == 0)
++        {
++            StatusText.Text =
++                $"No repeated tracks in \"{selected.Name}\".";
++            return;
++        }
++        _playlists = result.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed {result.Value.Removed} repeated " +
++            $"track(s) from \"{selected.Name}\".";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,38 @@
++    /// <summary>
++    /// Returns the playlists with repeated paths in the
++    /// playlist at <paramref name="playlistIndex"/> removed,
++    /// keeping each path's first occurrence and the relative
++    /// order, paired with how many paths were removed; null
++    /// when the index names nothing, so the caller reports
++    /// and changes nothing instead of guessing. Paths match
++    /// exactly (ordinal), as stored: two spellings of one
++    /// file are left alone. Repeats can arrive via merge or
++    /// import; removing them is explicit, never automatic,
++    /// because a repeat may be deliberate. Other playlists
++    /// and the input are untouched. No format change.
++    /// Mirrors Android dedupePlaylistTracks (P104), keyed by
++    /// path instead of track id.
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)?
++        DedupePlaylistPaths(
++            IReadOnlyList<Playlist> playlists,
++            int playlistIndex)
++    {
++        if (playlistIndex < 0 ||
++            playlistIndex >= playlists.Count)
++            return null;
++        Playlist target = playlists[playlistIndex];
++        var seen = new HashSet<string>();
++        var kept = new List<string>(target.Paths.Count);
++        foreach (string path in target.Paths)
++            if (seen.Add(path))
++                kept.Add(path);
++        var updated = new List<Playlist>(playlists.Count);
++        for (int i = 0; i < playlists.Count; i++)
++            updated.Add(i == playlistIndex
++                ? new Playlist(target.Name, kept)
++                : playlists[i]);
++        return (updated, target.Paths.Count - kept.Count);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

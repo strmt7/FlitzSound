@@ -1,0 +1,257 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..3c4f80e 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/format-playlist-m3u",
++                   FormatPlaylistM3u));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,66 @@ internal static class PlaylistCodecTests
++    private static void FormatPlaylistM3u()
++    {
++        LibraryTrackMetadata Meta(string title, string artist) =>
++            new(title, artist, "", artist, 0, 0);
++        var library = new List<(string, LibraryTrackMetadata)>
++        {
++            (@"C:\Music\a.fls", Meta("Song A", "Artist A")),
++            (@"C:\Music\b.fls", Meta("", "")),
++        };
++        // Header, playlist name, EXTINF -1 (no duration in
++        // the library metadata), path lines as written in
++        // the playlist, repeat kept, path matching
++        // case-insensitive, blank metadata shown as the
++        // usual Unknown labels.
++        var playlist = new Playlist("Mix", new[]
++        {
++            @"c:\music\A.FLS", @"C:\Music\b.fls",
++            @"c:\music\A.FLS",
++        });
++        Check.Equal(
++            "#EXTM3U\n#PLAYLIST:Mix\n" +
++                "#EXTINF:-1,Artist A - Song A\n" +
++                "c:\\music\\A.FLS\n" +
++                "#EXTINF:-1,Unknown artist - Unknown title\n" +
++                "C:\\Music\\b.fls\n" +
++                "#EXTINF:-1,Artist A - Song A\n" +
++                "c:\\music\\A.FLS\n",
++            PlaylistCodec.FormatPlaylistM3u(playlist, library),
++            "m3u export");
++        // Empty, any path outside the loaded library, a
++        // duplicated library path, or a path with a line
++        // break (which would forge extra M3U entries):
++        // null, never an export with a track dropped.
++        Check.True(PlaylistCodec.FormatPlaylistM3u(
++            new Playlist("Empty", new string[0]), library)
++            == null, "empty playlist");
++        Check.True(PlaylistCodec.FormatPlaylistM3u(
++            new Playlist("Mix", new[]
++                { @"C:\Music\a.fls", @"C:\Music\gone.fls" }),
++            library) == null, "missing track");
++        var duplicated =
++            new List<(string, LibraryTrackMetadata)>(library)
++            {
++                (@"c:\MUSIC\a.fls", Meta("Other", "Other")),
++            };
++        Check.True(PlaylistCodec.FormatPlaylistM3u(
++            playlist, duplicated) == null, "duplicated path");
++        Check.True(PlaylistCodec.FormatPlaylistM3u(
++            new Playlist("Mix", new[] { "a\nb" }),
++            new List<(string, LibraryTrackMetadata)>
++                { ("a\nb", Meta("Song", "Artist")) })
++            == null, "line-break path");
++        // A line break in the playlist name becomes a
++        // space, so it cannot forge an extra M3U line.
++        Check.Equal(
++            "#EXTM3U\n#PLAYLIST:My Mix\n" +
++                "#EXTINF:-1,Artist A - Song A\n" +
++                "C:\\Music\\a.fls\n",
++            PlaylistCodec.FormatPlaylistM3u(
++                new Playlist("My\nMix",
++                    new[] { @"C:\Music\a.fls" }),
++                library),
++            "name line break flattened");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..9e535ab 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="ExportPlaylistButton"
++                                Content="Export playlist (.m3u)"
++                                Visibility="Collapsed"
++                                Click="OnExportPlaylistM3uClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..56a46fe 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        ExportPlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +434,105 @@ public sealed partial class MainWindow : Window
++    // The copied listing (P97) is for humans; exporting
++    // writes the playlist as an extended M3U file other
++    // players can import, mirroring Android (P98). An empty
++    // playlist, or one with a track outside the loaded
++    // library, is reported and nothing is written rather
++    // than silently dropping the track. The dialog chooses
++    // the playlist explicitly instead of reading the list
++    // selection (selecting a row plays it and the refresh
++    // clears the selection, as with copy/rename/move); the
++    // snapshot is rechecked by reference after the dialog,
++    // so a playlist changed meanwhile is never exported
++    // instead. Cancelling the save picker writes nothing.
++    private async void OnExportPlaylistM3uClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to export yet.";
++            return;
++        }
++        var snapshot = new List<Playlist>(_playlists);
++        var labels = new List<string>();
++        foreach (Playlist playlist in snapshot)
++            labels.Add(
++                $"{playlist.Name} ({playlist.Paths.Count} tracks)");
++        var list = new ListView
++        {
++            ItemsSource = labels,
++            SelectedIndex = 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Export playlist (.m3u)",
++            Content = list,
++            PrimaryButtonText = "Export",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], snapshot[index]))
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "nothing was exported.";
++            return;
++        }
++        Playlist target = snapshot[index];
++        var library = new List<(string, LibraryTrackMetadata)>();
++        foreach (LibraryEntry entry in _library)
++            if (!string.IsNullOrEmpty(entry.File.Path))
++                library.Add((entry.File.Path, entry.Metadata));
++        string? text = PlaylistCodec.FormatPlaylistM3u(
++            target, library);
++        if (text == null)
++        {
++            StatusText.Text = target.Paths.Count == 0
++                ? $"\"{target.Name}\" is empty; nothing to export."
++                : "A track in that playlist is not in the " +
++                  "loaded library; nothing was exported.";
++            return;
++        }
++        var picker = new FileSavePicker();
++        InitializeWithWindow.Initialize(
++            picker, WindowNative.GetWindowHandle(this));
++        picker.SuggestedStartLocation =
++            PickerLocationId.MusicLibrary;
++        picker.FileTypeChoices.Add(
++            "M3U playlist", new List<string> { ".m3u" });
++        string suggested = target.Name;
++        foreach (char invalid in Path.GetInvalidFileNameChars())
++            suggested = suggested.Replace(invalid, '_');
++        picker.SuggestedFileName =
++            string.IsNullOrWhiteSpace(suggested)
++                ? "playlist" : suggested.Trim();
++        StorageFile? file = await picker.PickSaveFileAsync();
++        if (file == null)
++        {
++            StatusText.Text =
++                "Export cancelled; nothing was written.";
++            return;
++        }
++        try
++        {
++            await FileIO.WriteTextAsync(file, text);
++        }
++        catch
++        {
++            // The destination can be locked or unwritable;
++            // report instead of crashing or claiming success.
++            StatusText.Text =
++                $"Could not write \"{file.Name}\"; " +
++                "nothing was exported.";
++            return;
++        }
++        StatusText.Text =
++            $"Exported \"{target.Name}\" to \"{file.Name}\".";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..c11c7a8 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,54 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Extended M3U (.m3u) export of <paramref name="playlist"/>:
++    /// "#EXTM3U", a "#PLAYLIST:" name line, then per track an
++    /// "#EXTINF:-1,&lt;artist&gt; - &lt;title&gt;" line (the
++    /// library metadata carries no duration, so -1 = unknown)
++    /// and the track path line, in playlist order, repeats
++    /// kept. Null when the playlist is empty, any path is
++    /// absent from <paramref name="library"/>, the library
++    /// lists a path twice, or a path is blank or contains a
++    /// line break: an export must never silently drop a
++    /// track, guess at its metadata, or let a path split
++    /// into extra entries, so the caller reports and exports
++    /// nothing instead. Path matching is case-insensitive
++    /// (Windows paths); blank metadata displays as the usual
++    /// "Unknown ..." labels; line breaks in names/metadata
++    /// become spaces so they cannot forge extra M3U lines.
++    /// No format change. Mirrors Android formatPlaylistM3u
++    /// (P98), keyed by path instead of track id.
++    /// </summary>
++    internal static string? FormatPlaylistM3u(
++        Playlist playlist,
++        IReadOnlyList<(string Path,
++            LibraryTrackMetadata Metadata)> library)
++    {
++        if (playlist.Paths.Count == 0)
++            return null;
++        var byPath = new Dictionary<string,
++            LibraryTrackMetadata>(
++            StringComparer.OrdinalIgnoreCase);
++        foreach ((string path, LibraryTrackMetadata meta)
++                 in library)
++            if (!byPath.TryAdd(path, meta))
++                return null;
++        static string Clean(string value) =>
++            value.Replace('\n', ' ').Replace('\r', ' ');
++        var builder = new System.Text.StringBuilder();
++        builder.Append("#EXTM3U\n#PLAYLIST:")
++            .Append(Clean(playlist.Name));
++        foreach (string path in playlist.Paths)
++        {
++            if (string.IsNullOrWhiteSpace(path) ||
++                path.Contains('\n') || path.Contains('\r') ||
++                !byPath.TryGetValue(path,
++                    out LibraryTrackMetadata? meta))
++                return null;
++            builder.Append("\n#EXTINF:-1,")
++                .Append(Clean(meta.DisplayArtist))
++                .Append(" - ").Append(Clean(meta.DisplayTitle))
++                .Append('\n').Append(path);
++        }
++        return builder.Append('\n').ToString();
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

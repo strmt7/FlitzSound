@@ -1,0 +1,136 @@
+--- a/core/src/codec.cpp
++++ b/core/src/codec.cpp
+@@ -12026,6 +12026,12 @@
+     int effort = 6;
+     uint32_t frame_samples = 16384;
+     std::vector<std::vector<int32_t>> pending;
++    // Samples before pending_offset in each pending channel are
++    // already emitted. Consuming by offset (with occasional
++    // compaction) keeps feed() linear in the chunk size; erasing
++    // each emitted frame from the front shifted the whole
++    // remainder, making one large feed() quadratic.
++    size_t pending_offset = 0;
+     bool header_sent = false;
+     bool finished = false;
+     uint64_t fed = 0;
+@@ -12042,8 +12048,10 @@
+         AudioBuffer frame = format;
+         frame.planar.assign(format.channels, {});
+         for (size_t ch = 0; ch < format.channels; ++ch)
+-            frame.planar[ch].assign(pending[ch].begin(),
+-                                    pending[ch].begin() + static_cast<std::ptrdiff_t>(len));
++            frame.planar[ch].assign(
++                pending[ch].begin() + static_cast<std::ptrdiff_t>(pending_offset),
++                pending[ch].begin() +
++                    static_cast<std::ptrdiff_t>(pending_offset + len));
+         std::vector<ResidualDumpRecord> dump_records;
+         const bool dump_residuals = !options.residual_dump_path.empty();
+         const std::vector<uint8_t> payload =
+@@ -12064,9 +12072,20 @@
+         put_u32(record, static_cast<uint32_t>(payload.size()));
+         put_u32(record, crc32c(payload.data(), payload.size()));
+         record.insert(record.end(), payload.begin(), payload.end());
+-        for (auto& channel : pending)
+-            channel.erase(channel.begin(),
+-                          channel.begin() + static_cast<std::ptrdiff_t>(len));
++        pending_offset += len;
++        const size_t remaining = pending[0].size() - pending_offset;
++        if (remaining == 0) {
++            for (auto& channel : pending) channel.clear();
++            pending_offset = 0;
++        } else if (pending_offset >= 65536 && pending_offset >= remaining) {
++            // Amortized compaction: the shift moves at most as many
++            // samples as have been consumed since the last one.
++            for (auto& channel : pending)
++                channel.erase(channel.begin(),
++                              channel.begin() +
++                                  static_cast<std::ptrdiff_t>(pending_offset));
++            pending_offset = 0;
++        }
+         return record;
+     }
+ };
+@@ -12134,7 +12153,8 @@
+                                   planar[ch].begin() +
+                                       static_cast<std::ptrdiff_t>(sample_count));
+     impl_->fed += sample_count;
+-    while (impl_->pending[0].size() >= impl_->frame_samples) {
++    while (impl_->pending[0].size() - impl_->pending_offset >=
++           impl_->frame_samples) {
+         const std::vector<uint8_t> record = impl_->emit_frame(impl_->frame_samples);
+         out.insert(out.end(), record.begin(), record.end());
+     }
+@@ -12149,8 +12169,9 @@
+         out = impl_->header_bytes();
+         impl_->header_sent = true;
+     }
+-    if (!impl_->pending[0].empty()) {
+-        const std::vector<uint8_t> record = impl_->emit_frame(impl_->pending[0].size());
++    if (impl_->pending[0].size() > impl_->pending_offset) {
++        const std::vector<uint8_t> record = impl_->emit_frame(
++            impl_->pending[0].size() - impl_->pending_offset);
+         out.insert(out.end(), record.begin(), record.end());
+     }
+     return out;
+@@ -12181,6 +12202,13 @@
+     if (impl_->finished) throw std::runtime_error("flsound: feed after finish");
+     impl_->buffer.insert(impl_->buffer.end(), data, data + size);
+     std::vector<AudioBuffer> frames;
++    // Consume by offset and compact once before returning: erasing
++    // each completed frame from the front shifted every buffered
++    // byte after it, so feeding a whole file in one chunk (a
++    // documented chunking) cost O(file_bytes * frame_count)
++    // memmove. On a throw the decoder must not be reused, so no
++    // compaction is owed on the error paths.
++    size_t pos = 0;
+     if (!impl_->header_done) {
+         if (impl_->buffer.size() < 24) return frames;
+         const uint32_t header_len = get_u32(impl_->buffer.data() + 20);
+@@ -12188,15 +12216,13 @@
+             throw std::runtime_error("flsound: invalid header length");
+         if (impl_->buffer.size() < header_len) return frames;
+         impl_->parsed = parse_header(impl_->buffer);
+-        impl_->buffer.erase(impl_->buffer.begin(),
+-                            impl_->buffer.begin() +
+-                                static_cast<std::ptrdiff_t>(impl_->parsed.frames_offset));
++        pos = impl_->parsed.frames_offset;
+         impl_->header_done = true;
+     }
+-    while (impl_->buffer.size() >= 12) {
+-        const uint32_t frame_len = get_u32(impl_->buffer.data());
+-        const uint32_t payload_len = get_u32(impl_->buffer.data() + 4);
+-        const uint32_t expected_crc = get_u32(impl_->buffer.data() + 8);
++    while (impl_->buffer.size() - pos >= 12) {
++        const uint32_t frame_len = get_u32(impl_->buffer.data() + pos);
++        const uint32_t payload_len = get_u32(impl_->buffer.data() + pos + 4);
++        const uint32_t expected_crc = get_u32(impl_->buffer.data() + pos + 8);
+         // Refuse an out-of-bounds payload claim as soon as the
+         // 12-byte record header is complete, before buffering any
+         // of the claimed payload: buffer growth is bounded by
+@@ -12218,8 +12244,8 @@
+                 throw std::runtime_error(
+                     "flsound: seek table does not match frame records");
+         }
+-        if (impl_->buffer.size() < 12ull + payload_len) break;
+-        const uint8_t* payload = impl_->buffer.data() + 12;
++        if (impl_->buffer.size() - pos < 12ull + payload_len) break;
++        const uint8_t* payload = impl_->buffer.data() + pos + 12;
+         if (crc32c(payload, payload_len) != expected_crc)
+             throw std::runtime_error("flsound: frame CRC mismatch (file is corrupted)");
+         AudioBuffer frame;
+@@ -12245,10 +12271,13 @@
+         impl_->sample_pos += frame_len;
+         impl_->byte_pos += 12ull + payload_len;
+         ++impl_->frame_index;
+-        impl_->buffer.erase(impl_->buffer.begin(),
+-                            impl_->buffer.begin() + 12 + payload_len);
++        pos += 12 + payload_len;
+         frames.push_back(std::move(frame));
+     }
++    if (pos > 0)
++        impl_->buffer.erase(impl_->buffer.begin(),
++                            impl_->buffer.begin() +
++                                static_cast<std::ptrdiff_t>(pos));
+     return frames;
+ }
+ 

@@ -1,0 +1,235 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 3e668a7..4b2e2b3 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -88,6 +88,8 @@ internal static class PlaylistCodecTests
+                    RemoveZeroWidthCharactersFromPlaylistNames));
+         tests.Add(("playlists/remove-bidi-controls",
+                    RemoveBidiControlsFromPlaylistNames));
++        tests.Add(("playlists/remove-soft-hyphens",
++                   RemoveSoftHyphensFromPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+         tests.Add(("playlists/round-trip-empty-parts",
+@@ -2143,6 +2145,81 @@ internal static class PlaylistCodecTests
+             .Removed,
+             "remove-bidi-controls empty list");
+     }
++    private static void RemoveSoftHyphensFromPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\u00AD Trip",
++                new List<string> { @"C:\1.fls" }),
++            new("Road Trip", new List<string> { @"C:\2.fls" }),
++            new("Night\u00ADDrive",
++                new List<string> { @"C:\3.fls" }),
++            new("well\u2010known\u2011here-now\u2212x",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("\u00ADroad trip\u00AD",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Soft hyphens are removed with nothing
++        // inserted, so the halves join and the
++        // first name now shares the second
++        // playlist's exact name (merge same-name,
++        // P122, can recombine them); the visible
++        // hyphens U+2010/U+2011/U+002D, minus
++        // U+2212 and empty name are kept. Order
++        // and tracks unchanged; the unchanged
++        // playlist is kept as the same object and
++        // the input is untouched.
++        var result = PlaylistCodec
++            .RemoveSoftHyphensFromPlaylistNames(playlists);
++        Check.Equal(3, result.Removed,
++                    "remove-soft-hyphens removed");
++        Check.Equal(6, result.Playlists.Count,
++                    "remove-soft-hyphens kept count");
++        Check.Equal("Road Trip", result.Playlists[0].Name,
++                    "remove-soft-hyphens first");
++        Check.Equal("Road Trip", result.Playlists[1].Name,
++                    "remove-soft-hyphens second kept");
++        Check.Equal("NightDrive", result.Playlists[2].Name,
++                    "remove-soft-hyphens halves join");
++        Check.Equal("well\u2010known\u2011here-now\u2212x",
++                    result.Playlists[3].Name,
++                    "remove-soft-hyphens hyphens kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "remove-soft-hyphens empty kept");
++        Check.Equal("road trip", result.Playlists[5].Name,
++                    "remove-soft-hyphens ends trimmed of shy");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "remove-soft-hyphens unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "remove-soft-hyphens tracks kept");
++        Check.Equal("Road\u00AD Trip", playlists[0].Name,
++                    "remove-soft-hyphens input kept");
++        // Idempotent, the empty list, and a
++        // soft-hyphen-only name becoming empty
++        // (accepted, consistent with P146/P148).
++        Check.Equal(0, PlaylistCodec
++            .RemoveSoftHyphensFromPlaylistNames(
++                result.Playlists)
++            .Removed,
++            "remove-soft-hyphens none left");
++        Check.Equal(0, PlaylistCodec
++            .RemoveSoftHyphensFromPlaylistNames(
++                new List<Playlist>())
++            .Removed,
++            "remove-soft-hyphens empty list");
++        var shyOnly = PlaylistCodec
++            .RemoveSoftHyphensFromPlaylistNames(
++                new List<Playlist>
++                {
++                    new("\u00AD\u00AD", new List<string>()),
++                });
++        Check.Equal(1, shyOnly.Removed,
++                    "remove-soft-hyphens shy-only removed");
++        Check.Equal("", shyOnly.Playlists[0].Name,
++                    "remove-soft-hyphens shy-only empty");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+     private static void CheckPlaylists(
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 2bacca5..52a5c11 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -266,6 +266,10 @@
+                                 Content="Remove bidi control characters from playlist names"
+                                 Visibility="Collapsed"
+                                 Click="OnRemoveBidiControlsClicked" />
++                        <Button x:Name="RemoveSoftHyphensButton"
++                                Content="Remove soft hyphens from playlist names"
++                                Visibility="Collapsed"
++                                Click="OnRemoveSoftHyphensClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+                                 Visibility="Collapsed"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 3d35a40..5b6895f 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -847,6 +847,8 @@ public sealed partial class MainWindow : Window
+             NewPlaylistButton.Visibility;
+         RemoveBidiControlsButton.Visibility =
+             NewPlaylistButton.Visibility;
++        RemoveSoftHyphensButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         List<LibraryEntry> filtered =
+             LibraryGrouping.Search(_library, _searchQuery);
+@@ -2988,6 +2990,32 @@ public sealed partial class MainWindow : Window
+         StatusText.Text =
+             $"Removed bidi control characters from {result.Removed} playlist name(s).";
+     }
++    // Removing soft hyphens from playlist names
++    // normalises web/copied imports so exact-name
++    // operations (merge same-name, P122) can match
++    // clean copies; no playlist or track is
++    // removed and no library need be loaded. Order
++    // and count are unchanged, so the selected
++    // index stays valid as-is. When no name
++    // changes the list is not saved again. Mirrors
++    // Android removeSoftHyphensFromAllPlaylistNames
++    // (P149).
++    private void OnRemoveSoftHyphensClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .RemoveSoftHyphensFromPlaylistNames(_playlists);
++        if (result.Removed == 0)
++        {
++            StatusText.Text =
++                "No soft hyphens in playlist names.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed soft hyphens from {result.Removed} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+         // Delete what is visibly selected, nothing else. A
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 602e508..21a533e 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1754,6 +1754,74 @@ internal static class PlaylistCodec
+         }
+         return (result, removed);
+     }
++    /// <summary>
++    /// Returns the playlists with each soft hyphen
++    /// (U+00AD) in each playlist name removed,
++    /// paired with how many names changed. The
++    /// removed set is only U+00AD. Playlists
++    /// copied from web pages, e-books or typeset
++    /// text often keep soft hyphens as
++    /// syllable-break hints; in a short name the
++    /// character is normally invisible (it renders
++    /// as a hyphen only if a line break is taken
++    /// there), yet a name that looks like
++    /// "Road Trip" never matches a clean copy in
++    /// exact-name operations such as merge
++    /// same-name playlists (P122); every earlier
++    /// normalisation step (P124-P149) deliberately
++    /// keeps them as-is. Only U+00AD is removed,
++    /// and nothing is inserted in its place: a
++    /// soft hyphen is a break opportunity, not a
++    /// visible hyphen, so the halves join. The
++    /// visible hyphens U+2010, U+2011, U+002D and
++    /// the minus sign U+2212 are kept, as are
++    /// zero-width characters (P146), bidi controls
++    /// (P148), tabs, spaces and other punctuation,
++    /// and runs of spaces are not collapsed (that
++    /// is P126). Case and other spacing are kept
++    /// exactly as-is. Removing may make two names
++    /// identical, and a name of only soft hyphens
++    /// becomes empty (already representable); no
++    /// playlist or track is removed, and merge
++    /// same-name can then recombine them if the
++    /// user asks. Order and tracks are unchanged,
++    /// unchanged playlists are kept as-is, and the
++    /// input is untouched. When no name changes
++    /// the count is 0, so the caller need not save
++    /// again. Explicit only; no format change.
++    /// Mirrors Android
++    /// removeSoftHyphensFromPlaylistNames (P149).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)
++        RemoveSoftHyphensFromPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int removed = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            var builder =
++                new System.Text.StringBuilder(playlist.Name.Length);
++            foreach (char c in playlist.Name)
++            {
++                if (c != '\u00AD')
++                {
++                    builder.Append(c);
++                }
++            }
++            string name = builder.ToString();
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                removed++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, removed);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

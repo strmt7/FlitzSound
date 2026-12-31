@@ -1,0 +1,148 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..ed5a536 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/clear-playlist-paths",
++                   ClearPlaylistPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,50 @@ internal static class PlaylistCodecTests
++    private static void ClearPlaylistPaths()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new List<string>
++            {
++                @"C:\a.fls", @"C:\b.fls", @"C:\c.fls",
++            }),
++            new("Favourites", new List<string>
++            {
++                @"C:\x.fls",
++            }),
++        };
++        // Playlist kept in place, paths gone; the other
++        // playlist and the input are untouched.
++        var result = PlaylistCodec.ClearPlaylistPaths(
++            playlists, 0);
++        Check.True(result != null, "clear not null");
++        Check.Equal(3, result!.Value.Removed, "clear removed");
++        Check.Equal(2, result.Value.Playlists.Count,
++                    "clear playlist count");
++        Check.Equal("Road", result.Value.Playlists[0].Name,
++                    "clear name kept");
++        Check.Equal(0, result.Value.Playlists[0].Paths.Count,
++                    "clear path count");
++        Check.Equal(1, result.Value.Playlists[1].Paths.Count,
++                    "clear other playlist untouched");
++        Check.Equal(3, playlists[0].Paths.Count,
++                    "clear input untouched");
++        // Already empty: same playlist back, zero removed.
++        var empty = new List<Playlist>
++        {
++            new("Empty", new List<string>()),
++        };
++        Check.Equal(0, PlaylistCodec.ClearPlaylistPaths(
++            empty, 0)!.Value.Removed, "clear empty removed");
++        Check.Equal("Empty", PlaylistCodec.ClearPlaylistPaths(
++            empty, 0)!.Value.Playlists[0].Name,
++            "clear empty name kept");
++        // An index naming nothing: null, never a partial
++        // clear.
++        Check.True(PlaylistCodec.ClearPlaylistPaths(
++            playlists, -1) == null, "clear below range");
++        Check.True(PlaylistCodec.ClearPlaylistPaths(
++            playlists, 2) == null, "clear past end");
++        Check.True(PlaylistCodec.ClearPlaylistPaths(
++            new List<Playlist>(), 0) == null, "clear empty set");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..f185944 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="ClearPlaylistButton"
++                                Content="Clear playlist"
++                                Visibility="Collapsed"
++                                Click="OnClearPlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..ac66b7e 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        ClearPlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +434,35 @@ public sealed partial class MainWindow : Window
++    // Clearing keeps the playlist but removes all its
++    // tracks; deleting the playlist is separate. An
++    // already-empty playlist is not saved. Mirrors
++    // Android clearPlaylist (P106).
++    private void OnClearPlaylistClicked(object sender, RoutedEventArgs e)
++    {
++        if (_selectedPlaylistIndex < 0 ||
++            _selectedPlaylistIndex >= _playlists.Count)
++        {
++            StatusText.Text = "Select a playlist first.";
++            return;
++        }
++        Playlist selected = _playlists[_selectedPlaylistIndex];
++        var result = PlaylistCodec.ClearPlaylistPaths(
++            _playlists, _selectedPlaylistIndex);
++        if (result == null)
++        {
++            StatusText.Text = "Playlist could not be cleared.";
++            return;
++        }
++        if (result.Value.Removed == 0)
++        {
++            StatusText.Text =
++                $"\"{selected.Name}\" is already empty.";
++            return;
++        }
++        _playlists = result.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed {result.Value.Removed} track(s) " +
++            $"from \"{selected.Name}\".";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..88ee866 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,31 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with every path removed from
++    /// the playlist at <paramref name="playlistIndex"/>,
++    /// keeping the playlist itself (name and position),
++    /// paired with how many paths were removed; null when
++    /// the index names nothing, so the caller reports and
++    /// changes nothing instead of guessing. Clearing is
++    /// explicit, never automatic; deleting the playlist
++    /// stays a separate action. Other playlists and the
++    /// input are untouched. No format change. Mirrors
++    /// Android clearPlaylistTracks (P106), keyed by path
++    /// instead of track id.
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)?
++        ClearPlaylistPaths(
++            IReadOnlyList<Playlist> playlists,
++            int playlistIndex)
++    {
++        if (playlistIndex < 0 ||
++            playlistIndex >= playlists.Count)
++            return null;
++        Playlist target = playlists[playlistIndex];
++        var updated = new List<Playlist>(playlists.Count);
++        for (int i = 0; i < playlists.Count; i++)
++            updated.Add(i == playlistIndex
++                ? new Playlist(target.Name, new List<string>())
++                : playlists[i]);
++        return (updated, target.Paths.Count);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

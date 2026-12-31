@@ -1,0 +1,139 @@
+id	title	source
+H1	Predictive coding of leaf side-information across segments	wave211/track5/REPORT.md
+H2	Causal mixture-of-experts prediction (per-sample gating)	wave211/track5/REPORT.md
+H3	Time-varying predictor: backward-adaptive refinement of transmitted LPC	wave211/track5/REPORT.md
+H4	Sparse long-lag tap predictor (early-reflection / delay taps)	wave211/track5/REPORT.md
+H5	Entropy-state inheritance + flush carry across segments	wave211/track5/REPORT.md
+H6	Decoder-known residual conditioning: range truncation + predicted-value context	wave211/track5/REPORT.md
+H7	Monotone warp predictor (limiter/saturation-aware)	wave211/track5/REPORT.md
+H8	Inter-channel long/fractional delay alignment leaf	wave211/track5/REPORT.md
+H9	Exact-pattern segment modes	wave211/track5/REPORT.md
+H10	duplicates queued F1 (estimator+spectral; title in wave211 registry, not light-feasible)	wave217/track2/REPORT.md
+H11	Arithmetic-payload tail truncation (encoder-only, current syntax)	wave216/track2/PREREG.md
+H12	lag-windowed (bandwidth-expanded) autocorrelation LPC candidate	wave217/track2/PREREG.md
+H13	nonlinear feature taps appended to the OLS leaf	wave218/track5/PREREG.md
+H14	time-reversed causal leaf: preregistered, NOT run	wave219/track6/REPORT.md
+H15	fused sign pass conditioned on predictor trajectory	wave220/track2/PREREG.md
+H16	frozen population priors for cold-start entropy contexts	wave221/track2/PREREG.md
+H17	nibble-symbol arithmetic residual lane	wave222/track2/H17.md
+H18	per-leaf transmitted mixer-weight menu	wave223/track2/H18.md
+H19	per-leaf transmitted residual intercept (recentering menu)	wave224/track2/H19.md
+H20	per-leaf transmitted cascade stage-order permutation	wave225/track2/H20.md
+H21	per-leaf transmitted bitplane adaptation-rate menu	wave226/track2/H21.md
+H22	per-leaf transmitted context-granularity menu	wave227/track2/H22.md
+H23	per-group max-plane elision in enhanced bitplane leaves	wave228/track2/H23.md
+H24	cross-band nonlinear (harmonic-generation) correction lane	wave229/track2/DESIGN.md
+H25	two-phase significance/refinement bitplane scan	wave230/track2/DESIGN.md
+H26	continuous decorrelation-coefficient trajectory k(t)	wave231/track2/DESIGN.md
+H27	zero-run token entropy lane	wave232/track2/DESIGN.md
+H28	frequency-warped LPC predictor lane	wave233/track2/DESIGN.md
+H29	median-clamped LPC predictor lane	wave234/track2/DESIGN.md
+H30	pole-zero (ARMA) predictor lane	wave235/track2/DESIGN.md
+H31	Hilbert quadrature cross-channel predictor lane	wave236/track2/README.md
+H32	triangular-LFO modulated-delay predictor lane	wave237/track2/README.md
+H33	fractional-difference hyperbolic-tap predictor lane	wave238/track2/README.md
+H34	causal morphological opening/closing envelope-centre pull lane	wave239/track2/README.md
+H35	Burrows–Wheeler suffix-sort residual permutation entropy lane	wave240/track2/README.md
+H36	decoder-derivable log-domain GARCH conditional-variance context lane	wave241/track2/README.md
+H37	plane-start significance distance-transform context lane	wave242/track2/README.md
+H38	dyadic interval set-partitioning significance-tree entropy lane	wave243/track2/README.md
+H39	MAP changepoint segment-age significance-density context lane	wave244/track2/README.md
+H40	block top-share magnitude-dominance context lane	wave245/track2/README.md
+H41	plane-start left/right mass-asymmetry context lane	wave246/track2/README.md
+H42	plane-start own-magnitude-tier refinement-bit context lane	wave247/track2/README.md
+H43	leaf-position quartile significance-bit context lane	wave248/track2/README.md
+H44	same-plane previous-bit context lane	wave249/track2/README.md
+H45	next-sample higher-bit magnitude mirror second-model lane	wave250/track2/README.md
+H46	previous-bit signed model-surprise context lane	wave251/track2/README.md
+H47	primary-context visit-gap (recency) context lane	wave252/track2/README.md
+H48	own parent-bit refinement context lane	wave253/track2/README.md
+H49	own-excess-over-neighbourhood-max refinement context lane	wave254/track2/README.md
+H50	Gray-coded zigzag residual bitplane lane	wave255/track2/README.md
+H51	per-leaf temperature (logit-scaling) recalibration of the final bit probability	wave256/track2/README.md
+H52	same-plane current-bit streak-length (semi-Markov duration) context lane	wave257/track2/README.md
+H53	per-context online prediction-bias cancellation (error-feedback correction of the predictor output)	wave258/track2/README.md
+H54	mid-leaf entropy-context-state reset lane	wave259/track2/README.md
+H55	cross-channel magnitude-first sign-pair deferral lane	wave260/track2/README.md
+H56	causal delay-embedding nearest-neighbour predictor lane	wave261/track2/README.md
+H57	coset-syndrome sign-plane binning with magnitude-conditioned MAP recovery lane	wave262/track2/README.md
+H58	encoder-optimised signed-digit redundant residual representation lane	wave263/track2/README.md
+H59	sorted-residual gap + permutation-rank (sampling-without-replacement) entropy lane	wave264/track2/README.md
+H60	modular wrap-around (circular-domain) residual remapping lane	wave265/track2/README.md
+H61	leaf-local parent-marginal partial pooling of ICM count states	wave266/track2/README.md
+H62	low-plane raw-bit bypass lane	wave267/track2/README.md
+H63	leaf-local linear prediction-gain ramp lane	wave268/track2/README.md
+H64	adjacent-pair two-coordinate quantized-coefficient exact-descent lane	wave269/track2/README.md
+H65	greedy damped-sinusoid transient-atom residual subtraction lane	wave270/track2/README.md
+H66	leaf-local move-to-front residual-value recoding lane	wave271/track2/README.md
+H67	previous-residual 2-adic valuation (trailing-zero) context lane	wave272/track2/README.md
+H68	integer Haar lifting (sum-difference) transform on adjacent residual pairs	wave273/track2/README.md
+H69	diagonal previous-sample higher-plane bit context lane	wave274/track2/README.md
+H70	own higher-part popcount-threshold context lane	wave275/track2/README.md
+H71	residual sign-concordance gated sign-bit context lane	wave276/track2/README.md
+H72	online running-median (quantile-tracker) magnitude context lane	wave277/track2/README.md
+H73	decoder-derivable trailing residual excess-kurtosis (fourth-moment tail-heaviness) context lane	wave278/track2/prereg.md
+H74	decoder-derivable trailing residual lag-1 serial-correlation context lane	wave279/track2/prereg.md
+H75	decoder-derivable trailing half-window energy-slope (rising-energy) context lane	wave280/track2/README.md
+H76	decoder-derivable trailing residual cubic-asymmetry (third-moment skewness) context lane	wave281/track2/README.md
+H77	decoder-derivable trailing residual turning-point (local-extrema count) context lane	wave282/track2/README.md
+H78	per-leaf LPC coefficient-vector linear interpolation (previous-to-current endpoint) predictor lane	wave283/track2/README.md
+H79	decoder-derivable trailing residual distinct-value count (alphabet richness) context lane	wave284/track2/README.md
+H80	decoder-derivable trailing residual mode share (modal concentration) context lane	wave285/track2/README.md
+H81	decoder-derivable trailing residual ordinal-pattern Simpson concentration context lane	wave286/track2/README.md
+H82	decoder-derivable trailing residual sign-sequence Lempel–Ziv phrase-count complexity context lane	wave287/track6/REPORT.md
+H83	decoder-derivable trailing residual exceedance-count dispersion (Fano) context lane	wave288/track2/REPORT.md
+H84	decoder-derivable prediction term-cancellation-conditioned shrinkage predictor lane	wave289/track2/REPORT.md
+H85	decoder-derivable signal slope-streak-conditioned prediction-increment damping lane	wave290/track2/REPORT.md
+H86	decoder-derivable local quantization-grid snapping predictor lane	wave291/track2/REPORT.md
+H87	decoder-derivable trailing slew-rate (maximum-slope) prediction-increment clamp lane	wave292/track2/REPORT.md
+H88	decoder-derivable trailing observed-range prediction clamp lane	wave293/track2/REPORT.md
+H89	decoder-derivable alternating-difference (period-2 phase) prediction pull lane	wave294/track2/REPORT.md
+H90	decoder-derivable exact-repeat plateau (held-level) prediction pull lane	wave295/track4/H90.md
+H91	decoder-derivable geometric difference-ratio (exponential-approach) prediction pull lane	wave297/track3/PREREG.md
+H92	mirrored (reverse-sample-order) bitplane entropy scan, exact-admitted per leaf	wave298/track3/PREREG.md
+H93	decoder-derivable backward-adaptive Rice parameter (per-sample EMA scale tracking), exact-admitted per leaf	wave299/track3/prereg.md
+H94	per-leaf exact-admitted residual first-difference (delta-of-residual) entropy lane	wave300/track3/prereg.md
+H95	decoder-derivable lag-2 neighbour partial-magnitude context split, exact-admitted per leaf	wave301/track3/prereg.md
+H96	adjacent-pair joint two-bit symbol coding with online odds-ratio coupling over the enhanced bitplane stack, exact-admitted per leaf	wave302/track3/prereg.md
+H97	decoder-derivable cross-plane adaptation-state seeding (vertical ICM count inheritance) over the enhanced bitplane stack, exact-admitted per leaf	wave303/track3/prereg.md
+H98	dual-timescale ICM count-state mixing (fast shadow counts, geometric-mean blend) over the enhanced bitplane stack, exact-admitted per leaf	wave304/track3/REPORT.md
+H99	online per-bucket affine logit recalibration after correction/local-max, exact-admitted per leaf	wave305/track2/REPORT.md
+H100	per-state hypergradient (IDBD) adaptive learning rate for the incumbent online affine logit stage, exact-admitted per leaf	wave306/track2/REPORT.md
+H101	Laplace posterior-variance predictive logit shrinkage for the incumbent online affine logit stage, exact-admitted per leaf	wave307/track2/REPORT.md
+H102	per-bucket discounted-log-loss Hedge (multiplicative-weights) reweighting of the fixed enhanced-bitplane component mix, exact-admitted per leaf	wave308/track2/REPORT.md
+H103	significance-gated adaptation freeze for top-plane (transient) samples in the enhanced bitplane stack, exact-admitted per leaf	wave309/track2/REPORT.md
+H104	reversible integer Walsh–sequency transform of 8-residual blocks before the incumbent bitplane stack, exact-admitted per leaf	wave310/track2/REPORT.md
+H105	rail-distance bounded-support forced-sign elision in a fused sign/reconstruction pass, exact-admitted per leaf	wave311/track2/REPORT.md
+H106	final-cascade-stage rounding-residue bucket logit offset for low bitplanes in a fused pass, exact-admitted per leaf	wave312/track2/REPORT.md
+H107	final-cascade-stage weight-update-norm volatility bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave313/track2/REPORT.md
+H108	successive final-cascade-stage weight-update direction-alignment bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave314/track2/REPORT.md
+H109	final-cascade-stage tap-weight participation ratio (effective tap count) bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave315/track2/REPORT.md
+H110	final-cascade-stage tap-weight lag-centroid bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave316/track2/REPORT.md
+H111	final-cascade-stage even-lag vs odd-lag tap-weight mass imbalance bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave317/track2/REPORT.md
+H112	final-cascade tap-weight signed-mass coherence bucket logit offset for sign and low bitplanes	wave318/track2/REPORT.md
+H113	final-cascade tap-weight alternating-lag signed mass (Nyquist-response ratio) bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave319/track2/REPORT.md
+H114	final-cascade tap-weight total-variation roughness bucket logit offset for sign and low bitplanes in a fused pass, exact-admitted per leaf	wave320/track2/REPORT.md
+H115	Per-leaf transmitted probability-quantization dither seed for arithmetic-coder probability rounding, exact-admitted per leaf	wave321/track_b/prereg.md
+H116	Bit-reversed (van der Corput) sample-order bitplane entropy scan, exact-admitted per leaf	wave321/track_b/prereg.md
+H117	Decoder-derivable trailing residual leading-digit (mantissa) context bucket for sign and low bitplanes, exact-admitted per leaf	wave321/track_b/prereg.md
+H118	Reversible integer 4-point cosine-like lifting transform of residual blocks before the incumbent bitplane stack, exact-admitted per leaf	wave321/track_b/prereg.md
+H119	Decoder-derivable prediction-addition carry-chain-length bucket logit offset for low bitplanes, exact-admitted per leaf	wave322/track_b/RESULT.md
+H120	Trailing zero-crossing-interval regularity (coefficient of variation) bucket logit offset for sign and low bitplanes, exact-admitted per leaf	wave322/track_b/RESULT.md
+H121	Trailing plane-0 bit agreement-rate (source LSB-structure) regime bucket logit offset for plane 0 and plane 1, exact-admitted per leaf	wave322/track_b/RESULT.md
+H122	Trailing residual Bowley quantile-skewness bucket logit offset for sign and low bitplanes, exact-admitted per leaf	wave322/track_b/RESULT.md
+H123	Component-decomposition: reversible integer median-filter harmonic/percussive split of the residual, both components exact-coded separately	wave323/track_b/RESULT.md
+H124	Pattern-library: within-file onset-aligned repeated-transient template subtraction with charged offset and integer gain	wave323/track_b/RESULT.md
+H125	Small-AI: tiny trained two-scale Laplace-mixture weight predictor from decoder-derivable spectral-flux features	wave323/track_b/RESULT.md
+H126	Pattern-library + small-AI: learned prototype predictor-coefficient library, leaf assigned to one of 16 frozen prototypes by 4 charged bits	wave323/track_b/RESULT.md
+H127	Component-decomposition: pitch-synchronous periodic/aperiodic split of the residual, both components exact-coded separately	wave324/track_b/RESULT.md
+H128	Pattern-library: learned library of entropy-adaptation warm-start states, leaf initialized from one of 8 frozen snapshots by 3 charged bits	wave324/track_b/RESULT.md
+H129	Small-AI: tiny trained stereo cross-channel coupling-coefficient predictor, quantized menu exact-admitted per leaf	wave324/track_b/RESULT.md
+H130	Pattern-library + small-AI: learned context-remapping table library, leaf coded under one of 8 frozen context permutations by 3 charged bits	wave324/track_b/RESULT.md
+H131	Component-decomposition: sparse-outlier plus clipped dense-core split of the residual, both components exact-coded separately	wave325/track_b/REPORT.md
+H132	Pattern-library: learned gain-envelope shape library, leaf residual factored by one of 16 frozen envelope shapes with charged scale	wave325/track_b/REPORT.md
+H133	Small-AI: tiny trained entropy-adaptation-rate predictor, quantized rate menu exact-admitted per leaf	wave325/track_b/REPORT.md
+H134	Pooled-carrier: shared pool-header carrier (one frozen context-state snapshot + shared leaf-menu table), fully charged, per-file standalone fallback	wave325/track_b/REPORT.md
+H135	Component-decomposition: per-leaf quadratic polynomial trend component with charged coefficients, detrended remainder exact-coded	wave326/track-b/SUMMARY.md
+H136	Pattern-library: learned chirp/glissando frequency-trajectory template library, tonal component subtracted with charged phase and gain	wave326/track-b/SUMMARY.md
+H137	Small-AI: tiny trained arithmetic-coder restart-interval selector, frozen restart menu exact-admitted per leaf	wave326/track-b/SUMMARY.md
+H138	Pattern-library: learned periodic amplitude-modulation prototype library, periodic-divisor exact factorisation of the residual	wave326/track-b/SUMMARY.md

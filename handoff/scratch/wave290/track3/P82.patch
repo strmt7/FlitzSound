@@ -1,0 +1,167 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,5 +158,38 @@
++    /**
++     * Renames the playlist at [playlistIndex] to the trimmed
++     * [newName], returning the updated list and whether anything
++     * changed, or null when the index names no playlist or the
++     * name is blank after trimming. Renaming to the current name,
++     * or to a name another playlist already uses (exact match),
++     * is an honest no-op (renamed = false, list unchanged), so
++     * playlists stay distinguishable in the chooser. Track ids
++     * and playlist order are preserved; the input is not mutated.
++     * Playlists were previously stuck with their auto-generated
++     * names ("Playlist N" / "My playlist") forever.
++     */
++    fun renamePlaylist(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++        newName: String,
++    ): Pair<List<Playlist>, Boolean>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        val trimmed = newName.trim()
++        if (trimmed.isEmpty()) return null
++        if (trimmed == target.name) return playlists to false
++        if (playlists.any { it.name == trimmed }) {
++            return playlists to false
++        }
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(name = trimmed)
++            } else {
++                playlist
++            }
++        }
++        return updated to true
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+     // every field is "<length>:<chars>".
+     fun encodePlaylists(playlists: List<Playlist>): String {
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -271,2 +271,7 @@
+     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
++    // Playlist awaiting a new name in the rename dialog (null =
++    // none), plus the draft name. Playlists only ever got
++    // auto-generated names and could never be renamed.
++    var renameTarget by remember { mutableStateOf<Int?>(null) }
++    var renameDraft by remember { mutableStateOf("") }
+     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
+@@ -306,5 +311,58 @@
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+     }
++
++    // Rename dialog. Fully qualified material3 names: the clean
++    // tree has no AlertDialog/OutlinedTextField imports and the
++    // stacked tree already does, so importing them here would
++    // duplicate on the stack.
++    renameTarget?.let { index ->
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { renameTarget = null },
++            title = { Text(text = "Rename playlist") },
++            text = {
++                androidx.compose.material3.OutlinedTextField(
++                    value = renameDraft,
++                    onValueChange = { renameDraft = it },
++                    singleLine = true,
++                    label = { Text(text = "Playlist name") },
++                )
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = {
++                        val result = LibraryLogic.renamePlaylist(
++                            playlists, index, renameDraft,
++                        )
++                        when {
++                            result == null -> folderStatus =
++                                if (index in playlists.indices) {
++                                    "Playlist name cannot be empty."
++                                } else {
++                                    "That playlist no longer " +
++                                        "exists; it was not renamed."
++                                }
++                            !result.second -> folderStatus =
++                                "\"${renameDraft.trim()}\" is already " +
++                                    "the name of a playlist."
++                            else -> {
++                                updatePlaylists(result.first)
++                                folderStatus = "Renamed playlist " +
++                                    "to \"${renameDraft.trim()}\"."
++                            }
++                        }
++                        renameTarget = null
++                    },
++                ) {
++                    Text(text = "Rename")
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { renameTarget = null }) {
++                    Text(text = "Cancel")
++                }
++            },
++        )
++    }
+ 
+@@ -744,12 +802,21 @@
+                             Column(modifier = Modifier.weight(1f)) {
+                                 Text(
+                                     text = playlist.name,
+                                     style = MaterialTheme.typography.bodyLarge,
+                                 )
+                                 Text(
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    renameDraft = playlist.name
++                                    renameTarget =
++                                        playlists.indexOf(playlist)
++                                },
++                            ) {
++                                Text(text = "Rename")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -99,2 +99,29 @@
++    @Test
++    fun playlistRenameTrimsAndRejectsBlankDuplicateAndBadIndex() {
++        val playlists = listOf(
++            Playlist("Playlist 1", listOf("a")),
++            Playlist("Road", listOf("b", "c")),
++        )
++        val (renamed, didRename) =
++            LibraryLogic.renamePlaylist(playlists, 0, "  Gym  ")!!
++        assertTrue(didRename)
++        assertEquals("Gym", renamed[0].name)
++        assertEquals(listOf("a"), renamed[0].trackIds)
++        assertEquals(playlists[1], renamed[1])
++        assertEquals("Playlist 1", playlists[0].name)
++        // Duplicate of another playlist, and the current name,
++        // are honest no-ops rather than silent collisions.
++        assertEquals(
++            playlists to false,
++            LibraryLogic.renamePlaylist(playlists, 0, "Road"),
++        )
++        assertEquals(
++            playlists to false,
++            LibraryLogic.renamePlaylist(playlists, 1, " Road "),
++        )
++        assertNull(LibraryLogic.renamePlaylist(playlists, -1, "x"))
++        assertNull(LibraryLogic.renamePlaylist(playlists, 2, "x"))
++        assertNull(LibraryLogic.renamePlaylist(playlists, 0, "   "))
++    }
+     @Test
+     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {

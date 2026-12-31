@@ -1,0 +1,218 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,40 @@
++    /**
++     * Moves the track at [trackIndex] in the playlist at
++     * [playlistIndex] by [delta] positions, returning the
++     * updated list and whether anything changed, or null when
++     * either index names nothing. A move that would leave the
++     * playlist and a zero delta are no-ops (moved = false, list
++     * unchanged) rather than wrapping or clamping; the target
++     * is computed in Long so a hostile delta cannot overflow
++     * into a valid-looking index. Other playlists and the
++     * input list are not mutated. No format change: playlist
++     * order is simply trackIds order.
++     */
++    fun movePlaylistTrack(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++        trackIndex: Int,
++        delta: Int,
++    ): Pair<List<Playlist>, Boolean>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        if (trackIndex !in target.trackIds.indices) return null
++        val destination = trackIndex.toLong() + delta.toLong()
++        if (destination < 0 ||
++            destination > target.trackIds.lastIndex ||
++            destination == trackIndex.toLong()
++        ) {
++            return playlists to false
++        }
++        val ids = target.trackIds.toMutableList()
++        ids.add(destination.toInt(), ids.removeAt(trackIndex))
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = ids)
++            } else {
++                playlist
++            }
++        }
++        return updated to true
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -24,2 +24,4 @@
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.layout.padding
+@@ -272,1 +272,5 @@
++    // Playlist whose tracks are being reordered in the dialog
++    // below (null = none), held by index so duplicate names
++    // and the track moves themselves never retarget it.
++    var reorderTarget by remember { mutableStateOf<Int?>(null) }
+     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
+@@ -306,2 +306,87 @@
++    // Track order inside a playlist was fixed at add time:
++    // tracks could be appended (and, on the stack, removed)
++    // but never moved, so fixing the order meant deleting and
++    // re-adding. The dialog lists trackIds in persisted order
++    // (unresolved ids shown as-is, still movable) and stays
++    // open across moves; the playlist index is stable because
++    // moving a track never reorders the playlist list itself.
++    // Fully qualified AlertDialog: the clean tree has no such
++    // import and the stacked tree already does.
++    fun movePlaylistTrackBy(
++        playlistIndex: Int,
++        trackIndex: Int,
++        delta: Int,
++    ) {
++        val result = LibraryLogic.movePlaylistTrack(
++            playlists, playlistIndex, trackIndex, delta,
++        ) ?: return
++        if (result.second) {
++            updatePlaylists(result.first)
++            folderStatus = "Moved track " +
++                if (delta < 0) "up" else "down"
++        }
++    }
++
++    reorderTarget?.let { playlistIndex ->
++        val playlist = playlists.getOrNull(playlistIndex)
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { reorderTarget = null },
++            title = { Text(text = "Reorder tracks") },
++            text = {
++                if (playlist == null) {
++                    Text(text = "That playlist no longer exists.")
++                } else {
++                    val byId = library.associateBy { it.id }
++                    LazyColumn(
++                        modifier = Modifier.heightIn(max = 320.dp),
++                    ) {
++                        itemsIndexed(playlist.trackIds) {
++                            trackIndex, trackId ->
++                            Row(
++                                verticalAlignment =
++                                    Alignment.CenterVertically,
++                            ) {
++                                Text(
++                                    text = byId[trackId]
++                                        ?.displayTitle ?: trackId,
++                                    style = MaterialTheme
++                                        .typography.bodyMedium,
++                                    modifier = Modifier.weight(1f),
++                                )
++                                TextButton(
++                                    onClick = {
++                                        movePlaylistTrackBy(
++                                            playlistIndex,
++                                            trackIndex, -1,
++                                        )
++                                    },
++                                    enabled = trackIndex > 0,
++                                ) {
++                                    Text(text = "Up")
++                                }
++                                TextButton(
++                                    onClick = {
++                                        movePlaylistTrackBy(
++                                            playlistIndex,
++                                            trackIndex, 1,
++                                        )
++                                    },
++                                    enabled = trackIndex <
++                                        playlist.trackIds.lastIndex,
++                                ) {
++                                    Text(text = "Down")
++                                }
++                            }
++                        }
++                    }
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = { reorderTarget = null }) {
++                    Text(text = "Done")
++                }
++            },
++        )
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -751,6 +751,30 @@
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    // Rows carry no index and
++                                    // identical playlists cannot
++                                    // be told apart: fail closed
++                                    // instead of reordering the
++                                    // first match.
++                                    if (playlists.count {
++                                            it == playlist
++                                        } != 1
++                                    ) {
++                                        folderStatus =
++                                            "Identical playlists " +
++                                                "cannot have tracks " +
++                                                "reordered"
++                                    } else {
++                                        reorderTarget =
++                                            playlists.indexOf(playlist)
++                                    }
++                                },
++                                enabled = playlist.trackIds.size > 1,
++                            ) {
++                                Text(text = "Order")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -84,2 +84,37 @@
++    @Test
++    fun movePlaylistTrackSwapsAndRejectsOutOfRangeMoves() {
++        val playlists = listOf(
++            Playlist("A", listOf("a", "b", "c")),
++            Playlist("B", listOf("d")),
++        )
++        val down = LibraryLogic.movePlaylistTrack(playlists, 0, 0, 1)
++        assertTrue(down!!.second)
++        assertEquals(listOf("b", "a", "c"), down.first[0].trackIds)
++        assertEquals(playlists[1], down.first[1])
++        assertEquals(listOf("a", "b", "c"), playlists[0].trackIds)
++        val up = LibraryLogic.movePlaylistTrack(playlists, 0, 2, -1)
++        assertEquals(listOf("a", "c", "b"), up!!.first[0].trackIds)
++        // Edge and zero moves are no-ops, never wrap/clamp.
++        val edge = LibraryLogic.movePlaylistTrack(playlists, 0, 0, -1)
++        assertEquals(false, edge!!.second)
++        assertEquals(playlists, edge.first)
++        assertEquals(
++            false,
++            LibraryLogic.movePlaylistTrack(playlists, 0, 2, 1)!!.second,
++        )
++        assertEquals(
++            false,
++            LibraryLogic.movePlaylistTrack(playlists, 0, 1, 0)!!.second,
++        )
++        assertNull(LibraryLogic.movePlaylistTrack(playlists, -1, 0, 1))
++        assertNull(LibraryLogic.movePlaylistTrack(playlists, 2, 0, 1))
++        assertNull(LibraryLogic.movePlaylistTrack(playlists, 0, -1, 1))
++        assertNull(LibraryLogic.movePlaylistTrack(playlists, 0, 3, -1))
++        // Overflowing delta fails closed as a no-op.
++        val hostile =
++            LibraryLogic.movePlaylistTrack(playlists, 0, 1, Int.MAX_VALUE)
++        assertEquals(false, hostile!!.second)
++        assertEquals(playlists, hostile.first)
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

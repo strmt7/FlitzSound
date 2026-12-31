@@ -1,0 +1,258 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..75aa566 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/parse-playlist-m3u",
++                   ParsePlaylistM3u));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,65 @@ internal static class PlaylistCodecTests
++    private static void ParsePlaylistM3u()
++    {
++        var library = new List<string>
++        {
++            @"C:\Music\a.fls", @"C:\Music\b.fls",
++        };
++        // Header/EXTINF ignored, #PLAYLIST names it, order
++        // and repeats kept, CRLF and blank lines tolerated,
++        // entry case resolved to the library's spelling.
++        Playlist? imported = PlaylistCodec.ParsePlaylistM3u(
++            "#EXTM3U\r\n#PLAYLIST:Mix\r\n" +
++                "#EXTINF:-1,Artist A - Song A\r\n" +
++                "c:\\music\\A.FLS\r\n\r\n" +
++                "#EXTINF:-1,Unknown artist - Song B\r\n" +
++                "C:\\Music\\b.fls\nC:\\Music\\a.fls\n",
++            library, "fallback");
++        Check.True(imported != null, "m3u import not null");
++        Check.Equal("Mix", imported!.Name, "m3u import name");
++        Check.Equal(3, imported.Paths.Count,
++                    "m3u import path count");
++        Check.Equal(@"C:\Music\a.fls", imported.Paths[0],
++                    "m3u import canonical path");
++        Check.Equal(@"C:\Music\b.fls", imported.Paths[1],
++                    "m3u import second path");
++        Check.Equal(@"C:\Music\a.fls", imported.Paths[2],
++                    "m3u import repeat kept");
++        // No #PLAYLIST: fallback name, then the default.
++        Check.Equal(
++            "From file",
++            PlaylistCodec.ParsePlaylistM3u(
++                "C:\\Music\\b.fls\n", library,
++                "From file")?.Name,
++            "m3u import fallback name");
++        Check.Equal(
++            "Imported playlist",
++            PlaylistCodec.ParsePlaylistM3u(
++                "C:\\Music\\b.fls\n", library, "  ")?.Name,
++            "m3u import default name");
++        // Empty, an unresolved entry (including a relative
++        // path from another player), an ambiguous name, or
++        // a duplicated library path: null, never a partial
++        // import with a track dropped.
++        Check.True(PlaylistCodec.ParsePlaylistM3u(
++            "#EXTM3U\n", library, "x") == null,
++            "empty m3u");
++        Check.True(PlaylistCodec.ParsePlaylistM3u(
++            "C:\\Music\\a.fls\nC:\\Music\\gone.fls\n",
++            library, "x") == null, "unresolved entry");
++        Check.True(PlaylistCodec.ParsePlaylistM3u(
++            "Music\\song.flac\n", library, "x") == null,
++            "relative path");
++        Check.True(PlaylistCodec.ParsePlaylistM3u(
++            "#PLAYLIST:A\n#PLAYLIST:B\n" +
++                "C:\\Music\\a.fls\n",
++            library, "x") == null, "duplicate #PLAYLIST");
++        var duplicated = new List<string>(library)
++        {
++            @"c:\MUSIC\a.fls",
++        };
++        Check.True(PlaylistCodec.ParsePlaylistM3u(
++            "C:\\Music\\a.fls\n", duplicated, "x") == null,
++            "duplicated library path");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..da332bd 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="ImportPlaylistButton"
++                                Content="Import playlist (.m3u)"
++                                Visibility="Collapsed"
++                                Click="OnImportPlaylistM3uClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..f6c5a24 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        ImportPlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +434,82 @@ public sealed partial class MainWindow : Window
++    // Importing a .m3u playlist file, mirroring Android
++    // (P100): parse it against the loaded library and
++    // append it only when every entry resolves. An empty
++    // library, a cancelled pick, an unreadable/oversized
++    // file, or any unresolved entry is reported and
++    // nothing is imported rather than silently dropping
++    // tracks. This round-trips a P99 export whose paths
++    // are in the loaded library.
++    private async void OnImportPlaylistM3uClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_library.Count == 0)
++        {
++            StatusText.Text =
++                "Load a library first; nothing imported.";
++            return;
++        }
++        var picker = new FileOpenPicker();
++        InitializeWithWindow.Initialize(
++            picker, WindowNative.GetWindowHandle(this));
++        picker.SuggestedStartLocation =
++            PickerLocationId.MusicLibrary;
++        picker.FileTypeFilter.Add(".m3u");
++        picker.FileTypeFilter.Add(".m3u8");
++        StorageFile? file =
++            await picker.PickSingleFileAsync();
++        if (file == null)
++        {
++            StatusText.Text =
++                "Import cancelled; nothing imported.";
++            return;
++        }
++        string? text;
++        try
++        {
++            var properties =
++                await file.GetBasicPropertiesAsync();
++            text = properties.Size > 4_194_304
++                ? null
++                : await FileIO.ReadTextAsync(
++                    file, UnicodeEncoding.Utf8);
++        }
++        catch
++        {
++            // The file can be locked or unreadable; report
++            // instead of crashing or claiming success.
++            text = null;
++        }
++        string fallback = file.Name;
++        if (fallback.EndsWith(
++                ".m3u8", StringComparison.OrdinalIgnoreCase))
++            fallback = fallback.Substring(
++                0, fallback.Length - 5);
++        else if (fallback.EndsWith(
++                ".m3u", StringComparison.OrdinalIgnoreCase))
++            fallback = fallback.Substring(
++                0, fallback.Length - 4);
++        var libraryPaths = new List<string>();
++        foreach (LibraryEntry entry in _library)
++            if (!string.IsNullOrEmpty(entry.File.Path))
++                libraryPaths.Add(entry.File.Path);
++        Playlist? imported = text == null
++            ? null
++            : PlaylistCodec.ParsePlaylistM3u(
++                text, libraryPaths, fallback);
++        if (imported == null)
++        {
++            StatusText.Text =
++                "Could not import playlist: unreadable, " +
++                "empty, or tracks not in the loaded " +
++                "library; nothing imported.";
++            return;
++        }
++        _playlists.Add(imported);
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Imported \"{imported.Name}\" " +
++            $"({imported.Paths.Count} track(s)).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..4333c59 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,79 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Parses an extended M3U (.m3u) playlist: "#EXTM3U",
++    /// "#EXTINF:" and other "#" lines are ignored except
++    /// "#PLAYLIST:&lt;name&gt;", and every other non-blank
++    /// line is a track path, in order, repeats kept. Each
++    /// entry is resolved case-insensitively (Windows paths,
++    /// as in the P99 export) against
++    /// <paramref name="libraryPaths"/> and stored as the
++    /// library's own spelling of that path. Null when there
++    /// are no entries, more than 100,000 entries, a second
++    /// "#PLAYLIST:" line makes the name ambiguous, the
++    /// library lists a path twice (ambiguous), or any entry
++    /// is not in the library: an import must never silently
++    /// drop a track it cannot resolve, so the caller
++    /// reports and imports nothing instead. Relative paths
++    /// from other players therefore do not resolve here
++    /// unless they exactly match a loaded library path.
++    /// The name is the "#PLAYLIST:" value, else
++    /// <paramref name="fallbackName"/>, else "Imported
++    /// playlist". BOM and CR/LF line endings are tolerated.
++    /// No format change. Mirrors Android parsePlaylistM3u
++    /// (P100), keyed by path instead of track id; this
++    /// round-trips a P99 export whose paths are in the
++    /// loaded library.
++    /// </summary>
++    internal static Playlist? ParsePlaylistM3u(
++        string text,
++        IReadOnlyList<string> libraryPaths,
++        string fallbackName)
++    {
++        var byPath = new Dictionary<string, string>(
++            StringComparer.OrdinalIgnoreCase);
++        foreach (string path in libraryPaths)
++            if (!byPath.TryAdd(path, path))
++                return null;
++        string? name = null;
++        var paths = new List<string>();
++        string body = text.StartsWith(
++            "\uFEFF", StringComparison.Ordinal)
++            ? text.Substring(1) : text;
++        foreach (string raw in body.Split('\r', '\n'))
++        {
++            string line = raw.Trim();
++            if (line.Length == 0)
++                continue;
++            if (line.StartsWith(
++                    "#PLAYLIST:", StringComparison.Ordinal))
++            {
++                if (name != null)
++                    return null;
++                name = line.Substring(
++                    "#PLAYLIST:".Length).Trim();
++            }
++            else if (line.StartsWith(
++                    "#", StringComparison.Ordinal))
++            {
++                continue;
++            }
++            else
++            {
++                if (!byPath.TryGetValue(
++                        line, out string? canonical))
++                    return null;
++                paths.Add(canonical);
++                if (paths.Count > 100_000)
++                    return null;
++            }
++        }
++        if (paths.Count == 0)
++            return null;
++        string chosen = !string.IsNullOrWhiteSpace(name)
++            ? name.Trim()
++            : !string.IsNullOrWhiteSpace(fallbackName)
++                ? fallbackName.Trim()
++                : "Imported playlist";
++        return new Playlist(chosen, paths);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

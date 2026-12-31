@@ -1,0 +1,113 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..55a0439 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,26 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] with every empty playlist (no
++     * tracks) removed, paired with how many were removed.
++     * Non-empty playlists keep their relative order, names,
++     * and track order; the input is untouched. When none
++     * is empty the input is returned unchanged with 0, so
++     * the caller need not save again. This prunes the
++     * playlist list itself (e.g. stubs left after clearing
++     * or merging, which sort-by-size, P114, sinks to the
++     * bottom); it never removes tracks from a playlist.
++     * Explicit only; no format change.
++     */
++    fun removeEmptyPlaylists(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        val kept = playlists.filter { it.trackIds.isNotEmpty() }
++        val removed = playlists.size - kept.size
++        return if (removed == 0) {
++            playlists to 0
++        } else {
++            kept to removed
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..355b09d 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,17 @@ fun NowPlayingScreen(
++    // Removing empty playlists prunes stubs from the list
++    // itself; no track is removed from any playlist and no
++    // library need be loaded. When none is empty the list
++    // is not saved again.
++    fun pruneEmptyPlaylists() {
++        val (updated, removed) =
++            LibraryLogic.removeEmptyPlaylists(playlists)
++        if (removed == 0) {
++            folderStatus = "No empty playlists to remove"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Removed $removed empty playlist(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +707,7 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = { pruneEmptyPlaylists() },
++                            ) {
++                                Text(text = "Remove empty")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..a660c03 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,47 @@ class LibraryLogicTest {
++    @Test
++    fun removeEmptyPlaylistsPrunesStubsOrReportsNone() {
++        val playlists = listOf(
++            Playlist("stub-a", emptyList()),
++            Playlist("big", listOf("1", "2")),
++            Playlist("stub-b", emptyList()),
++            Playlist("small", listOf("3")),
++        )
++        // Only the empty playlists go; survivors keep their
++        // relative order and tracks, input untouched.
++        val (updated, removed) =
++            LibraryLogic.removeEmptyPlaylists(playlists)
++        assertEquals(
++            listOf("big", "small"),
++            updated.map { it.name },
++        )
++        assertEquals(listOf("1", "2"), updated[0].trackIds)
++        assertEquals(2, removed)
++        assertEquals(4, playlists.size)
++        // None empty, and the empty list: unchanged with 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.removeEmptyPlaylists(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.removeEmptyPlaylists(emptyList()),
++        )
++        // All empty: everything is pruned and counted.
++        val stubs = listOf(
++            Playlist("a", emptyList()),
++            Playlist("b", emptyList()),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 2,
++            LibraryLogic.removeEmptyPlaylists(stubs),
++        )
++        // A single non-empty playlist is kept as-is.
++        val single = listOf(Playlist("A", listOf("1")))
++        assertEquals(
++            single to 0,
++            LibraryLogic.removeEmptyPlaylists(single),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

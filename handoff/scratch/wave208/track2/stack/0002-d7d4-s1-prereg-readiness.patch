@@ -1,0 +1,27 @@
+diff --git a/docs/D7D4_CHECKLIST.md b/docs/D7D4_CHECKLIST.md
+index 3dcf2ba..7962953 100644
+--- a/docs/D7D4_CHECKLIST.md
++++ b/docs/D7D4_CHECKLIST.md
+@@ -302,7 +302,21 @@ their own denominators, never subtracted).
+   above confirmed against the actual diff. No code change.
+ 
+ ### S1 — Plumbing (~200 LOC, WAVE13 estimate)
+-- Entry: S0 exit; G3 frozen (WAVE22).
++- Entry: S0 exit; G3 frozen (WAVE22). Pre-registration
++  readiness (wave206 note, no gate run): S1 is NOT enterable
++  from the wave100 status above -- S0 must first be re-run at
++  the then-current HEAD (form-2 inheritance and AI corpus-449
++  are ahead in the queue; any encoder code they land moves
++  the baseline), re-verify the `e58378d..HEAD` encoder-diff
++  wording, re-verify `corpus_manifest_sha256`, and capture
++  flag-off hashes before any S1 code lands. The
++  `checkpoint_policy` header field (wave204) attests S6
++  checkpoint discipline and the checker refuses other
++  values, but it does not prove fresh dirs were actually
++  used: the S6 record must also name the per-arm/per-build
++  checkpoint dirs (or `"none"`) so a reader can audit the
++  attestation. Lane landing at S3/S5 bumps
++  `kEncoderSearchVersion` (S6) -- S1 plumbing alone does not.
+ - Do: `EffortParams.try_echo/try_phase4` (effort ≥ 6) via
+   EncodeOptions + CLI (WAVE13; design §5's mutable-global probe
+   override is superseded — confirm, G3); explicit bool on

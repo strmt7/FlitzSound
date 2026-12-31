@@ -1,0 +1,149 @@
+--- a/tools/component_decomp_probe.py
++++ b/tools/component_decomp_probe.py
+@@ -15,7 +15,7 @@
+ template cost beats baseline are admitted (exact admission, oracle
+ clustering threshold reported per configuration).
+ """
+-import os, sys, wave
++import math, os, re, sys, wave
+ import numpy as np
+ 
+ REF_BITS = 32        # template id + quantized gain + alignment offset
+@@ -23,9 +23,18 @@
+ 
+ 
+ def read_wav(path):
+-    w = wave.open(path)
+-    n, ch, sw = w.getnframes(), w.getnchannels(), w.getsampwidth()
+-    raw = w.readframes(n)
++    with wave.open(path) as w:
++        n, ch, sw = w.getnframes(), w.getnchannels(), w.getsampwidth()
++        sr = w.getframerate()
++        raw = w.readframes(n)
++    if ch != 2:
++        raise ValueError(f"{path}: channels={ch}, probe accounting is stereo-only")
++    if n <= 0 or sr <= 0:
++        raise ValueError(f"{path}: frames={n} sr={sr}")
++    if len(raw) != n * ch * sw:
++        raise ValueError(
++            f"{path}: truncated WAV, header claims {n} frames "
++            f"({n * ch * sw} bytes) but {len(raw)} bytes readable")
+     if sw == 2:
+         x = np.frombuffer(raw, dtype='<i2').astype(np.float64)
+     elif sw == 3:
+@@ -36,7 +45,7 @@
+         x = v.astype(np.float64) / 256.0
+     else:
+         raise ValueError(sw)
+-    return x.reshape(-1, ch), w.getframerate()
++    return x.reshape(-1, ch), sr
+ 
+ 
+ def onsets(mono, sr, min_dist):
+@@ -104,10 +113,10 @@
+     return out
+ 
+ 
+-def template_cost(ev, tmpl):
++def template_cost(ev, tmpl, sr=44100):
+     """Best gain/alignment/band template+residual bits, exact charged."""
+     best = None
+-    for tmpl in band_versions(tmpl):
++    for tmpl in band_versions(tmpl, sr):
+         c = _template_cost_one(ev, tmpl)
+         if c is not None and (best is None or c < best):
+             best = c
+@@ -156,6 +165,8 @@
+ 
+ def run(path, length, thresh, grid=False):
+     x, sr = read_wav(path)
++    if length > len(x):
++        raise ValueError(f"{path}: length {length} exceeds {len(x)} frames")
+     mono = x.mean(axis=1)
+     if grid:
+         ons = list(range(0, len(x) - length + 1, length))
+@@ -188,7 +199,7 @@
+             continue
+         n_repeat += 1
+         b = event_costs(ev)
+-        t = template_cost(ev, best_t)
++        t = template_cost(ev, best_t, sr)
+         base_bits += b
+         if t is not None and t < b:
+             n_admitted += 1
+@@ -206,15 +217,69 @@
+     return saving, base_bits
+ 
+ 
+-if __name__ == '__main__':
+-    tracks = sys.argv[1:]
+-    grid = '--grid' in tracks
+-    tracks = [t for t in tracks if t != '--grid']
+-    for length in [int(v) for v in os.environ.get('LENGTHS','2048,4096,8192').split(',')]:
+-        for thresh in [float(v) for v in os.environ.get('THRESH','0.7,0.85').split(',')]:
++def _fail(msg):
++    print(f"error: {msg}", file=sys.stderr)
++    return 2
++
++
++def main(argv):
++    grid = '--grid' in argv
++    if argv.count('--grid') > 1:
++        return _fail("--grid given more than once")
++    tracks = [t for t in argv if t != '--grid']
++    unknown = [t for t in tracks if t.startswith('--')]
++    if unknown:
++        return _fail(f"unknown option(s): {' '.join(unknown)}")
++    if not tracks:
++        return _fail("no tracks given (usage: component_decomp_probe.py "
++                     "[--grid] track.wav...)")
++    seen = set()
++    for t in tracks:
++        key = os.path.realpath(t)
++        if key in seen:
++            return _fail(f"duplicate track: {t}")
++        seen.add(key)
++    lengths = []
++    for tok in os.environ.get('LENGTHS', '2048,4096,8192').split(','):
++        if not re.fullmatch(r'[0-9]+', tok.strip()):
++            return _fail(f"LENGTHS entry not a plain integer: {tok!r}")
++        v = int(tok)
++        if v < 256 or v % 256:
++            return _fail(f"LENGTHS entry {v}: must be a multiple of 256, >= 256")
++        if v in lengths:
++            return _fail(f"duplicate LENGTHS entry: {v}")
++        lengths.append(v)
++    threshes = []
++    for tok in os.environ.get('THRESH', '0.7,0.85').split(','):
++        if not re.fullmatch(r'-?[0-9]+(\.[0-9]+)?', tok.strip()):
++            return _fail(f"THRESH entry not a plain decimal: {tok!r}")
++        v = float(tok)
++        if not math.isfinite(v) or not -1.0 <= v <= 1.0:
++            return _fail(f"THRESH entry {tok!r}: cosine threshold must be in [-1, 1]")
++        if v in threshes:
++            return _fail(f"duplicate THRESH entry: {tok!r}")
++        threshes.append(v)
++    # Validate every input before printing any result, so a bad track
++    # cannot leave partial totals that look complete.
++    try:
++        for t in tracks:
++            x, _sr = read_wav(t)
++            for length in lengths:
++                if length > len(x):
++                    raise ValueError(
++                        f"{t}: length {length} exceeds {len(x)} frames")
++    except (OSError, ValueError, wave.Error, EOFError) as e:
++        return _fail(str(e))
++    for length in lengths:
++        for thresh in threshes:
+             tot_s = tot_b = 0
+             for t in tracks:
+                 s, b = run(t, length, thresh, grid)
+                 tot_s += s; tot_b += b
+             print(f"TOTAL {'grid' if grid else 'onset'} L={length} thr={thresh}: saving={tot_s} bits "
+                   f"({tot_s/max(tot_b,1):.2%} of repeat windows)\n")
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main(sys.argv[1:]))

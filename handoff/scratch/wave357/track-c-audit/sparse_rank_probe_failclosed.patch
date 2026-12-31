@@ -1,0 +1,100 @@
+--- a/tools/sparse_rank_probe.cpp
++++ b/tools/sparse_rank_probe.cpp
+@@ -18,6 +18,8 @@
+ // Usage: sparse_rank_probe dump.jsonl [...]
+ #include <algorithm>
+ #include <bit>
++#include <cerrno>
++#include <cctype>
+ #include <cmath>
+ #include <cstdint>
+ #include <cstdio>
+@@ -147,25 +149,71 @@
+ }
+ 
+ int main(int argc,char**argv){
++  if(argc<2){
++    fprintf(stderr,"usage: sparse_rank_probe dump.jsonl [...]\n");
++    return 2;
++  }
+   const int64_t caps[]={63,255,1023,4095,16383,-1};
+   for(int ai=1;ai<argc;ai++){
+     ifstream in(argv[ai]); string line;
++    if(!in){
++      fprintf(stderr,"%s: cannot open\n",argv[ai]);
++      return 1;
++    }
+     vector<vector<int64_t>> leaves; vector<int> leaf_frame;
++    auto fail=[&](const char* what){
++      fprintf(stderr,"%s: %s\n",argv[ai],what);
++      return 1;
++    };
+     while (getline(in,line)){
+-      int frame=0; { auto fp=line.find("\"frame\":"); if(fp!=string::npos) frame=atoi(line.c_str()+fp+8); }
+-      auto pos=line.find("\"coded_residuals\":[");
+-      if(pos==string::npos) continue;
+-      pos=line.find('[',pos)+1;
++      auto pos=line.find("\"coded_residuals\"");
++      if(pos==string::npos) continue; // other dump record types
++      int frame=0;
++      { auto fp=line.find("\"frame\"");
++        if(fp!=string::npos){
++          const char* p=line.c_str()+fp+7;
++          while(*p==' '||*p=='\t') p++;
++          if(*p!=':') return fail("malformed frame field");
++          p++;
++          errno=0; char* end=nullptr;
++          long fv=strtol(p,&end,10);
++          if(end==p||errno==ERANGE||fv<INT32_MIN||fv>INT32_MAX)
++            return fail("malformed frame value");
++          frame=(int)fv;
++        } }
++      const char* p=line.c_str()+pos+17; // past "coded_residuals"
++      auto skip_ws=[&](){ while(*p==' '||*p=='\t') p++; };
++      skip_ws();
++      if(*p!=':') return fail("malformed coded_residuals field");
++      p++; skip_ws();
++      if(*p!='[') return fail("coded_residuals is not an array");
++      p++;
+       vector<int64_t> r;
+-      const char* p=line.c_str()+pos;
+-      while(*p && *p!=']'){
+-        char* end; long long v=strtoll(p,&end,10);
+-        if(end==p) break;
+-        r.push_back(v); p=end;
+-        if(*p==',') p++;
++      bool after_comma=false;
++      while(true){
++        skip_ws();
++        if(*p==']'){
++          if(after_comma) return fail("trailing comma in coded_residuals");
++          if(r.empty()) return fail("empty coded_residuals array");
++          p++; break;
++        }
++        errno=0; char* end=nullptr;
++        long long v=strtoll(p,&end,10);
++        if(end==p) return fail("malformed coded_residuals element");
++        if(errno==ERANGE) return fail("coded_residuals element out of range");
++        // Downstream zigzag/EMA arithmetic is exact only well inside
++        // int64; real codec residuals are far below this bound.
++        if(v>(1LL<<54)||v<-(1LL<<54))
++          return fail("coded_residuals element magnitude too large");
++        r.push_back(v); p=end; after_comma=false; skip_ws();
++        if(*p==','){ p++; after_comma=true; continue; }
++        if(*p==']'){ p++; break; }
++        return fail("unterminated or malformed coded_residuals array");
+       }
+-      if(!r.empty()){ leaves.push_back(move(r)); leaf_frame.push_back(frame); }
++      leaves.push_back(move(r)); leaf_frame.push_back(frame);
+     }
++    if(in.bad()) return fail("read error");
++    if(leaves.empty()) return fail("no coded_residuals leaves found");
+     double cur=0; size_t tot=0; double occ_ratio_sum=0;
+     size_t distinct_tot=0; uint64_t zmax_tot=0;
+     struct LeafInfo{ vector<uint64_t> z; vector<uint64_t> occ; double cur; int frame; };
+@@ -284,4 +332,5 @@
+     printf("  best scope/cap %+.3f%%\n",(best_any/cur-1)*100);
+     fflush(stdout);
+   }
++  return 0;
+ }

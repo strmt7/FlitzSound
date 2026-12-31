@@ -1,0 +1,177 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@
++        tests.Add(("playlists/replace-typographic-dashes",
++                   ReplaceTypographicDashesInPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +38,65 @@
++    private static void ReplaceTypographicDashesInPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\u2013Trip",
++                new List<string> { @"C:\1.fls" }),
++            new("Road-Trip", new List<string> { @"C:\2.fls" }),
++            new("Night \u2014 Drive",
++                new List<string> { @"C:\3.fls" }),
++            new("\u201CRock\u201D_now.here",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("road_trip-here.now",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // En and em dashes become hyphen-minus, so the
++        // first name now shares the second playlist's
++        // exact name (merge same-name, P122, can
++        // recombine them); curly double quotes,
++        // underscore and dot are kept, and the empty
++        // name is unchanged. Order and tracks
++        // unchanged; the unchanged playlist is kept as
++        // the same object and the input is untouched.
++        var result = PlaylistCodec
++            .ReplaceTypographicDashesInPlaylistNames(playlists);
++        Check.Equal(2, result.Replaced,
++                    "replace-dashes replaced");
++        Check.Equal(6, result.Playlists.Count,
++                    "replace-dashes kept count");
++        Check.Equal("Road-Trip", result.Playlists[0].Name,
++                    "replace-dashes first");
++        Check.Equal("Road-Trip", result.Playlists[1].Name,
++                    "replace-dashes second kept");
++        Check.Equal("Night - Drive", result.Playlists[2].Name,
++                    "replace-dashes em dash");
++        Check.Equal("\u201CRock\u201D_now.here",
++                    result.Playlists[3].Name,
++                    "replace-dashes quotes kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "replace-dashes empty kept");
++        Check.Equal("road_trip-here.now",
++                    result.Playlists[5].Name,
++                    "replace-dashes punctuation kept");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "replace-dashes unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "replace-dashes tracks kept");
++        Check.Equal("Road\u2013Trip", playlists[0].Name,
++                    "replace-dashes input kept");
++        // Idempotent: nothing left to replace, and the
++        // empty list.
++        Check.Equal(0, PlaylistCodec
++            .ReplaceTypographicDashesInPlaylistNames(
++                result.Playlists)
++            .Replaced,
++            "replace-dashes none left");
++        Check.Equal(0, PlaylistCodec
++            .ReplaceTypographicDashesInPlaylistNames(
++                new List<Playlist>())
++            .Replaced,
++            "replace-dashes empty list");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="ReplaceTypographicDashesButton"
++                                Content="Replace typographic dashes in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceTypographicDashesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@
++        ReplaceTypographicDashesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +433,28 @@
++    // Replacing typographic dashes in playlist names
++    // straightens typographic imports ("Road\u2013Trip")
++    // so exact-name operations (merge same-name, P122)
++    // can match hyphenated copies; no playlist or
++    // track is removed and no library need be loaded.
++    // Order and count are unchanged, so the selected
++    // index stays valid as-is. When no name changes
++    // the list is not saved again. Mirrors Android
++    // replaceTypographicDashesInAllPlaylistNames
++    // (P139).
++    private void OnReplaceTypographicDashesClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .ReplaceTypographicDashesInPlaylistNames(_playlists);
++        if (result.Replaced == 0)
++        {
++            StatusText.Text =
++                "No typographic dashes in playlist names.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Straightened dashes in {result.Replaced} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,53 @@
++    /// <summary>
++    /// Returns the playlists with each typographic dash
++    /// (en dash U+2013, em dash U+2014) in each playlist
++    /// name replaced by the hyphen-minus, paired with
++    /// how many names changed. Playlists imported from
++    /// files or other apps often keep typographic dashes
++    /// ("Road\u2013Trip"), so they never match a
++    /// hyphenated copy ("Road-Trip") in exact-name
++    /// operations such as merge same-name playlists
++    /// (P122); trimming ends (P124), collapsing inner
++    /// spaces (P126), lowercasing (P128), replacing
++    /// underscores (P130), replacing hyphens (P132),
++    /// replacing dots (P134), replacing curly
++    /// apostrophes (P136) and replacing curly double
++    /// quotes (P138) all deliberately keep typographic
++    /// dashes as-is. Only the en and em dashes are
++    /// replaced; curly quotes, the backtick and other
++    /// punctuation are kept. Case and spacing are kept
++    /// exactly as-is. Replacing may make two names
++    /// identical; no playlist or track is removed, and
++    /// merge same-name can then recombine them if the
++    /// user asks. Order and tracks are unchanged,
++    /// unchanged playlists are kept as-is, and the
++    /// input is untouched. When no name changes the
++    /// count is 0, so the caller need not save again.
++    /// Explicit only; no format change. Mirrors Android
++    /// replaceTypographicDashesInPlaylistNames (P139).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Replaced)
++        ReplaceTypographicDashesInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name
++                .Replace('\u2013', '-')
++                .Replace('\u2014', '-');
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, replaced);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {

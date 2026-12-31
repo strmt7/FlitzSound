@@ -1,0 +1,182 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..97f22ad 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/remove-duplicate-playlists",
++                   RemoveDuplicatePlaylists));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,55 @@ internal static class PlaylistCodecTests
++    private static void RemoveDuplicatePlaylists()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("mix", new List<string>
++                { @"C:\1.fls", @"C:\2.fls" }),
++            new("other", new List<string> { @"C:\3.fls" }),
++            new("mix", new List<string>
++                { @"C:\1.fls", @"C:\2.fls" }),
++            new("mix", new List<string>
++                { @"C:\2.fls", @"C:\1.fls" }),
++            new("renamed", new List<string>
++                { @"C:\1.fls", @"C:\2.fls" }),
++        };
++        // Only the exact copy goes; same name with other
++        // tracks, and same tracks under another name, stay.
++        // Survivors keep order, input untouched.
++        var result =
++            PlaylistCodec.RemoveDuplicatePlaylists(playlists);
++        Check.Equal(1, result.Removed,
++                    "remove-duplicate removed");
++        Check.Equal(4, result.Playlists.Count,
++                    "remove-duplicate kept count");
++        Check.Equal("mix", result.Playlists[0].Name,
++                    "remove-duplicate first kept");
++        Check.Equal("other", result.Playlists[1].Name,
++                    "remove-duplicate second");
++        Check.Equal(@"C:\2.fls", result.Playlists[2].Paths[0],
++                    "remove-duplicate reordered kept");
++        Check.Equal("renamed", result.Playlists[3].Name,
++                    "remove-duplicate renamed kept");
++        Check.Equal(5, playlists.Count,
++                    "remove-duplicate input untouched");
++        // None duplicated, and the empty list: unchanged, 0.
++        Check.Equal(0, PlaylistCodec
++            .RemoveDuplicatePlaylists(result.Playlists).Removed,
++            "remove-duplicate none duplicated");
++        Check.Equal(0, PlaylistCodec
++            .RemoveDuplicatePlaylists(new List<Playlist>()).Removed,
++            "remove-duplicate empty list");
++        // Triple copy: first kept, both later copies counted.
++        var triple = PlaylistCodec.RemoveDuplicatePlaylists(
++            new List<Playlist>
++            {
++                new("a", new List<string>()),
++                new("a", new List<string>()),
++                new("a", new List<string>()),
++            });
++        Check.Equal(2, triple.Removed,
++                    "remove-duplicate triple removed");
++        Check.Equal(1, triple.Playlists.Count,
++                    "remove-duplicate triple kept");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..bb7bb78 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="RemoveDuplicatePlaylistsButton"
++                                Content="Remove duplicate playlists"
++                                Visibility="Collapsed"
++                                Click="OnRemoveDuplicatePlaylistsClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..5f08540 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@ public sealed partial class MainWindow : Window
++        RemoveDuplicatePlaylistsButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +435,43 @@ public sealed partial class MainWindow : Window
++    // Removing duplicate playlists prunes exact copies
++    // from the list itself; no track is removed from any
++    // playlist. When none is a duplicate the list is not
++    // saved again. The selected index is remapped by
++    // reference, so a later delete or rename still acts
++    // on the playlist the user picked; if the selected
++    // playlist was itself a removed copy it is gone, so
++    // the selection clears. Mirrors Android
++    // pruneDuplicatePlaylists (P118).
++    private void OnRemoveDuplicatePlaylistsClicked(object sender, RoutedEventArgs e)
++    {
++        Playlist? selected =
++            _selectedPlaylistIndex >= 0 &&
++            _selectedPlaylistIndex < _playlists.Count
++                ? _playlists[_selectedPlaylistIndex] : null;
++        var result =
++            PlaylistCodec.RemoveDuplicatePlaylists(_playlists);
++        if (result.Removed == 0)
++        {
++            StatusText.Text =
++                "No duplicate playlists to remove.";
++            return;
++        }
++        _playlists = result.Playlists;
++        _selectedPlaylistIndex = -1;
++        if (selected != null)
++        {
++            for (int i = 0; i < _playlists.Count; i++)
++            {
++                if (object.ReferenceEquals(_playlists[i], selected))
++                {
++                    _selectedPlaylistIndex = i;
++                    break;
++                }
++            }
++        }
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed {result.Removed} duplicate playlist(s).";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..6659a6f 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,51 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists with every exact duplicate
++    /// playlist removed, paired with how many were removed.
++    /// A duplicate has the same name and the same track
++    /// paths in the same order as an earlier playlist; the
++    /// first copy is kept. Playlists that merely share a
++    /// name, or the same tracks under another name, are
++    /// not duplicates and stay. Survivors keep their
++    /// relative order; the input is untouched. When none
++    /// is a duplicate the list is returned (as a copy)
++    /// with 0, so the caller need not save again. This
++    /// prunes the playlist list itself (e.g. copies left
++    /// after duplicating a playlist or re-importing); it
++    /// never removes tracks from a playlist. Names and
++    /// paths are compared exactly, element by element,
++    /// because Playlist record equality compares Paths by
++    /// reference. Explicit only; no format change.
++    /// Mirrors Android removeDuplicatePlaylists (P118).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)
++        RemoveDuplicatePlaylists(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var kept = new List<Playlist>(playlists.Count);
++        foreach (Playlist playlist in playlists)
++        {
++            bool duplicate = false;
++            foreach (Playlist earlier in kept)
++            {
++                if (earlier.Name != playlist.Name ||
++                    earlier.Paths.Count != playlist.Paths.Count)
++                    continue;
++                duplicate = true;
++                for (int i = 0; i < playlist.Paths.Count; i++)
++                {
++                    if (earlier.Paths[i] != playlist.Paths[i])
++                    {
++                        duplicate = false;
++                        break;
++                    }
++                }
++                if (duplicate)
++                    break;
++            }
++            if (!duplicate)
++                kept.Add(playlist);
++        }
++        return (kept, playlists.Count - kept.Count);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

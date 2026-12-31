@@ -1,0 +1,174 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index d57ebd5..33a07fb 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -122,6 +122,8 @@ internal static class PlaylistCodecTests
+                    QueueRestoredPosition));
+         tests.Add(("playlists/replace-line-separators",
+                    ReplaceLineSeparators));
++        tests.Add(("playlists/replace-tabs",
++                   ReplaceTabs));
+     }
+ 
+     private static void RemoveTrackAt()
+@@ -2324,6 +2326,54 @@ internal static class PlaylistCodecTests
+                    "empty returns input");
+     }
+ 
++    private static void ReplaceTabs()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\tTrip", new[] { "1" }),
++            new("Road Trip", new[] { "2" }),
++            new("\tNight\t\tDrive", new[] { "3" }),
++            new("Road\nTrip\u2028_now.here", new[] { "4" }),
++            new("", new string[0]),
++        };
++        // Each U+0009 becomes one space (not removed,
++        // runs not collapsed, leading tab kept as a
++        // leading space), so the first name now equals
++        // the second playlist's exact name; newline,
++        // U+2028, underscore, dot and the empty name
++        // are kept. Order/paths unchanged, input
++        // untouched, unchanged playlists kept as-is.
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceTabsInPlaylistNames(playlists);
++        Check.Equal(2, replaced, "names changed");
++        Check.Equal("Road Trip", updated[0].Name, "tab");
++        Check.Equal("Road Trip", updated[1].Name, "clean copy");
++        Check.Equal(" Night  Drive", updated[2].Name,
++                    "leading + double tab, not collapsed");
++        Check.Equal("Road\nTrip\u2028_now.here",
++                    updated[3].Name, "newline/U+2028 kept");
++        Check.Equal("", updated[4].Name, "empty kept");
++        Check.True(ReferenceEquals(playlists[1], updated[1]),
++                   "unchanged playlist kept as-is");
++        Check.True(ReferenceEquals(playlists[0].Paths,
++                                   updated[0].Paths),
++                   "paths preserved");
++        Check.Equal("Road\tTrip", playlists[0].Name,
++                    "input untouched");
++        // Idempotent; empty list: input returned, 0.
++        var (again, againCount) = PlaylistCodec
++            .ReplaceTabsInPlaylistNames(updated);
++        Check.Equal(0, againCount, "idempotent count");
++        Check.True(ReferenceEquals(updated, again),
++                   "no-change returns input");
++        var empty = new List<Playlist>();
++        var (emptyOut, emptyCount) = PlaylistCodec
++            .ReplaceTabsInPlaylistNames(empty);
++        Check.Equal(0, emptyCount, "empty count");
++        Check.True(ReferenceEquals(empty, emptyOut),
++                   "empty returns input");
++    }
++
+     private static void UnicodeRoundTrip()
+     {
+         // Lengths are UTF-16 code units: a surrogate pair
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 3f68a26..11022f8 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -306,6 +306,10 @@
+                                 Content="Replace line separators in playlist names"
+                                 Visibility="Collapsed"
+                                 Click="OnReplaceLineSeparatorsClicked" />
++                        <Button x:Name="ReplaceTabsButton"
++                                Content="Replace tabs in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceTabsClicked" />
+                     </StackPanel>
+                     <ListView x:Name="LibraryList" Width="560" Height="240"
+                               HorizontalAlignment="Center"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 978f062..e94763d 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -860,6 +860,7 @@ public sealed partial class MainWindow : Window
+             : "";
+         ReplaceLineSeparatorsButton.Visibility =
+             NewPlaylistButton.Visibility;
++        ReplaceTabsButton.Visibility = NewPlaylistButton.Visibility;
+ 
+         if (_openGroup != null)
+         {
+@@ -3139,6 +3140,23 @@ public sealed partial class MainWindow : Window
+             $"{replaced} playlist name(s).";
+     }
+ 
++    private void OnReplaceTabsClicked(
++        object sender, RoutedEventArgs e)
++    {
++        var (updated, replaced) = PlaylistCodec
++            .ReplaceTabsInPlaylistNames(_playlists);
++        if (replaced == 0)
++        {
++            StatusText.Text = "No tabs in playlist names.";
++            return;
++        }
++        _playlists = new List<Playlist>(updated);
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Replaced tabs in {replaced} playlist name(s).";
++    }
++
+     private void RestorePlaylists()
+     {
+         // Each source is read independently so one failing
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 8c40b23..8bc9780 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1800,6 +1800,50 @@ internal static class PlaylistCodec
+             : (updated, replaced);
+     }
+ 
++    /// <summary>
++    /// Returns the playlists with each horizontal tab
++    /// (U+0009) in a name replaced by a plain space,
++    /// plus how many names changed. Names pasted from
++    /// spreadsheets, TSV exports or documents can carry
++    /// tabs: a tab renders as a wide, position-dependent
++    /// gap in the single-line playlist row and never
++    /// matches a clean copy in exact-name operations.
++    /// A space, not removal, because a tab divides
++    /// words/fields ("Road\tTrip" becomes "Road Trip");
++    /// space runs are not collapsed and nothing is
++    /// trimmed. Newlines, U+2028/U+2029 and all other
++    /// characters are kept; order, paths and unchanged
++    /// playlists are preserved, the input is untouched,
++    /// and when nothing changes it is returned as-is
++    /// with 0 so the caller need not save. Explicit
++    /// only; no format change. Windows parity with
++    /// Android P153.
++    /// </summary>
++    internal static (IReadOnlyList<Playlist> Playlists,
++                     int Replaced)
++        ReplaceTabsInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var updated = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name.Replace('\t', ' ');
++            if (name == playlist.Name)
++            {
++                updated.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                updated.Add(playlist with { Name = name });
++            }
++        }
++        return replaced == 0
++            ? (playlists, 0)
++            : (updated, replaced);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

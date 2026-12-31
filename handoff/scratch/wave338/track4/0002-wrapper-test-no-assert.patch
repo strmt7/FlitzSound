@@ -1,0 +1,41 @@
+--- a/tools/inherit_form2_wrapper_test.py
++++ b/tools/inherit_form2_wrapper_test.py
+@@ -211,7 +211,8 @@
+ 
+     def ok(cond, label):
+         nonlocal n
+-        assert cond, label
++        if not cond:
++            raise AssertionError(label)
+         n += 1
+         print(f"PASS {label}")
+ 
+@@ -250,14 +251,16 @@
+             raise AssertionError(
+                 f"pin {_bad_pin!r} should abort")
+         except w.Abort as e:
+-            assert "pinned_commit" in str(e), str(e)
++            if "pinned_commit" not in str(e):
++                raise AssertionError(str(e))
+     _no_pin = {k: v for k, v in w.CONSTANTS.items()
+                if k != "pinned_commit"}
+     try:
+         w.check_constants_complete(_no_pin)
+         raise AssertionError("missing pin should abort")
+     except w.Abort as e:
+-        assert "pinned_commit" in str(e), str(e)
++        if "pinned_commit" not in str(e):
++            raise AssertionError(str(e))
+     ok(True, "unfilled/malformed/missing pin aborts (9 cases, "
+              "either live state)")
+     # Genuinely invalid non-pin constants still abort with a
+@@ -272,7 +275,8 @@
+                 w.CONSTANTS, pinned_commit="a" * 40, **_mut))
+             raise AssertionError(f"{_label} should abort")
+         except w.Abort as e:
+-            assert _label in str(e), str(e)
++            if _label not in str(e):
++                raise AssertionError(str(e))
+     ok(True, "invalid non-pin constants abort (4 cases)")
+     # dry-run refusal is pin/RAM-state dependent; pin both
+     # inputs by mocking instead of reading the live machine:

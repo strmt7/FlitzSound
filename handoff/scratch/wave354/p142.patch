@@ -1,0 +1,178 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@
++        tests.Add(("playlists/replace-non-breaking-spaces",
++                   ReplaceNonBreakingSpacesInPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +38,66 @@
++    private static void ReplaceNonBreakingSpacesInPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road\u00A0Trip",
++                new List<string> { @"C:\1.fls" }),
++            new("Road Trip", new List<string> { @"C:\2.fls" }),
++            new("Night\u00A0\u00A0Drive",
++                new List<string> { @"C:\3.fls" }),
++            new("Road\u2013Trip_now.here",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("road trip-here.now",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Non-breaking spaces become regular spaces, so
++        // the first name now shares the second
++        // playlist's exact name (merge same-name, P122,
++        // can recombine them); a run is not collapsed
++        // (that is P126), and the typographic dash,
++        // underscore, dot and empty name are kept.
++        // Order and tracks unchanged; the unchanged
++        // playlist is kept as the same object and the
++        // input is untouched.
++        var result = PlaylistCodec
++            .ReplaceNonBreakingSpacesInPlaylistNames(playlists);
++        Check.Equal(2, result.Replaced,
++                    "replace-nbsp replaced");
++        Check.Equal(6, result.Playlists.Count,
++                    "replace-nbsp kept count");
++        Check.Equal("Road Trip", result.Playlists[0].Name,
++                    "replace-nbsp first");
++        Check.Equal("Road Trip", result.Playlists[1].Name,
++                    "replace-nbsp second kept");
++        Check.Equal("Night  Drive", result.Playlists[2].Name,
++                    "replace-nbsp run not collapsed");
++        Check.Equal("Road\u2013Trip_now.here",
++                    result.Playlists[3].Name,
++                    "replace-nbsp dash kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "replace-nbsp empty kept");
++        Check.Equal("road trip-here.now",
++                    result.Playlists[5].Name,
++                    "replace-nbsp punctuation kept");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "replace-nbsp unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "replace-nbsp tracks kept");
++        Check.Equal("Road\u00A0Trip", playlists[0].Name,
++                    "replace-nbsp input kept");
++        // Idempotent: nothing left to replace, and the
++        // empty list.
++        Check.Equal(0, PlaylistCodec
++            .ReplaceNonBreakingSpacesInPlaylistNames(
++                result.Playlists)
++            .Replaced,
++            "replace-nbsp none left");
++        Check.Equal(0, PlaylistCodec
++            .ReplaceNonBreakingSpacesInPlaylistNames(
++                new List<Playlist>())
++            .Replaced,
++            "replace-nbsp empty list");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="ReplaceNonBreakingSpacesButton"
++                                Content="Replace non-breaking spaces in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceNonBreakingSpacesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@
++        ReplaceNonBreakingSpacesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +433,28 @@
++    // Replacing non-breaking spaces in playlist names
++    // normalises invisible typographic imports so
++    // exact-name operations (merge same-name, P122)
++    // can match regular-space copies; no playlist or
++    // track is removed and no library need be loaded.
++    // Order and count are unchanged, so the selected
++    // index stays valid as-is. When no name changes
++    // the list is not saved again. Mirrors Android
++    // replaceNonBreakingSpacesInAllPlaylistNames
++    // (P141).
++    private void OnReplaceNonBreakingSpacesClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .ReplaceNonBreakingSpacesInPlaylistNames(_playlists);
++        if (result.Replaced == 0)
++        {
++            StatusText.Text =
++                "No non-breaking spaces in playlist names.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Replaced non-breaking spaces in {result.Replaced} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,53 @@
++    /// <summary>
++    /// Returns the playlists with each non-breaking
++    /// space (U+00A0) in each playlist name replaced
++    /// by a regular space, paired with how many names
++    /// changed. Playlists imported from files or other
++    /// apps often keep non-breaking spaces, which look
++    /// identical to regular spaces, so they never match
++    /// a regular-space copy ("Road Trip") in exact-name
++    /// operations such as merge same-name playlists
++    /// (P122); trimming ends (P124), collapsing inner
++    /// spaces (P126), lowercasing (P128), replacing
++    /// underscores (P130), replacing hyphens (P132),
++    /// replacing dots (P134), replacing curly
++    /// apostrophes (P136), replacing curly double
++    /// quotes (P138) and replacing typographic dashes
++    /// (P140) all deliberately keep non-breaking spaces
++    /// as-is. Only U+00A0 is replaced; tabs,
++    /// typographic dashes, curly quotes and other
++    /// punctuation are kept, and runs are not collapsed
++    /// (that is P126). Case and other spacing are kept
++    /// exactly as-is. Replacing may make two names
++    /// identical; no playlist or track is removed, and
++    /// merge same-name can then recombine them if the
++    /// user asks. Order and tracks are unchanged,
++    /// unchanged playlists are kept as-is, and the
++    /// input is untouched. When no name changes the
++    /// count is 0, so the caller need not save again.
++    /// Explicit only; no format change. Mirrors Android
++    /// replaceNonBreakingSpacesInPlaylistNames (P141).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Replaced)
++        ReplaceNonBreakingSpacesInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name.Replace('\u00A0', ' ');
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, replaced);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {

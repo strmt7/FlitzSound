@@ -1,0 +1,153 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,46 @@
++    /**
++     * Returns [playlists] with each curly single quote
++     * (U+2018/U+2019) in each playlist name replaced by
++     * the straight apostrophe, paired with how many
++     * names changed. Playlists imported from files or
++     * other apps often keep typographic apostrophes
++     * ("Don\u2019t Stop"), so they never match a
++     * straight-apostrophe copy ("Don't Stop") in
++     * exact-name operations such as merge same-name
++     * playlists (P120); trimming ends (P123), collapsing
++     * inner spaces (P125), lowercasing (P127), replacing
++     * underscores (P129), replacing hyphens (P131) and
++     * replacing dots (P133) all deliberately keep
++     * apostrophes as-is. Only the two curly single
++     * quotes are replaced; curly double quotes, the
++     * backtick and other punctuation are kept. Case and
++     * spacing are kept exactly as-is. Replacing may make
++     * two names identical; no playlist or track is
++     * removed, and merge same-name can then recombine
++     * them if the user asks. Order and tracks are
++     * unchanged, unchanged playlists are kept as-is, and
++     * the input is untouched. When no name changes the
++     * input is returned unchanged with 0, so the caller
++     * need not save again. Explicit only; no format
++     * change.
++     */
++    fun replaceCurlyApostrophesInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name
++                .replace('\u2019', '\'')
++                .replace('\u2018', '\'')
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,25 @@
++    // Replacing curly apostrophes in playlist names
++    // straightens typographic imports ("Don\u2019t
++    // Stop") so exact-name operations (merge same-name,
++    // P120) can match straight-apostrophe copies; no
++    // playlist or track is removed and no library need
++    // be loaded. When no name changes the list is not
++    // saved again.
++    fun replaceCurlyApostrophesInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCurlyApostrophesInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No curly apostrophes in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Straightened apostrophes in " +
++                "$replaced playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +692,13 @@
++                            TextButton(
++                                onClick = {
++                                    replaceCurlyApostrophesInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace curly " +
++                                        "apostrophes in " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,56 @@
++    @Test
++    fun replaceCurlyApostrophesStraightensOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Don\u2019t Stop", listOf("1")),
++            Playlist("Don't Stop", listOf("2")),
++            Playlist("\u2018Road Trip\u2019", listOf("3")),
++            Playlist("\u201CRock\u201D `n` Roll",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("road_trip-here.now", listOf("5")),
++        )
++        // Curly single quotes become straight
++        // apostrophes, so the first name now shares the
++        // second playlist's exact name (merge same-name,
++        // P120, can recombine them); curly double
++        // quotes, backtick, underscore, hyphen and dot
++        // are kept, and the empty name is unchanged.
++        // Order and tracks unchanged; input untouched.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCurlyApostrophesInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("Don't Stop", "Don't Stop",
++                   "'Road Trip'",
++                   "\u201CRock\u201D `n` Roll", "",
++                   "road_trip-here.now"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("Don\u2019t Stop", playlists[0].name)
++        // Idempotent: nothing left to replace, and the
++        // empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceCurlyApostrophesInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceCurlyApostrophesInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

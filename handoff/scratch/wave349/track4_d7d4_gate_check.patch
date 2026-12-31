@@ -1,0 +1,126 @@
+--- a/tools/d7d4_gate_check.py
++++ b/tools/d7d4_gate_check.py
+@@ -212,9 +212,15 @@
+     if not (isinstance(header["pinned_commit"], str)
+             and _HEX40.match(header["pinned_commit"])):
+         err("pinned_commit must be a full 40-hex commit SHA")
++    elif header["pinned_commit"] == "0" * 40:
++        # The synthetic/template placeholder: a complete PASS
++        # record must name a real pin, not the dummy value.
++        err("pinned_commit is the all-zero placeholder")
+     if not (isinstance(header["binary_sha256"], str)
+             and _HEX64.match(header["binary_sha256"])):
+         err("binary_sha256 must be 64 lowercase hex")
++    elif header["binary_sha256"] == "0" * 64:
++        err("binary_sha256 is the all-zero placeholder")
+     try:
+         # strptime alone accepts single-digit fields; the frozen
+         # format is fixed-width, so pin the shape first.
+@@ -263,6 +269,14 @@
+         err("compiler_flags must be valid Unicode, no controls")
+     else:
+         tokens = flags_str.split()
++        _comp = header.get("compiler")
++        if isinstance(_comp, str) and re.match(
++                r"\s*(msvc|microsoft visual|visual c\+\+|cl\.exe)\b",
++                _comp, re.IGNORECASE) \
++                and "/fp:strict" not in tokens:
++            err("MSVC compiler_flags must pin /fp:strict "
++                "(a GCC-style -ffp-contract=off token is "
++                "ignored by cl.exe; /fp:precise is not strict)")
+         if not any(t in ("-ffp-contract=off", "/fp:strict")
+                    for t in tokens):
+             err("compiler_flags must pin FP contraction off "
+@@ -307,6 +321,12 @@
+                     or re.fullmatch(r"-[b][a-z0-9_.-]*", token) \
+                     or re.fullmatch(r"-V[A-Za-z0-9_.-]*", token) \
+                     or bare in ("fast", "ofast", "fma") \
++                    or (bare.startswith("mfpmath=")
++                        and "387" in bare) \
++                    or (bare.startswith("ffp-eval-method=")
++                        and bare != "ffp-eval-method=source") \
++                    or (bare.startswith("fexcess-precision=")
++                        and bare != "fexcess-precision=standard") \
+                     or bare.startswith(
+                         ("fexcess-precision=fast", "no-prec-",
+                          "prec-div=false", "prec-sqrt=false",
+@@ -439,6 +459,9 @@
+                 and _HEX64.match(row["crop_pcm_sha256"])):
+             err(f"{track}/{row['variant']}: crop_pcm_sha256 "
+                 "must be 64 lowercase hex")
++        elif row["crop_pcm_sha256"] == "0" * 64:
++            err(f"{track}/{row['variant']}: crop_pcm_sha256 "
++                "is the all-zero placeholder")
+         if not is_int(row["delta_vs_off"]):
+             err(f"{track}/{row['variant']}: delta_vs_off must "
+                 "be an integer")
+@@ -664,7 +687,7 @@
+     header = {
+         "schema": 1, "lanes": list(lanes), "stage": stage,
+         "created_utc": "2026-01-01T00:00:00Z",
+-        "pinned_commit": "0" * 40, "binary_sha256": "0" * 64,
++        "pinned_commit": "1" * 40, "binary_sha256": "1" * 64,
+         "build_type": "Release", "compiler": "synthetic",
+         "compiler_flags": "-ffp-contract=off", "os_arch_cpu": "synthetic",
+         "baseline_wording": "synthetic", "effort": 6,
+@@ -695,7 +718,7 @@
+                     "bits": info["info"]["bits"],
+                     "crop_offset": 2 * info["info"]["rate"],
+                     "source_pcm_sha256": info["pcm_sha256"],
+-                    "crop_pcm_sha256": "0" * 64, "variant": variant,
++                    "crop_pcm_sha256": "2" * 64, "variant": variant,
+                     "bytes": off_bytes[num] + delta,
+                     "delta_vs_off": delta, "decode_sha256_ok": True,
+                     "lane_leaves_emitted": 0 if variant == "off" else 3,
+@@ -1021,6 +1044,51 @@
+     case("subnormal off wall (inf ratio) refused",
+          synth_record(manifest, mutate=subnormal_off_wall), False)
+ 
++    def zero_placeholder(field, value):
++        def mutate(lines):
++            header = json.loads(lines[0])
++            header[field] = value
++            lines[0] = json.dumps(header)
++            return lines
++        return mutate
++    case("all-zero pinned_commit refused",
++         synth_record(manifest, mutate=zero_placeholder(
++             "pinned_commit", "0" * 40)), False)
++    case("all-zero binary_sha256 refused",
++         synth_record(manifest, mutate=zero_placeholder(
++             "binary_sha256", "0" * 64)), False)
++
++    def zero_crop(lines):
++        row = json.loads(lines[1])
++        row["crop_pcm_sha256"] = "0" * 64
++        lines[1] = json.dumps(row)
++        return lines
++    case("all-zero crop_pcm_sha256 refused",
++         synth_record(manifest, mutate=zero_crop), False)
++    for spelling in ("-mfpmath=387", "-mfpmath=sse+387",
++                     "-ffp-eval-method=extended",
++                     "-fexcess-precision=16"):
++        case(f"excess-precision spelling refused: {spelling}",
++             synth_record(manifest, mutate=flag_mut(spelling)),
++             False)
++
++    def msvc_gcc_pin(lines):
++        header = json.loads(lines[0])
++        header["compiler"] = "MSVC 19.40"
++        lines[0] = json.dumps(header)
++        return lines
++    case("MSVC record with only GCC FP pin refused",
++         synth_record(manifest, mutate=msvc_gcc_pin), False)
++
++    def msvc_strict(lines):
++        header = json.loads(lines[0])
++        header["compiler"] = "MSVC 19.40"
++        header["compiler_flags"] = "/O2 /fp:strict"
++        lines[0] = json.dumps(header)
++        return lines
++    case("MSVC record with /fp:strict accepted",
++         synth_record(manifest, mutate=msvc_strict), True)
++
+     def checkpoint_policy(value, present=True):
+         def mutate(lines):
+             header = json.loads(lines[0])

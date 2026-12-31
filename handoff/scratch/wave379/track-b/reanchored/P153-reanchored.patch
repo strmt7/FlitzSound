@@ -1,0 +1,168 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dd84396..580c521 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1807,6 +1807,54 @@ object LibraryLogic {
+         return if (replaced == 0) playlists to 0
+         else updated to replaced
+     }
++    /**
++     * Returns [playlists] with each horizontal tab
++     * U+0009 in each playlist name replaced by a
++     * plain space, paired with how many names
++     * changed. Names pasted from spreadsheets, TSV
++     * exports or documents can carry tabs: a tab
++     * renders as a wide, position-dependent gap in
++     * the single-line playlist row and never matches
++     * a clean copy in exact-name operations such as
++     * merge same-name playlists (P120). Earlier
++     * steps do not cover it: P125 collapses plain
++     * spaces, P141/P143 replace NBSP/Zs spaces,
++     * P145-P149 remove zero-width, bidi and soft
++     * hyphens, and P151 replaces U+2028/U+2029;
++     * those steps explicitly kept tabs. A space
++     * (not removal) is used because a tab divides
++     * words or fields, so "Road\tTrip" becomes
++     * "Road Trip", not "RoadTrip"; runs are not
++     * collapsed (P125) and leading/trailing results
++     * are not trimmed. Newlines, U+2028/U+2029,
++     * case and all other characters are kept.
++     * Replacing may make two names identical; no
++     * playlist or track is removed. Order and
++     * tracks are unchanged, unchanged playlists are
++     * kept as-is, and the input is untouched. When
++     * no name changes the input is returned with 0,
++     * so the caller need not save again. Explicit
++     * only; no format change, and no effect on
++     * playback or on bit-perfect labelling, which
++     * still requires an exact PCM format match.
++     */
++    fun replaceTabsInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.replace('\t', ' ')
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 5052b73..0cd888a 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1361,6 +1361,26 @@ fun NowPlayingScreen(
+                 "separators in $replaced " +
+                 "playlist name(s)"
+     }
++    // Replacing tabs in playlist names normalises
++    // spreadsheet/document copies so exact-name
++    // operations (merge same-name, P120) can match
++    // clean copies; no playlist or track is removed
++    // and no library need be loaded. When no name
++    // changes the list is not saved again.
++    fun replaceTabsInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic.replaceTabsInPlaylistNames(
++                playlists,
++            )
++        if (replaced == 0) {
++            folderStatus = "No tabs in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced tabs in $replaced playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -2916,6 +2936,16 @@ fun NowPlayingScreen(
+                                         "in playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    replaceTabsInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace tabs in " +
++                                        "playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index 4062683..fa7f0f2 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1556,6 +1556,56 @@ class LibraryLogicTest {
+                 ),
+         )
+     }
++    @Test
++    fun replaceTabsNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\tTrip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("\tNight\t\tDrive", listOf("3")),
++            Playlist("Road\nTrip\u2028now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++        )
++        // Each tab becomes one space (not removed,
++        // runs not collapsed, leading result not
++        // trimmed), so the first name now shares the
++        // second playlist's exact name (merge
++        // same-name, P120, can recombine them);
++        // newline, U+2028, dot and the empty name are
++        // kept. Order/tracks unchanged, input
++        // untouched, unchanged playlists kept as-is.
++        val (updated, replaced) =
++            LibraryLogic.replaceTabsInPlaylistNames(
++                playlists,
++            )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   " Night  Drive",
++                   "Road\nTrip\u2028now.here", ""),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("Road\tTrip", playlists[0].name)
++        // Idempotent, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.replaceTabsInPlaylistNames(
++                updated,
++            ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.replaceTabsInPlaylistNames(
++                emptyList(),
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(

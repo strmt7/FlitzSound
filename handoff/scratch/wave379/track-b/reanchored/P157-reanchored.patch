@@ -1,0 +1,191 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index 074e36a..4f3882f 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1915,6 +1915,63 @@ object LibraryLogic {
+         else updated to replaced
+     }
+ 
++    /**
++     * Returns [playlists] with each carriage return
++     * U+000D and line feed U+000A in each playlist
++     * name replaced by a plain space, paired with
++     * how many names changed. Names pasted from
++     * documents, messages or other systems can carry
++     * embedded CR/LF: in the single-line playlist
++     * row they break the name over lines (or are
++     * clipped) and never match a clean copy in
++     * exact-name operations such as merge same-name
++     * playlists (P120). Earlier steps deliberately
++     * kept them: P151 replaces U+2028/U+2029, P153
++     * tabs and P155 vertical tab / form feed / NEL,
++     * while P123 trims only the ends and P125
++     * collapses whitespace runs. A space (not
++     * removal) is used because each divides words
++     * or lines, so "Road\nTrip" becomes
++     * "Road Trip", not "RoadTrip"; replacement is
++     * 1-for-1, so a CRLF pair becomes two spaces,
++     * runs are not collapsed (P125) and
++     * leading/trailing results are not trimmed
++     * (P123). Tab, vertical tab, form feed, NEL,
++     * U+2028/U+2029, case and all other characters
++     * are kept. Replacing may make two names
++     * identical; no playlist or track is removed.
++     * Order and tracks are unchanged, unchanged
++     * playlists are kept as-is, and the input is
++     * untouched. When no name changes the input is
++     * returned with 0, so the caller need not save
++     * again. Explicit only; no format change, and
++     * no effect on playback or on bit-perfect
++     * labelling, which still requires an exact
++     * PCM format match.
++     */
++    fun replaceCrAndLfInPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var replaced = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.map { c ->
++                if (c == '\u000D' || c == '\u000A') {
++                    ' '
++                } else {
++                    c
++                }
++            }.joinToString("")
++            if (name == playlist.name) {
++                playlist
++            } else {
++                replaced++
++                playlist.copy(name = name)
++            }
++        }
++        return if (replaced == 0) playlists to 0
++        else updated to replaced
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index f0ce580..5a12a53 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1406,6 +1406,31 @@ fun NowPlayingScreen(
+                 "NEL in $replaced playlist name(s)"
+     }
+ 
++    // Replacing carriage returns / line feeds in
++    // playlist names normalises pasted multi-line
++    // copies so exact-name operations (merge
++    // same-name, P120) can match clean copies; no
++    // playlist or track is removed and no library
++    // need be loaded. When no name changes the
++    // list is not saved again.
++    fun replaceCrAndLfInAllPlaylistNames() {
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCrAndLfInPlaylistNames(
++                    playlists,
++                )
++        if (replaced == 0) {
++            folderStatus =
++                "No carriage return or line feed " +
++                    "in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Replaced carriage return / line feed " +
++                "in $replaced playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -2982,6 +3007,17 @@ fun NowPlayingScreen(
+                                         "in playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    replaceCrAndLfInAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Replace carriage " +
++                                        "return / line feed " +
++                                        "in playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index e65829f..c9afa99 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1663,6 +1663,64 @@ class LibraryLogicTest {
+         )
+     }
+ 
++    @Test
++    fun replaceCrAndLfNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\nTrip", listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("\rNight\r\nDrive",
++                     listOf("3")),
++            Playlist("Road\tTrip\u000B2026\u2028now.here",
++                     listOf("4")),
++            Playlist("", emptyList()),
++        )
++        // Each U+000D/U+000A becomes one space (not
++        // removed, 1-for-1: the CRLF pair becomes
++        // two spaces, runs not collapsed, leading
++        // result not trimmed), so the first name
++        // now shares the second playlist's exact
++        // name (merge same-name, P120, can recombine
++        // them); tab, vertical tab, U+2028, dot and
++        // the empty name are kept. Order/tracks
++        // unchanged, input untouched, unchanged
++        // playlists kept as-is.
++        val (updated, replaced) =
++            LibraryLogic
++                .replaceCrAndLfInPlaylistNames(
++                    playlists,
++                )
++        assertEquals(2, replaced)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   " Night  Drive",
++                   "Road\tTrip\u000B2026\u2028now.here",
++                   ""),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertTrue(updated[3] === playlists[3])
++        assertEquals("Road\nTrip", playlists[0].name)
++        // Idempotent, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .replaceCrAndLfInPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .replaceCrAndLfInPlaylistNames(
++                    emptyList(),
++                ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(

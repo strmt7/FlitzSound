@@ -1,0 +1,121 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,37 @@
++    /**
++     * Returns [playlists] with each playlist name
++     * lowercased, paired with how many names changed.
++     * Trimming ends (P123) and collapsing inner spaces
++     * (P125) deliberately keep case, so "My Mix" from one
++     * import and "my mix" from another still never match
++     * exact-name operations such as merge same-name
++     * playlists (P120); this is the explicit case
++     * normalisation step. Spacing is kept exactly as-is.
++     * Lowercasing may make two names identical; no
++     * playlist or track is removed, and merge same-name
++     * can then recombine them if the user asks. Order
++     * and tracks are unchanged, unchanged playlists are
++     * kept as-is, and the input is untouched. When no
++     * name changes the input is returned unchanged with
++     * 0, so the caller need not save again. Explicit
++     * only; no format change.
++     */
++    fun lowercasePlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var lowered = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.lowercase()
++            if (name == playlist.name) {
++                playlist
++            } else {
++                lowered++
++                playlist.copy(name = name)
++            }
++        }
++        return if (lowered == 0) playlists to 0
++        else updated to lowered
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,18 @@
++    // Lowercasing playlist names normalises case left by
++    // imports so exact-name operations (merge same-name,
++    // P120) can match copies; no playlist or track is
++    // removed and no library need be loaded. When no
++    // name changes the list is not saved again.
++    fun lowercaseAllPlaylistNames() {
++        val (updated, lowered) =
++            LibraryLogic.lowercasePlaylistNames(playlists)
++        if (lowered == 0) {
++            folderStatus = "No playlist names to lowercase"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Lowercased $lowered playlist name(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +692,9 @@
++                            TextButton(
++                                onClick = {
++                                    lowercaseAllPlaylistNames()
++                                },
++                            ) {
++                                Text(text = "Lowercase playlist names")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,44 @@
++    @Test
++    fun lowercasePlaylistNamesLowersCaseOrReportsNone() {
++        val playlists = listOf(
++            Playlist("My Mix", listOf("1")),
++            Playlist("my mix", listOf("2")),
++            Playlist("  Road  Trip  ", listOf("3")),
++            Playlist("   ", listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("CAF\u00c9 2026", listOf("5")),
++        )
++        // Case lowers, so "My Mix" becomes "my mix" and
++        // now shares the second playlist's exact name
++        // (merge same-name, P120, can recombine them);
++        // spacing is kept exactly, and all-whitespace/
++        // empty names are unchanged. Order and tracks
++        // unchanged; input untouched.
++        val (updated, lowered) =
++            LibraryLogic.lowercasePlaylistNames(playlists)
++        assertEquals(3, lowered)
++        assertEquals(
++            listOf("my mix", "my mix", "  road  trip  ",
++                   "   ", "", "caf\u00e9 2026"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("My Mix", playlists[0].name)
++        // Idempotent: nothing left to lowercase, and the
++        // empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.lowercasePlaylistNames(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.lowercasePlaylistNames(emptyList()),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

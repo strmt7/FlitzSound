@@ -1,0 +1,246 @@
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,43 @@
++    /// <summary>
++    /// Returns the playlists with every path of the one at
++    /// <paramref name="index"/> that is absent from
++    /// <paramref name="existingPaths"/> removed, plus how
++    /// many paths were removed, or null when the index
++    /// names nothing or no path of a non-empty playlist
++    /// exists. The caller probes each path exactly as
++    /// playback does, so "existing" means "could be
++    /// opened"; when none could, the cause may be a
++    /// disconnected drive or revoked access rather than
++    /// deletion, so pruning to nothing fails closed.
++    /// Path matching is case-insensitive (Windows paths);
++    /// kept paths keep their spelling, order, and repeats,
++    /// other playlists and the input are untouched, and
++    /// there is no format change. Mirrors Android
++    /// pruneMissingPlaylistTracks (P90), probing paths
++    /// instead of checking library membership, since a
++    /// Windows playlist path need not be in the loaded
++    /// library folder.
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)?
++        PruneMissingPaths(IReadOnlyList<Playlist> playlists,
++                          int index,
++                          IReadOnlyCollection<string> existingPaths)
++    {
++        if (index < 0 || index >= playlists.Count)
++            return null;
++        if (playlists[index].Paths.Count > 0 &&
++            existingPaths.Count == 0)
++            return null;
++        var existing = new HashSet<string>(
++            existingPaths, StringComparer.OrdinalIgnoreCase);
++        var kept = new List<string>();
++        foreach (string path in playlists[index].Paths)
++            if (existing.Contains(path))
++                kept.Add(path);
++        var updated = new List<Playlist>(playlists);
++        updated[index] = new Playlist(
++            playlists[index].Name, kept);
++        return (updated,
++                playlists[index].Paths.Count - kept.Count);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="PrunePlaylistButton"
++                                Content="Prune missing tracks"
++                                Visibility="Collapsed"
++                                Click="OnPrunePlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        PrunePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,124 @@
++    // Playing a playlist already reports paths that could
++    // not be opened (moved/deleted, or outside the packaged
++    // app's access), but they stayed persisted forever,
++    // inflating the count and re-warning on every play,
++    // with no cleanup short of deleting the playlist. The
++    // dialog chooses the playlist explicitly instead of
++    // reading the list selection (selecting a row plays or
++    // opens it and the refresh clears the selection, as
++    // with rename/move); the snapshot is rechecked by
++    // reference after every await, so a playlist changed
++    // meanwhile is never pruned instead. Each path is
++    // probed exactly as playback probes it, and the count
++    // is confirmed before anything is removed, since
++    // inaccessible is not the same as deleted.
++    private async void OnPrunePlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to prune yet.";
++            return;
++        }
++        var snapshot = new List<Playlist>(_playlists);
++        var labels = new List<string>();
++        foreach (Playlist playlist in snapshot)
++            labels.Add(
++                $"{playlist.Name} ({playlist.Paths.Count} tracks)");
++        var list = new ListView
++        {
++            ItemsSource = labels,
++            SelectedIndex = 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Prune missing tracks",
++            Content = list,
++            PrimaryButtonText = "Prune",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], snapshot[index]))
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not pruned.";
++            return;
++        }
++        Playlist target = snapshot[index];
++        var existing = new HashSet<string>(
++            StringComparer.OrdinalIgnoreCase);
++        var failed = new HashSet<string>(
++            StringComparer.OrdinalIgnoreCase);
++        foreach (string path in target.Paths)
++        {
++            if (existing.Contains(path) || failed.Contains(path))
++                continue;
++            try
++            {
++                await StorageFile.GetFileFromPathAsync(path);
++                existing.Add(path);
++            }
++            catch
++            {
++                failed.Add(path);
++            }
++        }
++        if (index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], target))
++        {
++            StatusText.Text =
++                "That playlist changed while pruning; " +
++                "nothing was pruned.";
++            return;
++        }
++        var outcome = PlaylistCodec.PruneMissingPaths(
++            _playlists, index, existing);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                $"No tracks in \"{target.Name}\" could be " +
++                "opened; nothing was pruned.";
++            return;
++        }
++        if (outcome.Value.Removed == 0)
++        {
++            StatusText.Text =
++                $"No missing tracks in \"{target.Name}\".";
++            return;
++        }
++        var confirm = new ContentDialog
++        {
++            Title = "Prune missing tracks",
++            Content =
++                $"Remove {outcome.Value.Removed} track(s) that " +
++                $"could not be opened from \"{target.Name}\"? " +
++                "This cannot be undone.",
++            PrimaryButtonText = "Remove",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Close,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await confirm.ShowAsync() !=
++            ContentDialogResult.Primary ||
++            index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], target))
++        {
++            StatusText.Text = "Nothing was pruned.";
++            return;
++        }
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed {outcome.Value.Removed} missing " +
++            $"track(s) from \"{target.Name}\".";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/prune-missing-paths",
++                   PruneMissingPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,51 @@
++    private static void PruneMissingPaths()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("Road", new[]
++                { "a.fls", "gone.fls", "B.fls", "a.fls", "lost.fls" }),
++            new("Other", new[] { "gone.fls" }),
++            new("Empty", new string[0]),
++        };
++        var outcome = PlaylistCodec.PruneMissingPaths(
++            playlists, 0, new[] { "A.FLS", "b.fls" });
++        Check.True(outcome != null, "prune not null");
++        // Missing paths go; kept spelling, order, and
++        // repeats stay (matching is case-insensitive), and
++        // the other playlists and input are untouched.
++        Check.Equal(2, outcome!.Value.Removed, "removed count");
++        Check.Equal(3, outcome.Value.Playlists[0].Paths.Count,
++                    "kept count");
++        Check.Equal("a.fls", outcome.Value.Playlists[0].Paths[0],
++                    "kept spelling");
++        Check.Equal("B.fls", outcome.Value.Playlists[0].Paths[1],
++                    "kept order");
++        Check.Equal("a.fls", outcome.Value.Playlists[0].Paths[2],
++                    "repeat kept");
++        Check.Equal("gone.fls",
++                    outcome.Value.Playlists[1].Paths[0],
++                    "other playlist untouched");
++        Check.Equal(5, playlists[0].Paths.Count,
++                    "input not mutated");
++        // Nothing missing is a reported no-op, and an
++        // empty playlist prunes to itself.
++        var same = PlaylistCodec.PruneMissingPaths(
++            playlists, 1, new[] { "gone.fls" });
++        Check.Equal(0, same!.Value.Removed, "nothing missing");
++        var empty = PlaylistCodec.PruneMissingPaths(
++            playlists, 2, new string[0]);
++        Check.Equal(0, empty!.Value.Removed, "empty playlist");
++        // Nothing existing fails closed rather than
++        // pruning a non-empty playlist to nothing, and
++        // bad indices fail closed too.
++        Check.True(PlaylistCodec.PruneMissingPaths(
++            playlists, 0, new string[0]) == null,
++            "none existing");
++        Check.True(PlaylistCodec.PruneMissingPaths(
++            playlists, -1, new[] { "a.fls" }) == null,
++            "negative index");
++        Check.True(PlaylistCodec.PruneMissingPaths(
++            playlists, 3, new[] { "a.fls" }) == null,
++            "past-end index");
++    }
+     // Playlist record equality compares Paths by reference,

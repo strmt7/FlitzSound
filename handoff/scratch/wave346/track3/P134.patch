@@ -1,0 +1,174 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,2 +22,4 @@
++        tests.Add(("playlists/replace-dots-in-playlist-names",
++                   ReplaceDotsInPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+@@ -38,2 +38,64 @@
++    private static void ReplaceDotsInPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("road.trip", new List<string> { @"C:\1.fls" }),
++            new("road trip", new List<string> { @"C:\2.fls" }),
++            new("Lo..Fi.", new List<string> { @"C:\3.fls" }),
++            new("CAF\u00C9\u20262026",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("road_trip-here", new List<string> { @"C:\5.fls" }),
++        };
++        // Dots become spaces, so "road.trip" becomes
++        // "road trip" and now shares the second
++        // playlist's exact name (merge same-name, P122,
++        // can recombine them); case and existing spacing
++        // are kept, ".." becomes two spaces with no
++        // collapsing, a trailing dot becomes a
++        // trailing space, and the ellipsis, underscore and
++        // hyphen are kept (only ASCII '.' is replaced). Order
++        // and tracks unchanged; the unchanged playlist
++        // is kept as the same object and the input is
++        // untouched.
++        var result = PlaylistCodec
++            .ReplaceDotsInPlaylistNames(playlists);
++        Check.Equal(2, result.Replaced,
++                    "replace-dots replaced");
++        Check.Equal(6, result.Playlists.Count,
++                    "replace-dots kept count");
++        Check.Equal("road trip", result.Playlists[0].Name,
++                    "replace-dots first");
++        Check.Equal("road trip", result.Playlists[1].Name,
++                    "replace-dots second kept");
++        Check.Equal("Lo  Fi ", result.Playlists[2].Name,
++                    "replace-dots no collapse");
++        Check.Equal("CAF\u00C9\u20262026",
++                    result.Playlists[3].Name,
++                    "replace-dots ellipsis kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "replace-dots empty kept");
++        Check.Equal("road_trip-here", result.Playlists[5].Name,
++                    "replace-dots underscore/hyphen kept");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "replace-dots unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "replace-dots tracks kept");
++        Check.Equal("road.trip", playlists[0].Name,
++                    "replace-dots input kept");
++        // Idempotent: nothing left to replace, and the
++        // empty list.
++        Check.Equal(0, PlaylistCodec
++            .ReplaceDotsInPlaylistNames(
++                result.Playlists)
++            .Replaced,
++            "replace-dots none left");
++        Check.Equal(0, PlaylistCodec
++            .ReplaceDotsInPlaylistNames(
++                new List<Playlist>())
++            .Replaced,
++            "replace-dots empty list");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,2 +48,6 @@
++                        <Button x:Name="ReplaceDotsInPlaylistNamesButton"
++                                Content="Replace dots in playlist names"
++                                Visibility="Collapsed"
++                                Click="OnReplaceDotsInPlaylistNamesClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,3 @@
++        ReplaceDotsInPlaylistNamesButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,2 +433,27 @@
++    // Replacing dots in playlist names spaces out
++    // filename-style imports ("road.trip") so
++    // exact-name operations (merge same-name, P122)
++    // can match spaced copies; no playlist or track
++    // is removed and no library need be loaded. Order
++    // and count are unchanged, so the selected index
++    // stays valid as-is. When no name changes the list
++    // is not saved again. Mirrors Android
++    // replaceDotsInAllPlaylistNames (P133).
++    private void OnReplaceDotsInPlaylistNamesClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .ReplaceDotsInPlaylistNames(_playlists);
++        if (result.Replaced == 0)
++        {
++            StatusText.Text =
++                "No playlist name dots to replace.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Replaced dots in {result.Replaced} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,2 +41,52 @@
++    /// <summary>
++    /// Returns the playlists with each dot in each
++    /// playlist name replaced by a space, paired with
++    /// how many names changed. Playlists imported from
++    /// files often keep filename dots ("road.trip"),
++    /// so they never match a spaced copy ("road trip")
++    /// in exact-name operations such as merge same-name
++    /// playlists (P122); trimming ends (P124),
++    /// collapsing inner spaces (P126), lowercasing
++    /// (P128), replacing underscores (P130) and
++    /// replacing hyphens (P132) all deliberately
++    /// keep dots. Only the ASCII full stop is
++    /// replaced; the ellipsis character and other
++    /// punctuation are kept. Case and existing
++    /// spacing are kept exactly as-is, and no trimming
++    /// or collapsing is done here, so ".." becomes two
++    /// spaces (P126 can collapse them if asked) and a
++    /// leading/trailing dot becomes a
++    /// leading/trailing space (P124 can trim it).
++    /// Replacing may make two names identical; no
++    /// playlist or track is removed, and merge
++    /// same-name can then recombine them if the user
++    /// asks. Order and tracks are unchanged, unchanged
++    /// playlists are kept as-is, and the input is
++    /// untouched. When no name changes the count is 0,
++    /// so the caller need not save again. Explicit
++    /// only; no format change. Mirrors Android
++    /// replaceDotsInPlaylistNames (P133).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Replaced)
++        ReplaceDotsInPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int replaced = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            string name = playlist.Name.Replace('.', ' ');
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                replaced++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, replaced);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {

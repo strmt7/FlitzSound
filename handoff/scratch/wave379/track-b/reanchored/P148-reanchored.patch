@@ -1,0 +1,230 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 13a3b6e..3e668a7 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -86,6 +86,8 @@ internal static class PlaylistCodecTests
+                    ReplaceOtherUnicodeSpacesInPlaylistNames));
+         tests.Add(("playlists/remove-zero-width-characters",
+                    RemoveZeroWidthCharactersFromPlaylistNames));
++        tests.Add(("playlists/remove-bidi-controls",
++                   RemoveBidiControlsFromPlaylistNames));
+         tests.Add(("playlists/round-trip-separators",
+                    RoundTripSeparators));
+         tests.Add(("playlists/round-trip-empty-parts",
+@@ -2075,6 +2077,72 @@ internal static class PlaylistCodecTests
+             .Removed,
+             "remove-zero-width empty list");
+     }
++    private static void RemoveBidiControlsFromPlaylistNames()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("\u202ARoad Trip\u202C",
++                new List<string> { @"C:\1.fls" }),
++            new("Road Trip", new List<string> { @"C:\2.fls" }),
++            new("Night\u202E\u2066Drive\u2069",
++                new List<string> { @"C:\3.fls" }),
++            new("Road\u200E\u200F\u061CTrip_now.here",
++                new List<string> { @"C:\4.fls" }),
++            new("", new List<string>()),
++            new("road\u2067 trip-here.now\u2068",
++                new List<string> { @"C:\5.fls" }),
++        };
++        // Embedding, override and isolate controls
++        // are removed with no space inserted, so
++        // the first name now shares the second
++        // playlist's exact name (merge same-name,
++        // P122, can recombine them); the
++        // directional marks U+200E/U+200F/U+061C,
++        // underscore, dot and empty name are kept.
++        // Order and tracks unchanged; the
++        // unchanged playlist is kept as the same
++        // object and the input is untouched.
++        var result = PlaylistCodec
++            .RemoveBidiControlsFromPlaylistNames(playlists);
++        Check.Equal(3, result.Removed,
++                    "remove-bidi-controls removed");
++        Check.Equal(6, result.Playlists.Count,
++                    "remove-bidi-controls kept count");
++        Check.Equal("Road Trip", result.Playlists[0].Name,
++                    "remove-bidi-controls first");
++        Check.Equal("Road Trip", result.Playlists[1].Name,
++                    "remove-bidi-controls second kept");
++        Check.Equal("NightDrive", result.Playlists[2].Name,
++                    "remove-bidi-controls no space inserted");
++        Check.Equal("Road\u200E\u200F\u061CTrip_now.here",
++                    result.Playlists[3].Name,
++                    "remove-bidi-controls marks kept");
++        Check.Equal("", result.Playlists[4].Name,
++                    "remove-bidi-controls empty kept");
++        Check.Equal("road trip-here.now",
++                    result.Playlists[5].Name,
++                    "remove-bidi-controls space kept");
++        Check.True(object.ReferenceEquals(
++                       playlists[1], result.Playlists[1]),
++                   "remove-bidi-controls unchanged");
++        Check.Equal(@"C:\1.fls", result.Playlists[0].Paths[0],
++                    "remove-bidi-controls tracks kept");
++        Check.Equal("\u202ARoad Trip\u202C", playlists[0].Name,
++                    "remove-bidi-controls input kept");
++        // Idempotent: nothing left to remove (the
++        // remaining directional marks are kept by
++        // design), and the empty list.
++        Check.Equal(0, PlaylistCodec
++            .RemoveBidiControlsFromPlaylistNames(
++                result.Playlists)
++            .Removed,
++            "remove-bidi-controls none left");
++        Check.Equal(0, PlaylistCodec
++            .RemoveBidiControlsFromPlaylistNames(
++                new List<Playlist>())
++            .Removed,
++            "remove-bidi-controls empty list");
++    }
+     // Playlist record equality compares Paths by reference,
+     // so compare name and paths element by element.
+     private static void CheckPlaylists(
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 860ad0b..2bacca5 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -262,6 +262,10 @@
+                                 Content="Remove zero-width characters from playlist names"
+                                 Visibility="Collapsed"
+                                 Click="OnRemoveZeroWidthCharactersClicked" />
++                        <Button x:Name="RemoveBidiControlsButton"
++                                Content="Remove bidi control characters from playlist names"
++                                Visibility="Collapsed"
++                                Click="OnRemoveBidiControlsClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+                                 Content="Delete playlist"
+                                 Visibility="Collapsed"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index 37c0dda..3d35a40 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -845,6 +845,8 @@ public sealed partial class MainWindow : Window
+             NewPlaylistButton.Visibility;
+         RemoveZeroWidthCharactersButton.Visibility =
+             NewPlaylistButton.Visibility;
++        RemoveBidiControlsButton.Visibility =
++            NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         List<LibraryEntry> filtered =
+             LibraryGrouping.Search(_library, _searchQuery);
+@@ -2959,6 +2961,33 @@ public sealed partial class MainWindow : Window
+         StatusText.Text =
+             $"Removed zero-width characters from {result.Removed} playlist name(s).";
+     }
++    // Removing bidirectional control characters
++    // from playlist names normalises web/copied
++    // imports so exact-name operations (merge
++    // same-name, P122) can match clean copies; no
++    // playlist or track is removed and no library
++    // need be loaded. Order and count are
++    // unchanged, so the selected index stays
++    // valid as-is. When no name changes the list
++    // is not saved again. Mirrors Android
++    // removeBidiControlsFromAllPlaylistNames
++    // (P147).
++    private void OnRemoveBidiControlsClicked(object sender, RoutedEventArgs e)
++    {
++        var result = PlaylistCodec
++            .RemoveBidiControlsFromPlaylistNames(_playlists);
++        if (result.Removed == 0)
++        {
++            StatusText.Text =
++                "No bidi control characters in playlist names.";
++            return;
++        }
++        _playlists = result.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Removed bidi control characters from {result.Removed} playlist name(s).";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+     {
+         // Delete what is visibly selected, nothing else. A
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index e17cfb7..602e508 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -1683,6 +1683,77 @@ internal static class PlaylistCodec
+         }
+         return (result, removed);
+     }
++    /// <summary>
++    /// Returns the playlists with each bidirectional
++    /// control character in each playlist name
++    /// removed, paired with how many names changed.
++    /// The removed set is only U+202A-U+202E
++    /// (embedding, override and pop-directional
++    /// formatting) and U+2066-U+2069 (isolate
++    /// formatting). Playlists imported from files or
++    /// other apps, especially web or copied RTL/LTR
++    /// mixed sources, often keep such characters,
++    /// which are invisible yet can reorder how the
++    /// rest of the name renders, so a name that
++    /// looks like "Road Trip" never matches a clean
++    /// copy in exact-name operations such as merge
++    /// same-name playlists (P122); every earlier
++    /// normalisation step (P124-P146) deliberately
++    /// keeps them as-is. Only the set above is
++    /// removed, and no space is inserted in its
++    /// place. The directional marks U+200E, U+200F
++    /// and U+061C are kept: they are ordinary
++    /// characters that can legitimately fix
++    /// punctuation placement in mixed-direction
++    /// names, unlike the embedding/override/isolate
++    /// controls above. Zero-width characters
++    /// (P146), soft hyphens, tabs, spaces,
++    /// dashes, quotes and other punctuation are
++    /// also kept, and runs of spaces are not
++    /// collapsed (that is P126). Case and other
++    /// spacing are kept exactly as-is. Removing
++    /// may make two names identical; no playlist
++    /// or track is removed, and merge same-name
++    /// can then recombine them if the user asks.
++    /// Order and tracks are unchanged, unchanged
++    /// playlists are kept as-is, and the input is
++    /// untouched. When no name changes the count
++    /// is 0, so the caller need not save again.
++    /// Explicit only; no format change. Mirrors
++    /// Android removeBidiControlsFromPlaylistNames
++    /// (P147).
++    /// </summary>
++    internal static (List<Playlist> Playlists, int Removed)
++        RemoveBidiControlsFromPlaylistNames(
++            IReadOnlyList<Playlist> playlists)
++    {
++        var result = new List<Playlist>(playlists.Count);
++        int removed = 0;
++        foreach (Playlist playlist in playlists)
++        {
++            var builder =
++                new System.Text.StringBuilder(playlist.Name.Length);
++            foreach (char c in playlist.Name)
++            {
++                if (!((c >= '\u202A' && c <= '\u202E') ||
++                      (c >= '\u2066' && c <= '\u2069')))
++                {
++                    builder.Append(c);
++                }
++            }
++            string name = builder.ToString();
++            if (name == playlist.Name)
++            {
++                result.Add(playlist);
++            }
++            else
++            {
++                removed++;
++                result.Add(new Playlist(name, playlist.Paths));
++            }
++        }
++        return (result, removed);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+     {
+         if (string.IsNullOrEmpty(encoded))

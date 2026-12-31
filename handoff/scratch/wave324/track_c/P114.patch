@@ -1,0 +1,136 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..a74e15c 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,32 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] ordered by track count, largest
++     * first, paired with whether the order actually
++     * changed. Equal counts order by name (case-insensitive
++     * first, exact name breaking case-only ties) and the
++     * sort is stable, so identically named playlists of
++     * equal size keep their relative order. Fewer than two
++     * playlists, or an already ordered list, is returned
++     * unchanged with false; track order inside each
++     * playlist and the input are untouched. This orders
++     * the playlist list itself by size, unlike sorting by
++     * name (P110) or sorting one playlist's tracks.
++     * Explicit only; no format change.
++     */
++    fun sortPlaylistsByTrackCount(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Boolean> {
++        if (playlists.size < 2) return playlists to false
++        val sorted = playlists.sortedWith(
++            compareByDescending<Playlist> { it.trackIds.size }
++                .thenBy { it.name.lowercase() }
++                .thenBy { it.name },
++        )
++        return if (sorted == playlists) {
++            playlists to false
++        } else {
++            sorted to true
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..6089960 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,18 @@ fun NowPlayingScreen(
++    // Sorting by size orders the playlist list itself,
++    // largest first; track order inside each playlist is
++    // untouched and no library need be loaded. An already
++    // ordered list is not saved again.
++    fun sortPlaylistsBySize() {
++        val (updated, changed) =
++            LibraryLogic.sortPlaylistsByTrackCount(playlists)
++        if (!changed) {
++            folderStatus =
++                "Playlists are already sorted by size"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Sorted playlists by size"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +708,7 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = { sortPlaylistsBySize() },
++                            ) {
++                                Text(text = "Sort by size")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..990da3d 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,63 @@ class LibraryLogicTest {
++    @Test
++    fun sortPlaylistsByTrackCountOrdersListOrReportsUnchanged() {
++        val playlists = listOf(
++            Playlist("small", listOf("1")),
++            Playlist("big", listOf("1", "2", "3")),
++            Playlist("empty", emptyList()),
++            Playlist("also-big", listOf("4", "5", "6")),
++        )
++        // Largest first; equal counts order by name, so
++        // also-big precedes big; input untouched and tracks
++        // travel with their playlist.
++        val (updated, changed) =
++            LibraryLogic.sortPlaylistsByTrackCount(playlists)
++        assertEquals(
++            listOf("also-big", "big", "small", "empty"),
++            updated.map { it.name },
++        )
++        assertEquals(listOf("4", "5", "6"), updated[0].trackIds)
++        assertEquals(true, changed)
++        assertEquals(
++            listOf("small", "big", "empty", "also-big"),
++            playlists.map { it.name },
++        )
++        // Already ordered, empty, and single: unchanged.
++        assertEquals(
++            updated to false,
++            LibraryLogic.sortPlaylistsByTrackCount(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to false,
++            LibraryLogic.sortPlaylistsByTrackCount(emptyList()),
++        )
++        val single = listOf(Playlist("A", emptyList()))
++        assertEquals(
++            single to false,
++            LibraryLogic.sortPlaylistsByTrackCount(single),
++        )
++        // Equal size and identical name: relative order is
++        // kept (stable), so this list is already ordered
++        // even though the two playlists differ.
++        val tied = listOf(
++            Playlist("Same", listOf("2")),
++            Playlist("Same", listOf("1")),
++        )
++        assertEquals(
++            tied to false,
++            LibraryLogic.sortPlaylistsByTrackCount(tied),
++        )
++        // Case-only name ties at equal size break by exact
++        // name ("Apple" before "apple").
++        val caseTied = listOf(
++            Playlist("apple", listOf("1")),
++            Playlist("Apple", listOf("2")),
++        )
++        assertEquals(
++            listOf("Apple", "apple"),
++            LibraryLogic.sortPlaylistsByTrackCount(caseTied)
++                .first.map { it.name },
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

@@ -1,0 +1,253 @@
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,83 @@
++    /// <summary>
++    /// Returns the playlists with the paths of the one at
++    /// <paramref name="index"/> ordered by album artist,
++    /// album, disc, track, then title (unnumbered last, as
++    /// in LibraryLogic album order; case-insensitive,
++    /// stable, repeats stay), plus whether the order
++    /// changed, or null when the index names nothing, any
++    /// path is absent from <paramref name="library"/>, or
++    /// the library lists a path twice. A path whose
++    /// metadata is not loaded cannot be ordered honestly,
++    /// so sorting fails closed rather than dropping it or
++    /// guessing its place. Path matching is
++    /// case-insensitive (Windows paths) and kept paths keep
++    /// their spelling; other playlists and the input are
++    /// untouched, and there is no format change. Mirrors
++    /// Android sortPlaylistTracks (P92), keyed by path
++    /// instead of track id.
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Changed)?
++        SortPlaylistPaths(
++            IReadOnlyList<Playlist> playlists, int index,
++            IReadOnlyList<(string Path,
++                LibraryTrackMetadata Metadata)> library)
++    {
++        if (index < 0 || index >= playlists.Count)
++            return null;
++        IReadOnlyList<string> paths = playlists[index].Paths;
++        if (paths.Count < 2)
++            return (new List<Playlist>(playlists), false);
++        var byPath = new Dictionary<string,
++            LibraryTrackMetadata>(
++            StringComparer.OrdinalIgnoreCase);
++        foreach ((string path, LibraryTrackMetadata meta)
++                 in library)
++            if (!byPath.TryAdd(path, meta))
++                return null;
++        var order = new List<int>();
++        for (int i = 0; i < paths.Count; i++)
++        {
++            if (!byPath.ContainsKey(paths[i]))
++                return null;
++            order.Add(i);
++        }
++        order.Sort((x, y) =>
++        {
++            LibraryTrackMetadata a = byPath[paths[x]];
++            LibraryTrackMetadata b = byPath[paths[y]];
++            int c = string.Compare(a.DisplayAlbumArtist,
++                b.DisplayAlbumArtist,
++                StringComparison.OrdinalIgnoreCase);
++            if (c == 0)
++                c = string.Compare(a.DisplayAlbum,
++                    b.DisplayAlbum,
++                    StringComparison.OrdinalIgnoreCase);
++            if (c == 0)
++                c = (a.DiscNumber > 0 ? a.DiscNumber
++                        : int.MaxValue).CompareTo(
++                    b.DiscNumber > 0 ? b.DiscNumber
++                        : int.MaxValue);
++            if (c == 0)
++                c = (a.TrackNumber > 0 ? a.TrackNumber
++                        : int.MaxValue).CompareTo(
++                    b.TrackNumber > 0 ? b.TrackNumber
++                        : int.MaxValue);
++            if (c == 0)
++                c = string.Compare(a.DisplayTitle,
++                    b.DisplayTitle,
++                    StringComparison.OrdinalIgnoreCase);
++            return c != 0 ? c : x.CompareTo(y);
++        });
++        var sorted = new List<string>();
++        bool changed = false;
++        for (int i = 0; i < order.Count; i++)
++        {
++            sorted.Add(paths[order[i]]);
++            changed |= order[i] != i;
++        }
++        var updated = new List<Playlist>(playlists);
++        updated[index] = new Playlist(
++            playlists[index].Name, sorted);
++        return (updated, changed);
++    }
+     internal static List<Playlist>? Decode(string? encoded)
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="SortPlaylistButton"
++                                Content="Sort playlist"
++                                Visibility="Collapsed"
++                                Click="OnSortPlaylistClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@
++        SortPlaylistButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +433,84 @@
++    // A playlist is in library order ("New playlist from
++    // library") or stacked manual-reorder order, with no
++    // way to put it into artist/album order short of
++    // deleting and rebuilding it; manual reorder moves one
++    // track one step per click. The dialog chooses the
++    // playlist explicitly instead of reading the list
++    // selection (selecting a row plays or opens it and the
++    // refresh clears the selection, as with rename/move/
++    // prune); the snapshot is rechecked by reference after
++    // the await, so a playlist changed meanwhile is never
++    // sorted instead. Sorting needs every track's metadata
++    // from the loaded library and fails closed without it.
++    private async void OnSortPlaylistClicked(
++        object sender, RoutedEventArgs e)
++    {
++        if (_playlists.Count == 0)
++        {
++            StatusText.Text = "No playlist to sort yet.";
++            return;
++        }
++        if (_library.Count == 0)
++        {
++            StatusText.Text = "Open a library folder first.";
++            return;
++        }
++        var snapshot = new List<Playlist>(_playlists);
++        var labels = new List<string>();
++        foreach (Playlist playlist in snapshot)
++            labels.Add(
++                $"{playlist.Name} ({playlist.Paths.Count} tracks)");
++        var list = new ListView
++        {
++            ItemsSource = labels,
++            SelectedIndex = 0,
++            MaxHeight = 240,
++        };
++        var dialog = new ContentDialog
++        {
++            Title = "Sort playlist",
++            Content = list,
++            PrimaryButtonText = "Sort",
++            CloseButtonText = "Cancel",
++            DefaultButton = ContentDialogButton.Primary,
++            XamlRoot = LibraryList.XamlRoot,
++        };
++        if (await dialog.ShowAsync() !=
++            ContentDialogResult.Primary)
++            return;
++        int index = list.SelectedIndex;
++        if (index < 0 || index >= _playlists.Count ||
++            !ReferenceEquals(_playlists[index], snapshot[index]))
++        {
++            StatusText.Text =
++                "That playlist no longer exists; " +
++                "it was not sorted.";
++            return;
++        }
++        Playlist target = snapshot[index];
++        var library = new List<(string, LibraryTrackMetadata)>();
++        foreach (LibraryEntry entry in _library)
++            if (!string.IsNullOrEmpty(entry.File.Path))
++                library.Add((entry.File.Path, entry.Metadata));
++        var outcome = PlaylistCodec.SortPlaylistPaths(
++            _playlists, index, library);
++        if (outcome == null)
++        {
++            StatusText.Text =
++                $"A track in \"{target.Name}\" is not in the " +
++                "loaded library; it was not sorted.";
++            return;
++        }
++        if (!outcome.Value.Changed)
++        {
++            StatusText.Text =
++                $"\"{target.Name}\" is already sorted.";
++            return;
++        }
++        _playlists = outcome.Value.Playlists;
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text =
++            $"Sorted \"{target.Name}\" by artist and album.";
++    }
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@
++        tests.Add(("playlists/sort-playlist-paths",
++                   SortPlaylistPaths));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +38,58 @@
++    private static void SortPlaylistPaths()
++    {
++        LibraryTrackMetadata Meta(string title, string artist,
++            string album, int track) => new(
++            title, artist, album, artist, track, 0);
++        var library = new List<(string, LibraryTrackMetadata)>
++        {
++            ("b2.fls", Meta("Second", "Beta", "Record", 2)),
++            ("a0.fls", Meta("Loose", "Alpha", "Record", 0)),
++            ("a1.fls", Meta("First", "Alpha", "Record", 1)),
++            ("b1.fls", Meta("Opener", "Beta", "Record", 1)),
++        };
++        var playlists = new List<Playlist>
++        {
++            new("Road", new[]
++                { "b2.fls", "A1.FLS", "b1.fls", "a0.fls", "b1.fls" }),
++            new("Other", new[] { "b2.fls" }),
++        };
++        var outcome = PlaylistCodec.SortPlaylistPaths(
++            playlists, 0, library);
++        Check.True(outcome != null, "sort not null");
++        // Artist/album/track order, unnumbered last within
++        // the album, repeats and kept spelling stay
++        // (matching is case-insensitive), and the other
++        // playlist and input are untouched.
++        Check.True(outcome!.Value.Changed, "order changed");
++        string[] expected =
++            { "A1.FLS", "a0.fls", "b1.fls", "b1.fls", "b2.fls" };
++        for (int i = 0; i < expected.Length; i++)
++            Check.Equal(expected[i],
++                outcome.Value.Playlists[0].Paths[i],
++                $"sorted path[{i}]");
++        Check.Equal("b2.fls",
++            outcome.Value.Playlists[1].Paths[0],
++            "other playlist untouched");
++        Check.Equal("b2.fls", playlists[0].Paths[0],
++            "input not mutated");
++        // Already sorted is a reported no-op.
++        var same = PlaylistCodec.SortPlaylistPaths(
++            outcome.Value.Playlists, 0, library);
++        Check.True(same != null && !same.Value.Changed,
++                   "already sorted");
++        // A path outside the loaded library, a duplicated
++        // library path, and bad indices fail closed.
++        var missing = new List<Playlist>
++            { new("Road", new[] { "a1.fls", "gone.fls" }) };
++        Check.True(PlaylistCodec.SortPlaylistPaths(
++            missing, 0, library) == null, "missing path");
++        library.Add(("B1.FLS", Meta("Copy", "Beta", "Record", 1)));
++        Check.True(PlaylistCodec.SortPlaylistPaths(
++            playlists, 0, library) == null,
++            "duplicated library path");
++        Check.True(PlaylistCodec.SortPlaylistPaths(
++            playlists, -1, library) == null, "negative index");
++        Check.True(PlaylistCodec.SortPlaylistPaths(
++            playlists, 2, library) == null, "past-end index");
++    }
+     // Playlist record equality compares Paths by reference,

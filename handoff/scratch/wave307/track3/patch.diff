@@ -1,0 +1,187 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -140,3 +140,56 @@
+ 
++    /**
++     * Extended M3U (.m3u) export of [playlist]: "#EXTM3U",
++     * a "#PLAYLIST:" name line, then per track an
++     * "#EXTINF:<seconds>,<artist> - <title>" line (-1 when
++     * the duration is unknown) and the track id (URI) line,
++     * in playlist order, repeats kept. Null when the
++     * playlist is empty, any track is outside [library],
++     * or an id is blank or contains a line break: an export
++     * must never silently drop a track, guess at its
++     * metadata, or let an id split into extra entries, so
++     * the caller reports and exports nothing instead.
++     * Line breaks in names/metadata become spaces so they
++     * cannot forge extra M3U lines. No format change.
++     */
++    fun formatPlaylistM3u(
++        playlist: Playlist,
++        library: List<LibraryTrack>,
++    ): String? {
++        if (playlist.trackIds.isEmpty()) return null
++        val byId = library.associateBy { it.id }
++        val tracks = playlist.trackIds.map { byId[it] ?: return null }
++        if (tracks.any {
++                it.id.isBlank() || '\n' in it.id || '\r' in it.id
++            }
++        ) {
++            return null
++        }
++        fun clean(value: String): String =
++            value.replace('\n', ' ').replace('\r', ' ')
++        return buildString {
++            append("#EXTM3U\n")
++            append("#PLAYLIST:")
++            append(clean(playlist.name))
++            for (track in tracks) {
++                append("\n#EXTINF:")
++                append(
++                    if (track.durationMs > 0) {
++                        track.durationMs / 1000
++                    } else {
++                        -1L
++                    },
++                )
++                append(',')
++                append(clean(track.displayArtist))
++                append(" - ")
++                append(clean(track.displayTitle))
++                append('\n')
++                append(track.id)
++            }
++            append('\n')
++        }
++    }
++
+     /** Parses "3", "3/12", " 03 " tag values; 0 when absent/invalid. */
+     fun parseNumberTag(value: String?): Int {
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -304,4 +304,39 @@
+     }
+ 
++    // A shared listing (P96) is for humans; exporting sends
++    // the playlist as an extended M3U file other players
++    // can import, through the same share sheet. An empty
++    // playlist, or one with a track outside the loaded
++    // library, is reported and nothing is exported rather
++    // than silently dropping the track. Identical
++    // playlists need no guard: the row object itself is
++    // exported, nothing is looked up.
++    fun exportPlaylistM3u(playlist: Playlist) {
++        val text = LibraryLogic.formatPlaylistM3u(
++            playlist, library,
++        )
++        if (text == null) {
++            folderStatus = if (playlist.trackIds.isEmpty()) {
++                "\"${playlist.name}\" is empty; nothing to export"
++            } else {
++                "Playlist tracks are not in the loaded " +
++                    "library; load it first"
++            }
++            return
++        }
++        val send = Intent(Intent.ACTION_SEND).apply {
++            type = "audio/x-mpegurl"
++            putExtra(Intent.EXTRA_SUBJECT, "${playlist.name}.m3u")
++            putExtra(Intent.EXTRA_TEXT, text)
++        }
++        try {
++            context.startActivity(
++                Intent.createChooser(send, "Export playlist (.m3u)"),
++            )
++        } catch (e: android.content.ActivityNotFoundException) {
++            folderStatus = "No app available to export to"
++        }
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -749,6 +749,11 @@
+                                     text = "${playlist.trackIds.size} track(s)",
+                                     style = MaterialTheme.typography.bodySmall,
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             }
++                            TextButton(
++                                onClick = { exportPlaylistM3u(playlist) },
++                            ) {
++                                Text(text = "Export .m3u")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -87,4 +87,68 @@
+     }
+ 
++    @Test
++    fun formatPlaylistM3uExportsTracksOrFailsClosed() {
++        val library = listOf(
++            LibraryTrack(
++                id = "content://media/1", title = "Song A",
++                artist = "Artist A", durationMs = 61_500,
++            ),
++            LibraryTrack(id = "content://media/2", title = ""),
++        )
++        // Header, playlist name, EXTINF seconds (unknown
++        // duration is -1), id lines, repeat kept, blank
++        // metadata shown as the usual Unknown labels.
++        assertEquals(
++            "#EXTM3U\n#PLAYLIST:Mix\n" +
++                "#EXTINF:61,Artist A - Song A\n" +
++                "content://media/1\n" +
++                "#EXTINF:-1,Unknown artist - Unknown title\n" +
++                "content://media/2\n" +
++                "#EXTINF:61,Artist A - Song A\n" +
++                "content://media/1\n",
++            LibraryLogic.formatPlaylistM3u(
++                Playlist(
++                    "Mix",
++                    listOf(
++                        "content://media/1", "content://media/2",
++                        "content://media/1",
++                    ),
++                ),
++                library,
++            ),
++        )
++        // Empty, or any track outside the loaded library:
++        // null, never an export with a track dropped.
++        assertNull(
++            LibraryLogic.formatPlaylistM3u(
++                Playlist("Empty", emptyList()), library,
++            ),
++        )
++        assertNull(
++            LibraryLogic.formatPlaylistM3u(
++                Playlist("Mix", listOf("content://media/9")), library,
++            ),
++        )
++        // An id with a line break would forge extra M3U
++        // entries; a name line break becomes a space.
++        assertNull(
++            LibraryLogic.formatPlaylistM3u(
++                Playlist("Mix", listOf("a\nb")),
++                listOf(LibraryTrack(id = "a\nb", title = "Song")),
++            ),
++        )
++        assertEquals(
++            "#EXTM3U\n#PLAYLIST:My Mix\n" +
++                "#EXTINF:-1,Unknown artist - Song\n" +
++                "content://media/3\n",
++            LibraryLogic.formatPlaylistM3u(
++                Playlist("My\nMix", listOf("content://media/3")),
++                listOf(
++                    LibraryTrack(id = "content://media/3", title = "Song"),
++                ),
++            ),
++        )
++    }
++
+     @Test
+     fun playlistCodecRejectsMalformedInput() {

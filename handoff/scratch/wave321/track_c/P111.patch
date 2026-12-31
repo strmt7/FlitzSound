@@ -1,0 +1,176 @@
+diff --git a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+index 54fbe21..0101863 100644
+--- a/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
++++ b/apps/windows/FlitzSound.App.Tests/PlaylistCodecTests.cs
+@@ -22,1 +22,3 @@ internal static class PlaylistCodecTests
++        tests.Add(("playlists/sort-playlists-by-name",
++                   SortPlaylistsByName));
+         tests.Add(("playlists/round-trip-separators",
+@@ -38,1 +40,63 @@ internal static class PlaylistCodecTests
++    private static void SortPlaylistsByName()
++    {
++        var playlists = new List<Playlist>
++        {
++            new("banana", new List<string> { @"C:\1.fls" }),
++            new("Apple", new List<string> { @"C:\2.fls" }),
++            new("cherry", new List<string> { @"C:\3.fls" }),
++        };
++        // Case-insensitive name order; input untouched.
++        var result = PlaylistCodec.SortPlaylistsByName(playlists);
++        Check.Equal(true, result.Changed, "sort changed");
++        Check.Equal("Apple", result.Playlists[0].Name,
++                    "sort first");
++        Check.Equal("banana", result.Playlists[1].Name,
++                    "sort second");
++        Check.Equal("cherry", result.Playlists[2].Name,
++                    "sort third");
++        Check.Equal("banana", playlists[0].Name,
++                    "sort input untouched");
++        // Already sorted, empty, and single: unchanged.
++        Check.Equal(false, PlaylistCodec.SortPlaylistsByName(
++            result.Playlists).Changed, "sort already sorted");
++        Check.Equal(false, PlaylistCodec.SortPlaylistsByName(
++            new List<Playlist>()).Changed, "sort empty");
++        Check.Equal(false, PlaylistCodec.SortPlaylistsByName(
++            new List<Playlist>
++            {
++                new("A", new List<string>()),
++            }).Changed, "sort single");
++        // Case-only ties break by exact name; identically
++        // named playlists keep their relative order.
++        var tied = new List<Playlist>
++        {
++            new("Same", new List<string> { @"C:\2.fls" }),
++            new("Same", new List<string> { @"C:\1.fls" }),
++            new("aardvark", new List<string>()),
++        };
++        var tiedResult =
++            PlaylistCodec.SortPlaylistsByName(tied);
++        Check.Equal("aardvark", tiedResult.Playlists[0].Name,
++                    "sort tied first");
++        Check.Equal(@"C:\2.fls",
++                    tiedResult.Playlists[1].Paths[0],
++                    "sort identical names stable");
++        Check.Equal(@"C:\1.fls",
++                    tiedResult.Playlists[2].Paths[0],
++                    "sort identical names stable 2");
++        var cased = PlaylistCodec.SortPlaylistsByName(
++            new List<Playlist>
++            {
++                new("b", new List<string>()),
++                new("a", new List<string>()),
++                new("A", new List<string>()),
++            });
++        Check.Equal("A", cased.Playlists[0].Name,
++                    "sort case tie exact first");
++        Check.Equal("a", cased.Playlists[1].Name,
++                    "sort case tie exact second");
++        Check.Equal("b", cased.Playlists[2].Name,
++                    "sort case tie third");
++    }
++
+     // Playlist record equality compares Paths by reference,
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml b/apps/windows/FlitzSound.App/MainWindow.xaml
+index 0324154..5ef544b 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml
+@@ -48,1 +48,5 @@
++                        <Button x:Name="SortPlaylistsButton"
++                                Content="Sort playlists by name"
++                                Visibility="Collapsed"
++                                Click="OnSortPlaylistsClicked" />
+                         <Button x:Name="DeletePlaylistButton"
+diff --git a/apps/windows/FlitzSound.App/MainWindow.xaml.cs b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+index f18ad27..098e2f1 100644
+--- a/apps/windows/FlitzSound.App/MainWindow.xaml.cs
++++ b/apps/windows/FlitzSound.App/MainWindow.xaml.cs
+@@ -296,1 +296,2 @@ public sealed partial class MainWindow : Window
++        SortPlaylistsButton.Visibility = NewPlaylistButton.Visibility;
+         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+@@ -433,1 +434,39 @@ public sealed partial class MainWindow : Window
++    // Sorting orders the playlist list itself by name;
++    // track order inside each playlist is untouched. An
++    // already sorted list is not saved again. The selected
++    // index is remapped by reference, so a later delete or
++    // rename still acts on the playlist the user picked,
++    // not whichever playlist landed at its old position.
++    // Mirrors Android sortPlaylists (P110).
++    private void OnSortPlaylistsClicked(object sender, RoutedEventArgs e)
++    {
++        Playlist? selected =
++            _selectedPlaylistIndex >= 0 &&
++            _selectedPlaylistIndex < _playlists.Count
++                ? _playlists[_selectedPlaylistIndex] : null;
++        var result = PlaylistCodec.SortPlaylistsByName(_playlists);
++        if (!result.Changed)
++        {
++            StatusText.Text =
++                "Playlists are already sorted by name.";
++            return;
++        }
++        _playlists = result.Playlists;
++        _selectedPlaylistIndex = -1;
++        if (selected != null)
++        {
++            for (int i = 0; i < _playlists.Count; i++)
++            {
++                if (object.ReferenceEquals(_playlists[i], selected))
++                {
++                    _selectedPlaylistIndex = i;
++                    break;
++                }
++            }
++        }
++        SavePlaylists();
++        RefreshLibraryView();
++        StatusText.Text = "Sorted playlists by name.";
++    }
++
+     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+diff --git a/apps/windows/FlitzSound.App/PlaylistCodec.cs b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+index 941ddd6..0a196d0 100644
+--- a/apps/windows/FlitzSound.App/PlaylistCodec.cs
++++ b/apps/windows/FlitzSound.App/PlaylistCodec.cs
+@@ -41,1 +41,42 @@ internal static class PlaylistCodec
++    /// <summary>
++    /// Returns the playlists ordered by name, paired with
++    /// whether the order actually changed. The primary key
++    /// ignores case (ordinal), the exact name breaks
++    /// case-only ties, and the original index breaks the
++    /// rest, so identically named playlists keep their
++    /// relative order even though List.Sort is unstable.
++    /// Fewer than two playlists, or an already sorted list,
++    /// is returned (as a copy) with false; track order
++    /// inside each playlist and the input are untouched.
++    /// This orders the playlist list itself, unlike sorting
++    /// one playlist's paths. No format change. Mirrors
++    /// Android sortPlaylistsByName (P110).
++    /// </summary>
++    internal static (List<Playlist> Playlists, bool Changed)
++        SortPlaylistsByName(IReadOnlyList<Playlist> playlists)
++    {
++        var order = new List<int>(playlists.Count);
++        for (int i = 0; i < playlists.Count; i++)
++            order.Add(i);
++        order.Sort((x, y) =>
++        {
++            int primary = string.Compare(
++                playlists[x].Name, playlists[y].Name,
++                StringComparison.OrdinalIgnoreCase);
++            if (primary != 0) return primary;
++            int exact = string.Compare(
++                playlists[x].Name, playlists[y].Name,
++                StringComparison.Ordinal);
++            return exact != 0 ? exact : x.CompareTo(y);
++        });
++        var sorted = new List<Playlist>(playlists.Count);
++        bool changed = false;
++        for (int i = 0; i < order.Count; i++)
++        {
++            sorted.Add(playlists[order[i]]);
++            changed |= order[i] != i;
++        }
++        return (sorted, changed);
++    }
++
+     internal static List<Playlist>? Decode(string? encoded)

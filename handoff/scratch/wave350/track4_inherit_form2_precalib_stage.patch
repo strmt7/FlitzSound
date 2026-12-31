@@ -1,0 +1,124 @@
+--- a/tools/inherit_form2_precalib_stage.py
++++ b/tools/inherit_form2_precalib_stage.py
+@@ -127,6 +127,7 @@
+ 
+ def plan(splits, dumps_all):
+     entries = []
++    seen_idents = set()
+     for base in validation_bases(splits):
+         name = base + ".jsonl"
+         src = os.path.join(dumps_all, name)
+@@ -135,7 +136,22 @@
+         # the resolved source. Missing/non-regular = failure.
+         if not os.path.isfile(src):
+             raise ValueError(f"source missing/non-regular: {name}")
++        # Source identity: two validation names resolving to one
++        # inode (symlink/hardlink aliasing, e.g. a mis-pointed
++        # dumps_all link) would stage one track twice under two
++        # names with a self-consistent manifest; an empty dump
++        # is a truncated/absent dump, never a leaf population.
++        # Neither is refused by the wrapper's manifest check
++        # (size >= 0, hashes self-consistent), so refuse here.
++        st = os.stat(src)
++        ident = (st.st_dev, st.st_ino)
++        if ident in seen_idents:
++            raise ValueError(
++                f"source aliases another validation dump: {name}")
++        seen_idents.add(ident)
+         digest, size = _sha256_stream_size(src)
++        if size == 0:
++            raise ValueError(f"source dump empty: {name}")
+         entries.append({"filename": name, "size": size,
+                         "sha256": digest, "source": src})
+     lines = "".join(
+@@ -157,7 +173,48 @@
+         view = view[n:]
+ 
+ 
+-def execute(entries, dest_dir, manifest_path, dump_set_sha256):
++def _inside(child, parent):
++    child, parent = os.path.realpath(child), os.path.realpath(parent)
++    return os.path.commonpath([child, parent]) == parent \
++        and child != parent
++
++
++def _check_layout(dest_dir, manifest_path, dumps_all=None):
++    """Refuse layouts staging would report success on but the
++    wrapper then refuses or that pollute the source tree, and
++    preconditions whose late failure would leave a partial
++    staged dest blocking retry: manifest inside dest (extra
++    file in the dumpdir), dest/manifest inside dumps_all, and
++    a manifest parent that does not exist (checked before any
++    copy is written, not after)."""
++    if _inside(manifest_path, dest_dir) or \
++            os.path.realpath(manifest_path) == \
++            os.path.realpath(dest_dir):
++        raise ValueError("manifest inside dest dir")
++    if dumps_all is not None:
++        if _inside(dest_dir, dumps_all) or \
++                os.path.realpath(dest_dir) == \
++                os.path.realpath(dumps_all):
++            raise ValueError("dest dir inside dumps_all")
++        if _inside(manifest_path, dumps_all):
++            raise ValueError("manifest inside dumps_all")
++    parent = os.path.dirname(os.path.abspath(manifest_path))
++    if not os.path.isdir(parent):
++        raise ValueError("manifest parent dir missing")
++
++
++def _check_preconditions(dest_dir, manifest_path, dumps_all=None):
++    _check_layout(dest_dir, manifest_path, dumps_all)
++    if os.path.lexists(manifest_path):
++        raise ValueError("manifest exists; refusing to overwrite")
++    if os.path.isdir(dest_dir) and os.listdir(dest_dir):
++        raise ValueError("dest dir non-empty; refusing to overwrite")
++    if os.path.lexists(dest_dir) and not os.path.isdir(dest_dir):
++        raise ValueError("dest exists and is not a directory")
++
++
++def execute(entries, dest_dir, manifest_path, dump_set_sha256,
++            dumps_all=None):
+     # Defence in depth behind validation_bases: an entry
+     # filename is a basename inside dest_dir, never a path.
+     for e in entries:
+@@ -165,10 +222,7 @@
+         if type(name) is not str or not name.endswith(".jsonl"):
+             raise ValueError(f"bad entry filename {name!r}")
+         _check_base(name[:-len(".jsonl")])
+-    if os.path.lexists(manifest_path):
+-        raise ValueError("manifest exists; refusing to overwrite")
+-    if os.path.isdir(dest_dir) and os.listdir(dest_dir):
+-        raise ValueError("dest dir non-empty; refusing to overwrite")
++    _check_preconditions(dest_dir, manifest_path, dumps_all)
+     os.makedirs(dest_dir, exist_ok=True)
+     for e in entries:
+         dest = os.path.join(dest_dir, e["filename"])
+@@ -213,6 +267,9 @@
+ 
+ 
+ def main(argv):
++    if argv.count("--execute") > 1:
++        print(__doc__, file=sys.stderr)
++        return 2
+     execute_flag = "--execute" in argv
+     args = [a for a in argv if a != "--execute"]
+     if len(args) != 4 or not all(os.path.isabs(a) for a in args):
+@@ -224,11 +281,17 @@
+         total = sum(e["size"] for e in entries)
+         print(f"validation dumps: {len(entries)} files, {total} "
+               f"bytes, dump-set SHA-256 {dump_set}")
++        # Dry-run verifies the same layout/overwrite
++        # preconditions --execute enforces, so a green dry-run
++        # is not followed by a precondition refusal (or a
++        # partial staged dest) at execute time.
++        _check_preconditions(dest_dir, manifest_path, dumps_all)
+         if not execute_flag:
+             print("dry-run: nothing written (pass --execute to "
+                   "stage)")
+             return 0
+-        execute(entries, dest_dir, manifest_path, dump_set)
++        execute(entries, dest_dir, manifest_path, dump_set,
++                dumps_all=dumps_all)
+         print(f"staged {len(entries)} files -> {dest_dir}; "
+               f"manifest -> {manifest_path}")
+         return 0

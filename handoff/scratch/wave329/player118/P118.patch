@@ -1,0 +1,115 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..9f56efd 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -158,2 +158,31 @@ object LibraryLogic {
++    /**
++     * Returns [playlists] with every exact duplicate
++     * playlist removed, paired with how many were removed.
++     * A duplicate has the same name and the same tracks in
++     * the same order as an earlier playlist; the first copy
++     * is kept. Playlists that merely share a name, or the
++     * same tracks under another name, are not duplicates
++     * and stay. Survivors keep their relative order; the
++     * input is untouched. When none is a duplicate the
++     * input is returned unchanged with 0, so the caller
++     * need not save again. This prunes the playlist list
++     * itself (e.g. copies left after duplicating a
++     * playlist or re-importing); it never removes tracks
++     * from a playlist (that is dedupe, P104).
++     * Explicit only; no format change.
++     */
++    fun removeDuplicatePlaylists(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        val seen = HashSet<Playlist>()
++        val kept = playlists.filter { seen.add(it) }
++        val removed = playlists.size - kept.size
++        return if (removed == 0) {
++            playlists to 0
++        } else {
++            kept to removed
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..b0ed941 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -306,2 +306,17 @@ fun NowPlayingScreen(
++    // Removing duplicate playlists prunes exact copies
++    // from the list itself; no track is removed from any
++    // playlist and no library need be loaded. When none
++    // is a duplicate the list is not saved again.
++    fun pruneDuplicatePlaylists() {
++        val (updated, removed) =
++            LibraryLogic.removeDuplicatePlaylists(playlists)
++        if (removed == 0) {
++            folderStatus = "No duplicate playlists to remove"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Removed $removed duplicate playlist(s)"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+@@ -692,2 +707,7 @@ fun NowPlayingScreen(
++                            TextButton(
++                                onClick = { pruneDuplicatePlaylists() },
++                            ) {
++                                Text(text = "Remove duplicates")
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..bdd331b 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -75,2 +75,44 @@ class LibraryLogicTest {
++    @Test
++    fun removeDuplicatePlaylistsKeepsFirstOrReportsNone() {
++        val playlists = listOf(
++            Playlist("mix", listOf("1", "2")),
++            Playlist("other", listOf("3")),
++            Playlist("mix", listOf("1", "2")),
++            Playlist("mix", listOf("2", "1")),
++            Playlist("renamed", listOf("1", "2")),
++        )
++        // Only the exact copy goes; same name with other
++        // tracks, and same tracks under another name, stay.
++        // Survivors keep order, input untouched.
++        val (updated, removed) =
++            LibraryLogic.removeDuplicatePlaylists(playlists)
++        assertEquals(1, removed)
++        assertEquals(
++            listOf("mix", "other", "mix", "renamed"),
++            updated.map { it.name },
++        )
++        assertEquals(listOf("2", "1"), updated[2].trackIds)
++        assertEquals(5, playlists.size)
++        // None duplicated, and the empty list: unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic.removeDuplicatePlaylists(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic.removeDuplicatePlaylists(emptyList()),
++        )
++        // Triple copy: first kept, both later copies counted.
++        val triple = listOf(
++            Playlist("a", emptyList()),
++            Playlist("a", emptyList()),
++            Playlist("a", emptyList()),
++        )
++        assertEquals(
++            listOf(Playlist("a", emptyList())) to 2,
++            LibraryLogic.removeDuplicatePlaylists(triple),
++        )
++    }
++
+     @Test
+     fun playlistCodecRoundTripsHostileNames() {

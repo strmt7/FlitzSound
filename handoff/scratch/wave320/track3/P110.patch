@@ -1,0 +1,132 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..a09b820 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,30 @@ object LibraryLogic {
+ 
++    /**
++     * Returns [playlists] ordered by name, paired with
++     * whether the order actually changed. The primary key
++     * ignores case, the exact name breaks case-only ties,
++     * and the sort is stable, so identically named playlists
++     * keep their relative order. Fewer than two playlists,
++     * or an already sorted list, is returned unchanged with
++     * false; track order inside each playlist and the input
++     * are untouched. This orders the playlist list itself,
++     * unlike sorting one playlist's tracks. No format change.
++     */
++    fun sortPlaylistsByName(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Boolean> {
++        if (playlists.size < 2) return playlists to false
++        val sorted = playlists.sortedWith(
++            compareBy(
++                { it.name.lowercase() },
++                { it.name },
++            ),
++        )
++        return if (sorted == playlists) {
++            playlists to false
++        } else {
++            sorted to true
++        }
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..e93d415 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,17 @@ fun NowPlayingScreen(
+ 
++    // Sorting orders the playlist list itself by name;
++    // track order inside each playlist is untouched and no
++    // library need be loaded. An already sorted list is
++    // not saved again.
++    fun sortPlaylists() {
++        val (updated, changed) =
++            LibraryLogic.sortPlaylistsByName(playlists)
++        if (!changed) {
++            folderStatus = "Playlists are already sorted by name"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Sorted playlists by name"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -691,2 +706,7 @@ fun NowPlayingScreen(
+                         ) {
++                            TextButton(
++                                onClick = { sortPlaylists() },
++                            ) {
++                                Text(text = "Sort by name")
++                            }
+                             Text(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..42492d2 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -74,2 +74,62 @@ class LibraryLogicTest {
+ 
++    @Test
++    fun sortPlaylistsByNameOrdersListOrReportsUnchanged() {
++        val playlists = listOf(
++            Playlist("banana", listOf("1")),
++            Playlist("Apple", listOf("2")),
++            Playlist("cherry", listOf("3")),
++        )
++        // Case-insensitive name order; input untouched.
++        val (updated, changed) =
++            LibraryLogic.sortPlaylistsByName(playlists)
++        assertEquals(
++            listOf("Apple", "banana", "cherry"),
++            updated.map { it.name },
++        )
++        assertEquals(true, changed)
++        assertEquals(
++            listOf("banana", "Apple", "cherry"),
++            playlists.map { it.name },
++        )
++        // Already sorted, empty, and single: unchanged.
++        assertEquals(
++            updated to false,
++            LibraryLogic.sortPlaylistsByName(updated),
++        )
++        assertEquals(
++            emptyList<Playlist>() to false,
++            LibraryLogic.sortPlaylistsByName(emptyList()),
++        )
++        val single = listOf(Playlist("A", emptyList()))
++        assertEquals(
++            single to false,
++            LibraryLogic.sortPlaylistsByName(single),
++        )
++        // Case-only ties break by exact name; identically
++        // named playlists keep their relative order.
++        val tied = listOf(
++            Playlist("Same", listOf("2")),
++            Playlist("Same", listOf("1")),
++            Playlist("aardvark", emptyList()),
++        )
++        assertEquals(
++            listOf(
++                Playlist("aardvark", emptyList()),
++                Playlist("Same", listOf("2")),
++                Playlist("Same", listOf("1")),
++            ),
++            LibraryLogic.sortPlaylistsByName(tied).first,
++        )
++        assertEquals(
++            listOf("A", "a", "b"),
++            LibraryLogic.sortPlaylistsByName(
++                listOf(
++                    Playlist("b", emptyList()),
++                    Playlist("a", emptyList()),
++                    Playlist("A", emptyList()),
++                ),
++            ).first.map { it.name },
++        )
++    }
++
+     @Test

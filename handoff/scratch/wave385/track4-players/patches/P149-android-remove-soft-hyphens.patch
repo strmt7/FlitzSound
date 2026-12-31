@@ -1,0 +1,199 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index 526ea20..fca8a3a 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -1760,6 +1760,61 @@ object LibraryLogic {
+         return if (removed == 0) playlists to 0
+         else updated to removed
+     }
++    /**
++     * Returns [playlists] with each soft hyphen
++     * (U+00AD) in each playlist name removed,
++     * paired with how many names changed. The
++     * removed set is only U+00AD. Playlists copied
++     * from web pages, e-books or typeset text
++     * often keep soft hyphens as syllable-break
++     * hints; in a short name the character is
++     * normally invisible (it renders as a hyphen
++     * only if a line break is taken there), yet a
++     * name that looks like "Road Trip" never
++     * matches a clean copy in exact-name
++     * operations such as merge same-name
++     * playlists (P120); every earlier
++     * normalisation step (P123-P148) deliberately
++     * keeps them as-is. Only U+00AD is removed,
++     * and nothing is inserted in its place: a
++     * soft hyphen is a break opportunity, not a
++     * visible hyphen, so the halves join. The
++     * visible hyphens U+2010, U+2011, U+002D and
++     * the minus sign U+2212 are kept, as are
++     * zero-width characters (P145), bidi controls
++     * (P147), tabs, spaces and other punctuation,
++     * and runs of spaces are not collapsed
++     * (P125). Case and other spacing are kept
++     * exactly as-is. Removing may make two names
++     * identical, and a name of only soft hyphens
++     * becomes empty (already representable); no
++     * playlist or track is removed, and merge
++     * same-name can then recombine them if the
++     * user asks. Order and tracks are unchanged,
++     * unchanged playlists are kept as-is, and the
++     * input is untouched. When no name changes
++     * the input is returned unchanged with 0, so
++     * the caller need not save again. Explicit
++     * only; no format change.
++     */
++    fun removeSoftHyphensFromPlaylistNames(
++        playlists: List<Playlist>,
++    ): Pair<List<Playlist>, Int> {
++        var removed = 0
++        val updated = playlists.map { playlist ->
++            val name = playlist.name.filterNot { c ->
++                c == '\u00AD'
++            }
++            if (name == playlist.name) {
++                playlist
++            } else {
++                removed++
++                playlist.copy(name = name)
++            }
++        }
++        return if (removed == 0) playlists to 0
++        else updated to removed
++    }
+     // Playlist persistence: length-prefixed fields in one string,
+     // so names/URIs containing any separator survive round-trip.
+     // Format per playlist: name, count, then that many track ids;
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index c4cf0c7..b559181 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -1336,6 +1336,28 @@ fun NowPlayingScreen(
+             "Removed bidi control characters from " +
+                 "$removed playlist name(s)"
+     }
++    // Removing soft hyphens from playlist names
++    // normalises web/copied imports so exact-name
++    // operations (merge same-name, P120) can match
++    // clean copies; no playlist or track is
++    // removed and no library need be loaded. When
++    // no name changes the list is not saved again.
++    fun removeSoftHyphensFromAllPlaylistNames() {
++        val (updated, removed) =
++            LibraryLogic
++                .removeSoftHyphensFromPlaylistNames(
++                    playlists,
++                )
++        if (removed == 0) {
++            folderStatus =
++                "No soft hyphens in playlist names"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus =
++            "Removed soft hyphens from " +
++                "$removed playlist name(s)"
++    }
+     fun updatePlaylists(updated: List<Playlist>) {
+         playlists = updated
+         savePlaylists(context, updated)
+@@ -2880,6 +2902,16 @@ fun NowPlayingScreen(
+                                         "playlist names",
+                                 )
+                             }
++                            TextButton(
++                                onClick = {
++                                    removeSoftHyphensFromAllPlaylistNames()
++                                },
++                            ) {
++                                Text(
++                                    text = "Remove soft hyphens " +
++                                        "from playlist names",
++                                )
++                            }
+                             Text(
+                                 text = if (playlists.isEmpty()) {
+                                     "No playlists yet. Use + on a track, or:"
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index 9b8da1f..975d87c 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -1506,6 +1506,78 @@ class LibraryLogicTest {
+         )
+     }
+     @Test
++    fun removeSoftHyphensNormalisesOrReportsNone() {
++        val playlists = listOf(
++            Playlist("Road\u00AD Trip",
++                     listOf("1")),
++            Playlist("Road Trip", listOf("2")),
++            Playlist("Night\u00ADDrive", listOf("3")),
++            Playlist("well\u2010known\u2011here-now\u2212x",
++                     listOf("4")),
++            Playlist("", emptyList()),
++            Playlist("\u00ADroad trip\u00AD",
++                     listOf("5")),
++        )
++        // Soft hyphens are removed with nothing
++        // inserted, so the halves join and the
++        // first name now shares the second
++        // playlist's exact name (merge same-name,
++        // P120, can recombine them); the visible
++        // hyphens U+2010/U+2011/U+002D, minus
++        // U+2212 and empty name are kept. Order
++        // and tracks unchanged; input untouched.
++        val (updated, removed) =
++            LibraryLogic
++                .removeSoftHyphensFromPlaylistNames(
++                    playlists,
++                )
++        assertEquals(3, removed)
++        assertEquals(
++            listOf("Road Trip", "Road Trip",
++                   "NightDrive",
++                   "well\u2010known\u2011here-now\u2212x",
++                   "", "road trip"),
++            updated.map { it.name },
++        )
++        assertEquals(
++            playlists.map { it.trackIds },
++            updated.map { it.trackIds },
++        )
++        assertTrue(updated[1] === playlists[1])
++        assertEquals("Road\u00AD Trip",
++                     playlists[0].name)
++        // Idempotent, and the empty list:
++        // unchanged, 0.
++        assertEquals(
++            updated to 0,
++            LibraryLogic
++                .removeSoftHyphensFromPlaylistNames(
++                    updated,
++                ),
++        )
++        assertEquals(
++            emptyList<Playlist>() to 0,
++            LibraryLogic
++                .removeSoftHyphensFromPlaylistNames(
++                    emptyList(),
++                ),
++        )
++        // A soft-hyphen-only name becomes empty
++        // (accepted, consistent with P145/P147).
++        assertEquals(
++            listOf("") to 1,
++            LibraryLogic
++                .removeSoftHyphensFromPlaylistNames(
++                    listOf(
++                        Playlist("\u00AD\u00AD",
++                                 emptyList()),
++                    ),
++                ).let { (u, r) ->
++                    u.map { it.name } to r
++                },
++        )
++    }
++    @Test
+     fun playlistCodecRoundTripsHostileNames() {
+         val playlists = listOf(
+             Playlist("Road: trip\n2026", listOf("content://a/1:2", "content://b")),

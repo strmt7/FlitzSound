@@ -1,0 +1,131 @@
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+index dc10ec2..cba1203 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/Library.kt
+@@ -157,2 +157,31 @@ object LibraryLogic {
+ 
++    /**
++     * Returns [playlists] with the first track id of the
++     * playlist at [playlistIndex] moved to its end, paired
++     * with whether the order actually changed, or null when
++     * the index names nothing: fail closed. Rotating again
++     * moves the next track to the end, so repeated taps walk
++     * the starting track forward without reordering the rest;
++     * a playlist with fewer than two distinct positions is
++     * returned unchanged with false. Other playlists and the
++     * input are untouched. No format change.
++     */
++    fun rotatePlaylistTracks(
++        playlists: List<Playlist>,
++        playlistIndex: Int,
++    ): Pair<List<Playlist>, Boolean>? {
++        val target = playlists.getOrNull(playlistIndex) ?: return null
++        if (target.trackIds.size < 2) return playlists to false
++        val rotated = target.trackIds.drop(1) + target.trackIds.first()
++        if (rotated == target.trackIds) return playlists to false
++        val updated = playlists.mapIndexed { index, playlist ->
++            if (index == playlistIndex) {
++                playlist.copy(trackIds = rotated)
++            } else {
++                playlist
++            }
++        }
++        return updated to true
++    }
++
+     // Playlist persistence: length-prefixed fields in one string,
+diff --git a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+index 3e88cee..11232df 100644
+--- a/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
++++ b/apps/android/app/src/main/java/com/flitzsound/app/MainActivity.kt
+@@ -305,2 +305,32 @@ fun NowPlayingScreen(
+ 
++    // Rotating moves the first track to the end, so the
++    // next track starts the playlist; the rest keep their
++    // order and no library need be loaded. Rows carry no
++    // index, so identical playlists fail closed instead of
++    // editing the first match, and a playlist whose order
++    // cannot change is not saved.
++    fun rotatePlaylist(playlist: Playlist) {
++        if (playlists.count { it == playlist } != 1) {
++            folderStatus = "Identical playlists cannot be rotated"
++            return
++        }
++        val result = LibraryLogic.rotatePlaylistTracks(
++            playlists,
++            playlists.indexOf(playlist),
++        )
++        if (result == null) {
++            folderStatus = "That playlist no longer exists"
++            return
++        }
++        val (updated, changed) = result
++        if (!changed) {
++            folderStatus =
++                "\"${playlist.name}\" is unchanged by rotating"
++            return
++        }
++        updatePlaylists(updated)
++        folderStatus = "Rotated \"${playlist.name}\": " +
++            "first track moved to the end"
++    }
++
+     fun updatePlaylists(updated: List<Playlist>) {
+@@ -753,2 +783,7 @@ fun NowPlayingScreen(
+                             }
++                            TextButton(
++                                onClick = { rotatePlaylist(playlist) },
++                            ) {
++                                Text(text = "Rotate")
++                            }
+                             TextButton(
+diff --git a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+index b625db9..033bffe 100644
+--- a/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
++++ b/apps/android/app/src/test/java/com/flitzsound/app/LibraryLogicTest.kt
+@@ -88,2 +88,45 @@ class LibraryLogicTest {
+ 
++    @Test
++    fun rotatePlaylistTracksMovesFirstToEndOrFailsClosed() {
++        val playlists = listOf(
++            Playlist("A", listOf("1", "2", "3")),
++            Playlist("B", listOf("9")),
++        )
++        // First id moves to the end; the other playlist and
++        // the input are untouched.
++        val (updated, changed) =
++            LibraryLogic.rotatePlaylistTracks(playlists, 0)!!
++        assertEquals(
++            listOf(
++                Playlist("A", listOf("2", "3", "1")),
++                Playlist("B", listOf("9")),
++            ),
++            updated,
++        )
++        assertEquals(true, changed)
++        assertEquals(listOf("1", "2", "3"), playlists[0].trackIds)
++        // Rotating a full cycle restores the original order.
++        var cycled = playlists
++        repeat(3) {
++            cycled = LibraryLogic.rotatePlaylistTracks(cycled, 0)!!.first
++        }
++        assertEquals(playlists, cycled)
++        // Too short, or every position identical: unchanged.
++        assertEquals(
++            playlists to false,
++            LibraryLogic.rotatePlaylistTracks(playlists, 1),
++        )
++        val same = listOf(Playlist("S", listOf("7", "7")))
++        assertEquals(
++            same to false,
++            LibraryLogic.rotatePlaylistTracks(same, 0),
++        )
++        // Bad indices fail closed.
++        assertNull(LibraryLogic.rotatePlaylistTracks(playlists, -1))
++        assertNull(LibraryLogic.rotatePlaylistTracks(playlists, 2))
++        assertNull(
++            LibraryLogic.rotatePlaylistTracks(emptyList(), 0),
++        )
++    }
++
+     @Test
