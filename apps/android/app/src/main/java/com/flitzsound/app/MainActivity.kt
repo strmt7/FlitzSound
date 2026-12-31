@@ -442,6 +442,11 @@ fun NowPlayingScreen(
     // the latest may publish results or clear `scanning`.
     var libraryLoadGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    // A-B repeat points, keyed to the track title they were set
+    // on so they never loop a different track that follows.
+    var abStartMs by remember { mutableStateOf<Long?>(null) }
+    var abEndMs by remember { mutableStateOf<Long?>(null) }
+    var abTitle by remember { mutableStateOf("") }
 
     // System Back from an opened album/artist group must return
     // to the group list, like the on-screen Back button below.
@@ -1028,6 +1033,67 @@ fun NowPlayingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        // A-B repeat: jump back to A whenever the polled position
+        // reaches B, only on the track the points were set on.
+        LaunchedEffect(positionMs, abStartMs, abEndMs, abTitle, title) {
+            val start = abStartMs
+            val end = abEndMs
+            if (start != null && end != null && abTitle == title &&
+                AbRepeatLogic.shouldLoop(positionMs, start, end)
+            ) {
+                controller?.seekTo(start)
+                positionMs = start
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                onClick = {
+                    abStartMs = positionMs
+                    abEndMs = null
+                    abTitle = title
+                },
+                enabled = duration > 0 && !scrubbing,
+            ) {
+                Text(text = "Set A")
+            }
+            TextButton(
+                onClick = {
+                    val start = abStartMs
+                    if (start != null && abTitle == title &&
+                        AbRepeatLogic.isValid(start, positionMs, duration)
+                    ) {
+                        abEndMs = positionMs
+                    }
+                },
+                enabled = duration > 0 && !scrubbing &&
+                    abStartMs != null && abTitle == title,
+            ) {
+                Text(text = "Set B")
+            }
+            TextButton(
+                onClick = {
+                    abStartMs = null
+                    abEndMs = null
+                    abTitle = ""
+                },
+                enabled = abStartMs != null,
+            ) {
+                Text(text = "Clear A-B")
+            }
+        }
+        val abStart = abStartMs
+        val abEnd = abEndMs
+        if (abStart != null && abTitle == title) {
+            Text(
+                text = if (abEnd != null) {
+                    "A-B loop ${formatTime(abStart)} - ${formatTime(abEnd)}"
+                } else {
+                    "A set at ${formatTime(abStart)}; play to B and tap Set B"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,

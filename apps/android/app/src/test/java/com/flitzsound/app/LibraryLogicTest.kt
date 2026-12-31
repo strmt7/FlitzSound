@@ -322,6 +322,25 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun abRepeatLoopBounds() {
+        assertEquals(1_000L, AbRepeatLogic.MIN_LOOP_MS)
+        assertTrue(AbRepeatLogic.isValid(10_000, 20_000, 60_000))
+        assertTrue(AbRepeatLogic.isValid(10_000, 11_000, 60_000))
+        // Too short, backwards, negative, and past the end reject.
+        assertTrue(!AbRepeatLogic.isValid(10_000, 10_999, 60_000))
+        assertTrue(!AbRepeatLogic.isValid(20_000, 10_000, 60_000))
+        assertTrue(!AbRepeatLogic.isValid(-1, 10_000, 60_000))
+        assertTrue(!AbRepeatLogic.isValid(10_000, 61_000, 60_000))
+        // Unknown duration applies no end bound.
+        assertTrue(AbRepeatLogic.isValid(10_000, 61_000, 0))
+        assertTrue(!AbRepeatLogic.shouldLoop(19_999, 10_000, 20_000))
+        assertTrue(AbRepeatLogic.shouldLoop(20_000, 10_000, 20_000))
+        assertTrue(AbRepeatLogic.shouldLoop(25_000, 10_000, 20_000))
+        // A degenerate loop never traps playback.
+        assertTrue(!AbRepeatLogic.shouldLoop(20_000, 19_500, 20_000))
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

@@ -150,6 +150,26 @@ object SeekSkipLogic {
     }
 }
 
+/**
+ * A-B repeat: loop one passage of the current track (practice,
+ * language study, re-hearing a phrase). Pure Kotlin so the loop
+ * bounds are unit-testable. A loop needs at least [MIN_LOOP_MS]
+ * between the points so a stray double-tap cannot trap playback
+ * in a sub-second stutter; a non-positive duration means
+ * unknown/live and applies no end bound.
+ */
+object AbRepeatLogic {
+    const val MIN_LOOP_MS = 1_000L
+
+    fun isValid(startMs: Long, endMs: Long, durationMs: Long): Boolean =
+        startMs >= 0 && endMs - startMs >= MIN_LOOP_MS &&
+            (durationMs <= 0 || endMs <= durationMs)
+
+    /** True once playback reaches B and must jump back to A. */
+    fun shouldLoop(positionMs: Long, startMs: Long, endMs: Long): Boolean =
+        endMs - startMs >= MIN_LOOP_MS && positionMs >= endMs
+}
+
 object LibraryLogic {
     // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
     private const val MAX_PLAYLISTS = 10_000
