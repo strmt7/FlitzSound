@@ -12,6 +12,9 @@
     <Nullable>enable</Nullable>
     <!-- Required by the LibraryImport source generator (FlitzSoundNative). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Custom Main in Program.cs decides single-instance
+         redirection before any window is created. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250108002" />
