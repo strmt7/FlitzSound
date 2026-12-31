@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -72,6 +74,20 @@ class MainActivity : ComponentActivity() {
     private val viewUri = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Edge-to-edge is mandatory for targetSdk 35+ on
+        // Android 15+, and targetSdk 36 removes the opt-out:
+        // the window draws behind the status/navigation bars
+        // whether the app opts in or not. Opt in on every API
+        // level and pad the root layout by the safe-drawing
+        // insets (below) so behaviour is identical everywhere;
+        // without the insets padding the title sat under the
+        // status bar/camera cutout and the bottom of the list
+        // under the gesture bar, the fixed 20.dp vertical
+        // padding being smaller than either inset on most
+        // devices. The Surface background still fills the whole
+        // window, bars included. Default bar styles follow the
+        // system dark mode.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         viewUri.value = viewIntentUri(intent)
         setContent {
@@ -499,7 +515,8 @@ fun NowPlayingScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text = "FlitzSound", style = MaterialTheme.typography.headlineLarge)
