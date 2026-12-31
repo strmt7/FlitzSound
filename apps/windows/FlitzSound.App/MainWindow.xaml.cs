@@ -401,12 +401,30 @@ public sealed partial class MainWindow : Window
         await PlayQueueItemAsync(index);
     }
 
+    // Latest explicit play intent wins over a playlist still
+    // resolving its paths (see PlayPlaylistAsync). Kept separate
+    // from _generation, which also guards preloads: claiming a
+    // playlist must not discard the current track's preloaded
+    // next item, and the automatic end-of-queue advance must not
+    // cancel a playlist the user just clicked.
+    private int _playIntentGeneration;
+
     private async Task PlayPlaylistAsync(Playlist playlist)
     {
+        // Resolving every path is a sequential await per track, so
+        // a large playlist (or slow/unavailable paths) takes long
+        // enough for a newer explicit action -- another playlist,
+        // a library click, Next/Previous, opening files -- to
+        // start and finish first. Without a claim, this load then
+        // overwrote the queue and status and started playing,
+        // silently undoing that later action; whichever playlist
+        // finished last won, not whichever was clicked last.
+        int intent = ++_playIntentGeneration;
         var files = new List<StorageFile>();
         int missing = 0;
         foreach (string path in playlist.Paths)
         {
+            if (intent != _playIntentGeneration) return; // superseded
             try
             {
                 files.Add(await StorageFile.GetFileFromPathAsync(path));
@@ -418,6 +436,9 @@ public sealed partial class MainWindow : Window
                 missing++;
             }
         }
+        // Superseded while resolving the last path: neither the
+        // queue nor the status line is ours to overwrite now.
+        if (intent != _playIntentGeneration) return;
         if (files.Count == 0)
         {
             StatusText.Text =
@@ -727,6 +748,11 @@ public sealed partial class MainWindow : Window
         int index, bool currentEnded = false)
     {
         if (index < 0 || index >= _queue.Count) return;
+        // An explicit play supersedes a playlist still resolving
+        // its paths; the automatic MediaEnded advance
+        // (currentEnded, its only caller) does not, or a track
+        // ending during the load would cancel the user's click.
+        if (!currentEnded) ++_playIntentGeneration;
         int generation = ++_generation;
         string? error = null;
         PreparedTrack? track = await PrepareTrackAsync(
@@ -1040,6 +1066,10 @@ public sealed partial class MainWindow : Window
             _playbackList.MoveTo((uint)listIndex);
             _player.Play();
             _playing = true;
+            // Latest transport intent: supersede a playlist still
+            // resolving its paths (synchronous branch, so bumping
+            // after MoveTo cannot interleave with its completion).
+            ++_playIntentGeneration;
             UpdateTransport();
             return;
         }
