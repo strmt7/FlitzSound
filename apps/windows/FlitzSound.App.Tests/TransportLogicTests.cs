@@ -55,6 +55,10 @@ internal static class TransportLogicTests
                    PreviousFirstAndSingleRestart));
         tests.Add(("transport/previous-none-without-current",
                    PreviousNoneWithoutCurrent));
+        tests.Add(("transport/previous-uses-play-history",
+                   PreviousUsesPlayHistory));
+        tests.Add(("transport/play-history-stack",
+                   PlayHistoryStack));
         tests.Add(("transport/metadata-update-latest-applies",
                    MetadataUpdateLatestApplies));
         tests.Add(("transport/metadata-update-superseded",
@@ -448,6 +452,108 @@ internal static class TransportLogicTests
             TransportLogic.PreviousActionFor(
                 0, 0, TimeSpan.Zero),
             "empty queue");
+    }
+
+    private static void PreviousUsesPlayHistory()
+    {
+        // Shuffle arrived at queue index 0 from track 6:
+        // Previous near the start steps back to track 6, it
+        // does not merely restart (the old queue-previous
+        // step had nowhere to go from index 0).
+        Check.Equal(
+            TransportLogic.PreviousAction.PreviousTrack,
+            TransportLogic.PreviousActionFor(
+                0, 6, TimeSpan.FromSeconds(1), 5),
+            "index 0 with history steps back");
+        // Mid-queue, the history target wins over the
+        // queue-previous item (the decision only needs to
+        // know a step back exists; MainWindow resolves the
+        // target from the same history).
+        Check.Equal(
+            TransportLogic.PreviousAction.PreviousTrack,
+            TransportLogic.PreviousActionFor(
+                3, 6, TimeSpan.FromSeconds(1), 5),
+            "history step near start");
+        // Past the threshold, history does not turn Previous
+        // into a skip: it still restarts the current track.
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                3, 6, TimeSpan.FromSeconds(60), 5),
+            "history ignored past threshold");
+        // No history, or a history top naming the current
+        // track itself, falls back to the old behaviour.
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                0, 6, TimeSpan.FromSeconds(1), -1),
+            "index 0 without history restarts");
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                0, 6, TimeSpan.FromSeconds(1), 0),
+            "history naming current restarts at index 0");
+        Check.Equal(
+            TransportLogic.PreviousAction.PreviousTrack,
+            TransportLogic.PreviousActionFor(
+                1, 6, TimeSpan.FromSeconds(1), 1),
+            "history naming current falls back to queue step");
+    }
+
+    private static void PlayHistoryStack()
+    {
+        // Shuffle walk 3 -> 6 -> 2 (indices 2, 5, 1):
+        // Previous from 2 targets 5, then (after the caller
+        // pops) 2's predecessor 5's predecessor, index 2.
+        var history = new List<int>();
+        TransportLogic.PushPlayHistory(history, 2, 5, 6);
+        TransportLogic.PushPlayHistory(history, 5, 1, 6);
+        Check.Equal(
+            5,
+            TransportLogic.HistoryPreviousIndex(history, 1, 6),
+            "top is the track just heard");
+        history.RemoveAt(history.Count - 1);
+        Check.Equal(
+            2,
+            TransportLogic.HistoryPreviousIndex(history, 5, 6),
+            "next top walks further back");
+        // Nothing usable: empty, top is current, top stale.
+        Check.Equal(
+            -1,
+            TransportLogic.HistoryPreviousIndex(
+                new List<int>(), 0, 6),
+            "empty history");
+        Check.Equal(
+            -1,
+            TransportLogic.HistoryPreviousIndex(history, 2, 6),
+            "top naming current is unusable");
+        Check.Equal(
+            -1,
+            TransportLogic.HistoryPreviousIndex(history, 0, 2),
+            "top outside a shrunk queue is unusable");
+        // Pushes that must not record: from nowhere, a
+        // same-track restart, outside the queue, a duplicate
+        // of the top.
+        var guarded = new List<int>();
+        TransportLogic.PushPlayHistory(guarded, -1, 0, 6);
+        TransportLogic.PushPlayHistory(guarded, 3, 3, 6);
+        TransportLogic.PushPlayHistory(guarded, 9, 0, 6);
+        TransportLogic.PushPlayHistory(guarded, 3, 4, 6);
+        TransportLogic.PushPlayHistory(guarded, 3, 5, 6);
+        Check.Equal(1, guarded.Count, "only the real move records");
+        Check.Equal(3, guarded[0], "recorded predecessor");
+        // The cap drops the oldest entries, keeping the most
+        // recent PlayHistoryLimit predecessors.
+        var capped = new List<int>();
+        for (int i = 0; i < 600; i++)
+            TransportLogic.PushPlayHistory(
+                capped, i % 6, (i + 1) % 6, 6);
+        Check.Equal(
+            TransportLogic.PlayHistoryLimit, capped.Count,
+            "history is capped");
+        Check.Equal(
+            599 % 6, capped[capped.Count - 1],
+            "newest predecessor kept");
     }
 
     private static void SeekTargetClamps()

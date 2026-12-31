@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace FlitzSound.App;
 
@@ -96,11 +97,81 @@ internal static class TransportLogic
     /// </summary>
     internal static PreviousAction PreviousActionFor(
         int queueIndex, int queueCount, TimeSpan position) =>
+        PreviousActionFor(queueIndex, queueCount, position, -1);
+
+    /// <summary>
+    /// Previous with a play history: near the track start it
+    /// steps to the track actually played before this one
+    /// (historyPreviousIndex, -1 when none), falling back to
+    /// the queue-previous item only when no history exists.
+    /// Without this, Previous under shuffle stepped to the
+    /// queue-previous track - a track the user may not have
+    /// heard at all - and at queue index 0 it could only
+    /// restart, even when shuffle had just arrived there from
+    /// another track. Past the restart threshold it still
+    /// restarts the current track, history or not.
+    /// </summary>
+    internal static PreviousAction PreviousActionFor(
+        int queueIndex, int queueCount, TimeSpan position,
+        int historyPreviousIndex) =>
         !HasCurrent(queueIndex, queueCount)
             ? PreviousAction.None
-            : queueIndex > 0 && position <= PreviousRestartThreshold
+            : position <= PreviousRestartThreshold &&
+              (HasCurrent(historyPreviousIndex, queueCount) &&
+                   historyPreviousIndex != queueIndex ||
+               queueIndex > 0)
                 ? PreviousAction.PreviousTrack
                 : PreviousAction.RestartCurrent;
+
+    /// <summary>Most play-history entries kept; older ones
+    /// drop off. Bounds memory on an endless shuffle/repeat
+    /// session while keeping far more back-steps than a user
+    /// will press.</summary>
+    internal const int PlayHistoryLimit = 512;
+
+    /// <summary>
+    /// The track Previous steps to from the play history (a
+    /// stack whose last entry is the most recently played
+    /// track before the current one), or -1 when the history
+    /// is empty or its top no longer names a different queue
+    /// item. Only the top is consulted: entries below it were
+    /// valid when pushed, and the caller clears the whole
+    /// history when the queue is replaced, so a stale top
+    /// means no usable history rather than a reason to dig.
+    /// </summary>
+    internal static int HistoryPreviousIndex(
+        IReadOnlyList<int> history, int queueIndex,
+        int queueCount)
+    {
+        if (history.Count == 0) return -1;
+        int top = history[history.Count - 1];
+        return HasCurrent(top, queueCount) && top != queueIndex
+            ? top
+            : -1;
+    }
+
+    /// <summary>
+    /// Records that playback moved from previousIndex to
+    /// queueIndex, so Previous can return to previousIndex.
+    /// No-ops for a move from nowhere (first play, restored
+    /// queue), a same-track restart (repeat-one), an index
+    /// outside the queue, or a duplicate of the current top
+    /// (which would make one Previous press appear to do
+    /// nothing). The oldest entries drop past the limit.
+    /// </summary>
+    internal static void PushPlayHistory(
+        List<int> history, int previousIndex, int queueIndex,
+        int queueCount)
+    {
+        if (!HasCurrent(previousIndex, queueCount) ||
+            previousIndex == queueIndex ||
+            (history.Count > 0 &&
+             history[history.Count - 1] == previousIndex))
+            return;
+        history.Add(previousIndex);
+        while (history.Count > PlayHistoryLimit)
+            history.RemoveAt(0);
+    }
 
     /// <summary>
     /// Where a seek-bar scrub lands, in seconds. The Windows

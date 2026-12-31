@@ -124,6 +124,16 @@ public sealed partial class MainWindow : Window
     private bool _shuffleEnabled;
     private int _shuffleNextIndex = -1;
     private int _shuffleForQueueIndex = -1;
+    // Play history: queue indices actually played before the
+    // current track, most recent last (TransportLogic.
+    // PushPlayHistory caps and validates). Previous steps to
+    // the top of this stack instead of the queue-previous
+    // item, so under shuffle it returns to the track just
+    // heard. Cleared whenever the queue is replaced - its
+    // indices name the old queue - and popped, not pushed,
+    // by a Previous step itself, so repeated Previous walks
+    // back through what was played instead of toggling.
+    private readonly List<int> _playHistory = new();
     // In-app volume: percent + mute, persisted like
     // repeat/shuffle. Defaults are the pre-control behaviour
     // exactly (100%, unmuted, unity gain); below unity the
@@ -233,7 +243,8 @@ public sealed partial class MainWindow : Window
         RefreshLibraryView();
         _queue.Clear();
         _queue.AddRange(files);
-        await PlayQueueItemAsync(0);
+        _playHistory.Clear();
+        await PlayQueueItemAsync(0, recordHistory: false);
     }
 
     private async void OnOpenFolderClicked(object sender, RoutedEventArgs e)
@@ -497,7 +508,8 @@ public sealed partial class MainWindow : Window
         _queue.Clear();
         foreach (LibraryEntry entry in _displayedTracks)
             _queue.Add(entry.File);
-        await PlayQueueItemAsync(index);
+        _playHistory.Clear();
+        await PlayQueueItemAsync(index, recordHistory: false);
     }
 
     // Latest explicit play intent wins over a playlist still
@@ -547,11 +559,12 @@ public sealed partial class MainWindow : Window
         }
         _queue.Clear();
         _queue.AddRange(files);
+        _playHistory.Clear();
         StatusText.Text = missing == 0
             ? $"Playing playlist \"{playlist.Name}\""
             : $"Playing playlist \"{playlist.Name}\" " +
               $"({missing} track(s) missing or inaccessible)";
-        await PlayQueueItemAsync(0);
+        await PlayQueueItemAsync(0, recordHistory: false);
     }
 
     private void OnNewPlaylistClicked(object sender, RoutedEventArgs e)
@@ -869,9 +882,11 @@ public sealed partial class MainWindow : Window
             PlaylistCodec.RestoredQueuePositionMs(
                 saved.Index, kept, saved.PositionMs);
         _queue.AddRange(files);
+        _playHistory.Clear();
         await PlayQueueItemAsync(
             index, startPaused: true,
-            restorePositionMs: positionMs);
+            restorePositionMs: positionMs,
+            recordHistory: false);
         if (_queueIndex == index && !_playing)
         {
             // Applied by the seek timer once the item
@@ -1050,7 +1065,9 @@ public sealed partial class MainWindow : Window
     private async Task PlayQueueItemAsync(
         int index, bool currentEnded = false,
         bool startPaused = false,
-        long restorePositionMs = 0)
+        long restorePositionMs = 0,
+        bool recordHistory = true,
+        bool popHistory = false)
     {
         if (index < 0 || index >= _queue.Count) return;
         // A fresh start supersedes any pending restore
@@ -1130,6 +1147,18 @@ public sealed partial class MainWindow : Window
         _playbackList = list;
         _listTracks.Clear();
         _listTracks.Add(track);
+        // History is recorded only now, on a successful start:
+        // a failed prepare above leaves both the current track
+        // and the history untouched, so Previous still returns
+        // to the track before the one still playing (and a
+        // failed Previous step keeps its history entry for a
+        // retry). A Previous step pops its entry instead of
+        // pushing the track it leaves.
+        if (popHistory)
+            PopPlayHistory(index);
+        else if (recordHistory)
+            TransportLogic.PushPlayHistory(
+                _playHistory, _queueIndex, index, _queue.Count);
         _queueIndex = index;
         _player.Source = list;
         if (startPaused)
@@ -1325,6 +1354,18 @@ public sealed partial class MainWindow : Window
                 if (ReferenceEquals(candidate.Item, args.NewItem))
                     track = candidate;
             if (track == null) return;
+            // Gapless end-of-stream advance is a real track
+            // change no navigation handler saw: record the
+            // track just finished, or Previous under shuffle
+            // would step queue-previous instead of back to it.
+            // Manual MoveTo switches also raise this event but
+            // record/pop in MoveToQueueItemAsync itself, so
+            // only EndOfStream records here.
+            if (args.Reason ==
+                MediaPlaybackItemChangedReason.EndOfStream)
+                TransportLogic.PushPlayHistory(
+                    _playHistory, _queueIndex, track.QueueIndex,
+                    _queue.Count);
             _queueIndex = track.QueueIndex;
             if (_pendingRestoreQueueIndex != _queueIndex)
             {
@@ -1703,7 +1744,15 @@ public sealed partial class MainWindow : Window
     private void OnPlayPauseClicked(object sender, RoutedEventArgs e) =>
         SetPlaying(!_playing);
 
-    private async Task MoveToQueueItemAsync(int index)
+    private void PopPlayHistory(int index)
+    {
+        if (_playHistory.Count > 0 &&
+            _playHistory[_playHistory.Count - 1] == index)
+            _playHistory.RemoveAt(_playHistory.Count - 1);
+    }
+
+    private async Task MoveToQueueItemAsync(
+        int index, bool viaPreviousHistory = false)
     {
         if (index < 0 || index >= _queue.Count) return;
         // Inside the rolling window: switch within the playback
@@ -1726,8 +1775,15 @@ public sealed partial class MainWindow : Window
             // just switched to instead of re-targeting it, and the
             // transport readout is correct immediately.
             ++_generation;
+            int previousIndex = _queueIndex;
             _queueIndex = index;
             _playbackList.MoveTo((uint)listIndex);
+            if (viaPreviousHistory)
+                PopPlayHistory(index);
+            else
+                TransportLogic.PushPlayHistory(
+                    _playHistory, previousIndex, index,
+                    _queue.Count);
             _player.Play();
             _playing = true;
             // Latest transport intent: supersede a playlist still
@@ -1737,24 +1793,35 @@ public sealed partial class MainWindow : Window
             UpdateTransport();
             return;
         }
-        await PlayQueueItemAsync(index);
+        await PlayQueueItemAsync(
+            index, recordHistory: !viaPreviousHistory,
+            popHistory: viaPreviousHistory);
     }
 
     // Previous restarts the current track once it is past the
-    // restart threshold (or is the first/only track) and steps
-    // to the previous queue item only near the track start;
+    // restart threshold and steps back only near the track
+    // start: to the track actually played before this one
+    // (the play history, so under shuffle it is the track
+    // just heard, including from queue index 0), or to the
+    // queue-previous item when no history exists yet.
     // TransportLogic.PreviousActionFor decides, shared by the
     // in-window button and the SMTC Previous command so the two
     // cannot disagree. Restarting seeks within the loaded item:
     // play/pause state is preserved, as on Android.
     private async Task PreviousAsync()
     {
+        int historyTarget = TransportLogic.HistoryPreviousIndex(
+            _playHistory, _queueIndex, _queue.Count);
         switch (TransportLogic.PreviousActionFor(
             _queueIndex, _queue.Count,
-            _player.PlaybackSession.Position))
+            _player.PlaybackSession.Position, historyTarget))
         {
             case TransportLogic.PreviousAction.PreviousTrack:
-                await MoveToQueueItemAsync(_queueIndex - 1);
+                await MoveToQueueItemAsync(
+                    historyTarget >= 0
+                        ? historyTarget
+                        : _queueIndex - 1,
+                    viaPreviousHistory: historyTarget >= 0);
                 break;
             case TransportLogic.PreviousAction.RestartCurrent:
                 // A degenerate source that cannot seek (a .fls
