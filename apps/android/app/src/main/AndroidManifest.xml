@@ -72,6 +72,25 @@
                 <data android:host="*"
                     android:pathPattern=".*\\..*\\..*\\.FLSOUND" />
             </intent-filter>
+            <!-- Share-sheet target: without SEND/SEND_MULTIPLE
+                 filters FlitzSound never appears when another app
+                 shares audio (recorder, file manager, chat), even
+                 though the VIEW filters above open the same files.
+                 audio/* only: a shared .fls usually arrives as
+                 application/octet-stream, and SEND matching sees
+                 only the intent type (the EXTRA_STREAM path is not
+                 matched), so claiming octet-stream would offer
+                 FlitzSound for every shared binary. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
         </activity>
         <service
             android:name=".PlaybackService"

@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -71,13 +72,12 @@ import kotlinx.coroutines.withContext
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
-    // Audio file handed to us by another app (ACTION_VIEW, declared
-    // in the manifest). Previously the intent filter existed but
-    // nothing read the intent, so opening a file with FlitzSound
-    // silently did nothing. singleTop + onNewIntent cover the
-    // already-running case; the screen consumes and clears it once
-    // the MediaController is connected.
-    private val viewUri = mutableStateOf<Uri?>(null)
+    // Audio handed to us by another app: ACTION_VIEW (open with)
+    // or ACTION_SEND / ACTION_SEND_MULTIPLE (share sheet), all
+    // declared in the manifest. singleTop + onNewIntent cover the
+    // already-running case; the screen consumes and clears the
+    // list once the MediaController is connected.
+    private val pendingUris = mutableStateOf<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Edge-to-edge is mandatory for targetSdk 35+ on
@@ -95,13 +95,13 @@ class MainActivity : ComponentActivity() {
         // system dark mode.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        viewUri.value = viewIntentUri(intent)
+        pendingUris.value = incomingUris(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     NowPlayingScreen(
-                        pendingViewUri = viewUri.value,
-                        onViewUriConsumed = { viewUri.value = null },
+                        pendingUris = pendingUris.value,
+                        onPendingUrisConsumed = { pendingUris.value = emptyList() },
                     )
                 }
             }
@@ -111,26 +111,54 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewUri.value = viewIntentUri(intent)
+        pendingUris.value = incomingUris(intent)
     }
 
-    private fun viewIntentUri(intent: Intent?): Uri? {
-        if (intent?.action != Intent.ACTION_VIEW) return null
-        val uri = intent.data ?: return null
+    private fun incomingUris(intent: Intent?): List<Uri> {
+        val uris = when (intent?.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(streamExtra(intent))
+            Intent.ACTION_SEND_MULTIPLE -> streamListExtra(intent)
+            else -> emptyList()
+        }
         // Keep read access beyond this grant when the sender
         // offered a persistable permission; session access works
-        // either way, so failure is not fatal.
-        if (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
-            try {
-                contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (e: SecurityException) {
-                // Non-persistable grant: still usable this session.
+        // either way, so failure is not fatal. Share grants are
+        // normally session-only, which still plays this session.
+        if (intent != null &&
+            intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0
+        ) {
+            for (uri in uris) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (e: SecurityException) {
+                    // Non-persistable grant: still usable this session.
+                }
             }
         }
-        return uri
+        return uris
     }
+
+    @Suppress("DEPRECATION")
+    private fun streamExtra(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun streamListExtra(intent: Intent): List<Uri> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableArrayListExtra(
+                Intent.EXTRA_STREAM, Uri::class.java,
+            ) ?: emptyList()
+        } else {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                ?: emptyList()
+        }
 }
 
 private fun formatTime(ms: Long): String {
@@ -318,8 +346,8 @@ private fun savePlaylists(context: Context, playlists: List<Playlist>) {
 @UnstableApi
 @Composable
 fun NowPlayingScreen(
-    pendingViewUri: Uri? = null,
-    onViewUriConsumed: () -> Unit = {},
+    pendingUris: List<Uri> = emptyList(),
+    onPendingUrisConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(false) }
@@ -625,18 +653,21 @@ fun NowPlayingScreen(
         }
     }
 
-    // Play a file opened via ACTION_VIEW once the controller is
-    // connected; consume it so recomposition/rotation does not
-    // restart the track.
-    LaunchedEffect(controller, pendingViewUri) {
-        val uri = pendingViewUri ?: return@LaunchedEffect
+    // Play files opened/shared via ACTION_VIEW / ACTION_SEND /
+    // ACTION_SEND_MULTIPLE once the controller is connected, as
+    // one queue in sender order; consume them so recomposition or
+    // rotation does not restart playback.
+    LaunchedEffect(controller, pendingUris) {
+        if (pendingUris.isEmpty()) return@LaunchedEffect
         val player = controller ?: return@LaunchedEffect
-        title = uri.lastPathSegment ?: "Opened file"
+        title = pendingUris.first().lastPathSegment ?: "Opened file"
         artist = ""
-        player.setMediaItem(MediaItem.fromUri(uri))
+        player.setMediaItems(
+            pendingUris.map { MediaItem.fromUri(it) }, 0, 0L,
+        )
         player.prepare()
         player.play()
-        onViewUriConsumed()
+        onPendingUrisConsumed()
     }
 
     // Poll position/duration for the seek bar.
