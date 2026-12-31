@@ -190,6 +190,21 @@ object PlayNextLogic {
         }
 }
 
+/**
+ * Where "Add to end of queue" appends. Pure Kotlin so the
+ * empty-queue case is unit-testable without a player.
+ *
+ * Returns null for an empty queue: there is no queue to append
+ * to, so the caller starts the track instead of appending to
+ * nothing and claiming it was queued. Otherwise the index is
+ * the item count itself, i.e. after every existing item, so no
+ * existing index moves and the current track is undisturbed.
+ */
+object AddToQueueLogic {
+    fun appendIndex(itemCount: Int): Int? =
+        if (itemCount <= 0) null else itemCount
+}
+
 object LibraryLogic {
     /** Sort orders for the flat Tracks list (see [sortedTracks]). */
     enum class TrackSortOrder(val label: String) {

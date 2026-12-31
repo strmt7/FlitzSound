@@ -563,6 +563,48 @@ fun NowPlayingScreen(
             "\"${track.displayTitle}\" queued after the current track"
     }
 
+    // "Add to end of queue": append after every queued track
+    // instead of replacing the queue (tapping a row), inserting
+    // after the current track ("Next" on the stack), or saving
+    // to a playlist ("+"). Append-only, so no existing index
+    // moves. Fail closed and say so when the controller is not
+    // connected yet; an empty queue has nothing to append to,
+    // so the track simply starts, and the status says which of
+    // the two actually happened.
+    fun addToEndOfQueue(track: LibraryTrack) {
+        val player = controller
+        if (player == null) {
+            folderStatus = "Player is still connecting; " +
+                "\"${track.displayTitle}\" was not queued"
+            return
+        }
+        val at = AddToQueueLogic.appendIndex(player.mediaItemCount)
+        if (at == null) {
+            queueTracks(listOf(track), 0)
+            folderStatus =
+                "Playing \"${track.displayTitle}\" (queue was empty)"
+            return
+        }
+        player.addMediaItem(
+            at,
+            MediaItem.Builder()
+                .setUri(Uri.parse(track.id))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.displayTitle)
+                        .setArtist(track.displayArtist)
+                        .setAlbumTitle(track.displayAlbum)
+                        .setAlbumArtist(track.displayAlbumArtist)
+                        .setTrackNumber(track.trackNumber.takeIf { it > 0 })
+                        .setDiscNumber(track.discNumber.takeIf { it > 0 })
+                        .build(),
+                )
+                .build(),
+        )
+        folderStatus = "\"${track.displayTitle}\" added to the " +
+            "end of the queue (${at + 1} tracks)"
+    }
+
     fun addToPlaylist(track: LibraryTrack) {
         val (updated, added) =
             LibraryLogic.addTrackToLastPlaylist(playlists, track.id)
@@ -1459,6 +1501,7 @@ fun NowPlayingScreen(
                                 )
                             },
                             onPlayNext = { playNext(track) },
+                            onAddToQueue = { addToEndOfQueue(track) },
                             onAddToPlaylist = { addToPlaylist(track) },
                         )
                     }
@@ -1474,6 +1517,7 @@ fun NowPlayingScreen(
                                 )
                             },
                             onPlayNext = { playNext(track) },
+                            onAddToQueue = { addToEndOfQueue(track) },
                             onAddToPlaylist = { addToPlaylist(track) },
                         )
                     }
@@ -1600,6 +1644,7 @@ private fun TrackRow(
     track: LibraryTrack,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
     Row(
@@ -1630,6 +1675,9 @@ private fun TrackRow(
         }
         TextButton(onClick = onPlayNext) {
             Text(text = "Next")
+        }
+        TextButton(onClick = onAddToQueue) {
+            Text(text = "End")
         }
     }
 }

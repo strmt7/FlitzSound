@@ -383,6 +383,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun addToQueueAppendIndexBounds() {
+        // Empty queue: nothing to append to, caller starts it.
+        assertNull(AddToQueueLogic.appendIndex(0))
+        assertNull(AddToQueueLogic.appendIndex(-1))
+        // Otherwise after every existing item; nothing moves.
+        assertEquals(1, AddToQueueLogic.appendIndex(1))
+        assertEquals(3, AddToQueueLogic.appendIndex(3))
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)
