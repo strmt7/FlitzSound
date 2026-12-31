@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme matching the Compose colour scheme chosen
+         in MainActivity, so the launch window does not flash the
+         opposite brightness before Compose draws. The platform
+         Theme.Material is the dark variant and Theme.Material.Light
+         the light one; values-night/ overrides this in dark mode.
+         Backgrounds are the Material 3 baseline scheme backgrounds
+         (light #FEF7FF, dark #141218). -->
+    <style name="Theme.FlitzSound"
+        parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

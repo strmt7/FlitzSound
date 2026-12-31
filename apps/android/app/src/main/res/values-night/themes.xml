@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-mode counterpart of values/themes.xml: same style
+         name, dark platform parent and the Material 3 dark
+         baseline background, matching darkColorScheme(). -->
+    <style name="Theme.FlitzSound"
+        parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141218</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

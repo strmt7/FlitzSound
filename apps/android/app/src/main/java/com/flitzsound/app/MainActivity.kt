@@ -23,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -97,7 +100,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingUris.value = incomingUris(intent)
         setContent {
-            MaterialTheme {
+            // MaterialTheme's default colour scheme is the light
+            // one, so without this the player stayed light even
+            // with the system in dark mode. Follow the system:
+            // toggling dark mode recreates the activity (uiMode
+            // is not in configChanges) and re-reads this; playback
+            // lives in PlaybackService and is unaffected.
+            val colorScheme = if (isSystemInDarkTheme()) {
+                darkColorScheme()
+            } else {
+                lightColorScheme()
+            }
+            MaterialTheme(colorScheme = colorScheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     NowPlayingScreen(
                         pendingUris = pendingUris.value,
