@@ -96,7 +96,7 @@
   "flac-5": {
    "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
    "argv_verified": false,
-   "binary_sha256": null,
+   "binary_sha256": "539d280f5f6e4790c49e33892a8a129e769773192e89205f4e6042f98eb0babb",
    "build": "from pinned official source tarball",
    "container_accounting": {
     "encoded_bytes": "whole output file as written, including container header/tags/padding",
@@ -120,10 +120,10 @@
     "{out}",
     "{in}"
    ],
-   "licence_text_sha256": null,
+   "licence_text_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
    "registry_status": "present_in_harness_registry",
    "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
-   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false. CI capture run 52964350149 (flac-pin, head 7be461c) success: tarball sha256 re-verified on fetch, built defaults (--disable-doxygen-docs), synthetic-WAV pilot encode/raw-decode/STREAMINFO-MD5 match for flac-5/8/8pe-p0. licence_text_sha256 = COPYING.GPL (flac CLI licence) chosen from capture; all licence files: COPYING.FDL=c5d2b95c2538d2e41d8eedd9ecc750cd5fee085c7bb2bc3e2f95f4e59cc0b10d, COPYING.GPL=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643, COPYING.LGPL=5df07007198989c622f5d41de8d703e7bef3d0e79d62e24332ee739a452af62a, COPYING.Xiph=7866ee98760fc1f0156b4fe6bf530257e02be487ab3fd94e2b63799dd32d6b2c. binary_sha256/version_output filled from capture artefact only. argv_verified stays false and status candidate_unpinned: single-thread CPU/wall on corpus-length track still owed at confirmation pilot.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -147,12 +147,12 @@
     "flac",
     "--version"
    ],
-   "version_output": null
+   "version_output": "flac 1.5.0"
   },
   "flac-8": {
    "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
    "argv_verified": false,
-   "binary_sha256": null,
+   "binary_sha256": "539d280f5f6e4790c49e33892a8a129e769773192e89205f4e6042f98eb0babb",
    "build": "same artefact as flac-5",
    "container_accounting": {
     "encoded_bytes": "whole output file as written, including container header/tags/padding",
@@ -176,10 +176,10 @@
     "{out}",
     "{in}"
    ],
-   "licence_text_sha256": null,
+   "licence_text_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
    "registry_status": "present_in_harness_registry",
    "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
-   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false. CI capture run 52964350149 (flac-pin, head 7be461c) success: tarball sha256 re-verified on fetch, built defaults (--disable-doxygen-docs), synthetic-WAV pilot encode/raw-decode/STREAMINFO-MD5 match for flac-5/8/8pe-p0. licence_text_sha256 = COPYING.GPL (flac CLI licence) chosen from capture; all licence files: COPYING.FDL=c5d2b95c2538d2e41d8eedd9ecc750cd5fee085c7bb2bc3e2f95f4e59cc0b10d, COPYING.GPL=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643, COPYING.LGPL=5df07007198989c622f5d41de8d703e7bef3d0e79d62e24332ee739a452af62a, COPYING.Xiph=7866ee98760fc1f0156b4fe6bf530257e02be487ab3fd94e2b63799dd32d6b2c. binary_sha256/version_output filled from capture artefact only. argv_verified stays false and status candidate_unpinned: single-thread CPU/wall on corpus-length track still owed at confirmation pilot.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -203,12 +203,12 @@
     "flac",
     "--version"
    ],
-   "version_output": null
+   "version_output": "flac 1.5.0"
   },
   "flac-8pe-p0": {
    "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",
    "argv_verified": false,
-   "binary_sha256": null,
+   "binary_sha256": "539d280f5f6e4790c49e33892a8a129e769773192e89205f4e6042f98eb0babb",
    "build": "same artefact as flac-5",
    "container_accounting": {
     "encoded_bytes": "whole output file as written, including container header/tags/padding",
@@ -236,10 +236,10 @@
     "{out}",
     "{in}"
    ],
-   "licence_text_sha256": null,
+   "licence_text_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
    "registry_status": "present_in_harness_registry",
    "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
-   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false. CI capture run 52964350149 (flac-pin, head 7be461c) success: tarball sha256 re-verified on fetch, built defaults (--disable-doxygen-docs), synthetic-WAV pilot encode/raw-decode/STREAMINFO-MD5 match for flac-5/8/8pe-p0. licence_text_sha256 = COPYING.GPL (flac CLI licence) chosen from capture; all licence files: COPYING.FDL=c5d2b95c2538d2e41d8eedd9ecc750cd5fee085c7bb2bc3e2f95f4e59cc0b10d, COPYING.GPL=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643, COPYING.LGPL=5df07007198989c622f5d41de8d703e7bef3d0e79d62e24332ee739a452af62a, COPYING.Xiph=7866ee98760fc1f0156b4fe6bf530257e02be487ab3fd94e2b63799dd32d6b2c. binary_sha256/version_output filled from capture artefact only. argv_verified stays false and status candidate_unpinned: single-thread CPU/wall on corpus-length track still owed at confirmation pilot.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -263,7 +263,7 @@
     "flac",
     "--version"
    ],
-   "version_output": null
+   "version_output": "flac 1.5.0"
   },
   "monkeys-c3000": {
    "argv_note": "exact argv is part of the pin (D3); argv_verified=false rows must be confirmed against the pinned binary --help in pilot before any quotable run",

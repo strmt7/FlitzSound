@@ -38,7 +38,7 @@
  "flac_decoder": {
   "argv_note": "candidate from wave391 s2.3; pilot-confirm against pinned 1.5.0 --help before confirmation run; never -F; MD5 checking stays on",
   "argv_verified": false,
-  "binary_sha256": null,
+  "binary_sha256": "539d280f5f6e4790c49e33892a8a129e769773192e89205f4e6042f98eb0babb",
   "decode_argv": [
    "flac",
    "-d",
@@ -48,13 +48,13 @@
    "-c",
    "{in}"
   ],
-  "source": "same pinned FLAC 1.5.0 build as competitor rows flac-5/flac-8/flac-8pe-p0 (docs/PUBLIC_BENCHMARK.md: fetch decoder comes from the pinned FLAC build, no ffmpeg)",
+  "source": "same pinned FLAC 1.5.0 build as competitor rows flac-5/flac-8/flac-8pe-p0 (docs/PUBLIC_BENCHMARK.md: fetch decoder comes from the pinned FLAC build, no ffmpeg) Filled from CI capture run 52964350149 artefact only; argv_verified stays false pending confirmation pilot.",
   "source_sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
   "source_url": "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row, checked 2026-12-31; tarball sha256 as listed there, to be re-verified on the CI fetch before build",
   "status": "unpinned",
   "version": "1.5.0",
-  "version_output": null
+  "version_output": "flac 1.5.0"
  },
  "python": {
   "source": "harness interpreter version recorded in environment record (landed tool_pins_also_required.python); runner is stdlib-only",
