@@ -61,6 +61,40 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun albumGroupLabelsTrimmedAndSortByTrimmedLabel() {
+        // Regression: keyOf trims, so the padded spelling merged
+        // into the unpadded group, but the label came from the
+        // padded first track verbatim (" Band " / " Record ") -
+        // shown with padding and sorted by its leading space,
+        // ahead of "Ann". Windows trims its group labels; now
+        // Android does too. Internal spacing is untouched, so
+        // "The  Band" would still be a different group.
+        val tracks = listOf(
+            track("1", "One", " Band ", " Record ", trackNumber = 1),
+            track("2", "Two", "Band", "Record", trackNumber = 2),
+            track("3", "Three", "Ann", "Apple", trackNumber = 1),
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(2, albums.size)
+        assertEquals(listOf("Apple", "Record"), albums.map { it.title })
+        assertEquals(listOf("Ann", "Band"), albums.map { it.subtitle })
+        assertEquals(2, albums[1].tracks.size)
+    }
+
+    @Test
+    fun artistGroupLabelTrimmedAndSortsByTrimmedLabel() {
+        val tracks = listOf(
+            track("1", "One", " Zebra ", "Record", trackNumber = 1),
+            track("2", "Two", "Zebra", "Record", trackNumber = 2),
+            track("3", "Three", "Ann", "Apple", trackNumber = 1),
+        )
+        val artists = LibraryLogic.artists(tracks)
+        assertEquals(2, artists.size)
+        assertEquals(listOf("Ann", "Zebra"), artists.map { it.title })
+        assertEquals("2 tracks", artists[1].subtitle)
+    }
+
+    @Test
     fun numberTagsAndMediaStoreTrackDecode() {
         assertEquals(3, LibraryLogic.parseNumberTag("3/12"))
         assertEquals(3, LibraryLogic.parseNumberTag(" 03 "))

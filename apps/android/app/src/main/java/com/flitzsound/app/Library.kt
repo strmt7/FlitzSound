@@ -97,7 +97,13 @@ object LibraryLogic {
     /**
      * Albums keyed by (album artist, album): compilations with one
      * album artist stay one album, same-named albums by different
-     * artists stay separate.
+     * artists stay separate. Group labels are trimmed, as on
+     * Windows (LibraryLogic.Albums): keyOf already trims, so a
+     * padded first track (" Band ", "Record ") merges into the
+     * unpadded group, but its raw label would still be shown -
+     * and, leading space sorting before letters, would sort the
+     * whole group to the top of the list. Only the ends are
+     * trimmed: internal spacing still distinguishes names.
      */
     fun albums(tracks: List<LibraryTrack>): List<LibraryGroup> =
         tracks.groupBy { keyOf(it.displayAlbumArtist, it.displayAlbum) }
@@ -106,8 +112,8 @@ object LibraryLogic {
                 val sorted = group.sortedWith(albumTrackOrder)
                 LibraryGroup(
                     key = keyOf(sorted.first().displayAlbumArtist, sorted.first().displayAlbum),
-                    title = sorted.first().displayAlbum,
-                    subtitle = sorted.first().displayAlbumArtist,
+                    title = sorted.first().displayAlbum.trim(),
+                    subtitle = sorted.first().displayAlbumArtist.trim(),
                     tracks = sorted,
                 )
             }
@@ -131,7 +137,10 @@ object LibraryLogic {
                 )
                 LibraryGroup(
                     key = keyOf(sorted.first().displayArtist),
-                    title = sorted.first().displayArtist,
+                    // Trimmed for the same reason as the album
+                    // labels above: a padded first track must
+                    // neither show padding nor sort by it.
+                    title = sorted.first().displayArtist.trim(),
                     subtitle = "${sorted.size} track${if (sorted.size == 1) "" else "s"}",
                     tracks = sorted,
                 )
