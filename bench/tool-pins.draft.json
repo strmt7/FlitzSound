@@ -1,0 +1,64 @@
+{
+ "_draft": "Confirmation-only tool pins (D-2ND-1). All nulls are freeze blockers; tools/second_decoder_confirm.py refuses while any required field is null. Fill binary_sha256/version_output only from the CI build/fetch the benchmark will use, never from a local unpinned binary. ffmpeg/ffprobe source choice still owed (pinned https package/source, recorded here before fill).",
+ "ci_actions": {
+  "source": "checkout/upload-artifact/download-artifact SHA-pinned in public-benchmark.yml (landed tool_pins_also_required.ci_actions); verify at freeze, do not re-pin here",
+  "status": "see_landed_pins"
+ },
+ "ffmpeg": {
+  "argv_note": "no resampling/dither/channel-remap flags permitted; mechanics sample-proved wave398 on unpinned 9.1, pinning still owed",
+  "argv_verified": false,
+  "binary_sha256": null,
+  "decode_argv_template": [
+   "ffmpeg",
+   "-v",
+   "error",
+   "-i",
+   "{in}",
+   "-map",
+   "0:a:0",
+   "-c:a",
+   "pcm_s{bits}le",
+   "-f",
+   "s{bits}le",
+   "-"
+  ],
+  "source": "D-2ND-1 consequence: confirmation-only tool pin for the 4 WAV tracks; NOT used to decode FLAC-distributed tracks at fetch or confirmation",
+  "status": "unpinned",
+  "version": null,
+  "version_output": null
+ },
+ "ffprobe": {
+  "argv_verified": false,
+  "binary_sha256": null,
+  "source": "same pinned package as ffmpeg; shape assert (rate/channels/bits) for WAV confirmation, since raw output carries no header",
+  "status": "unpinned",
+  "version": null,
+  "version_output": null
+ },
+ "flac_decoder": {
+  "argv_note": "candidate from wave391 s2.3; pilot-confirm against pinned 1.5.0 --help before confirmation run; never -F; MD5 checking stays on",
+  "argv_verified": false,
+  "binary_sha256": null,
+  "decode_argv": [
+   "flac",
+   "-d",
+   "--force-raw-format",
+   "--endian=little",
+   "--sign=signed",
+   "-c",
+   "{in}"
+  ],
+  "source": "same pinned FLAC 1.5.0 build as competitor rows flac-5/flac-8/flac-8pe-p0 (docs/PUBLIC_BENCHMARK.md: fetch decoder comes from the pinned FLAC build, no ffmpeg)",
+  "source_sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
+  "source_url": "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
+  "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row, checked 2026-12-31; tarball sha256 as listed there, to be re-verified on the CI fetch before build",
+  "status": "unpinned",
+  "version": "1.5.0",
+  "version_output": null
+ },
+ "python": {
+  "source": "harness interpreter version recorded in environment record (landed tool_pins_also_required.python); runner is stdlib-only",
+  "status": "record_at_run"
+ },
+ "schema": "flitzsound-public-benchmark/tool-pins/1-draft"
+}

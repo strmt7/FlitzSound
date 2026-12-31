@@ -1,0 +1,224 @@
+{
+ "$defs": {
+  "decoder": {
+   "additionalProperties": false,
+   "properties": {
+    "binary_sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "pinned": {
+     "type": "boolean"
+    },
+    "version": {
+     "minLength": 1,
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "version",
+    "binary_sha256",
+    "pinned"
+   ],
+   "type": "object"
+  }
+ },
+ "$id": "urn:flitzsound:second-decoder-confirmation-row:1",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "distributed_format": {
+      "const": "WAV"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "streaminfo_md5": {
+      "type": "null"
+     },
+     "streaminfo_md5_match": {
+      "type": "null"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "distributed_format": {
+      "const": "FLAC"
+     },
+     "status": {
+      "enum": [
+       "CONFIRMED",
+       "MISMATCH"
+      ]
+     }
+    },
+    "required": [
+     "distributed_format",
+     "status"
+    ]
+   },
+   "then": {
+    "properties": {
+     "streaminfo_md5": {
+      "type": "string"
+     },
+     "streaminfo_md5_match": {
+      "type": "boolean"
+     }
+    }
+   }
+  }
+ ],
+ "properties": {
+  "bits": {
+   "enum": [
+    16,
+    24
+   ]
+  },
+  "canonical_identity_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "canonical_identity_sha256_match": {
+   "type": "boolean"
+  },
+  "channels": {
+   "minimum": 1,
+   "type": "integer"
+  },
+  "decode_argv": {
+   "items": {
+    "type": "string"
+   },
+   "minItems": 0,
+   "type": "array"
+  },
+  "decoder_exit_code": {
+   "type": "integer"
+  },
+  "distributed_format": {
+   "enum": [
+    "FLAC",
+    "WAV"
+   ]
+  },
+  "distributed_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "distributed_sha256_match": {
+   "type": "boolean"
+  },
+  "first_decoder": {
+   "$ref": "#/$defs/decoder"
+  },
+  "frames": {
+   "minimum": 0,
+   "type": "integer"
+  },
+  "frames_match": {
+   "type": "boolean"
+  },
+  "pcm_bytes": {
+   "minimum": 0,
+   "type": "integer"
+  },
+  "pcm_bytes_match": {
+   "type": "boolean"
+  },
+  "pcm_md5": {
+   "pattern": "^[0-9a-f]{32}$",
+   "type": "string"
+  },
+  "pcm_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "pcm_sha256_match": {
+   "type": "boolean"
+  },
+  "sample_rate": {
+   "minimum": 1,
+   "type": "integer"
+  },
+  "schema": {
+   "const": "flitzsound-second-decoder-confirmation/1"
+  },
+  "second_decoder": {
+   "$ref": "#/$defs/decoder"
+  },
+  "status": {
+   "enum": [
+    "CONFIRMED",
+    "MISMATCH",
+    "ERROR"
+   ]
+  },
+  "stderr_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "streaminfo_md5": {
+   "pattern": "^[0-9a-f]{32}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "streaminfo_md5_match": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "track_id": {
+   "minLength": 1,
+   "type": "string"
+  }
+ },
+ "required": [
+  "schema",
+  "track_id",
+  "distributed_format",
+  "distributed_sha256",
+  "distributed_sha256_match",
+  "first_decoder",
+  "second_decoder",
+  "decode_argv",
+  "sample_rate",
+  "channels",
+  "bits",
+  "frames",
+  "pcm_bytes",
+  "pcm_sha256",
+  "canonical_identity_sha256",
+  "pcm_sha256_match",
+  "canonical_identity_sha256_match",
+  "frames_match",
+  "pcm_bytes_match",
+  "streaminfo_md5",
+  "pcm_md5",
+  "streaminfo_md5_match",
+  "decoder_exit_code",
+  "stderr_sha256",
+  "status"
+ ],
+ "title": "validation-87 second-decoder confirmation row (wave399 draft, scratch)",
+ "type": "object"
+}
