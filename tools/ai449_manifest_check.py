@@ -69,6 +69,7 @@ import re
 import stat
 import sys
 import unicodedata
+import urllib.parse
 
 # Frozen in docs/AI_CORPUS449_FREEZE.md section 2.
 EXPECT_COUNTS = {"train": 244, "validation": 87, "heldout": 118}
@@ -101,6 +102,15 @@ EXPECT_CUMULATIVE = {
 }
 _SPLIT_NAMES = ("train", "validation", "heldout")
 _ROUND_KEY_RE = re.compile(r"round([0-9]+)_counts\Z")
+# Licence terms that exclude a track from this corpus (the frozen
+# 449 are CC0 / CC BY / public-domain only): a licence field that
+# states NC/ND/SA or all-rights-reserved must refuse, not pass on
+# mere non-emptiness.
+_RESTRICTIVE_LICENCE_RE = re.compile(
+    r"all rights reserved|proprietary|non-?commercial"
+    r"|no[ -]derivatives|share[ -]?alike"
+    r"|(?<![A-Za-z])(?:NC|ND|SA)(?![A-Za-z])", re.IGNORECASE)
+_HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\Z")
 
 
 class CheckError(Exception):
@@ -253,6 +263,82 @@ def _performer_fold(performer):
         text = text.replace(quote, "")
     text = "".join(c if c.isalnum() else " " for c in text)
     return " ".join(text.split())
+
+
+def _clean_nonempty(value):
+    return (isinstance(value, str) and bool(value.strip())
+            and not any(_invisible(c) for c in value))
+
+
+def _valid_http_url(url):
+    # Parse, do not substring-check: "https://creativecommons.org"
+    # "@evil.example/cc0" (userinfo host spoof), a bad port, a
+    # backslash authority or "https://?cc0" (empty host) all passed
+    # the old startswith/non-empty-host test.
+    if not _clean_nonempty(url) or "\\" in url \
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127
+                   for c in url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port  # raises ValueError on a bad port
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.netloc \
+            or parts.username is not None \
+            or parts.password is not None or port == 0:
+        return False
+    host = parts.hostname
+    if not host or len(host) > 253 or not host.isascii():
+        return False
+    return all(_HOST_LABEL_RE.match(label)
+               for label in host.split("."))
+
+
+def _check_manifest_metadata(manifest, path):
+    # Known top-level keys were value-unchecked: corpus/fetched/
+    # note could be any JSON (incl. lone surrogates). The splits
+    # block's schema/counts are checked in _check_splits_blocks;
+    # here only refuse a present-but-not-an-object splits (null
+    # would otherwise read as absent there).
+    for field in ("corpus", "fetched", "note"):
+        if field in manifest and not _clean_nonempty(manifest[field]):
+            raise CheckError("%s: %s not a clean non-empty string"
+                             % (path, field))
+    if "splits" in manifest and not isinstance(manifest["splits"],
+                                                dict):
+        raise CheckError("%s: splits not an object" % path)
+
+# Wave333: excerpt, when present, names the derived training
+# excerpt of THIS track: "<round>-excerpts/<file-stem>.wav
+# <spec> native rate/bits/channels". Before wave333 it was only
+# a clean non-empty string, so an excerpt of another track
+# (potentially heldout) could ride on this track, the same
+# excerpt could be claimed by two tracks/splits, a
+# "20s at ss30" window could lie past end-of-track, and
+# traversal/garbage specs passed. Frozen census: excerpt on
+# 342/449 (absent 107, still admitted), stem == file stem
+# 342/342, .wav 342/342, specs exactly "20s at ss30" (320,
+# min duration 60.28s), "full track" (14), "full utterance"
+# (8), excerpt paths distinct 342/342. A new excerpt spec or
+# layout is a deliberate edit here, not a manifest choice.
+_EXCERPT_RE = re.compile(
+    r"[A-Za-z0-9_-]+-excerpts/(.+)\.wav "
+    r"(20s at ss30|full track|full utterance) "
+    r"native rate/bits/channels")
+
+
+def _excerpt_ok(excerpt, name, duration):
+    m = _EXCERPT_RE.fullmatch(excerpt)
+    if not m:
+        return False
+    stem = name.rsplit(".", 1)[0]
+    if m.group(1) != stem:
+        return False
+    # ss30 + 20s must lie inside the track.
+    if m.group(2) == "20s at ss30" and duration < 50:
+        return False
+    return True
 
 
 def split_for(performer):
@@ -469,6 +555,7 @@ def check(paths, expect_449=False):
     folded = {}
     seen_sha = {}
     seen_performer = {}
+    seen_excerpt = {}
     concat = hashlib.sha256()
     for path in sorted(paths):
         raw = _read_regular(path)
@@ -493,6 +580,7 @@ def check(paths, expect_449=False):
         if unknown:
             raise CheckError("%s: unknown manifest keys %s"
                              % (path, sorted(unknown)))
+        _check_manifest_metadata(manifest, path)
         own_counts = {s: 0 for s in _SPLIT_NAMES}
         for track in tracks:
             if not isinstance(track, dict):
@@ -538,12 +626,12 @@ def check(paths, expect_449=False):
                     "duplicate sha256 for %r and %r (ambiguous)"
                     % (seen_sha[sha], name))
             seen_sha[sha] = name
+            if _RESTRICTIVE_LICENCE_RE.search(track["licence"]):
+                raise CheckError(
+                    "%s: %s licence %r states terms excluded from "
+                    "this corpus" % (path, name, track["licence"]))
             url = track["licence_url"]
-            if (not (url.startswith("http://")
-                     or url.startswith("https://"))
-                    or not url.split("://", 1)[1].split("/")[0]
-                    or any(c.isspace() or ord(c) < 32 or ord(c) == 127
-                           for c in url)):
+            if not _valid_http_url(url):
                 raise CheckError(
                     "%s: %s licence_url not an http(s) URL"
                     % (path, name))
@@ -569,6 +657,14 @@ def check(paths, expect_449=False):
             # hashes to possibly two splits: refuse the ambiguity
             # rather than leak a performer across splits.
             pfold = _performer_fold(performer)
+            if not pfold:
+                # Punctuation/combining-only performer ("!!!",
+                # "\u0301\u0301"): identity fold is empty, so
+                # performer/artist agreement and variant detection
+                # compare empty to empty and pass anything.
+                raise CheckError(
+                    "%s: %s performer %r has no identity characters"
+                    % (path, name, performer))
             if pfold in seen_performer \
                     and seen_performer[pfold] != performer:
                 raise CheckError(
@@ -627,13 +723,16 @@ def check(paths, expect_449=False):
                 raise CheckError(
                     "%s: %s wasted_bits not in [0, bits)"
                     % (path, name))
-            for field in ("title", "source_item", "source_url",
-                          "licence_evidence", "excerpt", "slice"):
-                if field in track and (
-                        not isinstance(track[field], str)
-                        or any(_invisible(c) for c in track[field])):
+            for field in ("title", "licence_evidence", "excerpt",
+                          "slice"):
+                if field in track and not _clean_nonempty(track[field]):
                     raise CheckError(
-                        "%s: %s %s not a clean string"
+                        "%s: %s %s not a clean non-empty string"
+                        % (path, name, field))
+            for field in ("source_item", "source_url"):
+                if field in track and not _valid_http_url(track[field]):
+                    raise CheckError(
+                        "%s: %s %s not an http(s) URL"
                         % (path, name, field))
             if track["bytes"] > (1 << 62):
                 # Bound before float arithmetic: 10**400 raised
@@ -656,6 +755,21 @@ def check(paths, expect_449=False):
                     "%s: %s FLAC bytes %d inconsistent with "
                     "duration/rate/channels/bits (raw %.0f)"
                     % (path, name, nbytes, raw_pcm))
+            if "excerpt" in track:
+                if not _excerpt_ok(track["excerpt"], name,
+                                   float(duration)):
+                    raise CheckError(
+                        "%s: %s excerpt %r does not name this "
+                        "track's excerpt within its duration"
+                        % (path, name, track["excerpt"]))
+                epath = track["excerpt"].split(" ", 1)[0]
+                if epath in seen_excerpt:
+                    raise CheckError(
+                        "duplicate excerpt %r for %r and %r "
+                        "(ambiguous)" % (epath,
+                                         seen_excerpt[epath],
+                                         name))
+                seen_excerpt[epath] = name
             split = split_for(performer)
             own_counts[split] += 1
             splits[name] = {"performer": performer, "split": split}
@@ -983,6 +1097,86 @@ def self_test():
                 raise AssertionError(
                     "expected CheckError: %r" % (paths,))
         bad_cases.extend(alias_bad)
+        # Wave355 audit: top-level metadata values, parsed
+        # URLs, empty optional fields, empty performer fold and
+        # restrictive licence text must all refuse.
+        wave355 = [
+            [write("w355splits.json", [good])],
+            [write("w355url.json",
+                   [dict(good, licence_url=
+                         "https://creativecommons.org@evil.example/"
+                         "cc0")])],
+            [write("w355port.json",
+                   [dict(good, licence_url=
+                         "https://example.invalid:99999/cc0")])],
+            [write("w355src.json",
+                   [dict(good, source_url="javascript:alert(1)")])],
+            [write("w355empty.json", [dict(good, title="")])],
+            [write("w355perf.json",
+                   [dict(good, performer="!!!", artist="???")])],
+            [write("w355lic.json",
+                   [dict(good, licence="CC BY-NC-ND 4.0")])],
+        ]
+        # Rewrite the first case with lying top-level splits.
+        with open(wave355[0][0], "w") as fh:
+            json.dump({"corpus": 123,
+                       "splits": {"rule": "x",
+                                  "corpus_total_tracks": 999,
+                                  "corpus_total_counts":
+                                      {"train": 999,
+                                       "validation": 0,
+                                       "heldout": 0}},
+                       "tracks": [good]}, fh)
+        for paths in wave355:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError("expected CheckError: %r" % (paths,))
+        bad_cases.extend(wave355)
+        # Wave333: excerpt must name this track's excerpt,
+        # inside its duration, claimed by one track only.
+        ex = "extra6-excerpts/a.wav %s native rate/bits/channels"
+        wave333_bad = [
+            [write("exstem.json", [dict(
+                good, duration_s=60.0, bytes=3000000,
+                excerpt="extra6-excerpts/b.wav 20s at ss30 "
+                        "native rate/bits/channels")])],
+            [write("exdup.json", [
+                dict(good, excerpt=ex % "full track"),
+                dict(good, file="a.wav", format="WAV",
+                     bytes=176400, performer="Y",
+                     sha256="2" * 64,
+                     excerpt=ex % "full track")])],
+            [write("exwindow.json", [dict(
+                good, duration_s=40.0, bytes=3000000,
+                excerpt=ex % "20s at ss30")])],
+            [write("extraversal.json", [dict(
+                good, excerpt="../heldout/a.wav full track "
+                              "native rate/bits/channels")])],
+            [write("exspec.json", [dict(
+                good, duration_s=60.0, bytes=3000000,
+                excerpt=ex % "999s at ss0")])],
+            [write("exss.json", [dict(
+                good, duration_s=60.0, bytes=3000000,
+                excerpt=ex % "20s at ss999")])],
+            [write("exext.json", [dict(
+                good, excerpt="extra6-excerpts/a.flac full "
+                              "track native rate/bits/channels")])],
+            [write("exdir.json", [dict(
+                good, excerpt="other/a.wav full track native "
+                              "rate/bits/channels")])],
+        ]
+        for paths in wave333_bad:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError(
+                    "expected CheckError: %r" % (paths,))
+        bad_cases.extend(wave333_bad)
         try:
             check([write("m2.json", [good])], expect_449=True)
         except CheckError:
