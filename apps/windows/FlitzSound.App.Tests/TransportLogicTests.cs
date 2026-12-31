@@ -81,6 +81,10 @@ internal static class TransportLogicTests
                    VolumePercentGain));
         tests.Add(("transport/volume-label-unity",
                    VolumeLabelUnity));
+        tests.Add(("transport/smtc-timeline-present",
+                   SmtcTimelinePresent));
+        tests.Add(("transport/smtc-timeline-absent-clamps",
+                   SmtcTimelineAbsentClamps));
     }
 
     private static void EmptyQueue()
@@ -616,5 +620,55 @@ internal static class TransportLogicTests
         Check.Equal(
             "1:02:03", TransportLogic.FormatTimeSeconds(3723),
             "hours past one hour");
+    }
+
+    private static void SmtcTimelinePresent()
+    {
+        SmtcTimeline seekable = TransportLogic.SmtcTimelineFor(
+            true, true, TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(180));
+        Check.True(seekable.Present, "current track has timeline");
+        Check.Equal(TimeSpan.FromSeconds(30), seekable.Position,
+            "position passes through inside the track");
+        Check.Equal(TimeSpan.FromSeconds(180), seekable.Duration,
+            "duration passes through");
+        Check.True(seekable.Seekable, "seekable track may seek");
+        SmtcTimeline displayOnly = TransportLogic.SmtcTimelineFor(
+            true, false, TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(180));
+        Check.True(displayOnly.Present,
+            "non-seekable track still displays position");
+        Check.True(!displayOnly.Seekable,
+            "non-seekable track gets no seek range");
+    }
+
+    private static void SmtcTimelineAbsentClamps()
+    {
+        SmtcTimeline none = TransportLogic.SmtcTimelineFor(
+            false, true, TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(180));
+        Check.True(!none.Present, "no current track, no timeline");
+        Check.Equal(TimeSpan.Zero, none.Position,
+            "absent timeline clears position");
+        Check.Equal(TimeSpan.Zero, none.Duration,
+            "absent timeline clears duration");
+        Check.True(!none.Seekable, "absent timeline cannot seek");
+        Check.True(!TransportLogic.SmtcTimelineFor(
+            true, true, TimeSpan.Zero, TimeSpan.Zero).Present,
+            "zero duration has no timeline");
+        Check.True(!TransportLogic.SmtcTimelineFor(
+            true, true, TimeSpan.Zero,
+            TimeSpan.FromDays(1)).Present,
+            "day-plus duration has no timeline");
+        Check.Equal(TimeSpan.FromSeconds(180),
+            TransportLogic.SmtcTimelineFor(
+                true, true, TimeSpan.FromSeconds(999),
+                TimeSpan.FromSeconds(180)).Position,
+            "position past the end clamps to duration");
+        Check.Equal(TimeSpan.Zero,
+            TransportLogic.SmtcTimelineFor(
+                true, true, TimeSpan.FromSeconds(-5),
+                TimeSpan.FromSeconds(180)).Position,
+            "negative position clamps to zero");
     }
 }

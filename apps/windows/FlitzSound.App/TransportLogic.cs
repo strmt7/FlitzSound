@@ -29,6 +29,22 @@ internal sealed record TransportState(
     string QueueText,
     TransportStatus Status);
 
+/// <summary>
+/// What MainWindow pushes to the system media transport
+/// controls as the playback timeline: whether a timeline is
+/// present at all, the clamped position and duration to
+/// display, and whether the system controls may seek (the
+/// seek range is the whole track when Seekable, and a
+/// zero-width range at Position when not). Absent carries
+/// zero position/duration, which clears any stale timeline
+/// the previous track left in the system flyout.
+/// </summary>
+internal sealed record SmtcTimeline(
+    bool Present,
+    TimeSpan Position,
+    TimeSpan Duration,
+    bool Seekable);
+
 internal static class TransportLogic
 {
     /// <summary>
@@ -392,4 +408,34 @@ internal static class TransportLogic
     internal static bool ShouldApplyMetadataUpdate(
         long updateToken, long latestToken) =>
         updateToken > 0 && updateToken == latestToken;
+
+    /// <summary>
+    /// The SMTC timeline for the loaded item. Manual SMTC
+    /// integration (CommandManager disabled) means the system
+    /// flyout shows no position and offers no seek unless the
+    /// app pushes timeline properties itself; the player
+    /// never did, so the flyout had metadata and buttons but
+    /// no progress, and seeking meant opening the window -
+    /// even after the in-window seek bar landed. Present
+    /// mirrors the seek bar's enablement duration bounds
+    /// (known, positive, under a day) but not its CanSeek
+    /// requirement: a non-seekable track still displays its
+    /// position, it just gets no seek range. Position clamps
+    /// into the track - the session can report past the end
+    /// across a gapless transition, and a negative or
+    /// over-duration position must not reach the flyout.
+    /// </summary>
+    internal static SmtcTimeline SmtcTimelineFor(
+        bool hasCurrent, bool canSeek,
+        TimeSpan position, TimeSpan duration)
+    {
+        if (!hasCurrent || duration <= TimeSpan.Zero ||
+            duration >= TimeSpan.FromDays(1))
+            return new SmtcTimeline(
+                false, TimeSpan.Zero, TimeSpan.Zero, false);
+        TimeSpan clamped = position < TimeSpan.Zero
+            ? TimeSpan.Zero
+            : position > duration ? duration : position;
+        return new SmtcTimeline(true, clamped, duration, canSeek);
+    }
 }

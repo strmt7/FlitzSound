@@ -98,6 +98,10 @@ public sealed partial class MainWindow : Window
     private bool _updatingSeekSlider;
     private int _scrubQueueIndex = -1;
     private double _scrubSeconds;
+    // Last SMTC timeline pushed, so the 500 ms seek timer
+    // re-pushes only when the displayed second, duration,
+    // presence or seekability actually changes.
+    private SmtcTimeline? _lastSmtcTimeline;
     // Repeat/shuffle (the Android player has both; Windows had
     // neither, so playback always stopped at the queue end and
     // always advanced in order). The shuffle pick is chosen once
@@ -145,6 +149,8 @@ public sealed partial class MainWindow : Window
         _smtc.IsPlayEnabled = true;
         _smtc.IsPauseEnabled = true;
         _smtc.ButtonPressed += OnSmtcButtonPressed;
+        _smtc.PlaybackPositionChangeRequested +=
+            OnSmtcPositionChangeRequested;
         _player.MediaEnded += OnMediaEnded;
         // handledEventsToo: the Slider marks pointer events
         // handled for its own thumb drag, so plain XAML
@@ -1243,6 +1249,7 @@ public sealed partial class MainWindow : Window
             session.CanSeek &&
             duration > TimeSpan.Zero &&
             duration < TimeSpan.FromDays(1);
+        UpdateSmtcTimeline(session);
         SeekSlider.IsEnabled = canSeek;
         if (!canSeek)
         {
@@ -1343,6 +1350,59 @@ public sealed partial class MainWindow : Window
                 session.NaturalDuration.TotalSeconds));
         UpdateTransport();
         StartPreloadNext(_generation);
+    }
+
+    // Pushes the loaded item's timeline to the system media
+    // transport controls. With manual SMTC integration the
+    // flyout shows no position and offers no seek unless the
+    // app calls UpdateTimelineProperties itself, and the
+    // position-change request is only raised when Min/Max
+    // seek times are set - so a seekable track advertises
+    // the whole track as its seek range, a non-seekable one
+    // a zero-width range at the current position (display
+    // without seek), and no current track pushes zeroes,
+    // clearing the previous track's stale timeline. The
+    // session position is used even mid-scrub: the flyout
+    // shows where playback is, not the drag preview.
+    private void UpdateSmtcTimeline(MediaPlaybackSession session)
+    {
+        SmtcTimeline timeline = TransportLogic.SmtcTimelineFor(
+            TransportLogic.HasCurrent(_queueIndex, _queue.Count),
+            session.CanSeek, session.Position,
+            session.NaturalDuration);
+        if (_lastSmtcTimeline is { } last &&
+            last.Present == timeline.Present &&
+            last.Seekable == timeline.Seekable &&
+            last.Duration == timeline.Duration &&
+            (long)last.Position.TotalSeconds ==
+                (long)timeline.Position.TotalSeconds)
+            return;
+        _lastSmtcTimeline = timeline;
+        _smtc.UpdateTimelineProperties(
+            new SystemMediaTransportControlsTimelineProperties
+            {
+                StartTime = TimeSpan.Zero,
+                EndTime = timeline.Duration,
+                Position = timeline.Position,
+                MinSeekTime = timeline.Seekable
+                    ? TimeSpan.Zero : timeline.Position,
+                MaxSeekTime = timeline.Seekable
+                    ? timeline.Duration : timeline.Position,
+            });
+    }
+
+    private void OnSmtcPositionChangeRequested(
+        SystemMediaTransportControls sender,
+        PlaybackPositionChangeRequestedEventArgs args)
+    {
+        // Raised off the UI thread, like ButtonPressed;
+        // capture the request, then marshal. ApplySeek
+        // applies the same guards and clamping as the
+        // in-window seek bar (current track, CanSeek,
+        // generation bump, preload restart).
+        TimeSpan requested = args.RequestedPlaybackPosition;
+        DispatcherQueue.TryEnqueue(
+            () => ApplySeek(requested.TotalSeconds));
     }
 
     private void SetPlaying(bool playing)
