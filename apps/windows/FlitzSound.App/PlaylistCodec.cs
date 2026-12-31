@@ -22,6 +22,34 @@ internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
 /// </summary>
 internal static class PlaylistCodec
 {
+    /// <summary>
+    /// The paths a new playlist snapshot can actually store,
+    /// plus how many library entries were skipped. A playlist
+    /// persists paths only, and broker-granted files can carry
+    /// no path at all (see TransportLogic.SameQueueSlot), so
+    /// those entries cannot be snapshotted. The caller must
+    /// report the skipped count, and must not create (and
+    /// persist) an empty playlist when every entry was
+    /// skipped: before this, New playlist silently dropped
+    /// pathless tracks and announced success, including
+    /// "Created playlist ... with 0 tracks" for a library
+    /// opened entirely through the picker/activation.
+    /// </summary>
+    internal static (List<string> Paths, int SkippedPathless)
+        SnapshotPaths(IEnumerable<string?> libraryPaths)
+    {
+        var paths = new List<string>();
+        int skipped = 0;
+        foreach (string? path in libraryPaths)
+        {
+            if (string.IsNullOrEmpty(path))
+                skipped++;
+            else
+                paths.Add(path);
+        }
+        return (paths, skipped);
+    }
+
     internal static string Encode(IReadOnlyList<Playlist> playlists)
     {
         var builder = new System.Text.StringBuilder();

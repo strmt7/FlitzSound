@@ -33,6 +33,8 @@ internal static class PlaylistCodecTests
                    OverflowingLength));
         tests.Add(("playlists/unicode-round-trip",
                    UnicodeRoundTrip));
+        tests.Add(("playlists/snapshot-paths-skips-pathless",
+                   SnapshotPathsSkipsPathless));
     }
 
     // Playlist record equality compares Paths by reference,
@@ -179,5 +181,34 @@ internal static class PlaylistCodecTests
         CheckPlaylists(playlists,
             PlaylistCodec.Decode(PlaylistCodec.Encode(playlists)),
             "unicode round-trip");
+    }
+
+    private static void SnapshotPathsSkipsPathless()
+    {
+        // Broker-granted files can carry no path; a playlist
+        // snapshot stores paths only, so those entries are
+        // skipped and counted for the status line, never
+        // silently dropped. All-pathless yields no paths,
+        // which the caller turns into "no playlist created"
+        // instead of persisting an empty playlist.
+        (List<string> paths, int skipped) =
+            PlaylistCodec.SnapshotPaths(new string?[]
+            {
+                @"C:\Music\a.fls", "", null, @"C:\Music\b.fls",
+            });
+        Check.Equal(2, paths.Count, "snapshot path count");
+        Check.Equal(@"C:\Music\a.fls", paths[0], "snapshot path[0]");
+        Check.Equal(@"C:\Music\b.fls", paths[1], "snapshot path[1]");
+        Check.Equal(2, skipped, "snapshot skipped count");
+
+        (List<string> none, int allSkipped) =
+            PlaylistCodec.SnapshotPaths(new string?[] { "", null });
+        Check.Equal(0, none.Count, "all-pathless snapshot empty");
+        Check.Equal(2, allSkipped, "all-pathless skipped count");
+
+        (List<string> all, int noneSkipped) =
+            PlaylistCodec.SnapshotPaths(new string?[] { "x.fls" });
+        Check.Equal(1, all.Count, "all-pathed snapshot count");
+        Check.Equal(0, noneSkipped, "all-pathed skipped count");
     }
 }

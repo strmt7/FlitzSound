@@ -421,18 +421,28 @@ public sealed partial class MainWindow : Window
             StatusText.Text = "Open a library folder first.";
             return;
         }
-        var paths = new List<string>();
+        var libraryPaths = new List<string?>();
         foreach (LibraryEntry entry in _library)
+            libraryPaths.Add(entry.File.Path);
+        (List<string> paths, int skippedPathless) =
+            PlaylistCodec.SnapshotPaths(libraryPaths);
+        if (paths.Count == 0)
         {
-            if (!string.IsNullOrEmpty(entry.File.Path))
-                paths.Add(entry.File.Path);
+            // Nothing storable: do not create and persist an
+            // empty playlist and call it a success.
+            StatusText.Text =
+                "No playlist created: none of the library tracks " +
+                "has a file path to store.";
+            return;
         }
         string name = $"Playlist {_playlists.Count + 1}";
         _playlists.Add(new Playlist(name, paths));
         SavePlaylists();
         RefreshLibraryView();
-        StatusText.Text =
-            $"Created playlist \"{name}\" with {paths.Count} tracks.";
+        StatusText.Text = skippedPathless == 0
+            ? $"Created playlist \"{name}\" with {paths.Count} tracks."
+            : $"Created playlist \"{name}\" with {paths.Count} tracks " +
+              $"({skippedPathless} without a file path skipped).";
     }
 
     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
