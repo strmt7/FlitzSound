@@ -872,17 +872,41 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!ReferenceEquals(sender, _playbackList)) return;
+            PreparedTrack? failed = null;
             foreach (PreparedTrack candidate in _listTracks)
+                if (ReferenceEquals(candidate.Item, args.Item))
+                    failed = candidate;
+            if (failed == null) return;
+            if (failed.QueueIndex != _queueIndex)
             {
-                if (!ReferenceEquals(candidate.Item, args.Item)) continue;
-                StatusText.Text =
-                    $"{candidate.File.Name}: playback failed to open";
-                if (candidate.QueueIndex == _queueIndex)
-                {
-                    _playing = false;
-                    UpdateTransport();
-                }
+                // A non-current item (the preloaded next track, or
+                // the kept-open previous one) failed to open while
+                // the current track is unaffected. Drop it from
+                // the window instead of leaving it in place: a
+                // failed next item left in _listTracks defeats
+                // the OnMediaEnded fallback, which only direct-
+                // plays the next queue item when FindInList finds
+                // nothing, so the queue would stall silently at
+                // the end of the current track with _playing
+                // still true. With it removed, MediaEnded (or a
+                // manual Next/Previous) falls back to
+                // PlayQueueItemAsync, which retries the open and
+                // surfaces any error then. Do not re-preload
+                // here: re-appending an item that keeps failing
+                // to open would loop ItemFailed -> preload for
+                // the rest of the current track. Removing a
+                // non-current item is the same operation
+                // PruneListWindow already performs. The status
+                // line still describes the playing track, so it
+                // is not overwritten with this failure.
+                _playbackList.Items.Remove(failed.Item);
+                _listTracks.Remove(failed);
+                return;
             }
+            StatusText.Text =
+                $"{failed.File.Name}: playback failed to open";
+            _playing = false;
+            UpdateTransport();
         });
     }
 
