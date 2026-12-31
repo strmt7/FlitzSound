@@ -50,6 +50,8 @@ internal static class LibraryLogicTests
                    PlaybackMetadataFallbacks));
         tests.Add(("library/playback-metadata-blank-and-track",
                    PlaybackMetadataBlankAndTrack));
+        tests.Add(("library/playlist-delete-index",
+                   PlaylistDeleteIndex));
     }
 
     private static LibraryTrackMetadata Track(
@@ -352,5 +354,27 @@ internal static class LibraryLogicTests
                 "file", "Song", "Singer", "Record", "", -3)
                 .TrackNumber,
             "negative track number unnumbered");
+    }
+
+    private static void PlaylistDeleteIndex()
+    {
+        // A visible selection naming an existing playlist deletes
+        // exactly that playlist.
+        Check.Equal(
+            0, LibraryLogic.PlaylistDeleteIndex(0, 3), "first selected");
+        Check.Equal(
+            2, LibraryLogic.PlaylistDeleteIndex(2, 3), "last selected");
+
+        // No selection (the list was refreshed, clearing it)
+        // deletes nothing, however many playlists exist.
+        Check.Equal(
+            -1, LibraryLogic.PlaylistDeleteIndex(-1, 3), "none selected");
+
+        // A selection past the end, or any selection with no
+        // playlists, refuses rather than guessing.
+        Check.Equal(
+            -1, LibraryLogic.PlaylistDeleteIndex(3, 3), "past the end");
+        Check.Equal(
+            -1, LibraryLogic.PlaylistDeleteIndex(0, 0), "no playlists");
     }
 }

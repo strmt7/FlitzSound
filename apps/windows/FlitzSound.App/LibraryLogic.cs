@@ -155,6 +155,20 @@ internal static class LibraryLogic
             a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
         return groups;
     }
+
+    /// <summary>
+    /// The playlist index a Delete click may remove: the list's
+    /// current selection when it names an existing playlist,
+    /// else -1 (delete nothing). No selection (-1), a selection
+    /// past the end, and an empty playlist set all refuse, so a
+    /// stale remembered index can never delete an unselected
+    /// playlist.
+    /// </summary>
+    internal static int PlaylistDeleteIndex(
+        int listSelectedIndex, int playlistCount) =>
+        listSelectedIndex >= 0 && listSelectedIndex < playlistCount
+            ? listSelectedIndex
+            : -1;
 }
 
 /// <summary>

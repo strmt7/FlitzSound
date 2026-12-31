@@ -51,7 +51,6 @@ public sealed partial class MainWindow : Window
     private List<LibraryGroup> _displayedGroups = new();
     private List<LibraryEntry> _displayedTracks = new();
     private List<Playlist> _playlists = new();
-    private int _selectedPlaylistIndex = -1;
     private bool _refreshingList;
     private static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
@@ -369,7 +368,6 @@ public sealed partial class MainWindow : Window
         if (_openGroup == null && _view == LibraryView.Playlists)
         {
             if (index >= _playlists.Count) return;
-            _selectedPlaylistIndex = index;
             await PlayPlaylistAsync(_playlists[index]);
             return;
         }
@@ -439,15 +437,23 @@ public sealed partial class MainWindow : Window
 
     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
     {
-        if (_selectedPlaylistIndex < 0 ||
-            _selectedPlaylistIndex >= _playlists.Count)
+        // Delete what is visibly selected, nothing else. A
+        // remembered index outlived RefreshLibraryView clearing
+        // the list selection (navigate away and back, or create
+        // a playlist), so Delete removed a playlist the UI showed
+        // as unselected. The list selection is the single source
+        // of truth; -1 (nothing selected) deletes nothing.
+        int index = _view == LibraryView.Playlists && _openGroup == null
+            ? LibraryLogic.PlaylistDeleteIndex(
+                LibraryList.SelectedIndex, _playlists.Count)
+            : -1;
+        if (index < 0)
         {
             StatusText.Text = "Select a playlist first.";
             return;
         }
-        string name = _playlists[_selectedPlaylistIndex].Name;
-        _playlists.RemoveAt(_selectedPlaylistIndex);
-        _selectedPlaylistIndex = -1;
+        string name = _playlists[index].Name;
+        _playlists.RemoveAt(index);
         SavePlaylists();
         RefreshLibraryView();
         StatusText.Text = $"Deleted playlist \"{name}\".";
