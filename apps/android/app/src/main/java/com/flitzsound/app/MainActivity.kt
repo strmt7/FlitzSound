@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -293,6 +294,13 @@ fun NowPlayingScreen(
     var folderStatus by remember { mutableStateOf("") }
     var playbackError by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
+    // Latest library load wins: the restored-folder scan and a
+    // MediaStore load can be in flight together (Load library is
+    // not disabled while scanning), and whichever finished last
+    // used to overwrite the other's library/status -- undoing the
+    // user's later action. Each load claims a generation and only
+    // the latest may publish results or clear `scanning`.
+    var libraryLoadGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun queueTracks(tracks: List<LibraryTrack>, index: Int) {
@@ -480,18 +488,30 @@ fun NowPlayingScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            val generation = ++libraryLoadGeneration
+            scanning = true
             scope.launch {
                 try {
                     val found = withContext(Dispatchers.IO) {
                         loadMediaStoreLibrary(context.contentResolver)
                     }
+                    if (generation != libraryLoadGeneration) return@launch
                     library = found
                     openGroup = null
                     folderStatus = "${found.size} tracks in library"
                 } catch (e: SecurityException) {
-                    folderStatus = "Library permission lost; load it again"
+                    if (generation == libraryLoadGeneration) {
+                        folderStatus =
+                            "Library permission lost; load it again"
+                    }
                 } catch (e: Exception) {
-                    folderStatus = "Library load failed: ${e.message}"
+                    if (generation == libraryLoadGeneration) {
+                        folderStatus = "Library load failed: ${e.message}"
+                    }
+                } finally {
+                    if (generation == libraryLoadGeneration) {
+                        scanning = false
+                    }
                 }
             }
         } else {
@@ -501,6 +521,7 @@ fun NowPlayingScreen(
 
     fun loadFolder(treeUri: Uri) {
         if (scanning) return
+        val generation = ++libraryLoadGeneration
         scanning = true
         folderStatus = "Scanning folder…"
         scope.launch {
@@ -508,6 +529,7 @@ fun NowPlayingScreen(
                 val found = withContext(Dispatchers.IO) {
                     scanDocumentTree(context.contentResolver, treeUri)
                 }
+                if (generation != libraryLoadGeneration) return@launch
                 library = found
                 openGroup = null
                 folderStatus = if (found.isEmpty()) {
@@ -516,11 +538,18 @@ fun NowPlayingScreen(
                     "${found.size} tracks from folder"
                 }
             } catch (e: SecurityException) {
-                folderStatus = "Folder permission lost; open the folder again"
+                if (generation == libraryLoadGeneration) {
+                    folderStatus =
+                        "Folder permission lost; open the folder again"
+                }
             } catch (e: Exception) {
-                folderStatus = "Folder scan failed: ${e.message}"
+                if (generation == libraryLoadGeneration) {
+                    folderStatus = "Folder scan failed: ${e.message}"
+                }
             } finally {
-                scanning = false
+                if (generation == libraryLoadGeneration) {
+                    scanning = false
+                }
             }
         }
     }
