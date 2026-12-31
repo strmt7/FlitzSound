@@ -6,7 +6,15 @@
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
-    <Grid>
+    <!-- Drag-and-drop: the window accepted no drops at all, so
+         audio files/folders dragged from Explorer did nothing;
+         only the file/folder pickers and .fls file activation
+         could open anything. AllowDrop on the root grid covers
+         the whole window; the handlers filter to the same
+         AudioExtensions the picker offers and reuse
+         OpenFilesAsync, so a drop behaves exactly like picking
+         those files. -->
+    <Grid AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
         <!-- Transport keyboard shortcuts. The window had none:
              every transport action needed a mouse click (or a
              media key, which many keyboards lack), unlike the

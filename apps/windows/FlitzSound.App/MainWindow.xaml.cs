@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
@@ -245,6 +246,114 @@ public sealed partial class MainWindow : Window
         _queue.AddRange(files);
         _playHistory.Clear();
         await PlayQueueItemAsync(0, recordHistory: false);
+    }
+
+    // Drag-and-drop onto the window (AllowDrop on the root grid
+    // in MainWindow.xaml). Only storage items are accepted, and
+    // only as a copy: the source files are never moved or
+    // modified. Anything else (text, links, images dragged from
+    // a browser) is refused here so the drag cursor says so
+    // before the drop, not after.
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            return;
+        }
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "Play in FlitzSound";
+        e.Handled = true;
+    }
+
+    // A drop opens exactly like the file picker: the supported
+    // audio files (TransportLogic.IsDroppedAudioFileName over
+    // the same AudioExtensions the picker filters to) replace
+    // library+queue and the first plays, via OpenFilesAsync.
+    // Dropped folders expand deep, sorted by path, as the
+    // folder picker scans them. Unsupported files are counted
+    // and reported, never silently swallowed; a drop with no
+    // supported audio at all leaves the queue and the playing
+    // track untouched. The deferral keeps the drag data alive
+    // across the awaits below.
+    private async void OnDrop(object sender, DragEventArgs e)
+    {
+        DragOperationDeferral deferral = e.GetDeferral();
+        try
+        {
+            if (!e.DataView.Contains(
+                    StandardDataFormats.StorageItems))
+                return;
+            IReadOnlyList<IStorageItem> items =
+                await e.DataView.GetStorageItemsAsync();
+            var files = new List<StorageFile>();
+            int ignored = 0;
+            foreach (IStorageItem item in items)
+            {
+                if (item is StorageFile file)
+                {
+                    if (TransportLogic.IsDroppedAudioFileName(
+                            file.Name, AudioExtensions))
+                        files.Add(file);
+                    else
+                        ignored++;
+                }
+                else if (item is StorageFolder folder)
+                {
+                    try
+                    {
+                        var options = new QueryOptions(
+                            CommonFileQuery.OrderByName,
+                            AudioExtensions)
+                        {
+                            FolderDepth = FolderDepth.Deep,
+                        };
+                        IReadOnlyList<StorageFile> found =
+                            await folder
+                                .CreateFileQueryWithOptions(options)
+                                .GetFilesAsync();
+                        var sorted =
+                            new List<StorageFile>(found);
+                        sorted.Sort((a, b) => string.Compare(
+                            a.Path, b.Path,
+                            StringComparison.OrdinalIgnoreCase));
+                        files.AddRange(sorted);
+                    }
+                    catch (Exception)
+                    {
+                        // One unreadable folder must not lose
+                        // the rest of the drop; it counts as
+                        // ignored and is reported below.
+                        ignored++;
+                    }
+                }
+                else
+                {
+                    ignored++;
+                }
+            }
+            if (files.Count == 0)
+            {
+                StatusText.Text =
+                    "No supported audio files in that drop; " +
+                    "queue unchanged.";
+                return;
+            }
+            int generationBefore = _libraryGeneration;
+            await OpenFilesAsync(files);
+            // Report the ignored count only if this drop is
+            // still the latest library-defining action; a newer
+            // open/scan owns the status line by then.
+            if (ignored > 0 &&
+                _libraryGeneration == generationBefore + 1)
+                StatusText.Text +=
+                    $" ({ignored} unsupported item" +
+                    (ignored == 1 ? "" : "s") + " ignored.)";
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private async void OnOpenFolderClicked(object sender, RoutedEventArgs e)

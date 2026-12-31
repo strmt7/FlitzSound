@@ -412,6 +412,34 @@ internal static class TransportLogic
             current + steps * VolumeStepPercent, 0, 100);
     }
 
+    /// <summary>
+    /// Whether a dropped file's name carries one of the
+    /// supported audio extensions (MainWindow.AudioExtensions,
+    /// the same list the file picker filters to). The match is
+    /// on the final extension only, case-insensitively, so
+    /// "Song.FLAC" and "archive.tar.flac" count and
+    /// "notes.flac.txt" does not. A name with no stem before
+    /// the dot (".flac"), no dot at all, a trailing dot, or a
+    /// blank name is not an audio file to open: Explorer drops
+    /// carry real file names, and guessing at near-misses would
+    /// queue files the picker would never have offered.
+    /// </summary>
+    internal static bool IsDroppedAudioFileName(
+        string? name, IReadOnlyList<string> extensions)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        int dot = name.LastIndexOf('.');
+        if (dot <= 0 || dot == name.Length - 1) return false;
+        string extension = name.Substring(dot);
+        foreach (string supported in extensions)
+        {
+            if (string.Equals(extension, supported,
+                    StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     internal static TransportState Compute(
         int queueIndex, int queueCount, bool playing) =>
         Compute(queueIndex, queueCount, playing,

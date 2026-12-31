@@ -85,6 +85,8 @@ internal static class TransportLogicTests
                    VolumePercentGain));
         tests.Add(("transport/volume-step-percent",
                    VolumeStepPercent));
+        tests.Add(("transport/dropped-audio-name",
+                   DroppedAudioName));
         tests.Add(("transport/volume-label-unity",
                    VolumeLabelUnity));
         tests.Add(("transport/smtc-timeline-present",
@@ -723,6 +725,35 @@ internal static class TransportLogicTests
         Check.Equal(50.0,
             TransportLogic.SteppedVolumePercent(50, 0),
             "zero steps leaves the percent unchanged");
+    }
+
+    private static void DroppedAudioName()
+    {
+        string[] extensions =
+            { ".fls", ".flsound", ".flac", ".mp3", ".wav",
+              ".m4a", ".aac", ".ogg", ".opus", ".wma" };
+        Check.True(TransportLogic.IsDroppedAudioFileName(
+            "Song.fls", extensions), "own format counts");
+        Check.True(TransportLogic.IsDroppedAudioFileName(
+            "Song.FLAC", extensions), "extension case ignored");
+        Check.True(TransportLogic.IsDroppedAudioFileName(
+            "archive.tar.mp3", extensions),
+            "final extension decides");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            "notes.mp3.txt", extensions),
+            "audio extension not final does not count");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            "cover.jpg", extensions), "unsupported type refused");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            "README", extensions), "no extension refused");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            ".flac", extensions), "no stem refused");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            "Song.", extensions), "trailing dot refused");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            "", extensions), "blank name refused");
+        Check.True(!TransportLogic.IsDroppedAudioFileName(
+            null, extensions), "null name refused");
     }
 
     private static void VolumeLabelUnity()
