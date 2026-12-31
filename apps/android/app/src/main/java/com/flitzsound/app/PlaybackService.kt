@@ -23,6 +23,8 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Background playback service. Media3 handles the common formats via
@@ -198,6 +200,7 @@ class PlaybackService : MediaSessionService() {
         )
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
+            .setCallback(ResumptionCallback())
             .build()
     }
 
@@ -275,33 +278,66 @@ class PlaybackService : MediaSessionService() {
         if (commit) edit.commit() else edit.apply()
     }
 
-    private fun restoreQueue(player: ExoPlayer) {
+    private fun savedQueue(): QueueState? {
         val encoded = getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE)
             .getString(QUEUE_KEY, null)
-        val state = QueueStateCodec.decode(encoded) ?: return
-        if (state.items.isEmpty()) return
+        return QueueStateCodec.decode(encoded)
+            ?.takeIf { it.items.isNotEmpty() }
+    }
+
+    private fun mediaItems(state: QueueState): List<MediaItem> =
+        state.items.map { item ->
+            MediaItem.Builder()
+                .setUri(Uri.parse(item.id))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(QueueRestoreLogic.metadataValue(item.title))
+                        .setArtist(QueueRestoreLogic.metadataValue(item.artist))
+                        .setAlbumTitle(QueueRestoreLogic.metadataValue(item.album))
+                        .setAlbumArtist(QueueRestoreLogic.metadataValue(item.albumArtist))
+                        .setTrackNumber(item.trackNumber.takeIf { it > 0 })
+                        .setDiscNumber(item.discNumber.takeIf { it > 0 })
+                        .build(),
+                )
+                .build()
+        }
+
+    // Playback resumption: without the MediaButtonReceiver in
+    // the manifest plus this callback, resumption is off by
+    // default (Media3 docs) -- after the service is terminated
+    // or the device reboots, a Bluetooth/headset Play press or
+    // the System UI resume card cannot restart playback, even
+    // though the queue is already persisted. The 2-arg
+    // signature is the media3-session 1.5.1 one (the
+    // isForPlayback parameter arrived in 1.9). No saved queue
+    // fails the future instead of preparing an empty playlist.
+    private inner class ResumptionCallback : MediaSession.Callback {
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val state = savedQueue()
+                ?: return Futures.immediateFailedFuture(
+                    UnsupportedOperationException(
+                        "No saved queue to resume",
+                    ),
+                )
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    mediaItems(state),
+                    state.index,
+                    state.positionMs,
+                ),
+            )
+        }
+    }
+
+    private fun restoreQueue(player: ExoPlayer) {
+        val state = savedQueue() ?: return
         restoringQueue = true
         try {
             player.setMediaItems(
-                state.items.map { item ->
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(item.id))
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(QueueRestoreLogic.metadataValue(item.title))
-                                .setArtist(QueueRestoreLogic.metadataValue(item.artist))
-                                .setAlbumTitle(QueueRestoreLogic.metadataValue(item.album))
-                                .setAlbumArtist(QueueRestoreLogic.metadataValue(item.albumArtist))
-                                .setTrackNumber(
-                                    item.trackNumber.takeIf { it > 0 },
-                                )
-                                .setDiscNumber(
-                                    item.discNumber.takeIf { it > 0 },
-                                )
-                                .build(),
-                        )
-                        .build()
-                },
+                mediaItems(state),
                 state.index,
                 state.positionMs,
             )

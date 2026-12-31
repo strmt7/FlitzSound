@@ -108,5 +108,17 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- Playback resumption: Media3 requires this receiver
+             (plus onPlaybackResumption in PlaybackService) or
+             resumption stays off: a Bluetooth/headset Play
+             press or the System UI resume card cannot restart
+             the terminated service or resume after reboot. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
