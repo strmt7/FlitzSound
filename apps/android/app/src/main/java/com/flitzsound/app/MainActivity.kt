@@ -56,6 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
@@ -944,7 +948,15 @@ fun NowPlayingScreen(
                 scrubGeneration = -1
             },
             enabled = duration > 0,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            // TalkBack otherwise announces this slider as an
+            // unlabelled percentage; name it and give the position
+            // in the same mm:ss the readout below shows.
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                .semantics {
+                    contentDescription = "Seek"
+                    stateDescription = "${formatTime(shownMs)} of " +
+                        formatTime(durationMs)
+                },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1220,7 +1232,11 @@ fun NowPlayingScreen(
                     items(playlists) { playlist ->
                         Row(
                             modifier = Modifier.fillMaxWidth()
-                                .clickable {
+                                .clickable(
+                                    onClickLabel =
+                                        "Play playlist ${playlist.name}",
+                                    role = Role.Button,
+                                ) {
                                     val byId = library.associateBy { it.id }
                                     val tracks = playlist.trackIds
                                         .mapNotNull { byId[it] }
@@ -1252,6 +1268,10 @@ fun NowPlayingScreen(
                                 )
                             }
                             TextButton(
+                                modifier = Modifier.semantics {
+                                    contentDescription =
+                                        "Delete playlist ${playlist.name}"
+                                },
                                 onClick = {
                                     updatePlaylists(playlists - playlist)
                                     folderStatus = "Deleted \"${playlist.name}\""
@@ -1275,7 +1295,10 @@ private fun TrackRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
-            .clickable { onPlay() }
+            .clickable(
+                onClickLabel = "Play ${track.displayTitle}",
+                role = Role.Button,
+            ) { onPlay() }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1287,7 +1310,13 @@ private fun TrackRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onAddToPlaylist) {
+        TextButton(
+            modifier = Modifier.semantics {
+                contentDescription =
+                    "Add ${track.displayTitle} to playlist"
+            },
+            onClick = onAddToPlaylist,
+        ) {
             Text(text = "+")
         }
     }
@@ -1297,7 +1326,10 @@ private fun TrackRow(
 private fun GroupRow(group: LibraryGroup, onOpen: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth()
-            .clickable { onOpen() }
+            .clickable(
+                onClickLabel = "Open ${group.title}",
+                role = Role.Button,
+            ) { onOpen() }
             .padding(vertical = 8.dp),
     ) {
         Text(text = group.title, style = MaterialTheme.typography.bodyLarge)
