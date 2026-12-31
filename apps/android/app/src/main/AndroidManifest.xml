@@ -30,6 +30,48 @@
                 <data android:scheme="file" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- .fls/.flsound have no registered MIME type and
+                 usually arrive as application/octet-stream (see
+                 isAudioDocument), so the audio/* filter above
+                 never matches them: FlitzSound is not offered
+                 when opening its own format from a file manager.
+                 Match by extension instead, in a separate filter
+                 so the path patterns do not restrict audio/*.
+                 pathPattern is case-sensitive and its simple-glob
+                 .* does not span extra dots, hence lower/upper
+                 variants at one to three dot depths; aapt string
+                 processing needs the doubled backslashes. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+                <data android:host="*"
+                    android:pathPattern=".*\\.fls" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\.fls" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\..*\\.fls" />
+                <data android:host="*"
+                    android:pathPattern=".*\\.FLS" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\.FLS" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\..*\\.FLS" />
+                <data android:host="*"
+                    android:pathPattern=".*\\.flsound" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\.flsound" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\..*\\.flsound" />
+                <data android:host="*"
+                    android:pathPattern=".*\\.FLSOUND" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\.FLSOUND" />
+                <data android:host="*"
+                    android:pathPattern=".*\\..*\\..*\\.FLSOUND" />
+            </intent-filter>
         </activity>
         <service
             android:name=".PlaybackService"
