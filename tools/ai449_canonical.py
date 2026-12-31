@@ -120,9 +120,14 @@ def validate_checkpoint_meta(meta, *, gate_export):
     if meta["kind"] not in ("raw", "ema"):
         raise ValueError("kind must be raw|ema")
     epoch = meta["epoch_completed"]
+    # Freeze section 9.10: .ep<ep> checkpoints record
+    # epoch_completed = ep + 1 and final:true records the total
+    # epoch count, so every checkpoint sidecar has
+    # epoch_completed >= 1. Zero (no completed epoch) was
+    # accepted, even final:true under gate export (wave334).
     if isinstance(epoch, bool) or not isinstance(epoch, int) \
-            or not 0 <= epoch <= _INT64_MAX:
-        raise ValueError("epoch_completed must be an int64 >= 0")
+            or not 1 <= epoch <= _INT64_MAX:
+        raise ValueError("epoch_completed must be an int64 >= 1")
     # seed:I in the freeze schema; True/"42"/42.0/-1/2**63 all
     # passed before (wave203 numeric forgery).
     seed = meta["seed"]
@@ -137,6 +142,18 @@ def validate_checkpoint_meta(meta, *, gate_export):
             or any(not isinstance(r, dict) for r in meta["rows"]):
         raise ValueError("checkpoint/invocation must be objects, "
                          "rows a list of objects")
+    # rows:[ID] names the row files the arm trained/evaluated
+    # on; an empty list is a checkpoint trained on nothing and
+    # a duplicated entry double-claims one row file (resume
+    # matching is on rows). Both were accepted, even under
+    # gate export (wave334). ID shape stays I2/I4 deep
+    # validation; this is container level only.
+    if not meta["rows"]:
+        raise ValueError("rows must be a non-empty list")
+    if any(meta["rows"][i] == meta["rows"][j]
+           for i in range(len(meta["rows"]))
+           for j in range(i + 1, len(meta["rows"]))):
+        raise ValueError("rows contains a duplicate entry")
     if not isinstance(meta["final"], bool):
         raise ValueError("final must be a bool")
     if meta["final"] and meta["kind"] != "raw":
@@ -219,10 +236,13 @@ def self_test():
     good = {"schema": "ai449.checkpoint_meta/1", "checkpoint": {},
             "kind": "raw", "epoch_completed": 8, "final": True,
             "arm": "candidate", "seed": 42, "features": 65,
-            "loss": "softmin", "rows": [], "invocation": {}}
+            "loss": "softmin", "rows": [{}], "invocation": {}}
     validate_checkpoint_meta(good, gate_export=True)
     validate_checkpoint_meta(dict(good, final=False),
                              gate_export=False)
+    validate_checkpoint_meta(
+        dict(good, epoch_completed=1, final=False,
+             rows=[{"x": 1}, {"x": 2}]), gate_export=False)
     for bad_meta, gate in (
             (dict(good, kind="ema"), False),
             (dict(good, kind="ema", final=True), False),
@@ -244,6 +264,10 @@ def self_test():
             (dict(good, rows={}), False),
             (dict(good, rows=["x"]), False),
             (dict(good, invocation=[]), False),
+            (dict(good, epoch_completed=0), True),
+            (dict(good, epoch_completed=0, final=False), False),
+            (dict(good, rows=[]), True),
+            (dict(good, rows=[{"x": 1}, {"x": 1}]), True),
             ({k: v for k, v in good.items() if k != "seed"}, False)):
         try:
             validate_checkpoint_meta(bad_meta, gate_export=gate)

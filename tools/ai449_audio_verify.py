@@ -224,6 +224,32 @@ def _fold_key(path):
         "NFKC", path).translate(_CONFUSABLES).casefold()
 
 
+def _check_folded_prefixes(paths, what):
+    """Refuse fold collisions in any path component, not just
+    the full path: "Disc/a.flac" + "disc/b.flac" (ancestor dirs
+    collide on case-insensitive filesystems), "x" + "X/b.flac"
+    (a file and a directory with fold-equal names), and NFC/NFD
+    or homoglyph ancestor variants are ambiguous even though
+    the full folded paths differ. A shared ancestor spelled
+    identically ("disc1/a.flac" + "disc1/b.flac") is fine; the
+    same raw prefix used as both file and directory is not."""
+    seen = {}
+    for path in paths:
+        parts = path.split("/")
+        for i in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            is_dir = i < len(parts)
+            key = _fold_key(prefix)
+            prior = seen.get(key)
+            if prior is None:
+                seen[key] = (prefix, is_dir)
+            elif prior != (prefix, is_dir):
+                raise VerifyError(
+                    "ambiguous %s names %r and %r (case/"
+                    "normalisation collision in a path component)"
+                    % (what, prior[0], prefix))
+
+
 def load_manifests(paths):
     """Return ({file: {"sha256":..., "bytes": int}}, manifests_sha256).
 
@@ -291,14 +317,7 @@ def load_manifests(paths):
                     % (path, name, size))
             tracks[name] = {"sha256": sha, "bytes": size}
             seen_sha[sha] = name
-    folded = {}
-    for name in tracks:
-        key = _fold_key(name)
-        if key in folded:
-            raise VerifyError(
-                "ambiguous file names %r and %r (case/normalisation "
-                "collision)" % (folded[key], name))
-        folded[key] = name
+    _check_folded_prefixes(tracks, "file")
     return tracks, concat.hexdigest()
 
 
@@ -323,7 +342,6 @@ def resolve_mapping(tracks, mapping_path):
     if problems:
         raise VerifyError(problems)
     targets = {}
-    folded = {}
     for name in sorted(mapping):
         target = _check_relpath(mapping[name],
                                 "mapping target for %r" % name)
@@ -331,13 +349,8 @@ def resolve_mapping(tracks, mapping_path):
             raise VerifyError(
                 "duplicate mapping target %r for %r and %r"
                 % (target, targets[target], name))
-        key = _fold_key(target)
-        if key in folded:
-            raise VerifyError(
-                "ambiguous mapping targets %r and %r (case/"
-                "normalisation collision)" % (folded[key], target))
         targets[target] = name
-        folded[key] = target
+    _check_folded_prefixes(targets, "mapping target")
     return {name: mapping[name] for name in tracks}
 
 
@@ -742,6 +755,33 @@ def self_test():
                 [track("a.flac"),
                  {"file": "\u0430.flac", "sha256": sha(b"other"),
                   "bytes": 5}])], expect_tracks=2),
+            "ambiguous")
+        # Fold collisions in ancestor components (full folded
+        # paths differ): ancestor dirs, file-vs-directory, and
+        # mapping-target ancestors.
+        expect_refusal(
+            "ancestor-dir case collision",
+            lambda: verify(root, [write_manifest(
+                "anc.json",
+                [{"file": "Disc/a.flac", "sha256": sha(b"x"),
+                  "bytes": 1},
+                 {"file": "disc/b.flac", "sha256": sha(b"y"),
+                  "bytes": 1}])], expect_tracks=2),
+            "ambiguous")
+        expect_refusal(
+            "file-vs-directory collision",
+            lambda: verify(root, [write_manifest(
+                "filedir.json",
+                [{"file": "x", "sha256": sha(b"x"), "bytes": 1},
+                 {"file": "X/b.flac", "sha256": sha(b"y"),
+                  "bytes": 1}])], expect_tracks=2),
+            "ambiguous")
+        expect_refusal(
+            "mapping ancestor collision",
+            lambda: verify(mapped_root, [good], write_mapping(
+                "ancmap.json",
+                {"a.flac": "Disc/a.flac",
+                 "b.flac": "disc/b.flac"}), expect_tracks=2),
             "ambiguous")
         # Manifest / mapping via symlink.
         man_link = os.path.join(tmp, "manlink.json")

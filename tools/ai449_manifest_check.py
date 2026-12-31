@@ -37,6 +37,29 @@ duplicate sha256, performer/artist agreement, NFC performer so the
 split hash cannot straddle one performer across splits); that is
 not metadata truth -- only the B2 audio check can prove the values
 describe the actual audio.
+
+The embedded ``splits`` block (present on extra6..extra10;
+a fabricated block on a canonical round 0..5 manifest is
+refused against the same pin) is checked too:
+``round<N>_counts`` must equal the manifest's own split counts,
+``corpus_total_tracks`` must equal the sum of
+``corpus_total_counts``, no cumulative component may be smaller
+than the manifest's own round, and -- for canonical manifest
+basenames (real-v1, extra, extra<N>) -- the cumulative claim
+must match the frozen per-round totals pinned below, the
+running cumulative counts when every predecessor round is
+present, and the nearest earlier block-bearing round's claim
+plus the own counts of every round after it when all rounds
+between them are present (a no-block intermediate round does
+not break that delta chain; a missing round does). A canonical
+round may appear at most once, with or without a splits block,
+and a basename that only folds to a canonical name (case,
+fullwidth/invisible characters, trailing dot/space, extra0/
+extra1 for rounds 0/1) is refused rather than treated as a
+renamed manifest. A splits block that is none of
+pinned/anchored/delta-chained (renamed manifest, or an
+unpinned future round given alone) is checked for internal
+consistency only; the --allow-subset OK line says so.
 """
 import hashlib
 import json
@@ -54,6 +77,30 @@ EXPECT_SPLITS_SHA256 = (
 EXPECT_MANIFESTS_SHA256 = (
     "635c2a4e422067e6ebea5c04314a1b035fbe5f2c0f1aaff4915382acde943bb3")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+# Frozen cumulative split counts through every canonical round
+# (real-v1=0 .. extra10=10), read from the frozen manifests.
+# Rounds 0..5 carry no splits block in the frozen set; pinning
+# them anyway refuses a fabricated block on those basenames
+# instead of accepting it as merely unanchored.
+# and verified against their tracks. This pins the embedded
+# corpus_total_* claim even when a single canonical manifest is
+# checked with --allow-subset; update together with the hashes
+# above on any re-freeze.
+EXPECT_CUMULATIVE = {
+    0: {"train": 4, "validation": 1, "heldout": 7},
+    1: {"train": 10, "validation": 2, "heldout": 7},
+    2: {"train": 15, "validation": 3, "heldout": 11},
+    3: {"train": 53, "validation": 3, "heldout": 24},
+    4: {"train": 60, "validation": 3, "heldout": 44},
+    5: {"train": 70, "validation": 6, "heldout": 46},
+    6: {"train": 113, "validation": 23, "heldout": 58},
+    7: {"train": 158, "validation": 26, "heldout": 74},
+    8: {"train": 179, "validation": 55, "heldout": 91},
+    9: {"train": 212, "validation": 64, "heldout": 111},
+    10: {"train": 244, "validation": 87, "heldout": 118},
+}
+_SPLIT_NAMES = ("train", "validation", "heldout")
+_ROUND_KEY_RE = re.compile(r"round([0-9]+)_counts\Z")
 
 
 class CheckError(Exception):
@@ -216,6 +263,201 @@ def split_for(performer):
         else "heldout"
 
 
+def _canonical_round(path):
+    """Round sequence index of a corpus manifest basename, or None.
+
+    real-v1=0, extra=1, extra<N>=N for N>=2 (real-v1+extra are
+    round 1). This is round order, NOT sorted-path order:
+    extra10-manifest.json sorts before extra2-manifest.json.
+    """
+    base = os.path.basename(path)
+    if base == "real-v1-manifest.json":
+        return 0
+    if base == "extra-manifest.json":
+        return 1
+    match = re.fullmatch(r"extra([0-9]+)-manifest\.json", base)
+    if match and int(match.group(1)) >= 2:
+        return int(match.group(1))
+    # A basename that only folds to a canonical name is not a
+    # renamed manifest: Extra10-/EXTRA10- (case-insensitive
+    # filesystems), fullwidth digits, an invisible character,
+    # a trailing dot/space (NTFS alias), .JSON, and the
+    # extra0/extra1 spellings of rounds 0/1 all read as a
+    # canonical round to a human or another filesystem while
+    # evading the pin/duplicate checks above (wave344 track5).
+    # Refuse them; a genuinely renamed manifest must use a
+    # name that does not fold to a canonical one.
+    folded = unicodedata.normalize("NFKC", base) \
+        .translate(_CONFUSABLES).casefold()
+    folded = unicodedata.normalize("NFKD", folded)
+    folded = "".join(c for c in folded
+                     if not _invisible(c)
+                     and not unicodedata.combining(c)) \
+        .translate(_CONFUSABLES).rstrip(". ")
+    if (folded == "extra-manifest.json"
+            or re.fullmatch(r"real-v0*1-manifest\.json", folded)
+            or re.fullmatch(r"extra[0-9]+-manifest\.json",
+                            folded)):
+        raise CheckError(
+            "%s: manifest basename is a non-canonical alias "
+            "spelling of a canonical round manifest; use the "
+            "exact canonical basename or a clearly different "
+            "name" % path)
+    return None
+
+
+def _counts_block(value, path, field):
+    """Validate a {train, validation, heldout} count dict exactly.
+
+    Floats that compare equal (244.0 == 244) and bools are
+    refused: the frozen format is plain JSON integers.
+    """
+    if (not isinstance(value, dict)
+            or set(value) != set(_SPLIT_NAMES)
+            or any(isinstance(value[s], bool)
+                   or not isinstance(value[s], int)
+                   or value[s] < 0 for s in _SPLIT_NAMES)):
+        raise CheckError("%s: splits.%s is not a "
+                         "{train, validation, heldout} dict of "
+                         "non-negative integers" % (path, field))
+    return {s: value[s] for s in _SPLIT_NAMES}
+
+
+def _check_splits_blocks(entries):
+    """Check embedded splits blocks against the manifests.
+
+    entries: (path, canonical round index or None, own split
+    counts, splits block or None) per manifest. A present block
+    must be internally consistent and its round counts must
+    equal the manifest's own counts (checkable in any mode).
+    The cumulative corpus_total_* claim is then verified
+    wherever the given set makes it verifiable: against the
+    frozen pin for canonical rounds 0..10, against the running cumulative
+    counts when all predecessor rounds are present, and as a
+    delta against the nearest earlier block-bearing round's
+    claim when every round between them is present. A canonical
+    round may appear at most once, block or no block.
+    """
+    # A canonical round may appear at most once, with or without
+    # a splits block. Tracking only block-bearing rounds let a
+    # duplicate no-block manifest through, and that duplicate
+    # then poisoned the anchored/delta checks below (wave342
+    # track4), disabling cumulative verification for later
+    # rounds in --allow-subset mode.
+    seen_round = {}
+    for path, rnd, _own, _block in entries:
+        if rnd is not None:
+            if rnd in seen_round:
+                raise CheckError(
+                    "duplicate canonical round %d (%s, %s)"
+                    % (rnd, seen_round[rnd], path))
+            seen_round[rnd] = path
+    claims = {}
+    for path, rnd, own, block in entries:
+        if block is None:
+            continue
+        if not isinstance(block, dict):
+            raise CheckError("%s: splits is not an object" % path)
+        round_keys = [k for k in block if _ROUND_KEY_RE.match(k)]
+        unknown = set(block) - {"rule", "corpus_total_tracks",
+                                "corpus_total_counts"} \
+            - set(round_keys)
+        if unknown or len(round_keys) != 1:
+            raise CheckError(
+                "%s: splits keys %s are not rule + one "
+                "round<N>_counts + corpus_total_*"
+                % (path, sorted(block)))
+        rule = block.get("rule")
+        if (not isinstance(rule, str) or not rule.strip()
+                or any(_invisible(c) for c in rule)):
+            raise CheckError("%s: splits.rule missing/empty"
+                             % path)
+        try:
+            round_no = int(
+                _ROUND_KEY_RE.match(round_keys[0]).group(1))
+        except ValueError:
+            # A round<N>_counts key with thousands of digits
+            # (or leading zeros) exceeds Python's int-string
+            # conversion limit: refuse cleanly, no traceback
+            # (wave344 track5).
+            raise CheckError(
+                "%s: splits round number in %s... is implausibly "
+                "large" % (path, round_keys[0][:32]))
+        if rnd is not None and round_no != rnd:
+            raise CheckError(
+                "%s: splits.%s does not match manifest round %d"
+                % (path, round_keys[0], rnd))
+        if _counts_block(block[round_keys[0]], path,
+                         round_keys[0]) != own:
+            raise CheckError(
+                "%s: splits.%s != manifest split counts %r"
+                % (path, round_keys[0], own))
+        total_counts = _counts_block(
+            block.get("corpus_total_counts"), path,
+            "corpus_total_counts")
+        total = block.get("corpus_total_tracks")
+        if (isinstance(total, bool) or not isinstance(total, int)
+                or total != sum(total_counts.values())):
+            raise CheckError(
+                "%s: splits.corpus_total_tracks %r != sum of "
+                "corpus_total_counts" % (path, total))
+        if any(total_counts[s] < own[s] for s in _SPLIT_NAMES):
+            raise CheckError(
+                "%s: splits.corpus_total_counts %r smaller than "
+                "own round %r" % (path, total_counts, own))
+        if rnd in EXPECT_CUMULATIVE \
+                and total_counts != EXPECT_CUMULATIVE[rnd]:
+            raise CheckError(
+                "%s: splits.corpus_total_counts %r != frozen "
+                "cumulative through round %d %r"
+                % (path, total_counts, rnd, EXPECT_CUMULATIVE[rnd]))
+        claims[path] = total_counts
+    canon = sorted((e for e in entries if e[1] is not None),
+                   key=lambda e: e[1])
+    # Anchored means every round 0..rnd is present (set
+    # completeness), not merely that the scan has been sequential
+    # so far; prefix_upto is the largest k with rounds 0..k all
+    # present. The delta check chains from the nearest earlier
+    # block-bearing round provided every round between it and
+    # this one is present, so a no-block intermediate round does
+    # not break the chain: claim == earlier claim plus the own
+    # counts of every round after it up to and including this
+    # one. A missing round breaks the chain (new base needed).
+    prefix_upto = -1
+    for _path, rnd, _own, _block in canon:
+        if rnd == prefix_upto + 1:
+            prefix_upto = rnd
+        elif rnd > prefix_upto + 1:
+            break
+    running = {s: 0 for s in _SPLIT_NAMES}
+    prev_rnd = None
+    last_block = None  # (round, claim, running snapshot)
+    for path, rnd, own, block in canon:
+        if prev_rnd is not None and rnd != prev_rnd + 1:
+            last_block = None
+        prev_rnd = rnd
+        for s in _SPLIT_NAMES:
+            running[s] += own[s]
+        if block is not None:
+            claim = claims[path]
+            if rnd <= prefix_upto and claim != running:
+                raise CheckError(
+                    "%s: splits.corpus_total_counts %r != "
+                    "cumulative counts %r" % (path, claim, running))
+            if last_block is not None:
+                base_rnd, base_claim, base_running = last_block
+                if any(claim[s] - base_claim[s]
+                       != running[s] - base_running[s]
+                       for s in _SPLIT_NAMES):
+                    raise CheckError(
+                        "%s: splits.corpus_total_counts %r is not "
+                        "round %d claim %r plus own counts of "
+                        "rounds %d..%d"
+                        % (path, claim, base_rnd, base_claim,
+                           base_rnd + 1, rnd))
+            last_block = (rnd, claim, dict(running))
+
+
 def check(paths, expect_449=False):
     """Return (counts, splits_sha256, manifests_sha256) or raise."""
     if not paths:
@@ -223,6 +465,7 @@ def check(paths, expect_449=False):
     if len(set(paths)) != len(paths):
         raise CheckError("duplicate manifest path given")
     splits = {}
+    entries = []
     folded = {}
     seen_sha = {}
     seen_performer = {}
@@ -250,6 +493,7 @@ def check(paths, expect_449=False):
         if unknown:
             raise CheckError("%s: unknown manifest keys %s"
                              % (path, sorted(unknown)))
+        own_counts = {s: 0 for s in _SPLIT_NAMES}
         for track in tracks:
             if not isinstance(track, dict):
                 raise CheckError("%s: track is not an object" % path)
@@ -412,8 +656,12 @@ def check(paths, expect_449=False):
                     "%s: %s FLAC bytes %d inconsistent with "
                     "duration/rate/channels/bits (raw %.0f)"
                     % (path, name, nbytes, raw_pcm))
-            splits[name] = {"performer": performer,
-                            "split": split_for(performer)}
+            split = split_for(performer)
+            own_counts[split] += 1
+            splits[name] = {"performer": performer, "split": split}
+        entries.append((path, _canonical_round(path), own_counts,
+                        manifest.get("splits")))
+    _check_splits_blocks(entries)
     counts = {"train": 0, "validation": 0, "heldout": 0}
     for entry in splits.values():
         counts[entry["split"]] += 1
@@ -460,6 +708,12 @@ def self_test():
             path = os.path.join(tmp, name)
             with open(path, "w") as fh:
                 json.dump({"tracks": tracks}, fh)
+            return path
+
+        def write_manifest(name, manifest):
+            path = os.path.join(tmp, name)
+            with open(path, "w") as fh:
+                json.dump(manifest, fh)
             return path
         counts, _, _ = check([write("m.json", [good])])
         assert sum(counts.values()) == 1
@@ -588,6 +842,147 @@ def self_test():
                 pass
             else:
                 raise AssertionError("expected CheckError: %r" % (paths,))
+        # Embedded splits blocks: corpus_total_* must match the
+        # frozen cumulative pin (canonical basename), round counts
+        # must match the manifest, adjacent unpinned rounds must
+        # chain by delta. Sum-preserving lies are refused.
+        def own_of(performer):
+            counts = {s: 0 for s in _SPLIT_NAMES}
+            counts[split_for(performer)] += 1
+            return counts
+
+        def block(round_no, own, total_counts):
+            return {"rule": "frozen", "round%d_counts" % round_no: own,
+                    "corpus_total_tracks":
+                        sum(total_counts.values()),
+                    "corpus_total_counts": total_counts}
+
+        frozen10 = dict(EXPECT_CUMULATIVE[10])
+        truthful = {"tracks": [good],
+                    "splits": block(10, own_of("X"), frozen10)}
+        counts, _, _ = check([write_manifest(
+            "extra10-manifest.json", truthful)])
+        assert sum(counts.values()) == 1
+        inflated = dict(frozen10, train=frozen10["train"] + 1)
+        shifted = dict(frozen10, train=frozen10["train"] - 1,
+                       heldout=frozen10["heldout"] + 1)
+        other = dict(good, file="b.flac", performer="Y",
+                     sha256="2" * 64)
+        base11 = {s: frozen10[s] + own_of("X")[s]
+                  for s in _SPLIT_NAMES}
+        chained12 = {s: base11[s] + own_of("Y")[s]
+                     for s in _SPLIT_NAMES}
+        delta_lie = dict(chained12, train=chained12["train"] - 1,
+                         heldout=chained12["heldout"] + 1)
+        splits_bad = [
+            [write_manifest("extra10-manifest.json",
+                            {"tracks": [good], "splits": block(
+                                10, own_of("X"), inflated)})],
+            [write_manifest("extra10-manifest.json",
+                            {"tracks": [good], "splits": block(
+                                10, own_of("X"), shifted)})],
+            [write_manifest("extra10-manifest.json",
+                            {"tracks": [good], "splits": block(
+                                10, own_of("Y"), frozen10)})],
+            [write_manifest("extra5-manifest.json",
+                            {"tracks": [good], "splits": block(
+                                5, own_of("X"),
+                                {"train": 984, "validation": 6,
+                                 "heldout": 46})})],
+            [write_manifest("extra11-manifest.json",
+                            {"tracks": [good], "splits": block(
+                                11, own_of("X"), base11)}),
+             write_manifest("extra12-manifest.json",
+                            {"tracks": [other], "splits": block(
+                                12, own_of("Y"), delta_lie)})],
+        ]
+        for paths in splits_bad:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError(
+                    "expected CheckError: %r" % (paths,))
+        # Duplicate canonical round without a splits block must
+        # be refused too (wave342 track4): it previously passed
+        # and poisoned the anchored/delta checks for later
+        # rounds (first two vectors). A no-block intermediate
+        # round must not break
+        # the delta chain either.
+        def write_in(subdir, name, manifest):
+            os.makedirs(os.path.join(tmp, subdir), exist_ok=True)
+            path = os.path.join(tmp, subdir, name)
+            with open(path, "w") as fh:
+                json.dump(manifest, fh)
+            return path
+
+        third = dict(good, file="c.flac", performer="Z",
+                     sha256="3" * 64)
+        dup_bad = [
+            [write_in("a", "extra10-manifest.json", truthful),
+             write_in("b", "extra10-manifest.json",
+                      {"tracks": [other]})],
+            [write_in("a", "extra11-manifest.json",
+                      {"tracks": [good], "splits": block(
+                          11, own_of("X"), base11)}),
+             write_in("b", "extra11-manifest.json",
+                      {"tracks": [third]}),
+             write_in("c", "extra12-manifest.json",
+                      {"tracks": [other], "splits": block(
+                          12, own_of("Y"), delta_lie)})],
+            [write_in("a", "extra10-manifest.json", truthful),
+             write_in("b", "extra11-manifest.json",
+                      {"tracks": [third]}),
+             write_in("c", "extra12-manifest.json",
+                      {"tracks": [other], "splits": block(
+                          12, own_of("Y"),
+                          dict(chained12,
+                               train=chained12["train"] + 914))})],
+        ]
+        for paths in dup_bad:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError(
+                    "expected CheckError: %r" % (paths,))
+        bad_cases.extend(splits_bad)
+        bad_cases.extend(dup_bad)
+        # Non-canonical alias spellings of a canonical basename
+        # refuse even with no splits block (wave344 track5):
+        # they must not pass as renamed manifests. A huge
+        # round<N>_counts key refuses cleanly (CheckError),
+        # not with an int-conversion traceback.
+        alias_bad = [
+            [write_in("alias%d" % i, name, {"tracks": [good]})]
+            for i, name in enumerate([
+                "Extra10-manifest.json", "EXTRA10-manifest.json",
+                "extra1-manifest.json", "extra0-manifest.json",
+                "extra01-manifest.json",
+                "extra10-manifest.json.",
+                "extra\uff11\uff10-manifest.json",
+                "extra10\u200b-manifest.json",
+                "extra10-manifest.JSON",
+                "Real-V1-manifest.json"])]
+        for digits in ("9" * 5000, "0" * 5000 + "10"):
+            alias_bad.append([write_in(
+                "huge%d" % len(digits), "renamed-manifest.json",
+                {"tracks": [good], "splits": {
+                    "rule": "frozen",
+                    "round%s_counts" % digits: own_of("X"),
+                    "corpus_total_tracks": 1,
+                    "corpus_total_counts": own_of("X")}})])
+        for paths in alias_bad:
+            try:
+                check(paths)
+            except CheckError:
+                pass
+            else:
+                raise AssertionError(
+                    "expected CheckError: %r" % (paths,))
+        bad_cases.extend(alias_bad)
         try:
             check([write("m2.json", [good])], expect_449=True)
         except CheckError:
@@ -595,7 +990,7 @@ def self_test():
         else:
             raise AssertionError("expected frozen-count CheckError")
     print("ai449_manifest_check self-test: OK "
-          "(1 accept, %d fail-closed refusals)"
+          "(2 accepts, %d fail-closed refusals)"
           % (len(bad_cases) + 1))
 
 
@@ -620,7 +1015,9 @@ def main(argv):
     print("ai449_manifest_check: OK%s tracks=%d train=%d "
           "validation=%d heldout=%d splits_sha256=%s "
           "manifests_sha256=%s"
-          % ("" if expect_449 else " SUBSET (not the frozen 449)",
+          % ("" if expect_449 else
+             " SUBSET (not the frozen 449; unanchored "
+             "corpus_total unverified)",
              sum(counts.values()), counts["train"],
              counts["validation"], counts["heldout"],
              splits_sha, manifests_sha))
