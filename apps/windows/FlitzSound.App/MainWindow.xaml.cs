@@ -1023,11 +1023,24 @@ public sealed partial class MainWindow : Window
         TransportState state = TransportLogic.Compute(
             _queueIndex, _queue.Count, _playing);
         PlayPauseButton.Content = _playing ? "Pause" : "Play";
+        // Play/Pause is only meaningful with a current track:
+        // SetPlaying refuses without one, so leaving the button
+        // (and the SMTC Play/Pause commands, enabled once in the
+        // constructor) enabled with nothing loaded - at startup,
+        // or after a replaced queue's first track failed and the
+        // index was forgotten - offers a control that silently
+        // does nothing, unlike Previous/Next, which already
+        // follow the derived state. HasCurrent is exactly the
+        // guard SetPlaying applies, so every legitimate use
+        // (playing, paused, ended-but-current) stays enabled.
+        PlayPauseButton.IsEnabled = state.HasCurrent;
         PreviousButton.IsEnabled = state.PreviousEnabled;
         NextButton.IsEnabled = state.NextEnabled;
         QueueText.Text = state.QueueText;
         _smtc.IsPreviousEnabled = state.PreviousEnabled;
         _smtc.IsNextEnabled = state.NextEnabled;
+        _smtc.IsPlayEnabled = state.HasCurrent;
+        _smtc.IsPauseEnabled = state.HasCurrent;
         _smtc.PlaybackStatus = state.Status switch
         {
             TransportStatus.Playing => MediaPlaybackStatus.Playing,

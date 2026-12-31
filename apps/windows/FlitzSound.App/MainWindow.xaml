@@ -65,7 +65,7 @@
                                 MinWidth="96" IsEnabled="False"
                                 Click="OnPreviousClicked" />
                         <Button x:Name="PlayPauseButton" Content="Play"
-                                MinWidth="120"
+                                MinWidth="120" IsEnabled="False"
                                 Click="OnPlayPauseClicked" />
                         <Button x:Name="NextButton" Content="Next"
                                 MinWidth="96" IsEnabled="False"
