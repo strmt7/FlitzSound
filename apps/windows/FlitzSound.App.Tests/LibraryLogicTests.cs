@@ -43,6 +43,9 @@ internal static class LibraryLogicTests
                    AlbumsPaddedValuesMerge));
         tests.Add(("library/artists-padded-values-merge",
                    ArtistsPaddedValuesMerge));
+        tests.Add(("library/search-multi-term", SearchMultiTerm));
+        tests.Add(("library/search-blank-and-unknown",
+                   SearchBlankAndUnknown));
         tests.Add(("library/empty-input", EmptyInput));
         tests.Add(("library/playback-metadata-shell-values",
                    PlaybackMetadataShellValues));
@@ -277,6 +280,49 @@ internal static class LibraryLogicTests
         Check.Equal(1, groups.Count, "padded artist merges");
         Check.Equal("Singer", groups[0].Title, "label trimmed");
         Check.Equal("0,1", Indices(groups[0]), "both tracks together");
+    }
+
+    private static void SearchMultiTerm()
+    {
+        var tracks = new[]
+        {
+            Track("So What", "Miles Davis", "Kind of Blue"),
+            Track("Blue in Green", "Miles Davis", "Kind of Blue"),
+            Track("Take Five", "Dave Brubeck", "Time Out"),
+        };
+        // Every term must match, across fields, any case.
+        Check.Equal("0,1", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "MILES kind")),
+            "multi-term across fields");
+        Check.Equal("0", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "miles so")),
+            "second term narrows");
+        Check.Equal("", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "miles five")),
+            "no track matches both");
+    }
+
+    private static void SearchBlankAndUnknown()
+    {
+        var tracks = new[]
+        {
+            Track("One"),
+            Track("Two", "Singer", "Record", "Band"),
+        };
+        Check.Equal("0,1", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "")),
+            "blank query matches all");
+        Check.Equal("0,1", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "  ")),
+            "whitespace query matches all");
+        // Display fields are searched: the untagged track shows
+        // as Unknown artist/album, so "unknown" finds it.
+        Check.Equal("0", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "unknown")),
+            "unknown matches display fields");
+        Check.Equal("1", string.Join(",",
+            LibraryLogic.SearchIndices(tracks, "band")),
+            "album artist is searched");
     }
 
     private static void EmptyInput()

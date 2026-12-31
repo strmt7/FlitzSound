@@ -46,6 +46,16 @@ internal static class LibraryGrouping
         IReadOnlyList<LibraryEntry> entries) =>
         Map(entries, LibraryLogic.Artists(MetadataOf(entries)));
 
+    internal static List<LibraryEntry> Search(
+        IReadOnlyList<LibraryEntry> entries, string query)
+    {
+        var found = new List<LibraryEntry>();
+        foreach (int index in LibraryLogic.SearchIndices(
+                     MetadataOf(entries), query))
+            found.Add(entries[index]);
+        return found;
+    }
+
     private static List<LibraryTrackMetadata> MetadataOf(
         IReadOnlyList<LibraryEntry> entries)
     {

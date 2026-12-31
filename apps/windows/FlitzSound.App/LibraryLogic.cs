@@ -123,6 +123,45 @@ internal static class LibraryLogic
         return groups;
     }
 
+    /// <summary>
+    /// Indices of tracks matching a library search, in library
+    /// order (mirrors Android LibraryLogic.search). Every
+    /// whitespace-separated term must appear case-insensitively
+    /// in the display title, artist, album or album artist, so
+    /// "miles kind" matches across fields. A blank query matches
+    /// everything. Display fields are searched, so untagged
+    /// tracks match "unknown" exactly as shown and grouped.
+    /// </summary>
+    internal static List<int> SearchIndices(
+        IReadOnlyList<LibraryTrackMetadata> tracks, string query)
+    {
+        string[] terms = query.Split(
+            (char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var matches = new List<int>();
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            LibraryTrackMetadata track = tracks[i];
+            bool all = true;
+            foreach (string term in terms)
+            {
+                if (!track.DisplayTitle.Contains(
+                        term, StringComparison.OrdinalIgnoreCase) &&
+                    !track.DisplayArtist.Contains(
+                        term, StringComparison.OrdinalIgnoreCase) &&
+                    !track.DisplayAlbum.Contains(
+                        term, StringComparison.OrdinalIgnoreCase) &&
+                    !track.DisplayAlbumArtist.Contains(
+                        term, StringComparison.OrdinalIgnoreCase))
+                {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) matches.Add(i);
+        }
+        return matches;
+    }
+
     internal static List<LibraryGroupInfo> Artists(
         IReadOnlyList<LibraryTrackMetadata> tracks)
     {

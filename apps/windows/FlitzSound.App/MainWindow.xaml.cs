@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
     private LibraryGroup? _openGroup;
     private List<LibraryGroup> _displayedGroups = new();
     private List<LibraryEntry> _displayedTracks = new();
+    private string _searchQuery = "";
     private List<Playlist> _playlists = new();
     private bool _refreshingList;
     // internal: App's file-activation filter checks the
@@ -566,6 +567,23 @@ public sealed partial class MainWindow : Window
         RefreshLibraryView();
     }
 
+    private void OnSearchTextChanged(
+        object sender, TextChangedEventArgs e)
+    {
+        _searchQuery = SearchBox.Text;
+        // An open group came from the previous filter; close it
+        // so the list always shows the current search.
+        _openGroup = null;
+        RefreshLibraryView();
+    }
+
+    private void OnClearSearchClicked(object sender, RoutedEventArgs e)
+    {
+        // Clearing the text fires OnSearchTextChanged, which
+        // refreshes with the full library.
+        SearchBox.Text = "";
+    }
+
     // Rebuilds the list for the current view. Display strings and
     // the parallel entry/group lists are rebuilt together so a
     // selection index always maps to what the user sees.
@@ -573,7 +591,8 @@ public sealed partial class MainWindow : Window
     {
         // NavigationView selection can fire during InitializeComponent,
         // before the named content elements exist.
-        if (LibraryList == null || BackButton == null)
+        if (LibraryList == null || BackButton == null ||
+            SearchBox == null || SearchCountText == null)
             return;
         var items = new List<string>();
         _displayedGroups = new List<LibraryGroup>();
@@ -584,6 +603,16 @@ public sealed partial class MainWindow : Window
             _view == LibraryView.Playlists && _openGroup == null
                 ? Visibility.Visible : Visibility.Collapsed;
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+        List<LibraryEntry> filtered =
+            LibraryGrouping.Search(_library, _searchQuery);
+        bool searching = !string.IsNullOrWhiteSpace(_searchQuery);
+        ClearSearchButton.Visibility = searching
+            ? Visibility.Visible : Visibility.Collapsed;
+        SearchCountText.Visibility = searching
+            ? Visibility.Visible : Visibility.Collapsed;
+        SearchCountText.Text = searching
+            ? $"{filtered.Count} of {_library.Count} tracks match"
+            : "";
 
         if (_openGroup != null)
         {
@@ -603,7 +632,7 @@ public sealed partial class MainWindow : Window
             {
                 case LibraryView.Albums:
                     ViewTitleText.Text = "Albums";
-                    _displayedGroups = LibraryGrouping.Albums(_library);
+                    _displayedGroups = LibraryGrouping.Albums(filtered);
                     foreach (LibraryGroup group in _displayedGroups)
                         items.Add(
                             $"{group.Title} — {group.Subtitle} " +
@@ -611,7 +640,7 @@ public sealed partial class MainWindow : Window
                     break;
                 case LibraryView.Artists:
                     ViewTitleText.Text = "Artists";
-                    _displayedGroups = LibraryGrouping.Artists(_library);
+                    _displayedGroups = LibraryGrouping.Artists(filtered);
                     foreach (LibraryGroup group in _displayedGroups)
                         items.Add($"{group.Title} ({group.Subtitle})");
                     break;
@@ -623,7 +652,7 @@ public sealed partial class MainWindow : Window
                     break;
                 default:
                     ViewTitleText.Text = "Library";
-                    _displayedTracks = new List<LibraryEntry>(_library);
+                    _displayedTracks = new List<LibraryEntry>(filtered);
                     foreach (LibraryEntry entry in _displayedTracks)
                         items.Add(
                             $"{entry.DisplayTitle} — {entry.DisplayArtist}");

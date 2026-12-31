@@ -115,6 +115,19 @@
                                 Visibility="Collapsed"
                                 Click="OnDeletePlaylistClicked" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <TextBox x:Name="SearchBox" Width="470"
+                                 PlaceholderText="Search library"
+                                 TextChanged="OnSearchTextChanged" />
+                        <Button x:Name="ClearSearchButton" Content="Clear"
+                                Visibility="Collapsed"
+                                Click="OnClearSearchClicked" />
+                    </StackPanel>
+                    <TextBlock x:Name="SearchCountText" Text=""
+                               Visibility="Collapsed"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" />
                     <ListView x:Name="LibraryList" Width="560" Height="240"
                               HorizontalAlignment="Center"
                               SelectionChanged="OnLibrarySelectionChanged" />
