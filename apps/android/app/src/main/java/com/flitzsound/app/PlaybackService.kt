@@ -1,5 +1,6 @@
 package com.flitzsound.app
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -179,7 +180,25 @@ class PlaybackService : MediaSessionService() {
         })
         monitor.start()
         mainHandler.postDelayed(positionSaver, POSITION_SAVE_MS)
-        mediaSession = MediaSession.Builder(this, player).build()
+        // Session activity: without it the media notification /
+        // system media controls have no content intent, so tapping
+        // them does nothing instead of returning to the player.
+        // MainActivity is singleTop; CLEAR_TOP|SINGLE_TOP reuses
+        // the running instance (no ACTION_VIEW, so no file is
+        // reopened). FLAG_IMMUTABLE is required at targetSdk 35.
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE,
+        )
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivity)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
