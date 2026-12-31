@@ -25,7 +25,7 @@ public static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         if (!DecideRedirection())
         {
-            Application.Start(_ =>
+            Application.Start(p =>
             {
                 var context =
                     new DispatcherQueueSynchronizationContext(

@@ -459,7 +459,7 @@ fun NowPlayingScreen(
             pendingPlay = { queueTracks(tracks, index) }
             // This tap is later than any unconsumed ACTION_VIEW
             // file; do not let that replay over it on connect.
-            onViewUriConsumed()
+            onPendingUrisConsumed()
             return
         }
         controller?.let { player ->
@@ -493,7 +493,7 @@ fun NowPlayingScreen(
         val player = controller
         if (player == null) {
             pendingPlay = { playUri(uri, fallbackTitle) }
-            onViewUriConsumed()
+            onPendingUrisConsumed()
             return
         }
         player.setMediaItem(MediaItem.fromUri(uri))

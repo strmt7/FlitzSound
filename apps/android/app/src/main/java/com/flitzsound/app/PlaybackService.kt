@@ -25,8 +25,9 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
-import androidx.media3.session.MediaSession
+import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
@@ -437,9 +438,9 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<
-            MediaLibraryService.LibraryResult<MediaItem>> =
+            LibraryResult<MediaItem>> =
             Futures.immediateFuture(
-                MediaLibraryService.LibraryResult.ofItem(
+                LibraryResult.ofItem(
                     MediaItem.Builder()
                         .setMediaId(ROOT_ID)
                         .setMediaMetadata(
@@ -461,7 +462,7 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: MediaLibraryService.LibraryParams?,
-        ): ListenableFuture<MediaLibraryService.LibraryResult<
+        ): ListenableFuture<LibraryResult<
             ImmutableList<MediaItem>>> {
             val all = if (parentId == ROOT_ID) browseItems()
                 else emptyList()
@@ -469,7 +470,7 @@ class PlaybackService : MediaLibraryService() {
                 .coerceIn(0L, all.size.toLong()).toInt()
             val to = (from + pageSize).coerceAtMost(all.size)
             return Futures.immediateFuture(
-                MediaLibraryService.LibraryResult.ofItemList(
+                LibraryResult.ofItemList(
                     ImmutableList.copyOf(all.subList(from, to)),
                     params,
                 ),
@@ -508,7 +509,7 @@ class PlaybackService : MediaLibraryService() {
         // projecting it on API 26-29 throws
         // IllegalArgumentException, which the SecurityException
         // catch below would not absorb.
-        val columns = arrayOfNotNull(
+        val columns = listOfNotNull(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -517,7 +518,7 @@ class PlaybackService : MediaLibraryService() {
                 LibraryLogic.hasAlbumArtistColumn(Build.VERSION.SDK_INT)
             },
             MediaStore.Audio.Media.TRACK,
-        )
+        ).toTypedArray()
         val found = mutableListOf<LibraryTrack>()
         try {
             contentResolver.query(
