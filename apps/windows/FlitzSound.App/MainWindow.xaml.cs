@@ -1738,6 +1738,8 @@ public sealed partial class MainWindow : Window
         PlayPauseButton.IsEnabled = state.HasCurrent;
         PreviousButton.IsEnabled = state.PreviousEnabled;
         NextButton.IsEnabled = state.NextEnabled;
+        SeekBackButton.IsEnabled = state.HasCurrent;
+        SeekForwardButton.IsEnabled = state.HasCurrent;
         QueueText.Text = state.QueueText;
         _smtc.IsPreviousEnabled = state.PreviousEnabled;
         _smtc.IsNextEnabled = state.NextEnabled;
@@ -1952,6 +1954,32 @@ public sealed partial class MainWindow : Window
 
     private void OnPlayPauseClicked(object sender, RoutedEventArgs e) =>
         SetPlaying(!_playing);
+
+    private void OnSeekBackClicked(object sender, RoutedEventArgs e) =>
+        SeekBy(-TransportLogic.SeekSkipStepSeconds);
+
+    private void OnSeekForwardClicked(
+        object sender, RoutedEventArgs e) =>
+        SeekBy(TransportLogic.SeekSkipStepSeconds);
+
+    // Fixed-step seek from the session's live position (not a
+    // possibly stale readout), clamped by TransportLogic.
+    // No current track, an unseekable source, or an unknown
+    // duration (live/zero-sample) makes the click a no-op,
+    // exactly as Play/Pause refuse without a current track.
+    // Play/pause state is left untouched.
+    private void SeekBy(double deltaSeconds)
+    {
+        MediaPlaybackSession session = _player.PlaybackSession;
+        if (!TransportLogic.HasCurrent(_queueIndex, _queue.Count) ||
+            !session.CanSeek ||
+            session.NaturalDuration <= TimeSpan.Zero)
+            return;
+        session.Position = TimeSpan.FromSeconds(
+            TransportLogic.SeekSkipTargetSeconds(
+                session.Position.TotalSeconds, deltaSeconds,
+                session.NaturalDuration.TotalSeconds));
+    }
 
     // Keyboard accelerators (MainWindow.xaml): each one calls
     // exactly the path its button calls, so the guards are the

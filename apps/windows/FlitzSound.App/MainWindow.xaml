@@ -139,6 +139,15 @@
                                HorizontalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="12"
                                 HorizontalAlignment="Center">
+                        <Button x:Name="SeekBackButton" Content="-10s"
+                                MinWidth="72" IsEnabled="False"
+                                Click="OnSeekBackClicked" />
+                        <Button x:Name="SeekForwardButton" Content="+10s"
+                                MinWidth="72" IsEnabled="False"
+                                Click="OnSeekForwardClicked" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
                         <Button x:Name="PreviousButton"
                                 ToolTipService.ToolTip="Previous (Ctrl+Left)" Content="Previous"
                                 MinWidth="96" IsEnabled="False"

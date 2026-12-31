@@ -35,6 +35,8 @@ internal static class TransportLogicTests
                    PlayingPausedStopped));
         tests.Add(("transport/has-current-bounds",
                    HasCurrentBounds));
+        tests.Add(("transport/seek-skip-target-clamps",
+                   SeekSkipTargetClamps));
         tests.Add(("transport/prepare-failed-keeps-current",
                    PrepareFailedKeepsCurrent));
         tests.Add(("transport/prepare-failed-stops-replaced-queue",
@@ -224,6 +226,46 @@ internal static class TransportLogicTests
         Check.True(TransportLogic.HasCurrent(2, 3), "last");
         Check.True(!TransportLogic.HasCurrent(3, 3), "past end");
         Check.True(!TransportLogic.HasCurrent(0, 0), "empty queue");
+    }
+
+    private static void SeekSkipTargetClamps()
+    {
+        Check.Equal(
+            10.0, TransportLogic.SeekSkipStepSeconds, "10s step");
+        Check.Equal(
+            25.0,
+            TransportLogic.SeekSkipTargetSeconds(15, 10, 60),
+            "forward step");
+        Check.Equal(
+            5.0,
+            TransportLogic.SeekSkipTargetSeconds(15, -10, 60),
+            "back step");
+        Check.Equal(
+            0.0,
+            TransportLogic.SeekSkipTargetSeconds(5, -10, 60),
+            "clamped at start");
+        Check.Equal(
+            60.0,
+            TransportLogic.SeekSkipTargetSeconds(55, 10, 60),
+            "clamped at end");
+        // Unknown duration: no end bound, start bound applies.
+        Check.Equal(
+            65.0,
+            TransportLogic.SeekSkipTargetSeconds(55, 10, 0),
+            "unknown duration has no end bound");
+        Check.Equal(
+            0.0,
+            TransportLogic.SeekSkipTargetSeconds(-5, -10, 0),
+            "negative position clamped");
+        Check.Equal(
+            10.0,
+            TransportLogic.SeekSkipTargetSeconds(double.NaN, 10, 60),
+            "NaN position counts as zero");
+        Check.Equal(
+            60.0,
+            TransportLogic.SeekSkipTargetSeconds(
+                double.PositiveInfinity, 10, 60),
+            "infinite position saturates at end");
     }
 
     private static void PrepareFailedKeepsCurrent()

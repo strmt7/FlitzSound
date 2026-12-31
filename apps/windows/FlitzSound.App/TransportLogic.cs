@@ -93,6 +93,35 @@ internal static class TransportLogic
     internal static bool HasCurrent(int queueIndex, int queueCount) =>
         queueIndex >= 0 && queueIndex < queueCount;
 
+    /// <summary>
+    /// Fixed-step seek (-10s/+10s) for long tracks, where
+    /// dragging a position slider cannot land precisely;
+    /// mirrors Android SeekSkipLogic (P66). Pure so clamping
+    /// is unit-testable. A non-positive or NaN duration means
+    /// unknown/live: only the start bound applies (the UI
+    /// handler still refuses to seek then). NaN position or
+    /// delta counts as zero; the result is clamped to
+    /// [0, duration] when the duration is known, so seeking
+    /// past either end lands on the bound, never wraps.
+    /// </summary>
+    internal const double SeekSkipStepSeconds = 10;
+
+    internal static double SeekSkipTargetSeconds(
+        double positionSeconds, double deltaSeconds,
+        double durationSeconds)
+    {
+        double position = double.IsNaN(positionSeconds)
+            ? 0
+            : Math.Max(0, positionSeconds);
+        double delta = double.IsNaN(deltaSeconds)
+            ? 0
+            : deltaSeconds;
+        double moved = Math.Max(0, position + delta);
+        return durationSeconds > 0
+            ? Math.Min(moved, durationSeconds)
+            : moved;
+    }
+
     /// <summary>What pressing Previous does.</summary>
     internal enum PreviousAction
     {
