@@ -70,6 +70,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
@@ -407,6 +408,11 @@ fun NowPlayingScreen(
         mutableIntStateOf(Player.REPEAT_MODE_OFF)
     }
     var shuffleEnabled by remember { mutableStateOf(false) }
+    // Sleep timer selection mirrored locally (0 = off,
+    // -1 = end of track, else minutes); the timer itself
+    // lives in PlaybackService via a custom session command
+    // so it fires with the screen off / activity finished.
+    var sleepMinutes by remember { mutableIntStateOf(0) }
     // Latest explicit play request made before the controller
     // connects. queueTracks/picker used to update the title and
     // then drop the request on `controller?.let`, so a tap during
@@ -1062,6 +1068,39 @@ fun NowPlayingScreen(
                 },
                 enabled = controller != null,
                 label = { Text(text = "Shuffle") },
+            )
+            FilterChip(
+                selected = sleepMinutes != 0,
+                onClick = {
+                    val next = when (sleepMinutes) {
+                        0 -> 15
+                        15 -> 30
+                        30 -> 45
+                        45 -> 60
+                        60 -> -1
+                        else -> 0
+                    }
+                    sleepMinutes = next
+                    controller?.sendCustomCommand(
+                        SessionCommand(
+                            "flitzsound.sleep_timer",
+                            Bundle.EMPTY,
+                        ),
+                        Bundle().apply {
+                            putInt("minutes", next)
+                        },
+                    )
+                },
+                enabled = controller != null,
+                label = {
+                    Text(
+                        text = when (sleepMinutes) {
+                            0 -> "Sleep: off"
+                            -1 -> "Sleep: end of track"
+                            else -> "Sleep: ${sleepMinutes}m"
+                        },
+                    )
+                },
             )
         }
 

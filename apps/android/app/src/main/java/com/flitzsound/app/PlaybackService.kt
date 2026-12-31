@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -25,6 +26,8 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -45,6 +48,32 @@ class PlaybackService : MediaLibraryService() {
     private var playerRef: ExoPlayer? = null
     private var restoringQueue = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Sleep timer, owned by the service (not the activity) so it
+    // still fires with the screen off or the activity finished:
+    // a posted pause for a minute count, or a flag the item
+    // transition consumes for end-of-track. Without it the only
+    // way to stop unattended playback was to wake up and pause
+    // it -- the queue otherwise plays (and, under repeat-all,
+    // loops) all night.
+    private var sleepTimer: Runnable? = null
+    private var sleepAtEndOfTrack = false
+
+    private fun setSleepTimer(minutes: Int) {
+        sleepTimer?.let { mainHandler.removeCallbacks(it) }
+        sleepTimer = null
+        sleepAtEndOfTrack = minutes < 0
+        if (minutes > 0) {
+            val pause = Runnable {
+                sleepTimer = null
+                playerRef?.pause()
+            }
+            sleepTimer = pause
+            mainHandler.postDelayed(
+                pause, minutes * 60_000L,
+            )
+        }
+    }
+
     private val positionSaver = object : Runnable {
         override fun run() {
             playerRef?.let { if (it.isPlaying) saveQueue(it) }
@@ -122,6 +151,16 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 monitor.updatePlayback(player, newTrack = true)
                 saveQueue(player)
+                // End-of-track sleep: pause as the next item
+                // starts. Only an automatic advance counts --
+                // a manual Next/seek is the user still awake.
+                if (sleepAtEndOfTrack &&
+                    reason ==
+                    Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                ) {
+                    sleepAtEndOfTrack = false
+                    player.pause()
+                }
             }
 
             override fun onPlayWhenReadyChanged(
@@ -220,6 +259,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(positionSaver)
+        sleepTimer?.let { mainHandler.removeCallbacks(it) }
+        sleepTimer = null
+        sleepAtEndOfTrack = false
         playerRef?.let { saveQueue(it, commit = true) }
         playerRef = null
         usbOutput?.stop()
@@ -319,6 +361,50 @@ class PlaybackService : MediaLibraryService() {
     // fails the future instead of preparing an empty playlist.
     private inner class LibraryCallback :
         MediaLibraryService.MediaLibrarySession.Callback {
+        // Sleep timer arrives as a custom session command from
+        // the in-app controller (minutes > 0, -1 = end of
+        // track, 0 = off); it must be advertised on connect or
+        // Media3 rejects sendCustomCommand for it.
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult
+                .AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult
+                        .DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(
+                            SessionCommand(
+                                SLEEP_TIMER_COMMAND,
+                                Bundle.EMPTY,
+                            ),
+                        )
+                        .build(),
+                )
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction ==
+                SLEEP_TIMER_COMMAND
+            ) {
+                setSleepTimer(
+                    args.getInt(SLEEP_TIMER_MINUTES, 0),
+                )
+                return Futures.immediateFuture(
+                    SessionResult(SessionResult.RESULT_SUCCESS),
+                )
+            }
+            return super.onCustomCommand(
+                session, controller, customCommand, args,
+            )
+        }
+
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -521,5 +607,8 @@ class PlaybackService : MediaLibraryService() {
         const val POSITION_SAVE_MS = 5_000L
         const val ROOT_ID = "flitzsound_root"
         const val MAX_BROWSE_ITEMS = 5_000
+        const val SLEEP_TIMER_COMMAND =
+            "flitzsound.sleep_timer"
+        const val SLEEP_TIMER_MINUTES = "minutes"
     }
 }
