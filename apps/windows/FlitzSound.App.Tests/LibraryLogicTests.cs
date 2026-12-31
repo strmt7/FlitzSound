@@ -46,6 +46,8 @@ internal static class LibraryLogicTests
         tests.Add(("library/search-multi-term", SearchMultiTerm));
         tests.Add(("library/search-blank-and-unknown",
                    SearchBlankAndUnknown));
+        tests.Add(("library/sorted-track-orders",
+                   SortedTrackOrders));
         tests.Add(("library/empty-input", EmptyInput));
         tests.Add(("library/playback-metadata-shell-values",
                    PlaybackMetadataShellValues));
@@ -323,6 +325,30 @@ internal static class LibraryLogicTests
         Check.Equal("1", string.Join(",",
             LibraryLogic.SearchIndices(tracks, "band")),
             "album artist is searched");
+    }
+
+    private static void SortedTrackOrders()
+    {
+        var tracks = new[]
+        {
+            Track("beta", "Zed", "Second", track: 1),
+            Track("Alpha", "amy", "First", track: 2),
+            Track("alpha", "Amy", "First", track: 1),
+        };
+        string Order(TrackSortOrder order) => string.Join(
+            ",", LibraryLogic.SortedTrackIndices(tracks, order));
+        // Case-insensitive title; the two alphas tie-break on
+        // artist, then album, then original index.
+        Check.Equal("1,2,0", Order(TrackSortOrder.Title),
+            "title order");
+        // Artist, then album, then disc/track: opener first.
+        Check.Equal("2,1,0", Order(TrackSortOrder.Artist),
+            "artist order");
+        // Album artist/album, then track number.
+        Check.Equal("2,1,0", Order(TrackSortOrder.Album),
+            "album order");
+        // Input list is not mutated.
+        Check.Equal("beta", tracks[0].Title, "input unmutated");
     }
 
     private static void EmptyInput()

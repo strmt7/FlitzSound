@@ -51,6 +51,9 @@ public sealed partial class MainWindow : Window
     private readonly List<LibraryEntry> _library = new();
     private enum LibraryView { Library, Albums, Artists, Playlists }
     private LibraryView _view = LibraryView.Library;
+    // Flat Library list sort order; applied to _library itself
+    // so the queue follows the order on screen.
+    private TrackSortOrder _trackSort = TrackSortOrder.Title;
     private LibraryGroup? _openGroup;
     private List<LibraryGroup> _displayedGroups = new();
     private List<LibraryEntry> _displayedTracks = new();
@@ -603,6 +606,27 @@ public sealed partial class MainWindow : Window
     // Rebuilds the list for the current view. Display strings and
     // the parallel entry/group lists are rebuilt together so a
     // selection index always maps to what the user sees.
+    private void OnSortSelectionChanged(
+        object sender, SelectionChangedEventArgs e)
+    {
+        // Selection can fire during InitializeComponent, before
+        // LibraryList exists; RefreshLibraryView guards that,
+        // and sorting a still-empty library is a no-op. Read the
+        // index from the sender: the named field may not be
+        // assigned yet at that point.
+        _trackSort = ((ComboBox)sender).SelectedIndex switch
+        {
+            1 => TrackSortOrder.Artist,
+            2 => TrackSortOrder.Album,
+            _ => TrackSortOrder.Title,
+        };
+        List<LibraryEntry> sorted =
+            LibraryGrouping.Sorted(_library, _trackSort);
+        _library.Clear();
+        _library.AddRange(sorted);
+        RefreshLibraryView();
+    }
+
     private void RefreshLibraryView()
     {
         // NavigationView selection can fire during InitializeComponent,

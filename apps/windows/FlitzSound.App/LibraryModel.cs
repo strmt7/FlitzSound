@@ -38,6 +38,16 @@ internal sealed record LibraryGroup(
 
 internal static class LibraryGrouping
 {
+    internal static List<LibraryEntry> Sorted(
+        IReadOnlyList<LibraryEntry> entries, TrackSortOrder order)
+    {
+        var sorted = new List<LibraryEntry>(entries.Count);
+        foreach (int index in LibraryLogic.SortedTrackIndices(
+                     MetadataOf(entries), order))
+            sorted.Add(entries[index]);
+        return sorted;
+    }
+
     internal static List<LibraryGroup> Albums(
         IReadOnlyList<LibraryEntry> entries) =>
         Map(entries, LibraryLogic.Albums(MetadataOf(entries)));

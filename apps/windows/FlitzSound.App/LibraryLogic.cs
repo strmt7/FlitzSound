@@ -55,6 +55,14 @@ internal sealed record LibraryGroupInfo(
     string Subtitle,
     IReadOnlyList<int> TrackIndices);
 
+/// <summary>
+/// Sort orders for the flat Library list (see
+/// LibraryLogic.SortedTrackIndices). No Length order: unlike
+/// Android's LibraryTrack, the Windows metadata model carries
+/// no duration, so there is nothing honest to sort by.
+/// </summary>
+internal enum TrackSortOrder { Title, Artist, Album }
+
 internal static class LibraryLogic
 {
     private static int CompareAlbumOrder(
@@ -68,6 +76,54 @@ internal static class LibraryLogic
         if (track != 0) return track;
         return string.Compare(
             a.DisplayTitle, b.DisplayTitle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int CompareField(string a, string b) =>
+        string.Compare(a.Trim(), b.Trim(),
+            StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The flat Library list in the chosen order, as indices
+    /// into the caller's list (like the grouping methods, so
+    /// LibraryModel.cs maps them back to StorageFile entries).
+    /// Pure and total: every order tie-breaks down to the
+    /// original index, so equal keys never shuffle (List.Sort
+    /// is not stable) and the input order survives as the last
+    /// resort. Sorting the loaded library itself, instead of a
+    /// display copy, means clicking a track queues the queue
+    /// in the order on screen and search results (which filter
+    /// the library in order) inherit the same order; Albums /
+    /// Artists regroup regardless. Mirrors Android's P70
+    /// sortedTracks, minus Length (no duration in this model).
+    /// </summary>
+    internal static List<int> SortedTrackIndices(
+        IReadOnlyList<LibraryTrackMetadata> tracks,
+        TrackSortOrder order)
+    {
+        var indices = new List<int>(tracks.Count);
+        for (int i = 0; i < tracks.Count; i++) indices.Add(i);
+        indices.Sort((x, y) =>
+        {
+            LibraryTrackMetadata a = tracks[x], b = tracks[y];
+            int c = order switch
+            {
+                TrackSortOrder.Artist =>
+                    CompareField(a.DisplayArtist, b.DisplayArtist),
+                TrackSortOrder.Album => CompareField(
+                    a.DisplayAlbumArtist, b.DisplayAlbumArtist),
+                _ => CompareField(a.DisplayTitle, b.DisplayTitle),
+            };
+            if (c == 0 && order != TrackSortOrder.Title)
+                c = CompareField(a.DisplayAlbum, b.DisplayAlbum);
+            if (c == 0)
+                c = order == TrackSortOrder.Title
+                    ? CompareField(a.DisplayArtist, b.DisplayArtist)
+                    : CompareAlbumOrder(a, b);
+            if (c == 0 && order == TrackSortOrder.Title)
+                c = CompareField(a.DisplayAlbum, b.DisplayAlbum);
+            return c != 0 ? c : x.CompareTo(y);
+        });
+        return indices;
     }
 
     // Grouping key for one or more display fields: trimmed and
