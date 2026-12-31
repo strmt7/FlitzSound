@@ -1021,6 +1021,22 @@ public sealed partial class MainWindow : Window
         if (_playbackList != null && FindInList(index) is { } track)
         {
             int listIndex = _listTracks.IndexOf(track);
+            // This immediate switch is the user's latest transport
+            // intent, so it must supersede async work still in
+            // flight: without the generation bump, a slow
+            // PlayQueueItemAsync prepare started before this
+            // Next/Previous (e.g. a library click on a large .fls)
+            // completes afterwards, still sees its generation as
+            // current, and replaces the source -- silently undoing
+            // the Next/Previous. The bump also discards a stale
+            // preload append; OnCurrentItemChanged starts a fresh
+            // preload for the new current track. Record the new
+            // index now rather than waiting for that event, so a
+            // rapid second Next/Previous advances from the track
+            // just switched to instead of re-targeting it, and the
+            // transport readout is correct immediately.
+            ++_generation;
+            _queueIndex = index;
             _playbackList.MoveTo((uint)listIndex);
             _player.Play();
             _playing = true;
