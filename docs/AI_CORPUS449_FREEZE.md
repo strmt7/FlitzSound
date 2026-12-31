@@ -1,8 +1,8 @@
 # AI corpus-449 pre-registration freeze addendum (wave 23, light track)
 
 > Status (2026-12-24, wave115, docs/WAVE115_AUDIT.md; not a
-> protocol amendment): pre-registration freeze plus §9-§9.76
-> amendments (latest §9.76, Greg decision 2026-12-28); corpus-449
+> protocol amendment): pre-registration freeze plus §9-§9.77
+> amendments (latest §9.77, checker decision 2026-12-30); corpus-449
 > (244/87/118) untrained, no dumps/training authorised,
 > B1-B3 blocked and I1-I6 incomplete (inert parts only, as
 > recorded in §9/PLAN.md). Shipped Mode 3 remains the
@@ -8073,3 +8073,69 @@ stand as historical record only.
    decision does not waive any of them. Frozen corpus-449
    split unchanged: train 244 / validation 87 /
    held-out 118 (244+87+118=449).
+
+### 9.77 Checker decision 2026-12-30: gate-check bundle, mandatory --splits
+
+Decision authority: Greg, 2026-12-30 (all technical
+decisions delegated to Muse), adjudicated wave384
+track5 item 5. This section lands in the same commit as
+`tools/ai449_gate_check.py` so doc and tool never
+disagree. It changes no §§1-7 semantics (no re-freeze),
+checks no §8 box, and authorises no dump, training, or
+gate run; B1-B3 and I1-I6 stand as recorded.
+
+1. Bundle equality. At selection both arms share the one
+   sel244 bundle (§§3-4), so the checker refuses any
+   leaf where `bundle_ubits` differs between arms: a
+   bundle-only difference is not an MLP margin. The
+   differing-bundle comparison exists only at the
+   guarded held-out one-shot (§5), which the checker
+   refuses (`split=heldout`).
+2. Validation/ideal only. `train/*`, `*/exact`, and the
+   former `margin_ge_oneshot_arith` output are deleted
+   (decision 5b, accepted). Selection is validation-87
+   ideal-bits only (§4); exact payload bits exist only
+   inside the §5 one-shot, and train margins are
+   in-sample with no selection meaning. A dry-run
+   train/exact surface is an unregistered peek; re-adding
+   either requires a fresh pre-registration.
+3. Mandatory `--splits` (decision 5a). Every
+   non-`--self-test` CLI invocation must pass
+   `--splits` binding the population to the frozen
+   enumeration (SHA-256 `a7b500f7…39335a1`, counts
+   244/87/118, §2): every leaves track is an enumerated
+   validation stem with matching leaf_id ti (§9.2), and
+   the win denominator is the enumerated 87, an absent
+   validation stem counting as a zero-non-empty-leaf
+   tie reported in `zero_leaf_tracks` (§§9.3/9.24.5(b)).
+   There is no unbound CLI mode: subset/relabelled
+   populations were measurably accepted unbound, and
+   `--expect-tracks` counts rows, not the enumerated
+   population. `check()` keeps `splits_path` optional
+   for synthetic `--self-test` fixtures only. Residual,
+   accepted and I4-owed: an absent stem vs a genuinely
+   empty track is distinguishable only by I4
+   dump-manifest accounting; manifest-role/hash binding
+   beyond the splits enumeration likewise remains I4.
+4. Stem and leaf-shape refusals. Non-ASCII and
+   skeleton-colliding stems are refused in every mode
+   (all 449 frozen stems are ASCII with no skeleton
+   collisions). `stream` is 0/1, plain/enh carry the
+   27-bit header floor, CE_ubits lie in
+   [44, 15e6] ubits/row, and `planes <= 63`
+   (`planes=max_plane+1`, `max_plane > 62` throws,
+   §§9.4/9.12; unbounded planes makes the CE cap
+   vacuous).
+5. Input identity. The OK line carries SHA-256 of the
+   leaves, both arm, and splits input bytes actually
+   parsed (`leaves_sha256`, `arm_a_sha256`,
+   `arm_b_sha256`, `splits_sha256`), inside
+   `result_sha256`. Identical arm files are not refused
+   (a legitimate zero-margin control); their hashes make
+   a candidate-passed-twice typo visible after the fact.
+6. Evidence at landing: synthetic fixtures only
+   (`--self-test` 4 accepts / 41 refusals at this
+   commit; CI already runs it), attack replay 17/18
+   refused (wave208). The checker has never run on real
+   I4 output (no dumps exist) and is arithmetic only:
+   no sentinel, guard, sealing, or gate artifact.
