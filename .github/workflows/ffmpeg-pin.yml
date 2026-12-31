@@ -75,7 +75,7 @@ jobs:
             --enable-demuxer=wav \
             --enable-decoder=pcm_s16le,pcm_s24le \
             --enable-encoder=pcm_s16le,pcm_s24le \
-            --enable-muxer=s16le,s24le
+            --enable-muxer=pcm_s16le,pcm_s24le
           make -j"$(nproc)" ffmpeg ffprobe
           test -x ffmpeg && test -x ffprobe
       - name: Capture pin values and pilot D-2ND-1 argv (synthetic WAVs)
