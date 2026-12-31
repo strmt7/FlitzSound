@@ -57,6 +57,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -285,6 +286,18 @@ fun NowPlayingScreen(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    // Transport enablement mirrors what the buttons can actually
+    // do. Previous/Play/Next used to be always enabled: before
+    // the controller connects (or after a failed connect) every
+    // tap fell into `controller?.` and did nothing, with an empty
+    // queue Play did nothing, and at either queue end
+    // Previous/Next did nothing -- while the seek slider and the
+    // folder button already disable themselves when unusable.
+    // All false until connect reads the real queue (a restored
+    // queue included); refreshTransport keeps them current.
+    var hasCurrentItem by remember { mutableStateOf(false) }
+    var hasPreviousItem by remember { mutableStateOf(false) }
+    var hasNextItem by remember { mutableStateOf(false) }
     // Latest explicit play request made before the controller
     // connects. queueTracks/picker used to update the title and
     // then drop the request on `controller?.let`, so a tap during
@@ -379,6 +392,16 @@ fun NowPlayingScreen(
         }
     }
 
+    // hasPrevious/NextMediaItem account for repeat mode and
+    // shuffle (both restorable/settable outside this screen), so
+    // enablement must come from the player, not from raw indices:
+    // at the last track with repeat-all, Next really wraps.
+    fun refreshTransport(player: MediaController) {
+        hasCurrentItem = player.mediaItemCount > 0
+        hasPreviousItem = player.hasPreviousMediaItem()
+        hasNextItem = player.hasNextMediaItem()
+    }
+
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -436,6 +459,26 @@ fun NowPlayingScreen(
                         positionMs = 0L
                         durationMs = c.duration
                         playbackError = ""
+                        refreshTransport(c)
+                    }
+
+                    // Queue replacement/clear and repeat/shuffle
+                    // changes move the ends without a transition.
+                    override fun onTimelineChanged(
+                        timeline: Timeline,
+                        reason: Int,
+                    ) {
+                        refreshTransport(c)
+                    }
+
+                    override fun onRepeatModeChanged(repeatMode: Int) {
+                        refreshTransport(c)
+                    }
+
+                    override fun onShuffleModeEnabledChanged(
+                        shuffleModeEnabled: Boolean,
+                    ) {
+                        refreshTransport(c)
                     }
                 })
                 // An error that happened while the UI was gone is
@@ -448,6 +491,10 @@ fun NowPlayingScreen(
                     )
                 }
                 controller = c
+                // Read the queue as connected (restored queue
+                // included) instead of waiting for a first event
+                // that may never come while paused.
+                refreshTransport(c)
                 // Replay the latest pre-connect play request, if
                 // any; clear first so it can never run twice.
                 val pending = pendingPlay
@@ -467,6 +514,9 @@ fun NowPlayingScreen(
             // future and releases a connected controller.
             MediaController.releaseFuture(future)
             controller = null
+            hasCurrentItem = false
+            hasPreviousItem = false
+            hasNextItem = false
         }
     }
 
@@ -702,10 +752,14 @@ fun NowPlayingScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+            TextButton(
+                onClick = { controller?.seekToPreviousMediaItem() },
+                enabled = hasPreviousItem,
+            ) {
                 Text(text = "Previous")
             }
-            Button(onClick = {
+            Button(
+                onClick = {
                 controller?.let {
                     when {
                         it.isPlaying -> it.pause()
@@ -719,10 +773,17 @@ fun NowPlayingScreen(
                         else -> it.play()
                     }
                 }
-            }) {
+                },
+                // Paused, ended and errored-but-current all keep
+                // Play: resume, replay and P13's retry need it.
+                enabled = hasCurrentItem,
+            ) {
                 Text(text = if (playing) "Pause" else "Play")
             }
-            TextButton(onClick = { controller?.seekToNextMediaItem() }) {
+            TextButton(
+                onClick = { controller?.seekToNextMediaItem() },
+                enabled = hasNextItem,
+            ) {
                 Text(text = "Next")
             }
         }
