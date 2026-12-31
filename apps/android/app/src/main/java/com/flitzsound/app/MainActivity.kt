@@ -1089,13 +1089,6 @@ fun NowPlayingScreen(
                     scanning = false
                 }
             }
-            TextButton(onClick = {
-                val nextSpeed = PlaybackSpeedLogic.next(playbackSpeed)
-                playbackSpeed = nextSpeed
-                controller?.setPlaybackSpeed(nextSpeed)
-            }) {
-                Text(text = PlaybackSpeedLogic.label(playbackSpeed))
-            }
         }
     }
 
@@ -1261,6 +1254,13 @@ fun NowPlayingScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        TextButton(onClick = {
+            val nextSpeed = PlaybackSpeedLogic.next(playbackSpeed)
+            playbackSpeed = nextSpeed
+            controller?.setPlaybackSpeed(nextSpeed)
+        }) {
+            Text(text = PlaybackSpeedLogic.label(playbackSpeed))
+        }
 
         // A-B repeat: jump back to A whenever the polled position
         // reaches B, only on the track the points were set on.
