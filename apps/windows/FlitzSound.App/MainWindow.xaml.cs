@@ -147,6 +147,16 @@ public sealed partial class MainWindow : Window
     private double _volumePercent = 100;
     private bool _muted;
     private bool _updatingVolumeSlider;
+    // Sleep timer (Android P59 has one; Windows had none, so a
+    // queue -- looping all night under repeat-all -- never
+    // paused itself). 0: off, >0: pause after that many
+    // minutes, -1: pause when the current track ends
+    // automatically. Re-cycling re-arms from now; the timed
+    // arm is a DispatcherTimer, so it fires while the window
+    // is minimised but not after the app exits.
+    private readonly DispatcherTimer _sleepTimer = new();
+    private int _sleepMinutes;
+    private bool _sleepAtEndOfTrack;
     private int _libraryGeneration; // invalidates stale async library scans
     private bool _restoringOutputSetting;
 
@@ -213,6 +223,7 @@ public sealed partial class MainWindow : Window
             MaybeSaveQueuePosition();
         };
         _seekTimer.Start();
+        _sleepTimer.Tick += (_, _) => OnSleepTimerFired();
         RestoreOutputSetting();
         RestoreRepeatShuffle();
         RestoreVolume();
@@ -1530,6 +1541,14 @@ public sealed partial class MainWindow : Window
             SaveQueue();
             if (args.Reason == MediaPlaybackItemChangedReason.EndOfStream)
                 _playing = true; // gapless advance keeps playing
+            // Sleep end-of-track: only an automatic advance
+            // consumes it -- a manual Next/seek while still
+            // awake must not pause. The next item has just
+            // started; pause it at its beginning.
+            if (_sleepAtEndOfTrack &&
+                args.Reason ==
+                    MediaPlaybackItemChangedReason.EndOfStream)
+                OnSleepTimerFired();
             StatusText.Text = track.Status;
             RefreshExclusiveProbeIfEnabled();
             await UpdateSmtcMetadataAsync(track);
@@ -1647,6 +1666,12 @@ public sealed partial class MainWindow : Window
         // Click handler, not Checked/Unchecked, so reflecting the
         // state here cannot re-enter the toggle logic.
         ShuffleButton.IsChecked = _shuffleEnabled;
+        SleepButton.Content = _sleepMinutes switch
+        {
+            > 0 => $"Sleep: {_sleepMinutes} min",
+            < 0 => "Sleep: end of track",
+            _ => "Sleep: off",
+        };
         // Mirror repeat/shuffle to the system controls too:
         // manual SMTC integration means nothing else does, and
         // the change-request events are only raised once an
@@ -2159,6 +2184,44 @@ public sealed partial class MainWindow : Window
         OnRepeatShuffleChanged();
     }
 
+    // Cycles off -> 15 -> 30 -> 45 -> 60 -> end of track ->
+    // off, mirroring Android P59. Arming is allowed before
+    // any queue exists, like repeat/shuffle presets.
+    private void OnSleepClicked(object sender, RoutedEventArgs e)
+    {
+        _sleepMinutes = _sleepMinutes switch
+        {
+            0 => 15,
+            15 => 30,
+            30 => 45,
+            45 => 60,
+            60 => -1,
+            _ => 0,
+        };
+        _sleepTimer.Stop();
+        _sleepAtEndOfTrack = _sleepMinutes < 0;
+        if (_sleepMinutes > 0)
+        {
+            _sleepTimer.Interval =
+                TimeSpan.FromMinutes(_sleepMinutes);
+            _sleepTimer.Start();
+        }
+        UpdateTransport();
+    }
+
+    // Timed expiry and end-of-track share this: disarm first
+    // (so the label reads off), then pause through the same
+    // SetPlaying path as the button, which also saves the
+    // queue position. Already paused: just disarm.
+    private void OnSleepTimerFired()
+    {
+        _sleepTimer.Stop();
+        _sleepMinutes = 0;
+        _sleepAtEndOfTrack = false;
+        if (_playing) SetPlaying(false);
+        else UpdateTransport();
+    }
+
     private void OnRepeatShuffleChanged()
     {
         SaveRepeatShuffle();
@@ -2313,6 +2376,16 @@ public sealed partial class MainWindow : Window
             // shuffle pick already sitting elsewhere in the
             // window): fall back to a direct play, which also
             // surfaces prepare errors.
+            // Sleep end-of-track on the fallback paths below
+            // (repeat-one restart, direct-play next): pause
+            // instead of advancing. Queue-end (nextIndex < 0)
+            // already stops, so it needs no special case.
+            if (_sleepAtEndOfTrack &&
+                EffectiveAutomaticNextIndex() >= 0)
+            {
+                OnSleepTimerFired();
+                return;
+            }
             int nextIndex = EffectiveAutomaticNextIndex();
             if (nextIndex >= 0 && nextIndex == _queueIndex &&
                 TransportLogic.HasCurrent(_queueIndex, _queue.Count))

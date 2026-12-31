@@ -157,6 +157,10 @@
                                       Content="Shuffle"
                                       MinWidth="96"
                                       Click="OnShuffleClicked" />
+                        <Button x:Name="SleepButton"
+                                Content="Sleep: off"
+                                MinWidth="140"
+                                Click="OnSleepClicked" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="12"
                                 HorizontalAlignment="Center">
