@@ -341,6 +341,35 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun sortedTracksOrdersAndTieBreaks() {
+        val bSide = LibraryTrack(
+            id = "2", title = "beta", artist = "Zed",
+            album = "Second", trackNumber = 1, durationMs = 60_000,
+        )
+        val aSide = LibraryTrack(
+            id = "1", title = "Alpha", artist = "amy",
+            album = "First", trackNumber = 2, durationMs = 0,
+        )
+        val opener = LibraryTrack(
+            id = "3", title = "alpha", artist = "Amy",
+            album = "First", trackNumber = 1, durationMs = 30_000,
+        )
+        val tracks = listOf(bSide, aSide, opener)
+        fun ids(order: LibraryLogic.TrackSortOrder) =
+            LibraryLogic.sortedTracks(tracks, order).map { it.id }
+        // Case-insensitive title; the two alphas tie-break on id.
+        assertEquals(listOf("1", "3", "2"), ids(LibraryLogic.TrackSortOrder.TITLE))
+        // Artist, then album, then title.
+        assertEquals(listOf("1", "3", "2"), ids(LibraryLogic.TrackSortOrder.ARTIST))
+        // Album artist/album, then track number: opener first.
+        assertEquals(listOf("3", "1", "2"), ids(LibraryLogic.TrackSortOrder.ALBUM))
+        // Shortest first; unknown duration (0) last, not first.
+        assertEquals(listOf("3", "2", "1"), ids(LibraryLogic.TrackSortOrder.DURATION))
+        // Input list is not mutated.
+        assertEquals(listOf("2", "1", "3"), tracks.map { it.id })
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

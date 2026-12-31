@@ -426,6 +426,11 @@ fun NowPlayingScreen(
     val usbOutputStatus by UsbOutputState.status.collectAsState()
     var playbackSpeed by remember { mutableStateOf(1f) }
 
+    // Tracks-list sort order; applied to the loaded library
+    // itself so the queue follows the order on screen.
+    var trackSort by remember {
+        mutableStateOf(LibraryLogic.TrackSortOrder.TITLE)
+    }
     var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
@@ -1287,6 +1292,33 @@ fun NowPlayingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+        }
+
+        // Sort the flat Tracks list (Title/Artist/Album/Length).
+        // Sorting `library` itself, not a display copy, keeps
+        // the queued order, search results and the on-screen
+        // order identical; Albums/Artists regroup regardless.
+        Row(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Sort",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for (order in LibraryLogic.TrackSortOrder.entries) {
+                FilterChip(
+                    selected = trackSort == order,
+                    onClick = {
+                        trackSort = order
+                        library = LibraryLogic.sortedTracks(library, order)
+                        openGroup = null
+                    },
+                    label = { Text(text = order.label) },
+                )
+            }
         }
 
         Row(

@@ -171,6 +171,55 @@ object AbRepeatLogic {
 }
 
 object LibraryLogic {
+    /** Sort orders for the flat Tracks list (see [sortedTracks]). */
+    enum class TrackSortOrder(val label: String) {
+        TITLE("Title"),
+        ARTIST("Artist"),
+        ALBUM("Album"),
+        DURATION("Length"),
+    }
+
+    /**
+     * The Tracks list in the chosen order. Pure and total: every
+     * order tie-breaks on title then id, so equal keys never
+     * shuffle between recompositions, and unknown durations
+     * (<= 0, e.g. SAF scans) sort last under DURATION rather
+     * than first as if they were the shortest tracks. Sorting
+     * the loaded library itself (instead of a display copy)
+     * means tapping a track queues the queue in the order the
+     * user sees, and search results inherit the same order.
+     */
+    fun sortedTracks(
+        tracks: List<LibraryTrack>,
+        order: TrackSortOrder,
+    ): List<LibraryTrack> = tracks.sortedWith(
+        when (order) {
+            TrackSortOrder.TITLE -> compareBy(
+                { it.displayTitle.lowercase() },
+                { it.id },
+            )
+            TrackSortOrder.ARTIST -> compareBy(
+                { it.displayArtist.lowercase() },
+                { it.displayAlbum.lowercase() },
+                { it.displayTitle.lowercase() },
+                { it.id },
+            )
+            TrackSortOrder.ALBUM -> compareBy(
+                { it.displayAlbumArtist.lowercase() },
+                { it.displayAlbum.lowercase() },
+                { if (it.discNumber > 0) it.discNumber else Int.MAX_VALUE },
+                { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+                { it.displayTitle.lowercase() },
+                { it.id },
+            )
+            TrackSortOrder.DURATION -> compareBy(
+                { if (it.durationMs > 0) it.durationMs else Long.MAX_VALUE },
+                { it.displayTitle.lowercase() },
+                { it.id },
+            )
+        },
+    )
+
     // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
     private const val MAX_PLAYLISTS = 10_000
     private const val MAX_TRACKS = 100_000
