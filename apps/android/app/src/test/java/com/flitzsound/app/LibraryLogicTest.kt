@@ -203,6 +203,19 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun mediaStoreApiLevelGatesMatchPlatformHistory() {
+        // minSdk 26: READ_MEDIA_AUDIO (API 33+) must not be
+        // requested on API 26-32, and ALBUM_ARTIST (API 30+)
+        // must not be projected on API 26-29.
+        assertEquals(false, LibraryLogic.useGranularAudioPermission(26))
+        assertEquals(false, LibraryLogic.useGranularAudioPermission(32))
+        assertEquals(true, LibraryLogic.useGranularAudioPermission(33))
+        assertEquals(false, LibraryLogic.hasAlbumArtistColumn(26))
+        assertEquals(false, LibraryLogic.hasAlbumArtistColumn(29))
+        assertEquals(true, LibraryLogic.hasAlbumArtistColumn(30))
+    }
+
+    @Test
     fun playlistCodecRoundTripsHostileNames() {
         val playlists = listOf(
             Playlist("Road: trip\n2026", listOf("content://a/1:2", "content://b")),

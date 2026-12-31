@@ -185,6 +185,22 @@ object LibraryLogic {
     }
 
     /**
+     * READ_MEDIA_AUDIO exists only from API 33; on API 26-32
+     * (minSdk is 26) the MediaStore audio read permission is
+     * READ_EXTERNAL_STORAGE. Requesting the API-33 permission on
+     * an older device is denied outright, so "Load library"
+     * could never succeed there.
+     */
+    fun useGranularAudioPermission(sdkInt: Int): Boolean = sdkInt >= 33
+
+    /**
+     * MediaStore ALBUM_ARTIST was added in API 30; projecting it
+     * on API 26-29 asks the provider for a column it does not
+     * have. Album artist then falls back to artist in grouping.
+     */
+    fun hasAlbumArtistColumn(sdkInt: Int): Boolean = sdkInt >= 30
+
+    /**
      * Adds [trackId] to the last playlist (creating "My playlist"
      * when none exists), returning the updated list and whether
      * anything changed. A track already in that playlist is a
