@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -353,6 +354,17 @@ fun NowPlayingScreen(
     // the latest may publish results or clear `scanning`.
     var libraryLoadGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    // System Back from an opened album/artist group must return
+    // to the group list, like the on-screen Back button below.
+    // Without a handler it finished the activity instead --
+    // leaving the app (playback continues in the service) from
+    // a screen one drill-in level deep, and relaunching lost
+    // the library, tab and group state. Disabled with no group
+    // open, so Back at the top level keeps its default meaning.
+    BackHandler(enabled = openGroup != null) {
+        openGroup = null
+    }
 
     fun queueTracks(tracks: List<LibraryTrack>, index: Int) {
         if (tracks.isEmpty()) return
