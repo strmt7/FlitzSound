@@ -292,6 +292,13 @@ internal static class TransportLogicTests
         Check.True(
             TransportLogic.ShouldApplyMetadataUpdate(7, 7),
             "latest update applies");
+        // Past int.MaxValue the token must still apply: with an
+        // int counter this is where it wrapped negative and
+        // artwork silently stopped applying.
+        Check.True(
+            TransportLogic.ShouldApplyMetadataUpdate(
+                2147483648L, 2147483648L),
+            "token past int range applies");
     }
 
     private static void MetadataUpdateSuperseded()
@@ -305,6 +312,12 @@ internal static class TransportLogicTests
         Check.True(
             !TransportLogic.ShouldApplyMetadataUpdate(2, 5),
             "superseded several tracks ago");
+        // A token ahead of the latest cannot occur from the
+        // counter, but equality (not >=) must reject it anyway:
+        // only the exact latest update may apply.
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(5, 2),
+            "future token never applies");
     }
 
     private static void MetadataUpdateNoToken()

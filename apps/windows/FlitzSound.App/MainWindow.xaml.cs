@@ -61,7 +61,10 @@ public sealed partial class MainWindow : Window
     // Token of the latest SMTC metadata update; an update that
     // was superseded while writing its thumbnail must not apply
     // (see TransportLogic.ShouldApplyMetadataUpdate).
-    private int _smtcUpdateToken;
+    // long, not int: an int token wraps negative after 2^31
+    // updates and ShouldApplyMetadataUpdate would then
+    // fail-close (artwork stops applying) for another 2^31.
+    private long _smtcUpdateToken;
     private bool _playing;
 
     // Gapless queue advance: the queue plays through a
@@ -781,7 +784,7 @@ public sealed partial class MainWindow : Window
 
     private async Task UpdateSmtcMetadataAsync(PreparedTrack track)
     {
-        int token = ++_smtcUpdateToken;
+        long token = ++_smtcUpdateToken;
         SystemMediaTransportControlsDisplayUpdater updater = _smtc.DisplayUpdater;
         // Clear first so a track without artwork never inherits the
         // previous track's thumbnail.

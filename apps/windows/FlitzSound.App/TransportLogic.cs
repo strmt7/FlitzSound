@@ -153,9 +153,11 @@ internal static class TransportLogic
     /// starts; only the latest token may apply. Token 0 (and
     /// below) means no update has started and never applies,
     /// so a default/uninitialised token cannot win by matching
-    /// an equally uninitialised latest value.
+    /// an equally uninitialised latest value. Tokens are long
+    /// so the counter cannot wrap into that fail-closed range
+    /// in any realistic session (an int wraps at 2^31 updates).
     /// </summary>
     internal static bool ShouldApplyMetadataUpdate(
-        int updateToken, int latestToken) =>
+        long updateToken, long latestToken) =>
         updateToken > 0 && updateToken == latestToken;
 }
