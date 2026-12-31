@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -290,6 +291,7 @@ fun NowPlayingScreen(
     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
     var folderStatus by remember { mutableStateOf("") }
+    var playbackError by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -298,6 +300,7 @@ fun NowPlayingScreen(
         val start = index.coerceIn(0, tracks.size - 1)
         title = tracks[start].displayTitle
         artist = tracks[start].displayArtist
+        playbackError = ""
         controller?.let { player ->
             player.setMediaItems(
                 tracks.map { track ->
@@ -347,6 +350,21 @@ fun NowPlayingScreen(
                 c.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playing = isPlaying
+                        if (isPlaying) playbackError = ""
+                    }
+
+                    // Without this, a corrupt/deleted/unsupported
+                    // file (the picker also offers octet-stream)
+                    // stops silently: title changes, nothing
+                    // plays, and Play alone never retries an
+                    // errored player. Surface it; Play re-prepares.
+                    override fun onPlayerError(error: PlaybackException) {
+                        playing = false
+                        playbackError = PlaybackErrorLogic.message(
+                            error.errorCodeName,
+                            c.currentMediaItem?.mediaMetadata?.title
+                                ?.toString(),
+                        )
                     }
 
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -365,8 +383,18 @@ fun NowPlayingScreen(
                     ) {
                         positionMs = 0L
                         durationMs = c.duration
+                        playbackError = ""
                     }
                 })
+                // An error that happened while the UI was gone is
+                // not replayed as an event; read it on connect.
+                c.playerError?.let { error ->
+                    playbackError = PlaybackErrorLogic.message(
+                        error.errorCodeName,
+                        c.currentMediaItem?.mediaMetadata?.title
+                            ?.toString(),
+                    )
+                }
                 controller = c
             },
             MoreExecutors.directExecutor(),
@@ -537,6 +565,15 @@ fun NowPlayingScreen(
                 textAlign = TextAlign.Center,
             )
         }
+        if (playbackError.isNotBlank()) {
+            Text(
+                text = playbackError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         Text(
             text = usbOutputStatus.message,
             style = MaterialTheme.typography.bodySmall,
@@ -589,7 +626,19 @@ fun NowPlayingScreen(
                 Text(text = "Previous")
             }
             Button(onClick = {
-                controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                controller?.let {
+                    when {
+                        it.isPlaying -> it.pause()
+                        // play() alone does not recover an errored
+                        // player; prepare() re-opens the source.
+                        playbackError.isNotBlank() -> {
+                            playbackError = ""
+                            it.prepare()
+                            it.play()
+                        }
+                        else -> it.play()
+                    }
+                }
             }) {
                 Text(text = if (playing) "Pause" else "Play")
             }

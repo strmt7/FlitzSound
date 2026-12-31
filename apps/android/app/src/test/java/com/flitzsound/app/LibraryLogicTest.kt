@@ -302,4 +302,31 @@ class LibraryLogicTest {
         assertTrue(earlierAdded)
         assertEquals(listOf("t2", "t1"), earlier[1].trackIds)
     }
+
+    @Test
+    fun playbackErrorMessagesNameTheCause() {
+        assertEquals(
+            "Could not play \"Song\": the file no longer exists.",
+            PlaybackErrorLogic.message(
+                "ERROR_CODE_IO_FILE_NOT_FOUND", "Song",
+            ),
+        )
+        assertEquals(
+            "Could not play \"Song\": the file appears to be corrupt.",
+            PlaybackErrorLogic.message(
+                "ERROR_CODE_PARSING_CONTAINER_MALFORMED", " Song ",
+            ),
+        )
+        assertEquals(
+            "Could not play That track: access to the file was " +
+                "denied; open it again.",
+            PlaybackErrorLogic.message("ERROR_CODE_IO_NO_PERMISSION", " "),
+        )
+        // Unknown codes still surface, never a silent empty message.
+        assertEquals(
+            "Could not play That track: playback failed " +
+                "(ERROR_CODE_UNSPECIFIED).",
+            PlaybackErrorLogic.message("ERROR_CODE_UNSPECIFIED", null),
+        )
+    }
 }

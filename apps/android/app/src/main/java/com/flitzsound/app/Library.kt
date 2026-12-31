@@ -271,3 +271,44 @@ object LibraryLogic {
         return if (pos == encoded.length) playlists else null
     }
 }
+
+/**
+ * User-facing text for a Media3 playback failure. Pure Kotlin: the
+ * caller passes PlaybackException.errorCodeName, so this mapping is
+ * unit-testable without Android/Media3 types. Every failure must
+ * produce a message -- a silent stop leaves the user tapping Play
+ * on a player that will not retry without prepare().
+ */
+object PlaybackErrorLogic {
+    fun message(errorCodeName: String, title: String?): String {
+        val subject = title?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "\"$it\"" } ?: "That track"
+        val reason = when (errorCodeName) {
+            "ERROR_CODE_IO_FILE_NOT_FOUND" ->
+                "the file no longer exists"
+            "ERROR_CODE_IO_NO_PERMISSION",
+            "ERROR_CODE_PERMISSION_DENIED" ->
+                "access to the file was denied; open it again"
+            "ERROR_CODE_PARSING_CONTAINER_MALFORMED",
+            "ERROR_CODE_PARSING_MANIFEST_MALFORMED" ->
+                "the file appears to be corrupt"
+            "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED",
+            "ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED",
+            "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED",
+            "ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES" ->
+                "this format is not supported on this device"
+            "ERROR_CODE_DECODER_INIT_FAILED",
+            "ERROR_CODE_DECODER_QUERY_FAILED",
+            "ERROR_CODE_DECODING_FAILED",
+            "ERROR_CODE_DECODING_RESOURCES_RECLAIMED" ->
+                "decoding failed on this device"
+            "ERROR_CODE_AUDIO_TRACK_INIT_FAILED",
+            "ERROR_CODE_AUDIO_TRACK_WRITE_FAILED",
+            "ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED",
+            "ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED" ->
+                "the audio output could not be started"
+            else -> "playback failed ($errorCodeName)"
+        }
+        return "Could not play $subject: $reason."
+    }
+}
