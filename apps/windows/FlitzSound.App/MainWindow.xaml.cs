@@ -488,7 +488,17 @@ public sealed partial class MainWindow : Window
                 "has a file path to store.";
             return;
         }
-        string name = $"Playlist {_playlists.Count + 1}";
+        // Smallest unused number, not Count + 1: after deleting
+        // "Playlist 1" from {1, 2}, Count + 1 reissues
+        // "Playlist 2", leaving two indistinguishable playlists
+        // (rows and status messages name them only by this).
+        var existingNames = new HashSet<string>();
+        foreach (Playlist playlist in _playlists)
+            existingNames.Add(playlist.Name);
+        int number = 1;
+        while (existingNames.Contains($"Playlist {number}"))
+            number++;
+        string name = $"Playlist {number}";
         _playlists.Add(new Playlist(name, paths));
         bool saved = SavePlaylists();
         RefreshLibraryView();

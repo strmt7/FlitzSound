@@ -923,7 +923,21 @@ fun NowPlayingScreen(
                                     if (library.isEmpty()) {
                                         folderStatus = "Load a library first"
                                     } else {
-                                        val name = "Playlist ${playlists.size + 1}"
+                                        // Smallest unused number, not
+                                        // size + 1: after deleting
+                                        // "Playlist 1" from {1, 2},
+                                        // size + 1 reissues
+                                        // "Playlist 2", leaving two
+                                        // indistinguishable playlists
+                                        // (rows and status messages
+                                        // name them only by this).
+                                        val existingNames =
+                                            playlists.map { it.name }.toSet()
+                                        var number = 1
+                                        while ("Playlist $number" in existingNames) {
+                                            number++
+                                        }
+                                        val name = "Playlist $number"
                                         updatePlaylists(
                                             playlists + Playlist(
                                                 name, library.map { it.id },
