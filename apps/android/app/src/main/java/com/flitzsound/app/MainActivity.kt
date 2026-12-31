@@ -158,13 +158,19 @@ private fun isAudioDocument(name: String, mimeType: String?): Boolean {
  * The second result is true when the file-count cap cut the scan
  * short (more audio exists beyond it): the caller must say the
  * library is partial instead of reporting the cap as a total.
+ * The third is true when a subfolder sat past the depth cap and
+ * was not scanned at all: unlike the count cap that proves no
+ * audio was missed (the folder may be empty), so the caller
+ * must say only that some folders went unscanned, not that
+ * tracks are missing.
  */
 private fun scanDocumentTree(
     resolver: ContentResolver,
     treeUri: Uri,
-): Pair<List<LibraryTrack>, Boolean> {
+): Triple<List<LibraryTrack>, Boolean, Boolean> {
     val found = mutableListOf<LibraryTrack>()
     var truncated = false
+    var depthLimited = false
     val pending = ArrayDeque<Pair<String, Int>>()
     pending.add(DocumentsContract.getTreeDocumentId(treeUri) to 0)
     val columns = arrayOf(
@@ -185,7 +191,17 @@ private fun scanDocumentTree(
                 val name = cursor.getString(nameCol) ?: continue
                 val mimeType = cursor.getString(mimeCol)
                 if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    if (depth < 16) pending.add(childId to depth + 1)
+                    if (depth < 16) {
+                        pending.add(childId to depth + 1)
+                    } else {
+                        // Past the depth cap: this subfolder is
+                        // never listed, so any audio in it (or
+                        // below it) is absent from the library.
+                        // Record that the scan was depth-limited
+                        // instead of letting the caller report
+                        // the result as the folder's total.
+                        depthLimited = true
+                    }
                 } else if (isAudioDocument(name, mimeType)) {
                     if (found.size >= 2000) {
                         // One audio file past the cap proves the
@@ -204,7 +220,11 @@ private fun scanDocumentTree(
             }
         }
     }
-    return found.sortedBy { it.displayTitle.lowercase() } to truncated
+    return Triple(
+        found.sortedBy { it.displayTitle.lowercase() },
+        truncated,
+        depthLimited,
+    )
 }
 
 /** MediaStore library with the metadata Albums/Artists group by.
@@ -679,17 +699,37 @@ fun NowPlayingScreen(
         folderStatus = "Scanning folder…"
         scope.launch {
             try {
-                val (found, truncated) = withContext(Dispatchers.IO) {
-                    scanDocumentTree(context.contentResolver, treeUri)
-                }
+                val (found, truncated, depthLimited) =
+                    withContext(Dispatchers.IO) {
+                        scanDocumentTree(
+                            context.contentResolver, treeUri,
+                        )
+                    }
                 if (generation != libraryLoadGeneration) return@launch
                 library = found
                 openGroup = null
+                // Depth-limited wording claims only what is
+                // known: folders past the cap were not scanned.
+                // It must not claim tracks are missing (they may
+                // be empty), and an empty result must not claim
+                // the folder holds no audio when part of it was
+                // never looked at.
+                val depthNote = if (depthLimited) {
+                    " (folders nested more than 16 levels deep " +
+                        "were not scanned)"
+                } else {
+                    ""
+                }
                 folderStatus = when {
+                    found.isEmpty() && depthLimited ->
+                        "No audio files found in the scanned " +
+                            "folders" + depthNote
                     found.isEmpty() -> "No audio files in folder"
                     truncated -> "${found.size} tracks from folder " +
-                        "(limit reached; more tracks not shown)"
-                    else -> "${found.size} tracks from folder"
+                        "(limit reached; more tracks not shown)" +
+                        depthNote
+                    else -> "${found.size} tracks from folder" +
+                        depthNote
                 }
             } catch (e: SecurityException) {
                 if (generation == libraryLoadGeneration) {
