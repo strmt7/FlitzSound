@@ -433,6 +433,54 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Append picked files to the end of the queue. Every other
+    // way in (Open, folder, row click, playlist, and on the
+    // post-form-2 stack drag-and-drop/file activation) replaces
+    // the queue, so there was no way to line up more music
+    // without interrupting what is playing. Append-only: no
+    // existing queue index moves, so the current track and the
+    // preloaded next item stay valid untouched. The library is
+    // deliberately not changed; these files join the queue
+    // only, and the status line says so.
+    private async void OnAddToQueueClicked(
+        object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        foreach (string ext in AudioExtensions)
+            picker.FileTypeFilter.Add(ext);
+        IReadOnlyList<StorageFile> files =
+            await picker.PickMultipleFilesAsync();
+        if (files.Count == 0) return; // picker cancelled
+        int firstAppended = _queue.Count;
+        TransportLogic.QueueAppendOutcome outcome =
+            TransportLogic.OnQueueAppend(
+                _queueIndex, _queue.Count);
+        _queue.AddRange(files);
+        if (outcome ==
+            TransportLogic.QueueAppendOutcome.AppendAndPlay)
+        {
+            // Nothing current (empty queue, or a stale index
+            // from a replaced queue whose first track failed):
+            // appended tracks would be unreachable, since Play
+            // requires a current track and clicking a row
+            // replaces the queue. Play the first appended
+            // track; PlayQueueItemAsync sets the status line.
+            await PlayQueueItemAsync(firstAppended);
+            return;
+        }
+        StatusText.Text =
+            $"Added {files.Count} file(s) to the end of " +
+            $"the queue ({_queue.Count} tracks); " +
+            "library unchanged.";
+        UpdateTransport();
+        // If an appended track became the effective next (the
+        // current track was last), preload it so the advance
+        // stays gapless; otherwise the preload guards (already
+        // following / already in list) make this a no-op.
+        StartPreloadNext(_generation);
+    }
+
     private async void OnOpenFolderClicked(object sender, RoutedEventArgs e)
     {
         var picker = new FolderPicker();

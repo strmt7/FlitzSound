@@ -578,6 +578,28 @@ internal static class TransportLogic
     }
 
     /// <summary>
+    /// What appending files to the end of the queue must do.
+    /// With a current track, append only: playback, the
+    /// preloaded next item, and every existing queue index
+    /// are untouched. Without one (empty queue, or a stale
+    /// index from a replaced queue), append-only tracks
+    /// would be unreachable - Play requires a current track
+    /// and selecting a library row replaces the queue - so
+    /// the first appended track starts playing instead.
+    /// </summary>
+    internal enum QueueAppendOutcome
+    {
+        AppendOnly,
+        AppendAndPlay,
+    }
+
+    internal static QueueAppendOutcome OnQueueAppend(
+        int queueIndex, int queueCount) =>
+        HasCurrent(queueIndex, queueCount)
+            ? QueueAppendOutcome.AppendOnly
+            : QueueAppendOutcome.AppendAndPlay;
+
+    /// <summary>
     /// Whether the track loaded in the player is still the track
     /// the queue slot at the current index names. Object identity
     /// covers a queue rebuilt from the same library entries; equal

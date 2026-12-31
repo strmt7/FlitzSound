@@ -28,6 +28,8 @@ internal static class TransportLogicTests
                    StaleIndexPastEnd));
         tests.Add(("transport/first-track", FirstTrack));
         tests.Add(("transport/middle-track", MiddleTrack));
+        tests.Add(("transport/queue-append-outcome",
+                   QueueAppendOutcomeCases));
         tests.Add(("transport/last-track", LastTrack));
         tests.Add(("transport/single-track-no-label",
                    SingleTrackNoLabel));
@@ -118,6 +120,35 @@ internal static class TransportLogicTests
                     "fraction label");
         Check.Equal("0.75\u00d7", PlaybackSpeedLogic.Label(0.75),
                     "slow label");
+    }
+
+
+    private static void QueueAppendOutcomeCases()
+    {
+        // A current track anywhere in the queue: append only,
+        // playback and existing indices untouched.
+        Check.Equal(
+            TransportLogic.QueueAppendOutcome.AppendOnly,
+            TransportLogic.OnQueueAppend(0, 1),
+            "append while single track current");
+        Check.Equal(
+            TransportLogic.QueueAppendOutcome.AppendOnly,
+            TransportLogic.OnQueueAppend(2, 3),
+            "append while last track current");
+        // No current track: appended files would be
+        // unreachable, so the first one must start playing.
+        Check.Equal(
+            TransportLogic.QueueAppendOutcome.AppendAndPlay,
+            TransportLogic.OnQueueAppend(-1, 0),
+            "append to empty queue plays");
+        Check.Equal(
+            TransportLogic.QueueAppendOutcome.AppendAndPlay,
+            TransportLogic.OnQueueAppend(-1, 3),
+            "append with no current plays");
+        Check.Equal(
+            TransportLogic.QueueAppendOutcome.AppendAndPlay,
+            TransportLogic.OnQueueAppend(3, 3),
+            "append with stale index plays");
     }
 
     private static void EmptyQueue()

@@ -97,6 +97,11 @@
                         <Button x:Name="OpenFolderButton" Content="Open library folder"
                                 MinWidth="160"
                                 Click="OnOpenFolderClicked" />
+                        <Button x:Name="AddToQueueButton"
+                                Content="Add files to queue"
+                                MinWidth="160"
+                                ToolTipService.ToolTip="Append files to the end of the queue without replacing it"
+                                Click="OnAddToQueueClicked" />
                     </StackPanel>
                     <TextBlock x:Name="ViewTitleText" Text="Library"
                                FontSize="20" FontWeight="SemiBold"
