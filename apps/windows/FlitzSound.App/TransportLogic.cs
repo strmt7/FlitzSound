@@ -4,6 +4,37 @@ using System.Collections.Generic;
 namespace FlitzSound.App;
 
 /// <summary>
+/// Playback-speed cycle for the transport speed button,
+/// mirroring the Android player's speeds. Every speed is an
+/// exact binary fraction, so equality against the player's
+/// reported PlaybackRate is safe; an unknown rate (set by
+/// anything else) restarts the cycle at unity rather than
+/// guessing a neighbour. Non-unity rates resample and are
+/// honestly not bit-perfect; shared-mode MediaPlayer never
+/// claimed otherwise. Pure logic, link-compiled by the tests
+/// like the rest of this file.
+/// </summary>
+internal static class PlaybackSpeedLogic
+{
+    internal static readonly double[] Speeds =
+        { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 };
+
+    internal static double Next(double current)
+    {
+        int index = Array.IndexOf(Speeds, current);
+        return index < 0
+            ? 1.0
+            : Speeds[(index + 1) % Speeds.Length];
+    }
+
+    internal static string Label(double speed) =>
+        speed.ToString(
+            "0.##",
+            System.Globalization.CultureInfo.InvariantCulture)
+        + "\u00d7";
+}
+
+/// <summary>
 /// Playback status as the transport UI and the system media
 /// transport controls report it. Kept free of
 /// Windows.Media.MediaPlaybackStatus so this file stays

@@ -20,6 +20,8 @@ internal static class TransportLogicTests
         List<(string Name, Action Run)> tests)
     {
         tests.Add(("transport/empty-queue", EmptyQueue));
+        tests.Add(("transport/playback-speed-cycle",
+                   PlaybackSpeedCycle));
         tests.Add(("transport/not-started-multi-track",
                    NotStartedMultiTrack));
         tests.Add(("transport/stale-index-past-end",
@@ -97,6 +99,21 @@ internal static class TransportLogicTests
                    SmtcRepeatModeNames));
         tests.Add(("transport/smtc-repeat-mode-unknown",
                    SmtcRepeatModeUnknown));
+    }
+
+    private static void PlaybackSpeedCycle()
+    {
+        Check.Equal(0.75, PlaybackSpeedLogic.Next(0.5), "step");
+        Check.Equal(1.25, PlaybackSpeedLogic.Next(1.0), "from unity");
+        Check.Equal(0.5, PlaybackSpeedLogic.Next(2.0), "wrap");
+        Check.Equal(1.0, PlaybackSpeedLogic.Next(0.9),
+                    "unknown restarts at unity");
+        Check.Equal("1\u00d7", PlaybackSpeedLogic.Label(1.0),
+                    "unity label");
+        Check.Equal("1.5\u00d7", PlaybackSpeedLogic.Label(1.5),
+                    "fraction label");
+        Check.Equal("0.75\u00d7", PlaybackSpeedLogic.Label(0.75),
+                    "slow label");
     }
 
     private static void EmptyQueue()

@@ -2367,6 +2367,17 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OnSpeedClicked(object sender, RoutedEventArgs e)
+    {
+        // Cycle from the rate the player actually reports, then
+        // label from the rate it reports back, so the button
+        // never claims a speed the player did not accept.
+        _player.PlaybackRate =
+            PlaybackSpeedLogic.Next(_player.PlaybackRate);
+        SpeedButton.Content =
+            PlaybackSpeedLogic.Label(_player.PlaybackRate);
+    }
+
     private void OnSmtcButtonPressed(
         SystemMediaTransportControls sender,
         SystemMediaTransportControlsButtonPressedEventArgs args)
