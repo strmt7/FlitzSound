@@ -183,15 +183,27 @@ def load_logit_table(path, return_hash=False):
         # below) or other trickery. Refuse.
         raise CheckError("%s: backslash outside literal/comment "
                          "refused (UCN decoy risk)" % path)
-    # Only #pragma/#include may appear: conditionals can disable
-    # the table, #define can rename kLogitQ12 or its values.
+    # Digraph "%:" is "#" to the compiler, so "%: define ..." /
+    # "%: include ..." would bypass the directive check below
+    # (wave363). A generated tables header contains no "%".
+    if "%:" in text:
+        raise CheckError("%s: digraph directive refused (decoy "
+                         "table risk)" % path)
+    # Only the generated header's own directives may appear:
+    # conditionals can disable the table, #define can rename
+    # kLogitQ12 or its values, and an unfollowed #include can
+    # do both from another file (wave363: #include "evil.hpp"
+    # defining kLogitQ12 as another name validated). Allowlist
+    # exactly what gen_enhanced_tables.py emits.
     for line in text.splitlines():
-        stripped = line.lstrip()
-        if stripped.startswith("#") and not re.match(
-                r"#\s*(pragma|include)\b", stripped):
+        stripped = line.strip()
+        if stripped.startswith("#") and not re.fullmatch(
+                r"#\s*(?:pragma\s+once|include\s*<cstdint>)",
+                stripped):
             raise CheckError(
                 "%s: preprocessor directive %r refused (decoy "
-                "table risk)" % (path, stripped.split()[0]))
+                "table risk)"
+                % (path, (stripped.split() or ["#"])[0]))
     if text.count("kLogitQ12") != 1:
         raise CheckError("%s: %d kLogitQ12 mentions, want 1"
                          % (path, text.count("kLogitQ12")))
@@ -202,8 +214,21 @@ def load_logit_table(path, return_hash=False):
         raise CheckError("%s: %d kLogitQ12[32768] tables, want 1"
                          % (path, len(found)))
     m = type("M", (), {"group": lambda self, i: found[0]})()
+    toks = m.group(1).replace(",", " ").split()
+    # Canonical decimal tokens only (wave335 + wave363):
+    # Python int() is not C++ integer-literal lexing -- "01000"
+    # is 1000 here but octal 512 to the compiler, "08" is not
+    # a valid literal at all, and "1_000", a leading "+", and
+    # non-ASCII decimal digits parse here but are ill-formed
+    # C++. The generated header emits plain decimal only;
+    # accepting any other spelling validates feat[64] against
+    # a table the compiled trainer/decoder does not have.
+    if any(not re.fullmatch(r"-?(?:0|[1-9][0-9]*)", tok)
+           for tok in toks):
+        raise CheckError("%s: kLogitQ12 has a non-canonical "
+                         "integer entry" % path)
     try:
-        table = [int(tok) for tok in m.group(1).replace(",", " ").split()]
+        table = [int(tok) for tok in toks]
     except ValueError:
         raise CheckError("%s: kLogitQ12 has a non-integer entry" % path)
     if len(table) != 32768:
@@ -458,6 +483,24 @@ def self_test(header_path):
         # while a decoy declaration follows, must not validate.
         shaped = ",".join(map(str, table))
         decl = "inline constexpr int32_t kLogitQ12[32768]={%s};"
+        # Wave335 + wave363: non-canonical entry spellings
+        # (octal, underscore, leading +, non-ASCII digits)
+        # parse as the same decimal under Python int() but
+        # are a different value / ill-formed for the compiler.
+        toks = shaped.split(",")
+        oi = next(i for i, tok in enumerate(toks)
+                  if int(tok) >= 1000
+                  and all(c <= "7" for c in tok))
+        octal = toks[:]
+        octal[oi] = "0" + octal[oi]
+        underscored = toks[:]
+        underscored[oi] = underscored[oi][:1] + "_" \
+            + underscored[oi][1:]
+        plus = toks[:]
+        plus[oi] = "+" + plus[oi]
+        unicode_digits = toks[:]
+        unicode_digits[oi] = "".join(
+            chr(0x660 + int(c)) for c in unicode_digits[oi])
         for name, text in (
                 ("decoy", "/* kLogitQ12[32768]={%s}; */"
                  % ",".join(["0"] * 32768)),
@@ -478,7 +521,22 @@ def self_test(header_path):
                 ("ucn", "inline constexpr int32_t "
                  "kLogit\\u005112[32768]={"
                  + ",".join(["0"] * 32768) + "};\n"
-                 + decl % shaped + "\n")):
+                 + decl % shaped + "\n"),
+                # Wave363: unfollowed includes can rename the
+                # table from another file; "%:" is "#" to the
+                # compiler and bypassed the directive check.
+                ("include", '#include "evil.hpp"\n'
+                 + decl % shaped + "\n"),
+                ("sysinclude", "#include <evil.hpp>\n"
+                 + decl % shaped + "\n"),
+                ("digraph", "%: define int32_t int16_t\n"
+                 + decl % shaped + "\n"),
+                ("octal", decl % ",".join(octal) + "\n"),
+                ("underscore", decl % ",".join(underscored)
+                 + "\n"),
+                ("plus", decl % ",".join(plus) + "\n"),
+                ("unicode-digits",
+                 decl % ",".join(unicode_digits) + "\n")):
             hp = os.path.join(tmp, name + ".hpp")
             with open(hp, "w", encoding="utf-8") as fh:
                 fh.write(text)
@@ -488,6 +546,12 @@ def self_test(header_path):
                 refusals += 1
             else:
                 raise CheckError("self-test: %s header accepted" % name)
+    # Pin the case count: a lost/truncated case must not pass
+    # as a smaller green self-test (wave363).
+    if (accepts, refusals) != (2, 30):
+        raise CheckError("self-test: %d accepts, %d refusals, "
+                         "want 2/30 (case lost?)"
+                         % (accepts, refusals))
     print("ai449_row_check self-test: OK (%d accepts, %d refusals, "
           "synthetic fixture only)" % (accepts, refusals))
     return 0
