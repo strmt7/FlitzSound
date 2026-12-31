@@ -1,8 +1,8 @@
 # AI corpus-449 pre-registration freeze addendum (wave 23, light track)
 
 > Status (2026-12-24, wave115, docs/WAVE115_AUDIT.md; not a
-> protocol amendment): pre-registration freeze plus §9-§9.75
-> amendments (latest §9.75, wave-97); corpus-449
+> protocol amendment): pre-registration freeze plus §9-§9.76
+> amendments (latest §9.76, Greg decision 2026-12-28); corpus-449
 > (244/87/118) untrained, no dumps/training authorised,
 > B1-B3 blocked and I1-I6 incomplete (inert parts only, as
 > recorded in §9/PLAN.md). Shipped Mode 3 remains the
@@ -526,6 +526,9 @@ BLOCKED (missing input / decision outside this document):
   landed, then pin recorded per §2. Until then no dumps.
 - [ ] B2. Corpus audio root + per-track file mapping, verified
   against the 11 manifests (§2). Not in repo; exact missing input.
+  Root/mapping decided by Greg 2026-12-28 (B2-A, §9.76); this
+  box stays unchecked until the §9.76 verification/record steps
+  are done — the decision alone does not clear B2.
 - [ ] B3. Heavy slot: held-out e8 runner finished; RAM no longer
   critical. Queue order: head of this doc / `docs/PLAN.md` ranked queue.
 
@@ -541,7 +544,8 @@ evaluator; inert ai449 parts authored since are recorded in
   `p_enh` bit-identical to the shipped extractor on a fixed dump
   set.
 - [ ] I2. Trainer extension: 65-feature candidate + soft-min loss
-  (§1) and 64-feature control in one binary; control mode
+  (§1) and 64-feature control in one binary; build flags decided
+  by Greg 2026-12-28 (I2-A, recipe-affecting, §9.76); control mode
   reproduces shipped trainer epoch-0 loss/weights on a fixed
   single-thread row set; soft-min finite-difference gradient check;
   `feat[64]` load assertion.
@@ -8013,3 +8017,59 @@ owed sets extend, never narrow by omission.
    green; cd5d2f1 run 51478324711 cancelled
    (superseded); last exact-head success 7b6ca9c
    run 51463466174 (that head only).
+
+### 9.76 Greg decision 2026-12-28: B2-A, I2-A, recipe-affecting
+
+Owner decision, recorded verbatim. Greg, 2026-12-28:
+"B2-A, I2-A, recipe-affecting yes — proceed". This section
+records that decision only; it authorises no dump, training,
+or gate run, and checks no §8 box. B1, B3, and every other
+open blocker/owed item in this document stand unchanged
+except as the two choices below settle the questions they
+name. Landing of this section is post-form-2 only: freeze
+F4 pin 3c5ddee; the form-2 verdict KILL landed at
+1539150 (GAP-10 A verdict append, pin 3c5ddee, freeze
+F4), so it lands in the first ai449 window after that
+verdict and the freeze lift, never before. It supersedes
+earlier undecided statements on the I2 flags / B2 root
+(e.g. §9.26 "Not decided here: I2 build flags"), which
+stand as historical record only.
+
+1. B2-A (corpus root of record). The corpus-449 audio root
+   of record is `~/workspace/flitzsound-work/corpus/`,
+   including the `goldberg/` var1-3 mapping
+   (`goldberg/var1`, `goldberg/var2`, `goldberg/var3` for
+   the Goldberg Variations 1-3 tracks) as part of that
+   root. This settles the B2 root/mapping choice; it does
+   not by itself verify the per-track mapping against the
+   11 manifests (§2) or clear §9.18.3(a), so B2 remains
+   unchecked until those verification/record steps are
+   done and recorded. No audio is committed to the repo
+   by this decision, and no re-download is implied.
+2. I2-A (trainer build flags, both arms). The I2 trainer
+   (65-feature candidate and 64-feature control alike) is
+   built with exactly:
+   `g++ -O3 -march=x86-64-v2 -fno-fast-math -ffp-contract=off -fopenmp -std=c++20`
+   with exact-double soft-min numerics. The same flags
+   apply to both arms; no arm-specific flag divergence.
+   This settles the long-open I2 build-flag owner
+   ratification, including the `-ffast-math` /
+   `-march=native` question: neither is used.
+3. Recipe-affecting: YES. Greg's decision classifies the
+   I2-A build flags as recipe-affecting. Any change to
+   the flag line in item 2 (or to the exact-double
+   soft-min numerics it pins) is therefore a re-freeze:
+   it must be recorded as a new amendment to this
+   document before any affected dump/training/measurement,
+   never after seeing its result (§8). A flag change
+   made without that re-freeze invalidates results
+   produced under it for gate purposes.
+4. Scope limit. Items 1-3 settle the B2 root/mapping
+   choice and the I2 build-flag/recipe-affecting
+   questions only. Dumps and training remain gated on
+   B1-B3 and I1-I6 all being checked with smokes
+   recorded (§8), the §9.18.3(a) crop-field source, and
+   every other owed pin in §9; "proceed" in the verbatim
+   decision does not waive any of them. Frozen corpus-449
+   split unchanged: train 244 / validation 87 /
+   held-out 118 (244+87+118=449).
