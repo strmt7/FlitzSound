@@ -154,12 +154,16 @@ private fun isAudioDocument(name: String, mimeType: String?): Boolean {
  * the library; results sorted by display name. SAF gives no tags,
  * so tracks carry filename titles and unknown artist/album --
  * grouping shows that honestly instead of guessing from folders.
+ * The second result is true when the file-count cap cut the scan
+ * short (more audio exists beyond it): the caller must say the
+ * library is partial instead of reporting the cap as a total.
  */
 private fun scanDocumentTree(
     resolver: ContentResolver,
     treeUri: Uri,
-): List<LibraryTrack> {
+): Pair<List<LibraryTrack>, Boolean> {
     val found = mutableListOf<LibraryTrack>()
+    var truncated = false
     val pending = ArrayDeque<Pair<String, Int>>()
     pending.add(DocumentsContract.getTreeDocumentId(treeUri) to 0)
     val columns = arrayOf(
@@ -167,7 +171,7 @@ private fun scanDocumentTree(
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         DocumentsContract.Document.COLUMN_MIME_TYPE,
     )
-    while (pending.isNotEmpty() && found.size < 2000) {
+    while (pending.isNotEmpty() && !truncated) {
         val (documentId, depth) = pending.removeFirst()
         val childrenUri =
             DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
@@ -175,29 +179,42 @@ private fun scanDocumentTree(
             val idCol = cursor.getColumnIndexOrThrow(columns[0])
             val nameCol = cursor.getColumnIndexOrThrow(columns[1])
             val mimeCol = cursor.getColumnIndexOrThrow(columns[2])
-            while (cursor.moveToNext() && found.size < 2000) {
+            while (cursor.moveToNext() && !truncated) {
                 val childId = cursor.getString(idCol) ?: continue
                 val name = cursor.getString(nameCol) ?: continue
                 val mimeType = cursor.getString(mimeCol)
                 if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                     if (depth < 16) pending.add(childId to depth + 1)
                 } else if (isAudioDocument(name, mimeType)) {
-                    val uri =
-                        DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                    found += LibraryTrack(
-                        id = uri.toString(),
-                        title = name.substringBeforeLast('.', name),
-                    )
+                    if (found.size >= 2000) {
+                        // One audio file past the cap proves the
+                        // library is partial; stop there rather
+                        // than scanning the rest of the tree.
+                        truncated = true
+                    } else {
+                        val uri = DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, childId)
+                        found += LibraryTrack(
+                            id = uri.toString(),
+                            title = name.substringBeforeLast('.', name),
+                        )
+                    }
                 }
             }
         }
     }
-    return found.sortedBy { it.displayTitle.lowercase() }
+    return found.sortedBy { it.displayTitle.lowercase() } to truncated
 }
 
-/** MediaStore library with the metadata Albums/Artists group by. */
-private fun loadMediaStoreLibrary(resolver: ContentResolver): List<LibraryTrack> {
+/** MediaStore library with the metadata Albums/Artists group by.
+ * The second result is true when the row cap cut the load short
+ * (more audio exists beyond it), so the caller can say the
+ * library is partial instead of reporting the cap as a total. */
+private fun loadMediaStoreLibrary(
+    resolver: ContentResolver,
+): Pair<List<LibraryTrack>, Boolean> {
     val found = mutableListOf<LibraryTrack>()
+    var truncated = false
     val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     val columns = arrayOfNotNull(
         MediaStore.Audio.Media._ID,
@@ -224,7 +241,11 @@ private fun loadMediaStoreLibrary(resolver: ContentResolver): List<LibraryTrack>
         val durationCol = col(MediaStore.Audio.Media.DURATION)
         fun text(index: Int): String =
             if (index >= 0) cursor.getString(index)?.trim().orEmpty() else ""
-        while (cursor.moveToNext() && found.size < 5000) {
+        while (cursor.moveToNext()) {
+            if (found.size >= 5000) {
+                truncated = true
+                break
+            }
             val (disc, track) = LibraryLogic.decodeMediaStoreTrack(
                 if (trackCol >= 0) cursor.getInt(trackCol) else 0,
             )
@@ -242,7 +263,7 @@ private fun loadMediaStoreLibrary(resolver: ContentResolver): List<LibraryTrack>
             )
         }
     }
-    return found
+    return found to truncated
 }
 
 private enum class LibraryTab(val label: String) {
@@ -571,13 +592,18 @@ fun NowPlayingScreen(
             scanning = true
             scope.launch {
                 try {
-                    val found = withContext(Dispatchers.IO) {
+                    val (found, truncated) = withContext(Dispatchers.IO) {
                         loadMediaStoreLibrary(context.contentResolver)
                     }
                     if (generation != libraryLoadGeneration) return@launch
                     library = found
                     openGroup = null
-                    folderStatus = "${found.size} tracks in library"
+                    folderStatus = if (truncated) {
+                        "${found.size} tracks in library " +
+                            "(limit reached; more tracks not shown)"
+                    } else {
+                        "${found.size} tracks in library"
+                    }
                 } catch (e: SecurityException) {
                     if (generation == libraryLoadGeneration) {
                         folderStatus =
@@ -605,16 +631,17 @@ fun NowPlayingScreen(
         folderStatus = "Scanning folder…"
         scope.launch {
             try {
-                val found = withContext(Dispatchers.IO) {
+                val (found, truncated) = withContext(Dispatchers.IO) {
                     scanDocumentTree(context.contentResolver, treeUri)
                 }
                 if (generation != libraryLoadGeneration) return@launch
                 library = found
                 openGroup = null
-                folderStatus = if (found.isEmpty()) {
-                    "No audio files in folder"
-                } else {
-                    "${found.size} tracks from folder"
+                folderStatus = when {
+                    found.isEmpty() -> "No audio files in folder"
+                    truncated -> "${found.size} tracks from folder " +
+                        "(limit reached; more tracks not shown)"
+                    else -> "${found.size} tracks from folder"
                 }
             } catch (e: SecurityException) {
                 if (generation == libraryLoadGeneration) {
