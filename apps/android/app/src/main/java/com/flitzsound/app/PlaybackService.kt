@@ -74,6 +74,14 @@ class PlaybackService : MediaSessionService() {
             // presses Play to resume on the new output; there
             // is no auto-resume on reconnect.
             .setHandleAudioBecomingNoisy(true)
+            // Hold a partial wake lock while playing so the CPU
+            // cannot suspend with the screen off and starve the
+            // playback thread (the .fls decode is in-process CPU
+            // work, not hardware offload). All sources are local
+            // or content URIs, so LOCAL suffices; no wifi lock.
+            // Requires WAKE_LOCK in the manifest. Media3 1.5.1
+            // defaults to WAKE_MODE_NONE.
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         // USAGE_MEDIA is the only usage the API-34 preferred mixer
         // attributes accept; keep player and AudioManager attributes
