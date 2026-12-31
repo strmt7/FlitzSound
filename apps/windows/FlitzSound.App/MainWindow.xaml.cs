@@ -82,6 +82,7 @@ public sealed partial class MainWindow : Window
     private MediaPlaybackList? _playbackList;
     private readonly List<PreparedTrack> _listTracks = new();
     private int _generation; // invalidates stale async preloads
+    private int _libraryGeneration; // invalidates stale async library scans
     private bool _restoringOutputSetting;
 
     public MainWindow()
@@ -132,8 +133,15 @@ public sealed partial class MainWindow : Window
     internal async Task OpenFilesAsync(IReadOnlyList<StorageFile> files)
     {
         if (files.Count == 0) return;
+        // Latest library-defining action wins: if a folder scan or
+        // another open superseded this one while metadata was being
+        // read, discard the stale result instead of overwriting the
+        // newer library (and queue) with it.
+        int generation = ++_libraryGeneration;
+        var entries = await ScanEntriesAsync(files, null, generation);
+        if (generation != _libraryGeneration) return;
         _library.Clear();
-        _library.AddRange(await ScanEntriesAsync(files));
+        _library.AddRange(entries);
         _openGroup = null;
         RefreshLibraryView();
         _queue.Clear();
@@ -149,6 +157,7 @@ public sealed partial class MainWindow : Window
         picker.FileTypeFilter.Add("*");
         StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder == null) return;
+        int generation = ++_libraryGeneration;
         try
         {
             StatusText.Text = $"Scanning {folder.Name}…";
@@ -161,11 +170,14 @@ public sealed partial class MainWindow : Window
             };
             IReadOnlyList<StorageFile> files =
                 await folder.CreateFileQueryWithOptions(options).GetFilesAsync();
+            if (generation != _libraryGeneration) return;
             var sorted = new List<StorageFile>(files);
             sorted.Sort((a, b) => string.Compare(
                 a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
+            var entries = await ScanEntriesAsync(sorted, folder.Name, generation);
+            if (generation != _libraryGeneration) return;
             _library.Clear();
-            _library.AddRange(await ScanEntriesAsync(sorted, folder.Name));
+            _library.AddRange(entries);
             _openGroup = null;
             RefreshLibraryView();
             StatusText.Text = _library.Count == 0
@@ -174,7 +186,10 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not scan {folder.Name}: {ex.Message}";
+            // A superseded scan must not clobber the newer action's
+            // status line with its own failure.
+            if (generation == _libraryGeneration)
+                StatusText.Text = $"Could not scan {folder.Name}: {ex.Message}";
         }
     }
 
@@ -184,11 +199,15 @@ public sealed partial class MainWindow : Window
     // filename title; grouping then shows Unknown artist/album
     // honestly rather than guessing.
     private async Task<List<LibraryEntry>> ScanEntriesAsync(
-        IReadOnlyList<StorageFile> files, string? progressLabel = null)
+        IReadOnlyList<StorageFile> files, string? progressLabel,
+        int generation)
     {
         var entries = new List<LibraryEntry>(files.Count);
         for (int i = 0; i < files.Count; i++)
         {
+            // Superseded: stop reading metadata nobody will show;
+            // the caller discards the partial result.
+            if (generation != _libraryGeneration) return entries;
             StorageFile file = files[i];
             string title = Path.GetFileNameWithoutExtension(file.Name);
             string artist = "", album = "", albumArtist = "";
@@ -230,7 +249,8 @@ public sealed partial class MainWindow : Window
             entries.Add(new LibraryEntry(
                 file, title, artist, album, albumArtist,
                 trackNumber, discNumber));
-            if (progressLabel != null && (i + 1) % 200 == 0)
+            if (progressLabel != null &&
+                generation == _libraryGeneration && (i + 1) % 200 == 0)
                 StatusText.Text =
                     $"Scanning {progressLabel}… {i + 1} of {files.Count}";
         }
