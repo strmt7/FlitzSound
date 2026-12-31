@@ -67,7 +67,7 @@ jobs:
         run: |
           cd ffmpeg-9.1
           ./configure \
-            --disable-autodetect --disable-everything \
+            --disable-autodetect --disable-everything --disable-x86asm \
             --disable-doc --disable-ffplay --disable-network \
             --disable-shared --enable-static \
             --enable-ffmpeg --enable-ffprobe \
