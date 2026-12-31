@@ -370,6 +370,19 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playNextInsertIndexBounds() {
+        // Empty queue: nothing to follow, caller starts the track.
+        assertNull(PlayNextLogic.insertIndex(0, 0))
+        assertNull(PlayNextLogic.insertIndex(-1, 0))
+        // Middle and last track: right after current (append).
+        assertEquals(1, PlayNextLogic.insertIndex(0, 3))
+        assertEquals(3, PlayNextLogic.insertIndex(2, 3))
+        // Stale current index is clamped, never out of bounds.
+        assertEquals(0, PlayNextLogic.insertIndex(-1, 3))
+        assertEquals(3, PlayNextLogic.insertIndex(99, 3))
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

@@ -170,6 +170,26 @@ object AbRepeatLogic {
         endMs - startMs >= MIN_LOOP_MS && positionMs >= endMs
 }
 
+/**
+ * Where "Play next" inserts into the current queue. Pure Kotlin
+ * so the bounds are unit-testable without a player.
+ *
+ * Returns null for an empty queue: there is no current track to
+ * follow, so the caller starts the track instead of inserting
+ * into nothing and claiming it was queued. Otherwise the index
+ * is right after the current item, clamped into the queue: at
+ * the last track that is an append, and a stale/out-of-range
+ * current index can never produce an out-of-bounds insert.
+ */
+object PlayNextLogic {
+    fun insertIndex(currentIndex: Int, itemCount: Int): Int? =
+        if (itemCount <= 0) {
+            null
+        } else {
+            (currentIndex + 1).coerceIn(0, itemCount)
+        }
+}
+
 object LibraryLogic {
     /** Sort orders for the flat Tracks list (see [sortedTracks]). */
     enum class TrackSortOrder(val label: String) {

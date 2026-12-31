@@ -521,6 +521,48 @@ fun NowPlayingScreen(
         savePlaylists(context, updated)
     }
 
+    // "Play next": insert after the current track instead of
+    // replacing the whole queue (tapping a row) or saving to a
+    // playlist ("+"). Fail closed and say so when the controller
+    // is not connected yet; an empty queue has nothing to follow,
+    // so the track simply starts, and the status says which of
+    // the two actually happened.
+    fun playNext(track: LibraryTrack) {
+        val player = controller
+        if (player == null) {
+            folderStatus = "Player is still connecting; " +
+                "\"${track.displayTitle}\" was not queued"
+            return
+        }
+        val at = PlayNextLogic.insertIndex(
+            player.currentMediaItemIndex, player.mediaItemCount,
+        )
+        if (at == null) {
+            queueTracks(listOf(track), 0)
+            folderStatus =
+                "Playing \"${track.displayTitle}\" (queue was empty)"
+            return
+        }
+        player.addMediaItem(
+            at,
+            MediaItem.Builder()
+                .setUri(Uri.parse(track.id))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.displayTitle)
+                        .setArtist(track.displayArtist)
+                        .setAlbumTitle(track.displayAlbum)
+                        .setAlbumArtist(track.displayAlbumArtist)
+                        .setTrackNumber(track.trackNumber.takeIf { it > 0 })
+                        .setDiscNumber(track.discNumber.takeIf { it > 0 })
+                        .build(),
+                )
+                .build(),
+        )
+        folderStatus =
+            "\"${track.displayTitle}\" queued after the current track"
+    }
+
     fun addToPlaylist(track: LibraryTrack) {
         val (updated, added) =
             LibraryLogic.addTrackToLastPlaylist(playlists, track.id)
@@ -1416,6 +1458,7 @@ fun NowPlayingScreen(
                                     group.tracks.indexOf(track),
                                 )
                             },
+                            onPlayNext = { playNext(track) },
                             onAddToPlaylist = { addToPlaylist(track) },
                         )
                     }
@@ -1430,6 +1473,7 @@ fun NowPlayingScreen(
                                     filteredLibrary.indexOf(track),
                                 )
                             },
+                            onPlayNext = { playNext(track) },
                             onAddToPlaylist = { addToPlaylist(track) },
                         )
                     }
@@ -1555,6 +1599,7 @@ fun NowPlayingScreen(
 private fun TrackRow(
     track: LibraryTrack,
     onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
     Row(
@@ -1582,6 +1627,9 @@ private fun TrackRow(
             onClick = onAddToPlaylist,
         ) {
             Text(text = "+")
+        }
+        TextButton(onClick = onPlayNext) {
+            Text(text = "Next")
         }
     }
 }
