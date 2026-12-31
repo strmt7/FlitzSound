@@ -350,6 +350,17 @@ fun NowPlayingScreen(
     // queue included); refreshTransport keeps them current.
     var hasCurrentItem by remember { mutableStateOf(false) }
     var hasNextItem by remember { mutableStateOf(false) }
+    // Repeat/shuffle are persisted and restored by
+    // PlaybackService and already move Next enablement, but
+    // nothing in the app could set or even show them: the only
+    // writers were queue restore and external controllers, so a
+    // restored repeat/shuffle could not be turned off in-app.
+    // Mirrored from the player in refreshTransport (connect,
+    // timeline, and the repeat/shuffle listeners all call it).
+    var repeatMode by remember {
+        mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    }
+    var shuffleEnabled by remember { mutableStateOf(false) }
     // Latest explicit play request made before the controller
     // connects. queueTracks/picker used to update the title and
     // then drop the request on `controller?.let`, so a tap during
@@ -464,6 +475,8 @@ fun NowPlayingScreen(
     fun refreshTransport(player: MediaController) {
         hasCurrentItem = player.mediaItemCount > 0
         hasNextItem = player.hasNextMediaItem()
+        repeatMode = player.repeatMode
+        shuffleEnabled = player.shuffleModeEnabled
     }
 
     DisposableEffect(Unit) {
@@ -607,6 +620,8 @@ fun NowPlayingScreen(
             controller = null
             hasCurrentItem = false
             hasNextItem = false
+            repeatMode = Player.REPEAT_MODE_OFF
+            shuffleEnabled = false
         }
     }
 
@@ -950,6 +965,47 @@ fun NowPlayingScreen(
             ) {
                 Text(text = "Next")
             }
+        }
+
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Setting these on the controller fires the service's
+            // repeat/shuffle listeners, which persist them with
+            // the queue; refreshTransport mirrors the new state
+            // back here. Disabled until connected so a tap cannot
+            // fall into `controller?.` and vanish; a preset made
+            // before opening a file survives setMediaItems.
+            FilterChip(
+                selected = repeatMode != Player.REPEAT_MODE_OFF,
+                onClick = {
+                    controller?.repeatMode = when (repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                },
+                enabled = controller != null,
+                label = {
+                    Text(
+                        text = when (repeatMode) {
+                            Player.REPEAT_MODE_ALL -> "Repeat: all"
+                            Player.REPEAT_MODE_ONE -> "Repeat: one"
+                            else -> "Repeat: off"
+                        },
+                    )
+                },
+            )
+            FilterChip(
+                selected = shuffleEnabled,
+                onClick = {
+                    controller?.shuffleModeEnabled = !shuffleEnabled
+                },
+                enabled = controller != null,
+                label = { Text(text = "Shuffle") },
+            )
         }
 
         Row(
