@@ -22,8 +22,9 @@ folder scans read .fls header tags (header only, not the whole
 file) and shell music properties for common formats; albums group
 by (album artist, album) in disc/track order, artists by track
 artist; clicking a group shows its tracks and queues exactly that
-list. Playlists persist in LocalSettings (created from the current
-library; missing/inaccessible tracks are counted and reported on
+list. Playlists persist in a file in the app's local folder, with a
+legacy LocalSettings value still read for migration (created
+from the current library; missing/inaccessible tracks are counted and reported on
 play, never silently dropped). SMTC carries title/artist/album/
 track number for .fls (from its tags, with embedded artwork)
 and for common formats (from the shell music properties,

@@ -15,10 +15,17 @@ namespace FlitzSound.App;
 internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
 
 /// <summary>
-/// Playlist persistence in one LocalSettings string: length-prefixed
+/// Playlist persistence in one stored string: length-prefixed
 /// fields ("&lt;length&gt;:&lt;chars&gt;") so names and paths
 /// containing any separator survive round-trip. Decode returns null
-/// on malformed input, never a partial list.
+/// on malformed input, never a partial list. The string lives in a
+/// LocalFolder file, not LocalSettings: Microsoft caps each
+/// settings value at 8192 bytes, which one snapshot of a modest
+/// library already exceeds (about 65 typical 62-char paths if
+/// counted as UTF-16, about 130 even at one byte per char), and
+/// the old LocalSettings-only save swallowed that exception while
+/// the UI still announced the playlist as created - it then
+/// vanished (or an older set returned) on the next launch.
 /// </summary>
 internal static class PlaylistCodec
 {
@@ -48,6 +55,29 @@ internal static class PlaylistCodec
                 paths.Add(path);
         }
         return (paths, skipped);
+    }
+
+    /// <summary>
+    /// Which stored string wins at startup. The LocalFolder
+    /// file is authoritative once present - including a stored
+    /// empty set ("1:0" after deleting the last playlist),
+    /// which must not resurrect the stale legacy LocalSettings
+    /// value it superseded. An absent, empty, or malformed
+    /// file (interrupted write, first run after upgrade)
+    /// falls back to the legacy LocalSettings value so
+    /// playlists saved by older builds migrate instead of
+    /// disappearing; both absent/malformed is an empty set.
+    /// </summary>
+    internal static List<Playlist> ResolveStored(
+        string? fileEncoded, string? legacySettingsEncoded)
+    {
+        if (!string.IsNullOrEmpty(fileEncoded))
+        {
+            List<Playlist>? fromFile = Decode(fileEncoded);
+            if (fromFile != null) return fromFile;
+        }
+        return Decode(legacySettingsEncoded)
+            ?? new List<Playlist>();
     }
 
     internal static string Encode(IReadOnlyList<Playlist> playlists)

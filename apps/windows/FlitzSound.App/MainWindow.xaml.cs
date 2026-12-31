@@ -437,12 +437,15 @@ public sealed partial class MainWindow : Window
         }
         string name = $"Playlist {_playlists.Count + 1}";
         _playlists.Add(new Playlist(name, paths));
-        SavePlaylists();
+        bool saved = SavePlaylists();
         RefreshLibraryView();
-        StatusText.Text = skippedPathless == 0
+        StatusText.Text = (skippedPathless == 0
             ? $"Created playlist \"{name}\" with {paths.Count} tracks."
             : $"Created playlist \"{name}\" with {paths.Count} tracks " +
-              $"({skippedPathless} without a file path skipped).";
+              $"({skippedPathless} without a file path skipped).") +
+            (saved
+                ? ""
+                : " It could not be saved for the next launch.");
     }
 
     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
@@ -464,37 +467,88 @@ public sealed partial class MainWindow : Window
         }
         string name = _playlists[index].Name;
         _playlists.RemoveAt(index);
-        SavePlaylists();
+        bool saved = SavePlaylists();
         RefreshLibraryView();
-        StatusText.Text = $"Deleted playlist \"{name}\".";
+        StatusText.Text = $"Deleted playlist \"{name}\"." +
+            (saved
+                ? ""
+                : " The deletion could not be saved for the " +
+                  "next launch.");
     }
 
     private void RestorePlaylists()
     {
+        // Each source is read independently so one failing
+        // (unpackaged/debug runs may have no ApplicationData
+        // at all) cannot lose the other. The LocalFolder file
+        // wins once present; the legacy LocalSettings value
+        // is the migration fallback (see
+        // PlaylistCodec.ResolveStored).
+        string? fileEncoded = null;
+        string? legacyEncoded = null;
         try
         {
-            object? saved = ApplicationData.Current.LocalSettings
-                .Values["PlaylistsV1"];
-            _playlists = PlaylistCodec.Decode(saved as string)
-                ?? new List<Playlist>();
+            string path = PlaylistFilePath();
+            if (File.Exists(path))
+                fileEncoded = File.ReadAllText(path);
+        }
+        catch
+        {
+            // Fall through to the legacy value below.
+        }
+        try
+        {
+            legacyEncoded = ApplicationData.Current.LocalSettings
+                .Values["PlaylistsV1"] as string;
         }
         catch
         {
             // Unpackaged/debug runs may have no LocalSettings.
-            _playlists = new List<Playlist>();
         }
+        _playlists = PlaylistCodec.ResolveStored(
+            fileEncoded, legacyEncoded);
     }
 
-    private void SavePlaylists()
+    private static string PlaylistFilePath() =>
+        Path.Combine(
+            ApplicationData.Current.LocalFolder.Path,
+            "PlaylistsV1.txt");
+
+    // Returns whether the playlist set was actually
+    // persisted; callers must not announce an unsaved
+    // create/delete as durable. The file is the primary
+    // store because a LocalSettings value is capped at
+    // 8192 bytes (Microsoft), far below one library-sized
+    // playlist snapshot, and the previous settings-only
+    // save swallowed that overflow. Written via a temp
+    // file + replace so an interrupted save cannot leave a
+    // truncated set behind. The legacy settings value is
+    // only a fallback for when the file cannot be written
+    // (and is itself size-capped, hence the bool).
+    private bool SavePlaylists()
     {
+        string encoded = PlaylistCodec.Encode(_playlists);
         try
         {
-            ApplicationData.Current.LocalSettings.Values["PlaylistsV1"] =
-                PlaylistCodec.Encode(_playlists);
+            string path = PlaylistFilePath();
+            string tempPath = path + ".tmp";
+            File.WriteAllText(tempPath, encoded);
+            File.Move(tempPath, path, overwrite: true);
+            return true;
         }
         catch
         {
-            // Persistence is best-effort; see RestorePlaylists.
+            // Fall back to the legacy settings store below.
+        }
+        try
+        {
+            ApplicationData.Current.LocalSettings.Values["PlaylistsV1"] =
+                encoded;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -5,13 +5,15 @@ namespace FlitzSound.App.Tests;
 
 /// <summary>
 /// PlaylistCodec pure-logic tests: the PlaylistsV1
-/// LocalSettings wire format (length-prefixed fields), its
+/// stored-string wire format (length-prefixed fields), its
 /// round-trip through separator/unicode content, absent vs
 /// malformed input (empty list vs null, never partial), and
 /// the overflow-safe field-length bounds check, mirroring
 /// the Android QueueStateCodec tests for the same format
-/// family. Persistence itself (LocalSettings read/write in
-/// MainWindow) is not exercised here.
+/// family, and which stored source wins at startup.
+/// Persistence itself (LocalFolder file / legacy
+/// LocalSettings read/write in MainWindow) is not
+/// exercised here.
 /// </summary>
 internal static class PlaylistCodecTests
 {
@@ -35,6 +37,10 @@ internal static class PlaylistCodecTests
                    UnicodeRoundTrip));
         tests.Add(("playlists/snapshot-paths-skips-pathless",
                    SnapshotPathsSkipsPathless));
+        tests.Add(("playlists/stored-source-resolution",
+                   StoredSourceResolution));
+        tests.Add(("playlists/large-playlist-round-trip",
+                   LargePlaylistRoundTrip));
     }
 
     // Playlist record equality compares Paths by reference,
@@ -210,5 +216,74 @@ internal static class PlaylistCodecTests
             PlaylistCodec.SnapshotPaths(new string?[] { "x.fls" });
         Check.Equal(1, all.Count, "all-pathed snapshot count");
         Check.Equal(0, noneSkipped, "all-pathed skipped count");
+    }
+
+    private static void StoredSourceResolution()
+    {
+        // The LocalFolder file wins once present, including a
+        // stored empty set: deleting the last playlist must
+        // not resurrect the stale legacy LocalSettings value.
+        string legacy = PlaylistCodec.Encode(new List<Playlist>
+        {
+            new("Old", new[] { "old.fls" }),
+        });
+        string file = PlaylistCodec.Encode(new List<Playlist>
+        {
+            new("New", new[] { "new.fls" }),
+        });
+        CheckPlaylists(
+            new List<Playlist> { new("New", new[] { "new.fls" }) },
+            PlaylistCodec.ResolveStored(file, legacy),
+            "file wins over legacy");
+        CheckPlaylists(new List<Playlist>(),
+            PlaylistCodec.ResolveStored("1:0", legacy),
+            "stored empty file wins over legacy");
+        // Absent/empty/malformed file falls back to the legacy
+        // value so older builds' playlists migrate; both
+        // absent or malformed is an empty set, never null.
+        CheckPlaylists(
+            new List<Playlist> { new("Old", new[] { "old.fls" }) },
+            PlaylistCodec.ResolveStored(null, legacy),
+            "absent file uses legacy");
+        CheckPlaylists(
+            new List<Playlist> { new("Old", new[] { "old.fls" }) },
+            PlaylistCodec.ResolveStored("", legacy),
+            "empty file uses legacy");
+        CheckPlaylists(
+            new List<Playlist> { new("Old", new[] { "old.fls" }) },
+            PlaylistCodec.ResolveStored("garbage", legacy),
+            "malformed file uses legacy");
+        CheckPlaylists(new List<Playlist>(),
+            PlaylistCodec.ResolveStored(null, null),
+            "both absent is empty");
+        CheckPlaylists(new List<Playlist>(),
+            PlaylistCodec.ResolveStored("garbage", "also-bad"),
+            "both malformed is empty");
+    }
+
+    private static void LargePlaylistRoundTrip()
+    {
+        // One library snapshot easily exceeds the 8192-byte
+        // LocalSettings value cap that silently lost
+        // playlists before the LocalFolder file store: 200
+        // typical paths encode to well over 8192 chars, and
+        // the codec itself must round-trip them intact.
+        var paths = new List<string>();
+        for (int i = 0; i < 200; i++)
+            paths.Add(
+                $@"C:\Users\Greg\Music\Artist Name\Album Name\{i:00} Track Title.flac");
+        var playlists = new List<Playlist>
+        {
+            new("Playlist 1", paths),
+        };
+        string encoded = PlaylistCodec.Encode(playlists);
+        Check.True(encoded.Length > 8192,
+                   "large snapshot exceeds settings cap");
+        CheckPlaylists(playlists,
+            PlaylistCodec.Decode(encoded),
+            "large playlist round-trip");
+        CheckPlaylists(playlists,
+            PlaylistCodec.ResolveStored(encoded, null),
+            "large playlist resolves from file");
     }
 }
