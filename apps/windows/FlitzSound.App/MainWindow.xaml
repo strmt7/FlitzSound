@@ -79,6 +79,17 @@
                     <TextBlock x:Name="PositionText" Text="0:00 / 0:00"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                HorizontalAlignment="Center">
+                        <Button x:Name="RepeatButton"
+                                Content="Repeat: off"
+                                MinWidth="120"
+                                Click="OnRepeatClicked" />
+                        <ToggleButton x:Name="ShuffleButton"
+                                      Content="Shuffle"
+                                      MinWidth="96"
+                                      Click="OnShuffleClicked" />
+                    </StackPanel>
                     <ToggleSwitch x:Name="ExclusiveToggle"
                                   Header="WASAPI exclusive probe (experimental)"
                                   OffContent="Shared"

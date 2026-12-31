@@ -128,8 +128,99 @@ internal static class TransportLogic
             : $"{minutes}:{secs:D2}";
     }
 
+    /// <summary>Repeat setting, mirroring the Android player's
+    /// Media3 repeat modes (off / all / one). The Windows player
+    /// had no repeat or shuffle at all: playback always stopped
+    /// at the end of the queue and always advanced in order.</summary>
+    internal enum RepeatMode
+    {
+        Off,
+        All,
+        One,
+    }
+
+    /// <summary>The Repeat button cycle: off -> all -> one -> off,
+    /// as on Android.</summary>
+    internal static RepeatMode NextRepeatMode(RepeatMode mode) =>
+        mode switch
+        {
+            RepeatMode.Off => RepeatMode.All,
+            RepeatMode.All => RepeatMode.One,
+            _ => RepeatMode.Off,
+        };
+
+    private static bool ValidShuffleNext(
+        int queueIndex, int queueCount, int shuffleNextIndex) =>
+        shuffleNextIndex >= 0 && shuffleNextIndex < queueCount &&
+        shuffleNextIndex != queueIndex;
+
+    /// <summary>
+    /// The queue index automatic end-of-track advance moves to,
+    /// or -1 to stop. Repeat-one (and repeat-all/shuffle on a
+    /// single-track queue) returns the current index: the caller
+    /// restarts the loaded item instead of preloading a duplicate
+    /// of it into the rolling window. A valid shuffle pick wins
+    /// over sequential order; otherwise advance is sequential,
+    /// wrapping to the first track only under repeat-all.
+    /// </summary>
+    internal static int AutomaticNextIndex(
+        int queueIndex, int queueCount, RepeatMode repeat,
+        int shuffleNextIndex)
+    {
+        if (!HasCurrent(queueIndex, queueCount)) return -1;
+        if (repeat == RepeatMode.One) return queueIndex;
+        if (ValidShuffleNext(queueIndex, queueCount, shuffleNextIndex))
+            return shuffleNextIndex;
+        if (queueIndex < queueCount - 1) return queueIndex + 1;
+        return repeat == RepeatMode.All ? 0 : -1;
+    }
+
+    /// <summary>
+    /// The queue index a manual Next press moves to, or -1 when
+    /// Next is unavailable. Repeat-one does not trap manual Next
+    /// on the current track (it governs automatic advance only),
+    /// and a manual Next never targets the current track itself,
+    /// so single-track repeat-all leaves Next disabled while
+    /// automatic advance still repeats.
+    /// </summary>
+    internal static int ManualNextIndex(
+        int queueIndex, int queueCount, RepeatMode repeat,
+        int shuffleNextIndex)
+    {
+        int next = AutomaticNextIndex(
+            queueIndex, queueCount,
+            repeat == RepeatMode.One ? RepeatMode.Off : repeat,
+            shuffleNextIndex);
+        return next == queueIndex ? -1 : next;
+    }
+
+    /// <summary>
+    /// Maps a roll below queueCount - 1 to a shuffle pick that
+    /// is never the current track; -1 when no pick exists
+    /// (no current track, or a single-track queue). Out-of-range
+    /// rolls wrap, so the mapping is total.
+    /// </summary>
+    internal static int ShufflePick(
+        int queueIndex, int queueCount, int roll)
+    {
+        if (!HasCurrent(queueIndex, queueCount) || queueCount < 2)
+            return -1;
+        int span = queueCount - 1;
+        int slot = ((roll % span) + span) % span;
+        return slot < queueIndex ? slot : slot + 1;
+    }
+
     internal static TransportState Compute(
-        int queueIndex, int queueCount, bool playing)
+        int queueIndex, int queueCount, bool playing) =>
+        Compute(queueIndex, queueCount, playing,
+            HasCurrent(queueIndex, queueCount) &&
+                    queueIndex < queueCount - 1
+                ? queueIndex + 1
+                : -1);
+
+    internal static TransportState Compute(
+        int queueIndex, int queueCount, bool playing,
+        int manualNextIndex)
     {
         bool hasCurrent = HasCurrent(queueIndex, queueCount);
         return new TransportState(
@@ -139,7 +230,12 @@ internal static class TransportLogic
             // threshold (PreviousActionFor), so it is enabled
             // whenever a track is current, like Play.
             PreviousEnabled: hasCurrent,
-            NextEnabled: hasCurrent && queueIndex < queueCount - 1,
+            // Next follows the effective manual target, so it
+            // stays enabled at the last track under repeat-all
+            // or shuffle, and only then.
+            NextEnabled: hasCurrent && manualNextIndex >= 0 &&
+                manualNextIndex < queueCount &&
+                manualNextIndex != queueIndex,
             // The label only earns its place in a multi-track
             // queue, and only once a track is actually current:
             // before that it read "Track 0 of m" (or, with a

@@ -98,6 +98,18 @@ public sealed partial class MainWindow : Window
     private bool _updatingSeekSlider;
     private int _scrubQueueIndex = -1;
     private double _scrubSeconds;
+    // Repeat/shuffle (the Android player has both; Windows had
+    // neither, so playback always stopped at the queue end and
+    // always advanced in order). The shuffle pick is chosen once
+    // per current track and remembered, so the preloaded next
+    // item, the Next button/SMTC command, and the MediaEnded
+    // fallback all agree on the same target instead of each
+    // rolling its own.
+    private TransportLogic.RepeatMode _repeatMode =
+        TransportLogic.RepeatMode.Off;
+    private bool _shuffleEnabled;
+    private int _shuffleNextIndex = -1;
+    private int _shuffleForQueueIndex = -1;
     private int _libraryGeneration; // invalidates stale async library scans
     private bool _restoringOutputSetting;
 
@@ -140,6 +152,7 @@ public sealed partial class MainWindow : Window
         _seekTimer.Tick += (_, _) => UpdateSeekUi();
         _seekTimer.Start();
         RestoreOutputSetting();
+        RestoreRepeatShuffle();
         RestorePlaylists();
         RefreshLibraryView();
         UpdateTransport();
@@ -893,23 +906,51 @@ public sealed partial class MainWindow : Window
         _ = PreloadNextAsync(generation);
     }
 
-    // Prepares the track after the current one and appends it to
-    // the playback list while the current track plays. Failures are
-    // left unappended: MediaEnded then falls back to a direct play
-    // attempt, which surfaces the error in the status line.
+    // Prepares the effective next track (sequential, repeat-all
+    // wrap, or the remembered shuffle pick) and appends it to
+    // the playback list while the current track plays. Failures
+    // are left unappended: MediaEnded then falls back to a
+    // direct play attempt, which surfaces the error in the
+    // status line. Repeat-one preloads nothing: automatic
+    // advance restarts the loaded item (see OnMediaEnded), and
+    // a duplicate of the current track in the window would make
+    // FindInList ambiguous.
     private async Task PreloadNextAsync(int generation)
     {
         try
         {
-            int nextIndex = _queueIndex + 1;
-            if (nextIndex >= _queue.Count) return;
+            int currentIndex = _queueIndex;
+            int nextIndex = EffectiveAutomaticNextIndex();
+            if (nextIndex < 0 || nextIndex == currentIndex) return;
+            // A following item that is not the effective next
+            // (repeat/shuffle toggled, or a manual move landed
+            // before a stale item) would be advanced to gaplessly
+            // instead; drop it before deciding what to preload.
+            DropStaleNextItem(nextIndex);
+            if (FollowingTrack() != null) return; // already next
             if (FindInList(nextIndex) != null) return;
+            // The effective next already sits elsewhere in the
+            // window (e.g. shuffle picked the kept-open previous
+            // track): appending a duplicate would make FindInList
+            // ambiguous, so leave the window ending at the
+            // current track and let MediaEnded direct-play it.
             PreparedTrack? track = await PrepareTrackAsync(
                 nextIndex, _ => { });
             if (track == null) return;
             if (generation != _generation || _playbackList == null)
                 return; // queue rebuilt while preparing; discard
-            if (FindInList(nextIndex) != null) return;
+            // Repeat/shuffle may have been toggled while preparing
+            // (that does not bump the generation: it is not a play
+            // intent and must not cancel a prepare the user asked
+            // for). Appending the now-stale target would advance
+            // to a track the new setting did not choose.
+            if (_queueIndex != currentIndex ||
+                EffectiveAutomaticNextIndex() != nextIndex)
+                return;
+            DropStaleNextItem(nextIndex);
+            if (FollowingTrack() != null ||
+                FindInList(nextIndex) != null)
+                return;
             _listTracks.Add(track);
             _playbackList.Items.Add(track.Item);
         }
@@ -919,20 +960,97 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Position of the loaded item in the rolling window, by item
+    // identity: under shuffle/repeat the same queue index can
+    // legitimately appear twice in the window over time, so
+    // queue-index arithmetic cannot locate the current item.
+    private int CurrentListPosition()
+    {
+        if (_playbackList?.CurrentItem is { } current)
+            for (int i = 0; i < _listTracks.Count; i++)
+                if (ReferenceEquals(_listTracks[i].Item, current))
+                    return i;
+        for (int i = 0; i < _listTracks.Count; i++)
+            if (_listTracks[i].QueueIndex == _queueIndex)
+                return i;
+        return -1;
+    }
+
+    // The item gapless advance would move to, if any.
+    private PreparedTrack? FollowingTrack()
+    {
+        int position = CurrentListPosition();
+        return position >= 0 && position + 1 < _listTracks.Count
+            ? _listTracks[position + 1]
+            : null;
+    }
+
+    // Removes the following item when it is not the effective
+    // next track. Removing a non-current item is the same
+    // operation PruneListWindow and OnItemFailed already perform.
+    private void DropStaleNextItem(int effectiveNextIndex)
+    {
+        if (_playbackList == null) return;
+        PreparedTrack? following = FollowingTrack();
+        if (following == null ||
+            following.QueueIndex == effectiveNextIndex)
+            return;
+        _playbackList.Items.Remove(following.Item);
+        _listTracks.Remove(following);
+    }
+
+    // The remembered shuffle pick for the current track, rolling
+    // a new one when the current track (or queue size) changed
+    // since the pick was made. -1 when shuffle is off or no pick
+    // exists; TransportLogic validates it again regardless.
+    private int EffectiveShuffleNextIndex()
+    {
+        if (!_shuffleEnabled ||
+            !TransportLogic.HasCurrent(_queueIndex, _queue.Count) ||
+            _queue.Count < 2)
+            return -1;
+        if (_shuffleForQueueIndex == _queueIndex &&
+            _shuffleNextIndex >= 0 &&
+            _shuffleNextIndex < _queue.Count &&
+            _shuffleNextIndex != _queueIndex)
+            return _shuffleNextIndex;
+        _shuffleNextIndex = TransportLogic.ShufflePick(
+            _queueIndex, _queue.Count,
+            Random.Shared.Next(_queue.Count - 1));
+        _shuffleForQueueIndex = _queueIndex;
+        return _shuffleNextIndex;
+    }
+
+    private int EffectiveAutomaticNextIndex() =>
+        TransportLogic.AutomaticNextIndex(
+            _queueIndex, _queue.Count, _repeatMode,
+            EffectiveShuffleNextIndex());
+
+    private int EffectiveManualNextIndex() =>
+        TransportLogic.ManualNextIndex(
+            _queueIndex, _queue.Count, _repeatMode,
+            EffectiveShuffleNextIndex());
+
     // Keeps the rolling window at previous/current/next so prepared
     // .fls bytes do not accumulate over a long queue. Only
     // non-current items are removed.
     private void PruneListWindow()
     {
         if (_playbackList == null) return;
-        while (_listTracks.Count > 0 &&
-               _listTracks[0].QueueIndex < _queueIndex - 1)
+        // Position-based, not queue-index arithmetic: under
+        // repeat-all wrap or shuffle the window's queue indices
+        // are not monotonic (..., last, first, ...), and the old
+        // index comparisons would never prune the wrapped items,
+        // accumulating prepared .fls bytes cycle after cycle.
+        int position = CurrentListPosition();
+        if (position < 0) return;
+        while (position > 1)
         {
             _playbackList.Items.RemoveAt(0);
             _listTracks.RemoveAt(0);
+            position--;
         }
-        while (_listTracks.Count > 0 &&
-               _listTracks[^1].QueueIndex > _queueIndex + 1)
+        while (_listTracks.Count > position + 2)
         {
             _playbackList.Items.RemoveAt(_listTracks.Count - 1);
             _listTracks.RemoveAt(_listTracks.Count - 1);
@@ -1061,7 +1179,17 @@ public sealed partial class MainWindow : Window
     private void UpdateTransport()
     {
         TransportState state = TransportLogic.Compute(
-            _queueIndex, _queue.Count, _playing);
+            _queueIndex, _queue.Count, _playing,
+            EffectiveManualNextIndex());
+        RepeatButton.Content = _repeatMode switch
+        {
+            TransportLogic.RepeatMode.All => "Repeat: all",
+            TransportLogic.RepeatMode.One => "Repeat: one",
+            _ => "Repeat: off",
+        };
+        // Click handler, not Checked/Unchecked, so reflecting the
+        // state here cannot re-enter the toggle logic.
+        ShuffleButton.IsChecked = _shuffleEnabled;
         PlayPauseButton.Content = _playing ? "Pause" : "Play";
         // Play/Pause is only meaningful with a current track:
         // SetPlaying refuses without one, so leaving the button
@@ -1304,7 +1432,69 @@ public sealed partial class MainWindow : Window
         await PreviousAsync();
 
     private async void OnNextClicked(object sender, RoutedEventArgs e) =>
-        await MoveToQueueItemAsync(_queueIndex + 1);
+        await MoveToQueueItemAsync(EffectiveManualNextIndex());
+
+    // Repeat/shuffle can be preset before any queue exists (as on
+    // Android) and survive opening one; with a current track the
+    // preloaded next item must be re-chosen under the new
+    // setting, or gapless advance would follow the old one.
+    private void OnRepeatClicked(object sender, RoutedEventArgs e)
+    {
+        _repeatMode = TransportLogic.NextRepeatMode(_repeatMode);
+        OnRepeatShuffleChanged();
+    }
+
+    private void OnShuffleClicked(object sender, RoutedEventArgs e)
+    {
+        _shuffleEnabled = ShuffleButton.IsChecked == true;
+        _shuffleNextIndex = -1;
+        _shuffleForQueueIndex = -1;
+        OnRepeatShuffleChanged();
+    }
+
+    private void OnRepeatShuffleChanged()
+    {
+        SaveRepeatShuffle();
+        DropStaleNextItem(EffectiveAutomaticNextIndex());
+        UpdateTransport();
+        StartPreloadNext(_generation);
+    }
+
+    // Best-effort persistence, exactly as the output setting:
+    // unpackaged/debug runs may have no LocalSettings, and the
+    // settings then simply do not persist. (The queue itself is
+    // not restored on Windows, unlike Android.)
+    private void RestoreRepeatShuffle()
+    {
+        try
+        {
+            var values = ApplicationData.Current.LocalSettings.Values;
+            if (values["RepeatMode"] is int repeat &&
+                repeat >= (int)TransportLogic.RepeatMode.Off &&
+                repeat <= (int)TransportLogic.RepeatMode.One)
+                _repeatMode = (TransportLogic.RepeatMode)repeat;
+            if (values["ShuffleEnabled"] is bool shuffle)
+                _shuffleEnabled = shuffle;
+        }
+        catch
+        {
+            // See RestoreOutputSetting.
+        }
+    }
+
+    private void SaveRepeatShuffle()
+    {
+        try
+        {
+            var values = ApplicationData.Current.LocalSettings.Values;
+            values["RepeatMode"] = (int)_repeatMode;
+            values["ShuffleEnabled"] = _shuffleEnabled;
+        }
+        catch
+        {
+            // Persistence is best-effort; see RestoreRepeatShuffle.
+        }
+    }
 
     private void OnSmtcButtonPressed(
         SystemMediaTransportControls sender,
@@ -1322,7 +1512,8 @@ public sealed partial class MainWindow : Window
                     SetPlaying(false);
                     break;
                 case SystemMediaTransportControlsButton.Next:
-                    await MoveToQueueItemAsync(_queueIndex + 1);
+                    await MoveToQueueItemAsync(
+                        EffectiveManualNextIndex());
                     break;
                 case SystemMediaTransportControlsButton.Previous:
                     await PreviousAsync();
@@ -1337,21 +1528,49 @@ public sealed partial class MainWindow : Window
         {
             // With a preloaded next item the list advances gaplessly
             // and MediaEnded only fires at the end of the queue.
-            // Reaching here with a next queue item means preload had
-            // not appended it (prepare failure, or a track shorter
-            // than its successor's prepare time): fall back to a
-            // direct play, which also surfaces prepare errors.
-            if (_queueIndex < _queue.Count - 1 &&
-                FindInList(_queueIndex + 1) == null)
+            // Reaching here with an effective next track means
+            // preload had not appended it (prepare failure, a track
+            // shorter than its successor's prepare time, or the
+            // shuffle pick already sitting elsewhere in the
+            // window): fall back to a direct play, which also
+            // surfaces prepare errors.
+            int nextIndex = EffectiveAutomaticNextIndex();
+            if (nextIndex >= 0 && nextIndex == _queueIndex &&
+                TransportLogic.HasCurrent(_queueIndex, _queue.Count))
+            {
+                // Repeat-one (or a single-track repeat): restart
+                // the loaded item. A degenerate source that cannot
+                // seek is replayed from a fresh prepare instead of
+                // throwing on the seek. This restart is not
+                // gapless - no duplicate was preloaded - and is
+                // not claimed to be.
+                if (_player.PlaybackSession.CanSeek)
+                {
+                    _player.PlaybackSession.Position = TimeSpan.Zero;
+                    _player.Play();
+                    _playing = true;
+                    UpdateTransport();
+                }
+                else
+                {
+                    await PlayQueueItemAsync(
+                        nextIndex, currentEnded: true);
+                }
+            }
+            else if (nextIndex >= 0 &&
+                     FollowingTrack()?.QueueIndex != nextIndex)
             {
                 await PlayQueueItemAsync(
-                    _queueIndex + 1, currentEnded: true);
+                    nextIndex, currentEnded: true);
             }
-            else if (_queueIndex >= _queue.Count - 1)
+            else if (nextIndex < 0)
             {
                 _playing = false;
                 UpdateTransport();
             }
+            // Otherwise the effective next is already the
+            // following item and the list's own advance owns the
+            // transition; nothing to do here.
         });
     }
 

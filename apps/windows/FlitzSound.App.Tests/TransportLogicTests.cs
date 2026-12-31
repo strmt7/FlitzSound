@@ -67,6 +67,16 @@ internal static class TransportLogicTests
                    FormatTimeSeconds));
         tests.Add(("transport/metadata-update-no-token",
                    MetadataUpdateNoToken));
+        tests.Add(("transport/repeat-mode-cycle",
+                   RepeatModeCycle));
+        tests.Add(("transport/automatic-next-repeat",
+                   AutomaticNextRepeat));
+        tests.Add(("transport/manual-next-repeat-one",
+                   ManualNextRepeatOne));
+        tests.Add(("transport/shuffle-pick-never-current",
+                   ShufflePickNeverCurrent));
+        tests.Add(("transport/next-enabled-wraps",
+                   NextEnabledWraps));
     }
 
     private static void EmptyQueue()
@@ -457,6 +467,87 @@ internal static class TransportLogicTests
             TransportLogic.SeekTargetSeconds(
                 30, double.PositiveInfinity),
             "infinite duration seeks nowhere");
+    }
+
+    private static void RepeatModeCycle()
+    {
+        Check.Equal(
+            TransportLogic.RepeatMode.All,
+            TransportLogic.NextRepeatMode(
+                TransportLogic.RepeatMode.Off), "off to all");
+        Check.Equal(
+            TransportLogic.RepeatMode.One,
+            TransportLogic.NextRepeatMode(
+                TransportLogic.RepeatMode.All), "all to one");
+        Check.Equal(
+            TransportLogic.RepeatMode.Off,
+            TransportLogic.NextRepeatMode(
+                TransportLogic.RepeatMode.One), "one to off");
+    }
+
+    private static void AutomaticNextRepeat()
+    {
+        Check.Equal(-1, TransportLogic.AutomaticNextIndex(
+            2, 3, TransportLogic.RepeatMode.Off, -1),
+            "off stops at queue end");
+        Check.Equal(0, TransportLogic.AutomaticNextIndex(
+            2, 3, TransportLogic.RepeatMode.All, -1),
+            "all wraps to first");
+        Check.Equal(1, TransportLogic.AutomaticNextIndex(
+            1, 3, TransportLogic.RepeatMode.One, -1),
+            "one restarts current");
+        Check.Equal(0, TransportLogic.AutomaticNextIndex(
+            1, 3, TransportLogic.RepeatMode.Off, 0),
+            "valid shuffle pick wins over sequential");
+        Check.Equal(2, TransportLogic.AutomaticNextIndex(
+            1, 3, TransportLogic.RepeatMode.Off, 1),
+            "shuffle pick equal to current is ignored");
+        Check.Equal(0, TransportLogic.AutomaticNextIndex(
+            0, 1, TransportLogic.RepeatMode.All, -1),
+            "single-track repeat-all repeats");
+        Check.Equal(-1, TransportLogic.AutomaticNextIndex(
+            -1, 3, TransportLogic.RepeatMode.All, -1),
+            "no current, no advance");
+    }
+
+    private static void ManualNextRepeatOne()
+    {
+        Check.Equal(2, TransportLogic.ManualNextIndex(
+            1, 3, TransportLogic.RepeatMode.One, -1),
+            "manual next escapes repeat-one");
+        Check.Equal(-1, TransportLogic.ManualNextIndex(
+            2, 3, TransportLogic.RepeatMode.One, -1),
+            "manual next at end under repeat-one stops");
+        Check.Equal(0, TransportLogic.ManualNextIndex(
+            2, 3, TransportLogic.RepeatMode.All, -1),
+            "manual next wraps under repeat-all");
+        Check.Equal(-1, TransportLogic.ManualNextIndex(
+            0, 1, TransportLogic.RepeatMode.All, -1),
+            "manual next never targets the only track");
+    }
+
+    private static void ShufflePickNeverCurrent()
+    {
+        for (int roll = -5; roll < 10; roll++)
+        {
+            int pick = TransportLogic.ShufflePick(1, 4, roll);
+            Check.True(pick >= 0 && pick < 4 && pick != 1,
+                $"roll {roll} picks another track");
+        }
+        Check.Equal(-1, TransportLogic.ShufflePick(0, 1, 0),
+            "single track has no shuffle pick");
+        Check.Equal(-1, TransportLogic.ShufflePick(-1, 4, 0),
+            "no current has no shuffle pick");
+    }
+
+    private static void NextEnabledWraps()
+    {
+        Check.True(TransportLogic.Compute(2, 3, true, 0)
+            .NextEnabled, "next enabled at last track when wrapping");
+        Check.True(!TransportLogic.Compute(2, 3, true, -1)
+            .NextEnabled, "next disabled at last track without wrap");
+        Check.True(!TransportLogic.Compute(0, 1, true, 0)
+            .NextEnabled, "next disabled when target is current");
     }
 
     private static void FormatTimeSeconds()
