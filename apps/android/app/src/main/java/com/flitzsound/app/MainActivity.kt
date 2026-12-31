@@ -344,9 +344,23 @@ fun NowPlayingScreen(
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
+        var disposed = false
         future.addListener(
             {
-                val c = future.get()
+                // onDispose releases via releaseFuture(), which
+                // cancels a still-pending future or releases an
+                // already-connected controller; nothing is left
+                // for this listener to own after disposal.
+                if (disposed) return@addListener
+                // get() throws ExecutionException if connecting
+                // to PlaybackService failed; unguarded, that
+                // crashed the UI instead of surfacing anything.
+                val c = try {
+                    future.get()
+                } catch (e: Exception) {
+                    folderStatus = "Playback service unavailable"
+                    return@addListener
+                }
                 c.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playing = isPlaying
@@ -400,7 +414,15 @@ fun NowPlayingScreen(
             MoreExecutors.directExecutor(),
         )
         onDispose {
-            controller?.release()
+            disposed = true
+            // controller?.release() alone only covers an
+            // already-connected controller: disposing during
+            // connect (rotation, exit) left the future to
+            // complete into a dead composition, leaking the
+            // session binding and its listener for the process
+            // lifetime. releaseFuture() cancels a pending
+            // future and releases a connected controller.
+            MediaController.releaseFuture(future)
             controller = null
         }
     }
