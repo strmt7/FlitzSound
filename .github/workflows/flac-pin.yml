@@ -1,0 +1,130 @@
+# FLAC 1.5.0 pin capture (Public Benchmark Protocol v1, wave404 step 3).
+#
+# Manual dispatch only. Fetches the hash-pinned official source tarball
+# recorded in bench/competitor-pins.draft.json (url + sha256 verified
+# against the official Xiph downloads page 2026-12-31), re-verifies the
+# tarball SHA-256 on fetch, builds with default flags, pilot-checks the
+# pinned encode/decode argv on a synthetic WAV (mechanics only, no
+# corpus audio, no ratio), and uploads flac-pin-capture.json holding the
+# CI-anchored values still null in the pins draft:
+# licence_text_sha256 (per COPYING* file), binary_sha256, version_output.
+# Those values are filled into the pins draft from this artefact only,
+# in a separate disclosed commit; this workflow edits nothing.
+# Any hash/argv/round-trip mismatch fails the job: stop, keep rows
+# unpinned, disclose. Never weaken --threads=1 or https to pass.
+name: flac-pin
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flac-pin
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Fetch pinned FLAC source and verify tarball hash
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          pins = json.load(open("bench/competitor-pins.draft.json"))["pins"]
+          rows = [pins[r] for r in ("flac-5", "flac-8", "flac-8pe-p0")]
+          assert len({(r["url"], r["sha256"], r["version"]) for r in rows}) == 1, \
+              "FLAC rows must share one artefact"
+          r = rows[0]
+          assert r["url"].startswith("https://downloads.xiph.org/"), r["url"]
+          assert r["version"] == "1.5.0"
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"FLAC_URL={r['url']}\nFLAC_SHA256={r['sha256']}\n")
+          EOF
+          curl -fsSL -o flac-1.5.0.tar.xz "$FLAC_URL"
+          echo "$FLAC_SHA256  flac-1.5.0.tar.xz" | sha256sum -c -
+          tar -xf flac-1.5.0.tar.xz
+          test -d flac-1.5.0
+      - name: Build (defaults; candidate flag only if configure offers it)
+        run: |
+          cd flac-1.5.0
+          ./configure --help > ../configure-help.txt
+          FLAGS=""
+          if grep -q -- "--disable-doxygen-docs" ../configure-help.txt; then
+            FLAGS="--disable-doxygen-docs"
+          fi
+          echo "CONFIGURE_FLAGS=$FLAGS" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2086
+          ./configure $FLAGS
+          make -j"$(nproc)"
+          test -x src/flac/flac
+      - name: Capture pin values and pilot pinned argv (synthetic WAV)
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, platform, struct, subprocess, sys
+          sys.path.insert(0, "tools")
+          import second_decoder_confirm as sd
+          flac = "flac-1.5.0/src/flac/flac"
+          def run(argv, **kw):
+              return subprocess.run(argv, capture_output=True, timeout=300, **kw)
+          version = run([flac, "--version"])
+          version_output = (version.stdout + version.stderr).decode().strip()
+          assert "1.5.0" in version_output, version_output
+          help_out = (run([flac, "--help"]).stdout).decode("utf-8", "replace")
+          for flag in ("--threads", "--force-raw-format", "--endian", "--sign"):
+              assert flag in help_out, f"{flag} not in pinned flac --help"
+          licence = {}
+          for name in sorted(os.listdir("flac-1.5.0")):
+              if name.startswith("COPYING"):
+                  licence[name] = sd.sha256_file(f"flac-1.5.0/{name}")
+          assert licence, "no COPYING* licence file in tarball tree"
+          # Synthetic 16-bit stereo WAV: argv mechanics only, never a ratio.
+          frames, rate = 48000, 48000
+          pcm = b"".join(struct.pack("<hh", (i * 37) % 2000 - 1000,
+                                     (i * 91) % 2000 - 1000)
+                         for i in range(frames))
+          wav = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + \
+              struct.pack("<IHHIIHH", 16, 1, 2, rate, rate * 4, 4, 16) + \
+              b"data" + struct.pack("<I", len(pcm)) + pcm
+          open("pilot.wav", "wb").write(wav)
+          pilot = {}
+          for row, argv in (("flac-5", ["-5"]), ("flac-8", ["-8"]),
+                            ("flac-8pe-p0", ["-8", "-p", "-e", "-P", "0"])):
+              out = f"pilot-{row}.flac"
+              enc = run([flac] + argv + ["--threads=1", "-f", "-o", out, "pilot.wav"])
+              assert enc.returncode == 0, (row, enc.stderr.decode())
+              si = sd.parse_streaminfo(out)
+              assert (si["sample_rate"], si["channels"], si["bits"]) == (rate, 2, 16)
+              assert si["total_samples"] in (0, frames)
+              dec = run([flac, "-d", "--force-raw-format", "--endian=little",
+                         "--sign=signed", "-c", out])
+              assert dec.returncode == 0, (row, dec.stderr.decode())
+              assert dec.stdout == pcm, f"{row}: raw decode PCM mismatch"
+              assert hashlib.md5(dec.stdout).hexdigest() == si["md5"], row
+              pilot[row] = {"encode_argv_ok": True, "raw_decode_pcm_match": True,
+                            "streaminfo_md5_match": True}
+          capture = {
+              "schema": "flitzsound-flac-pin-capture/1",
+              "url": os.environ["FLAC_URL"], "sha256": os.environ["FLAC_SHA256"],
+              "version": "1.5.0", "version_output": version_output,
+              "licence_files_sha256": licence,
+              "binary_path": "src/flac/flac",
+              "binary_sha256": sd.sha256_file(flac),
+              "configure_flags": os.environ.get("CONFIGURE_FLAGS", ""),
+              "compiler": subprocess.run(["cc", "--version"], capture_output=True,
+                                         text=True).stdout.splitlines()[0],
+              "runner": platform.platform(), "cpu": platform.machine(),
+              "pilot_synthetic_wav": pilot,
+              "note": "Fill licence_text_sha256/binary_sha256/version_output and "
+                      "flac_decoder tool pin from this capture only; "
+                      "argv_verified flips only with this pilot attached. "
+                      "Single-thread CPU/wall check on a corpus-length track "
+                      "still owed at confirmation pilot.",
+          }
+          json.dump(capture, open("flac-pin-capture.json", "w"), indent=1, sort_keys=True)
+          print(json.dumps(capture, indent=1, sort_keys=True))
+          EOF
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flac-pin-capture
+          path: flac-pin-capture.json
+          if-no-files-found: error

@@ -122,7 +122,8 @@
    ],
    "licence_text_sha256": null,
    "registry_status": "present_in_harness_registry",
-   "sha256": null,
+   "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -140,7 +141,7 @@
    },
    "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
    "track_scope": "all87",
-   "url": null,
+   "url": "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
    "version": "1.5.0",
    "version_argv": [
     "flac",
@@ -177,7 +178,8 @@
    ],
    "licence_text_sha256": null,
    "registry_status": "present_in_harness_registry",
-   "sha256": null,
+   "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -195,7 +197,7 @@
    },
    "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
    "track_scope": "all87",
-   "url": null,
+   "url": "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
    "version": "1.5.0",
    "version_argv": [
     "flac",
@@ -236,7 +238,8 @@
    ],
    "licence_text_sha256": null,
    "registry_status": "present_in_harness_registry",
-   "sha256": null,
+   "sha256": "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
+   "source_verified": "official Xiph downloads page (xiph.org/downloads) libflac 1.5.0 row checked 2026-12-31; CI fetch must re-verify tarball sha256 before build (.github/workflows/flac-pin.yml). licence_text_sha256/binary_sha256/version_output still null: CI-anchored capture owed, status stays candidate_unpinned, argv_verified stays false.",
    "status": "candidate_unpinned",
    "thread_control": {
     "decode_flags": [],
@@ -254,7 +257,7 @@
    },
    "timeout_policy": "per-track timeout recorded in run meta; timeout = retained FAILED row, never dropped; numeric cap set from pilot calibration before full run",
    "track_scope": "all87",
-   "url": null,
+   "url": "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
    "version": "1.5.0",
    "version_argv": [
     "flac",
