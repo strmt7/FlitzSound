@@ -343,13 +343,12 @@ fun NowPlayingScreen(
     // do. Previous/Play/Next used to be always enabled: before
     // the controller connects (or after a failed connect) every
     // tap fell into `controller?.` and did nothing, with an empty
-    // queue Play did nothing, and at either queue end
-    // Previous/Next did nothing -- while the seek slider and the
+    // queue Play/Previous did nothing and at the queue end Next
+    // did nothing -- while the seek slider and the
     // folder button already disable themselves when unusable.
     // All false until connect reads the real queue (a restored
     // queue included); refreshTransport keeps them current.
     var hasCurrentItem by remember { mutableStateOf(false) }
-    var hasPreviousItem by remember { mutableStateOf(false) }
     var hasNextItem by remember { mutableStateOf(false) }
     // Latest explicit play request made before the controller
     // connects. queueTracks/picker used to update the title and
@@ -456,13 +455,14 @@ fun NowPlayingScreen(
         }
     }
 
-    // hasPrevious/NextMediaItem account for repeat mode and
-    // shuffle (both restorable/settable outside this screen), so
+    // hasNextMediaItem accounts for repeat mode and shuffle
+    // (both restorable/settable outside this screen), so Next
     // enablement must come from the player, not from raw indices:
     // at the last track with repeat-all, Next really wraps.
+    // Previous needs no such state: seekToPrevious() restarts
+    // the current track, so it works whenever one is loaded.
     fun refreshTransport(player: MediaController) {
         hasCurrentItem = player.mediaItemCount > 0
-        hasPreviousItem = player.hasPreviousMediaItem()
         hasNextItem = player.hasNextMediaItem()
     }
 
@@ -606,7 +606,6 @@ fun NowPlayingScreen(
             MediaController.releaseFuture(future)
             controller = null
             hasCurrentItem = false
-            hasPreviousItem = false
             hasNextItem = false
         }
     }
@@ -908,8 +907,18 @@ fun NowPlayingScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
-                onClick = { controller?.seekToPreviousMediaItem() },
-                enabled = hasPreviousItem,
+                // seekToPrevious(), not seekToPreviousMediaItem():
+                // past Media3's max-seek-to-previous position
+                // (3 s by default) Previous restarts the current
+                // track, and only near its start does it step to
+                // the previous item -- the same semantics the
+                // media session/notification Previous already
+                // uses. seekToPreviousMediaItem() always skipped
+                // back a track, and on the first/only track did
+                // nothing at all, so there was no way to restart
+                // a track from the transport row.
+                onClick = { controller?.seekToPrevious() },
+                enabled = hasCurrentItem,
             ) {
                 Text(text = "Previous")
             }
