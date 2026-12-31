@@ -8139,3 +8139,29 @@ gate run; B1-B3 and I1-I6 stand as recorded.
    refused (wave208). The checker has never run on real
    I4 output (no dumps exist) and is arithmetic only:
    no sentinel, guard, sealing, or gate artifact.
+
+### 9.78 corpus_splits hardening 2026-12-31 (wave402 leakage batch)
+
+Decision authority: Greg, 2026-12-30 (all technical
+decisions delegated to Muse). Post-form-2 (verdict
+KILL 1539150) hardening of `tools/corpus_splits.py`
+input validation (wave352 scratch patch): missing or
+empty performer no longer falls back to filename
+bucketing (the section 2 `or file` fallback is removed
+for malformed new input only; on the frozen 449,
+449/449 carry `performer`, so it never fired), and
+vacuous manifests, duplicate files/JSON keys,
+non-string `file`, ambiguous performer spellings and
+performer/artist conflicts refuse with empty stdout.
+`split_for`, the performer-hash bucket rule, counts
+244/87/118 and the output format are unchanged:
+stdout over the 11 frozen manifests re-verified
+byte-identical at landing, SHA-256
+`a7b500f796b4790f2824d9ae255fd626f1ba08ebab33ec4528d76046839335a1`
+(section 2). This changes no sections 1-7 semantics
+(no re-freeze), checks no section 8 box, and
+authorises no dump, training, or gate run; B1-B3 and
+I1-I6 stand as recorded. The
+`tools/ai449_manifest_check.py` docstring is updated
+in the same commit (corpus_splits.py is no longer
+byte-identical; its pinned output is).

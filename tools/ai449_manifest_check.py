@@ -15,8 +15,10 @@ count or frozen-hash mismatch.
 
 Authoring/preflight only: produces no gate artifact, authorises
 no dump or training, and does not replace the section 9 gate
-machinery. corpus_splits.py is left byte-identical (the freeze
-pins its output format and line semantics).
+machinery. corpus_splits.py input validation was hardened
+post-form-2 (freeze section 9.78); its output format, bucket
+rule and line semantics remain freeze-pinned and byte-identical
+on the frozen 449.
 
 Usage:
   ai449_manifest_check.py --expect-449 docs/corpus/*-manifest.json

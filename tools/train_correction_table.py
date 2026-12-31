@@ -29,10 +29,12 @@ Usage:
       [--out-header core/include/flitzsound/correction_table.hpp]
 """
 import argparse
+import hashlib
 import json
 import math
 import random
 import sys
+import unicodedata
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from neural_real_probe import current_bits  # noqa: E402
@@ -41,12 +43,103 @@ NCELL = 32 * 24 * 2
 HEADER_BITS = {0: 7, 1: 19, 2: 25, 3: 25}  # method + params estimate
 
 
+class InputError(ValueError):
+    """A dump/argument that is not a valid gate input; refuse cleanly."""
+
+
+def _strict_loads(line, where):
+    def no_dup(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise InputError(f"{where}: duplicate key {key!r}")
+            obj[key] = value
+        return obj
+
+    def no_const(name):
+        raise InputError(f"{where}: non-finite constant {name}")
+
+    try:
+        return json.loads(line, object_pairs_hook=no_dup,
+                          parse_constant=no_const)
+    except InputError:
+        raise
+    except (ValueError, RecursionError) as exc:
+        raise InputError(f"{where}: not strict JSON ({exc})") from exc
+
+
+def _validate_record(rec, where):
+    """Return the leaf record, or None for a dump header.
+
+    The producer (core/src/codec.cpp residual_dump_*) emits only
+    header/leaf records, entropy_method 0..3 and int64 residuals.
+    Anything else -- a mistyped record type silently dropping every
+    leaf, an unknown method silently priced as method 1, bool/float
+    residuals -- is not a dump this tool may train or score on.
+    """
+    if not isinstance(rec, dict):
+        raise InputError(f"{where}: record is not an object")
+    rtype = rec.get("type")
+    if rtype == "header":
+        if (rec.get("format") != "flitzsound-residual-dump"
+                or rec.get("version") != 1
+                or isinstance(rec.get("version"), bool)):
+            raise InputError(f"{where}: unknown residual-dump header")
+        return None
+    if rtype != "leaf":
+        raise InputError(f"{where}: unknown record type {rtype!r}")
+    method = rec.get("entropy_method")
+    if (not isinstance(method, int) or isinstance(method, bool)
+            or method not in HEADER_BITS):
+        raise InputError(
+            f"{where}: entropy_method must be an integer in 0..3, "
+            f"got {method!r}")
+    residuals = rec.get("coded_residuals")
+    if not isinstance(residuals, list) or any(
+            not isinstance(v, int) or isinstance(v, bool)
+            or not -(1 << 63) <= v < (1 << 63) for v in residuals):
+        raise InputError(
+            f"{where}: coded_residuals must be a list of int64 integers")
+    return rec
+
+
+def check_disjoint_dumps(train_files, test_files):
+    """Refuse any dump listed twice, within or across train/test.
+
+    Identity is file content, so a copy/symlink/hardlink alias of a
+    training dump in --test is still leakage: the printed gain would
+    be in-sample while labelled held-out. A duplicate within one
+    side double-counts that dump (and dilutes alpha shrinkage).
+    """
+    seen = {}
+    for role, paths in (("train", train_files), ("test", test_files)):
+        for path in paths:
+            digest = hashlib.sha256()
+            with open(path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(chunk)
+            key = digest.hexdigest()
+            if key in seen:
+                raise InputError(
+                    f"duplicate dump content: {role} file {path!r} is "
+                    f"identical to {seen[key]}; train/test dumps must "
+                    "be disjoint and listed once")
+            seen[key] = f"{role} file {path!r}"
+
+
 def load_leaves_capped(path, rows_cap, rng):
+    if not isinstance(rows_cap, int) or isinstance(rows_cap, bool) \
+            or rows_cap < 1:
+        raise InputError(f"rows-per-file must be a positive integer, "
+                         f"got {rows_cap!r}")
     leaves = []
     with open(path) as fh:
-        for line in fh:
-            rec = json.loads(line)
-            if rec.get("type") == "leaf" and rec["coded_residuals"]:
+        for lineno, line in enumerate(fh, start=1):
+            where = f"{path}:{lineno}"
+            if not line.strip():
+                raise InputError(f"{where}: blank line in dump")
+            rec = _validate_record(_strict_loads(line, where), where)
+            if rec is not None and rec["coded_residuals"]:
                 leaves.append(rec)
     rng.shuffle(leaves)
     chosen, rows = [], 0
@@ -114,6 +207,13 @@ def bitplane_rows(residuals):
 
 
 def train_table(train_files, alpha, rows_cap):
+    # alpha is a pseudo-count: negative/NaN/inf silently saturates
+    # or zeroes every populated cell instead of shrinking toward
+    # the mean (NaN passes through min/max clamping as +2.0).
+    if (isinstance(alpha, bool) or not isinstance(alpha, (int, float))
+            or not math.isfinite(alpha) or alpha < 0):
+        raise InputError(f"alpha must be a finite number >= 0, "
+                         f"got {alpha!r}")
     n = [0] * NCELL
     ones = [0] * NCELL
     psum = [0.0] * NCELL
@@ -139,6 +239,9 @@ def train_table(train_files, alpha, rows_cap):
         delta = math.log(freq / (1 - freq)) - math.log(mean_p / (1 - mean_p))
         delta = max(-2.0, min(2.0, delta))
         delta_q[cell] = max(-127, min(127, round(delta * 64)))
+    if total_rows == 0:
+        raise InputError("no training rows: every train dump is "
+                         "empty/header-only or has no coded residuals")
     return delta_q, populated, total_rows
 
 
@@ -202,6 +305,9 @@ def exact_partitioned_bits(residuals):
             bits += int(np.sum((sl >> np.uint64(k)) + 1 + k))
         if best is None or bits < best:
             best = bits
+    if best is None:
+        raise InputError("method-2 leaf too short to price "
+                         f"({n} residuals, need at least 64)")
     return best
 
 
@@ -230,13 +336,19 @@ def evaluate(delta_q, test_files, rows_cap):
                 cur_leaf = exact_rice_bits(r)
             elif method == 2:
                 cur_leaf = exact_partitioned_bits(r)
-            else:  # method 1: ideal arith bits + header estimate
+            elif method == 1:  # ideal arith bits + header estimate
                 cur_leaf = current_bits(leaf) + HEADER_BITS[1]
+            else:  # unreachable after _validate_record; never price
+                # an unknown method as method 1 by fall-through.
+                raise InputError(f"unknown entropy_method {method!r}")
             cur_bits += cur_leaf
             corr_bits += min(cur_leaf, corr_bp)
             if leaf["entropy_method"] == 3:
                 cur_m3 += cur_bp
                 corr_m3 += corr_bp
+    if leaves_n == 0 or residuals == 0:
+        raise InputError("no test leaves: every test dump is "
+                         "empty/header-only or has no coded residuals")
     return {
         "leaves": leaves_n, "residuals": residuals, "rows": rows,
         "current_bits": cur_bits, "corrected_bits": corr_bits,
@@ -299,11 +411,22 @@ def main():
     ap.add_argument("--provenance", default="")
     args = ap.parse_args()
 
-    delta_q, populated, train_rows = train_table(
-        args.train, args.alpha, args.rows_per_file)
+    # Provenance lands verbatim in a generated C++ header comment;
+    # a newline/control in it would inject raw code into the header.
+    if any(unicodedata.category(c) in ("Cc", "Cf")
+           for c in args.provenance):
+        ap.error("provenance must be a single line without control "
+                 "or invisible format characters")
+    try:
+        check_disjoint_dumps(args.train, args.test)
+        delta_q, populated, train_rows = train_table(
+            args.train, args.alpha, args.rows_per_file)
+        res = evaluate(delta_q, args.test, args.rows_per_file)
+    except (InputError, OSError) as exc:
+        print(f"train_correction_table: error: {exc}", file=sys.stderr)
+        return 2
     print(f"train files {len(args.train)} rows {train_rows} "
           f"populated cells {populated}/{NCELL} alpha {args.alpha}")
-    res = evaluate(delta_q, args.test, args.rows_per_file)
     print(f"test files {len(args.test)} leaves {res['leaves']} "
           f"residuals {res['residuals']} rows {res['rows']}")
     print(f"current coder: {res['current_bpr']:.4f} bits/residual")
@@ -313,7 +436,8 @@ def main():
     if args.out_header:
         write_header(args.out_header, delta_q, args.provenance)
         print(f"wrote {args.out_header}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
