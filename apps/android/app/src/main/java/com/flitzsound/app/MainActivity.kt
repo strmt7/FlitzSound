@@ -526,6 +526,27 @@ fun NowPlayingScreen(
                             ?.toString(),
                     )
                 }
+                // Playing state and now-playing metadata are not
+                // replayed as events either: reconnecting while
+                // the service kept playing (activity finished and
+                // relaunched, theme/locale recreation), or to a
+                // restored paused queue, left the button reading
+                // Play over audible playback and the slogan in
+                // place of the current track until the next
+                // transition. Read them as connected, before any
+                // pending play request below overwrites them.
+                // Position/duration need no read here: the poll
+                // below runs as soon as `controller` is set.
+                playing = c.isPlaying
+                val connectedMetadata = c.mediaMetadata
+                connectedMetadata.title?.toString()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { title = it }
+                artist = listOf(
+                    connectedMetadata.artist?.toString().orEmpty(),
+                    connectedMetadata.albumTitle?.toString().orEmpty(),
+                ).filter { it.isNotBlank() }
+                    .joinToString(" — ")
                 controller = c
                 // Read the queue as connected (restored queue
                 // included) instead of waiting for a first event
