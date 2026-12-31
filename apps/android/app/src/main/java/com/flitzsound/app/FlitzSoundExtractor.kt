@@ -232,11 +232,12 @@ class FlitzSoundExtractor : Extractor {
     private fun sendFormat(header: ByteArray) {
         // Surface .fls tags as VorbisComment metadata entries; the
         // player maps TITLE/ARTIST/ALBUM onto MediaMetadata.
+        // normalizeTag trims padded names/values ("TITLE = Song")
+        // and drops blank ones, as Windows FlitzTags.Parse does.
         val entries = mutableListOf<Metadata.Entry>()
         FlitzSoundNative.readTags(header).forEach { tag ->
-            val eq = tag.indexOf('=')
-            if (eq > 0) {
-                entries += VorbisComment(tag.substring(0, eq), tag.substring(eq + 1))
+            LibraryLogic.normalizeTag(tag)?.let { (name, value) ->
+                entries += VorbisComment(name, value)
             }
         }
         // Embedded artwork: PictureFrame.populateMediaMetadata sets

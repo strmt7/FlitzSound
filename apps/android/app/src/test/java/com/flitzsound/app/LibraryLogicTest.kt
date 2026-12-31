@@ -164,6 +164,33 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun flsTagNormalizationTrimsAndDropsBlank() {
+        assertEquals(
+            "TITLE" to "Song",
+            LibraryLogic.normalizeTag("TITLE=Song"),
+        )
+        // Padded name/value from taggers writing "TITLE = Song":
+        // untrimmed, the name matches no metadata mapping.
+        assertEquals(
+            "TITLE" to "Song",
+            LibraryLogic.normalizeTag(" TITLE = Song "),
+        )
+        // Values may contain '='; only the first one splits.
+        assertEquals(
+            "TITLE" to "a=b",
+            LibraryLogic.normalizeTag("TITLE=a=b"),
+        )
+        // Blank name/value carries nothing displayable; a
+        // whitespace-only TITLE must not blank a fallback.
+        assertNull(LibraryLogic.normalizeTag("TITLE="))
+        assertNull(LibraryLogic.normalizeTag("TITLE=   "))
+        assertNull(LibraryLogic.normalizeTag(" =Song"))
+        assertNull(LibraryLogic.normalizeTag("=Song"))
+        assertNull(LibraryLogic.normalizeTag("TITLE"))
+        assertNull(LibraryLogic.normalizeTag(""))
+    }
+
+    @Test
     fun numberTagsAndMediaStoreTrackDecode() {
         assertEquals(3, LibraryLogic.parseNumberTag("3/12"))
         assertEquals(3, LibraryLogic.parseNumberTag(" 03 "))

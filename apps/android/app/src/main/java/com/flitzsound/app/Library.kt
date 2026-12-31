@@ -147,6 +147,26 @@ object LibraryLogic {
             }
             .sortedBy { it.title.lowercase() }
 
+    /**
+     * Normalises one .fls "NAME=value" tag for use as a metadata
+     * entry, or null when it carries nothing displayable. Name
+     * and value are trimmed, mirroring Windows FlitzTags.Parse:
+     * taggers that write "TITLE = Song" otherwise produce a
+     * padded name no TITLE/ARTIST/ALBUM mapping matches, so the
+     * tag is dropped, or a padded value that displays with its
+     * padding. A blank name or blank value is dropped rather
+     * than emitted as an empty entry (a whitespace-only TITLE
+     * must not blank a fallback); values may contain '='.
+     */
+    fun normalizeTag(tag: String): Pair<String, String>? {
+        val eq = tag.indexOf('=')
+        if (eq <= 0) return null
+        val name = tag.substring(0, eq).trim()
+        val value = tag.substring(eq + 1).trim()
+        if (name.isEmpty() || value.isEmpty()) return null
+        return name to value
+    }
+
     /** Parses "3", "3/12", " 03 " tag values; 0 when absent/invalid. */
     fun parseNumberTag(value: String?): Int {
         val head = value?.substringBefore('/')?.trim() ?: return 0
