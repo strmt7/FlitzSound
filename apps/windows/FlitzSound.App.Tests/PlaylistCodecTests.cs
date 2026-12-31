@@ -41,6 +41,12 @@ internal static class PlaylistCodecTests
                    StoredSourceResolution));
         tests.Add(("playlists/large-playlist-round-trip",
                    LargePlaylistRoundTrip));
+        tests.Add(("queue/round-trip-index",
+                   QueueRoundTrip));
+        tests.Add(("queue/unsavable-and-malformed",
+                   QueueUnsavableAndMalformed));
+        tests.Add(("queue/restored-index-after-skips",
+                   QueueRestoredIndex));
     }
 
     // Playlist record equality compares Paths by reference,
@@ -285,5 +291,69 @@ internal static class PlaylistCodecTests
         CheckPlaylists(playlists,
             PlaylistCodec.ResolveStored(encoded, null),
             "large playlist resolves from file");
+    }
+
+    private static void QueueRoundTrip()
+    {
+        var paths = new List<string?>
+        {
+            @"C:\Music\Song #1.flac",
+            @"C:\Music\a:b;c.fls",
+            @"D:\Other\Track.flac",
+        };
+        string? encoded = PlaylistCodec.EncodeQueue(paths, 1);
+        Check.True(encoded != null, "queue encodes");
+        QueueSnapshot? decoded =
+            PlaylistCodec.DecodeQueue(encoded);
+        Check.True(decoded != null, "queue decodes");
+        Check.Equal(1, decoded!.Index, "queue index");
+        Check.Equal(3, decoded.Paths.Count, "queue count");
+        Check.Equal(paths[1], decoded.Paths[1],
+            "separator path survives");
+    }
+
+    private static void QueueUnsavableAndMalformed()
+    {
+        // Pathless entries must not be silently dropped: that
+        // would shift later indices and restore a different
+        // queue. Null tells the caller to clear the saved one.
+        Check.Equal<string?>(null, PlaylistCodec.EncodeQueue(
+            new List<string?> { @"C:\a.flac", "" }, 0),
+            "pathless entry unsavable");
+        Check.Equal<string?>(null, PlaylistCodec.EncodeQueue(
+            new List<string?>(), 0), "empty queue unsavable");
+        Check.Equal<string?>(null, PlaylistCodec.EncodeQueue(
+            new List<string?> { @"C:\a.flac" }, 1),
+            "index out of range unsavable");
+        Check.Equal<QueueSnapshot?>(null,
+            PlaylistCodec.DecodeQueue(null), "absent is null");
+        Check.Equal<QueueSnapshot?>(null,
+            PlaylistCodec.DecodeQueue("garbage"),
+            "malformed is null");
+        Check.Equal<QueueSnapshot?>(null,
+            PlaylistCodec.DecodeQueue("1:1" + "1:2" + "7:a.flacx"),
+            "truncated is null, never partial");
+    }
+
+    private static void QueueRestoredIndex()
+    {
+        // Saved current survived: its shifted index.
+        Check.Equal(1, PlaylistCodec.RestoredQueueIndex(
+            2, new List<bool> { true, false, true, true }),
+            "survived current remaps");
+        // Saved current missing: next survivor after it.
+        Check.Equal(1, PlaylistCodec.RestoredQueueIndex(
+            1, new List<bool> { true, false, true }),
+            "missing current takes next survivor");
+        // Nothing after: last survivor before it.
+        Check.Equal(0, PlaylistCodec.RestoredQueueIndex(
+            2, new List<bool> { true, false, false }),
+            "missing tail takes last survivor");
+        Check.Equal(-1, PlaylistCodec.RestoredQueueIndex(
+            0, new List<bool> { false, false }),
+            "nothing survived restores nothing");
+        Check.Equal(-1, PlaylistCodec.RestoredQueueIndex(
+            5, new List<bool> { true }),
+            "saved index out of range restores nothing");
     }
 }

@@ -15,6 +15,16 @@ namespace FlitzSound.App;
 internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
 
 /// <summary>
+/// The persisted playback queue: track paths in play order
+/// plus the current index, restored paused on the next
+/// launch (the Android player's QueueState, minus position
+/// and metadata, which Windows re-reads from the files).
+/// Repeat/shuffle and volume already persist separately.
+/// </summary>
+internal sealed record QueueSnapshot(
+    IReadOnlyList<string> Paths, int Index);
+
+/// <summary>
 /// Playlist persistence in one stored string: length-prefixed
 /// fields ("&lt;length&gt;:&lt;chars&gt;") so names and paths
 /// containing any separator survive round-trip. Decode returns null
@@ -132,5 +142,104 @@ internal static class PlaylistCodec
             playlists.Add(new Playlist(name, paths));
         }
         return pos == encoded.Length ? playlists : null;
+    }
+
+    /// <summary>Same cap as the Android queue codec: a queue
+    /// beyond it is not saved at all (the caller clears any
+    /// older saved queue) rather than truncated into a
+    /// different queue than the one playing.</summary>
+    internal const int MaxQueueItems = 10000;
+
+    /// <summary>
+    /// Encodes the queue for the next launch, or null when it
+    /// cannot be restored faithfully: empty, over the cap,
+    /// index out of range, or any entry without a path
+    /// (broker-granted files can carry none). Saving only the
+    /// path-carrying subset would shift every later index and
+    /// restore a queue the user never had, so - as on
+    /// Android - the caller clears the saved queue instead.
+    /// </summary>
+    internal static string? EncodeQueue(
+        IReadOnlyList<string?> paths, int index)
+    {
+        if (paths.Count == 0 || paths.Count > MaxQueueItems ||
+            index < 0 || index >= paths.Count)
+            return null;
+        foreach (string? path in paths)
+            if (string.IsNullOrEmpty(path))
+                return null;
+        var builder = new System.Text.StringBuilder();
+        void Field(string value) =>
+            builder.Append(value.Length).Append(':').Append(value);
+        Field("1"); // version
+        Field(paths.Count.ToString());
+        foreach (string? path in paths)
+            Field(path!);
+        Field(index.ToString());
+        return builder.ToString();
+    }
+
+    /// <summary>Decodes a saved queue; null on any malformed
+    /// input, never a partial queue.</summary>
+    internal static QueueSnapshot? DecodeQueue(string? encoded)
+    {
+        if (string.IsNullOrEmpty(encoded))
+            return null;
+        int pos = 0;
+        string? Field()
+        {
+            int colon = encoded.IndexOf(':', pos);
+            if (colon < 0) return null;
+            if (!int.TryParse(encoded.AsSpan(pos, colon - pos),
+                    out int length))
+                return null;
+            if (length < 0 || length > encoded.Length - colon - 1)
+                return null;
+            string value = encoded.Substring(colon + 1, length);
+            pos = colon + 1 + length;
+            return value;
+        }
+        if (Field() != "1")
+            return null;
+        if (!int.TryParse(Field(), out int count) ||
+            count <= 0 || count > MaxQueueItems)
+            return null;
+        var paths = new List<string>();
+        for (int i = 0; i < count; i++)
+        {
+            string? path = Field();
+            if (string.IsNullOrEmpty(path))
+                return null;
+            paths.Add(path);
+        }
+        if (!int.TryParse(Field(), out int index) ||
+            index < 0 || index >= count ||
+            pos != encoded.Length)
+            return null;
+        return new QueueSnapshot(paths, index);
+    }
+
+    /// <summary>
+    /// Where the saved current track lands after entries that
+    /// no longer resolve (moved/deleted, or outside the
+    /// packaged app's access) are dropped: its new index if
+    /// it survived, else the next surviving track after it,
+    /// else the last surviving track before it, else -1
+    /// (nothing survived; restore nothing).
+    /// </summary>
+    internal static int RestoredQueueIndex(
+        int savedIndex, IReadOnlyList<bool> kept)
+    {
+        if (savedIndex < 0 || savedIndex >= kept.Count)
+            return -1;
+        int newIndex = 0;
+        for (int i = 0; i < kept.Count; i++)
+        {
+            if (!kept[i]) continue;
+            if (i >= savedIndex)
+                return newIndex;
+            newIndex++;
+        }
+        return newIndex > 0 ? newIndex - 1 : -1;
     }
 }

@@ -135,6 +135,11 @@ public sealed partial class MainWindow : Window
         // playback on the multimedia endpoint. It is NOT exclusive
         // mode - no MediaPlayer setting selects that (see
         // WasapiExclusiveProbe).
+        // Every start is an explicit Play() below; AutoPlay
+        // off is what lets a restored queue load its current
+        // track paused instead of sounding on launch (the
+        // Android restore policy: always paused).
+        _player.AutoPlay = false;
         _player.AudioCategory = MediaPlayerAudioCategory.Media;
         _player.AudioDeviceType = MediaPlayerAudioDeviceType.Multimedia;
 
@@ -174,6 +179,10 @@ public sealed partial class MainWindow : Window
         RestoreRepeatShuffle();
         RestoreVolume();
         RestorePlaylists();
+        // Fire-and-forget: resolving paths is async, and the
+        // restore yields to any explicit open/play meanwhile
+        // (generation guards inside).
+        _ = RestoreQueueAsync();
         RefreshLibraryView();
         UpdateTransport();
     }
@@ -678,6 +687,113 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static string QueueFilePath() =>
+        Path.Combine(
+            ApplicationData.Current.LocalFolder.Path,
+            "QueueV1.txt");
+
+    // Persists queue paths + current index for the next
+    // launch, in a LocalFolder file for the same reason as
+    // playlists (the 8192-byte LocalSettings cap). A queue
+    // that cannot be restored faithfully (pathless entry,
+    // over the cap - see PlaylistCodec.EncodeQueue) clears
+    // the saved queue instead of leaving a stale one to
+    // resurrect. Best-effort: persistence must never disturb
+    // playback, so failures are swallowed like the other
+    // settings saves.
+    private void SaveQueue()
+    {
+        try
+        {
+            var paths = new List<string?>();
+            foreach (StorageFile file in _queue)
+                paths.Add(file.Path);
+            string? encoded = PlaylistCodec.EncodeQueue(
+                paths, _queueIndex);
+            string path = QueueFilePath();
+            if (encoded == null)
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+                return;
+            }
+            string tempPath = path + ".tmp";
+            File.WriteAllText(tempPath, encoded);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch
+        {
+            // Best-effort; see RestoreRepeatShuffle.
+        }
+    }
+
+    // Rebuilds the saved queue on launch, paused at the
+    // saved track (Android parity; Windows previously lost
+    // the queue on every restart while repeat/shuffle,
+    // volume and playlists all persisted). Entries that no
+    // longer resolve are dropped and the index remapped
+    // (PlaylistCodec.RestoredQueueIndex), with the drop
+    // reported, never silent. Any explicit open/play while
+    // paths resolve wins: the generations captured here must
+    // still be current and the queue still empty before the
+    // restored queue is installed.
+    private async Task RestoreQueueAsync()
+    {
+        QueueSnapshot? saved;
+        try
+        {
+            string path = QueueFilePath();
+            saved = File.Exists(path)
+                ? PlaylistCodec.DecodeQueue(
+                    File.ReadAllText(path))
+                : null;
+        }
+        catch
+        {
+            return; // unpackaged/debug: no LocalFolder
+        }
+        if (saved == null) return;
+        int intent = _playIntentGeneration;
+        int libraryGeneration = _libraryGeneration;
+        var files = new List<StorageFile>();
+        var kept = new List<bool>();
+        foreach (string path in saved.Paths)
+        {
+            if (intent != _playIntentGeneration ||
+                libraryGeneration != _libraryGeneration ||
+                _queue.Count != 0)
+                return; // superseded by an explicit action
+            try
+            {
+                files.Add(
+                    await StorageFile.GetFileFromPathAsync(path));
+                kept.Add(true);
+            }
+            catch
+            {
+                kept.Add(false);
+            }
+        }
+        if (intent != _playIntentGeneration ||
+            libraryGeneration != _libraryGeneration ||
+            _queue.Count != 0)
+            return;
+        int index = PlaylistCodec.RestoredQueueIndex(
+            saved.Index, kept);
+        if (index < 0) return;
+        int missing = kept.Count - files.Count;
+        _queue.AddRange(files);
+        await PlayQueueItemAsync(index, startPaused: true);
+        if (_queueIndex == index && !_playing)
+            StatusText.Text +=
+                " (queue restored, paused" +
+                (missing > 0
+                    ? $"; {missing} track(s) missing or " +
+                      "inaccessible"
+                    : "") +
+                ")";
+    }
+
     // Builds a playable item for a queue entry without touching the
     // player. Returns null and sets error when the file cannot be
     // played (invalid .fls, unknown-length .fls, I/O failure).
@@ -830,7 +946,8 @@ public sealed partial class MainWindow : Window
     // (manual navigation / new queue), then preloads the next
     // track into the list for gapless advance.
     private async Task PlayQueueItemAsync(
-        int index, bool currentEnded = false)
+        int index, bool currentEnded = false,
+        bool startPaused = false)
     {
         if (index < 0 || index >= _queue.Count) return;
         // An explicit play supersedes a playlist still resolving
@@ -907,8 +1024,18 @@ public sealed partial class MainWindow : Window
         _listTracks.Add(track);
         _queueIndex = index;
         _player.Source = list;
-        _player.Play();
-        _playing = true;
+        if (startPaused)
+        {
+            // Restored queue: loaded and seekable, but silent
+            // until the user presses Play.
+            _playing = false;
+        }
+        else
+        {
+            _player.Play();
+            _playing = true;
+        }
+        SaveQueue();
         StatusText.Text = track.Status;
         RefreshExclusiveProbeIfEnabled();
         await UpdateSmtcMetadataAsync(track);
@@ -1091,6 +1218,7 @@ public sealed partial class MainWindow : Window
                     track = candidate;
             if (track == null) return;
             _queueIndex = track.QueueIndex;
+            SaveQueue();
             if (args.Reason == MediaPlaybackItemChangedReason.EndOfStream)
                 _playing = true; // gapless advance keeps playing
             StatusText.Text = track.Status;
