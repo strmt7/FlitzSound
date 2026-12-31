@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Media;
 using Windows.Media.Core;
@@ -153,6 +154,15 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
+        // The custom title bar row replaces the hidden system
+        // title bar: register it as the drag region, keep its
+        // caption-button padding current (insets change with
+        // layout direction and display scale), and dim its text
+        // while the window is inactive, like a system title bar.
+        SetTitleBar(AppTitleBar);
+        AppTitleBar.Loaded += OnAppTitleBarLoaded;
+        AppTitleBar.SizeChanged += OnAppTitleBarSizeChanged;
+        Activated += OnMainWindowActivated;
 
         // Shared-mode routing/policy description: this is media
         // playback on the multimedia endpoint. It is NOT exclusive
@@ -213,6 +223,39 @@ public sealed partial class MainWindow : Window
         _ = RestoreQueueAsync();
         RefreshLibraryView();
         UpdateTransport();
+    }
+
+    private void OnAppTitleBarLoaded(object sender,
+                                     RoutedEventArgs e) =>
+        UpdateTitleBarPadding();
+
+    private void OnAppTitleBarSizeChanged(object sender,
+                                          SizeChangedEventArgs e) =>
+        UpdateTitleBarPadding();
+
+    // Reserve exactly the caption-button area on each side of
+    // the title text. Insets are physical pixels; XAML layout
+    // is in effective pixels, hence the rasterization scale.
+    private void UpdateTitleBarPadding()
+    {
+        if (AppTitleBar.XamlRoot == null) return;
+        double scale = AppTitleBar.XamlRoot.RasterizationScale;
+        if (scale <= 0) return;
+        LeftPaddingColumn.Width =
+            new GridLength(AppWindow.TitleBar.LeftInset / scale);
+        RightPaddingColumn.Width =
+            new GridLength(AppWindow.TitleBar.RightInset / scale);
+    }
+
+    private void OnMainWindowActivated(
+        object sender, WindowActivatedEventArgs args)
+    {
+        string key = args.WindowActivationState ==
+                WindowActivationState.Deactivated
+            ? "WindowCaptionForegroundDisabled"
+            : "WindowCaptionForeground";
+        TitleBarTextBlock.Foreground =
+            (Brush)Application.Current.Resources[key];
     }
 
     private async void OnOpenClicked(object sender, RoutedEventArgs e)

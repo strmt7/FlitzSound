@@ -15,6 +15,10 @@
          OpenFilesAsync, so a drop behaves exactly like picking
          those files. -->
     <Grid AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
         <!-- Transport keyboard shortcuts. The window had none:
              every transport action needed a mouse click (or a
              media key, which many keyboards lack), unlike the
@@ -39,7 +43,36 @@
             <KeyboardAccelerator Modifiers="Control" Key="Down"
                                  Invoked="OnVolumeDownAccelerator" />
         </Grid.KeyboardAccelerators>
-        <NavigationView x:Name="NavView" IsBackButtonVisible="Collapsed"
+        <!-- Custom title bar content. ExtendsContentIntoTitleBar
+             hid the system title bar, but nothing replaced it: no
+             app name was drawn in the title-bar area (only the
+             caption buttons floated over the content), and the
+             NavigationView started at the very top of the window,
+             under the caption buttons and the default drag strip,
+             so its pane-toggle strip was drag surface, not a
+             click target. This 32px row is the title bar
+             (SetTitleBar in the constructor makes it the drag
+             region); it holds only non-interactive text, so no
+             passthrough regions are needed. The padding columns
+             are sized in code from the caption-button insets, so
+             the title never slides under the buttons in either
+             layout direction. NavigationView moves below it. -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LeftPaddingColumn"
+                                  Width="0" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightPaddingColumn"
+                                  Width="0" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="TitleBarTextBlock" Grid.Column="1"
+                       Text="FlitzSound"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       VerticalAlignment="Center"
+                       Margin="16,0,0,0" />
+        </Grid>
+        <NavigationView x:Name="NavView" Grid.Row="1"
+                        IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False" PaneDisplayMode="LeftCompact"
                         SelectionChanged="OnNavSelectionChanged">
             <NavigationView.MenuItems>
