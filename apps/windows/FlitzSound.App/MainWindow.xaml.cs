@@ -95,6 +95,16 @@ public sealed partial class MainWindow : Window
         Interval = TimeSpan.FromMilliseconds(500),
     };
     private bool _seekScrubbing;
+    // Saved position of a restored queue's current track,
+    // applied once the loaded item reports a seekable,
+    // known duration (it may not have opened yet when the
+    // restore installs it). 0 / -1: nothing pending. Any
+    // explicit seek or track change discards it.
+    private long _pendingRestorePositionMs;
+    private int _pendingRestoreQueueIndex = -1;
+    // Ticks of the 500 ms seek timer since the last periodic
+    // position save (10 ticks = Android's 5 s cadence).
+    private int _positionSaveTicks;
     private bool _updatingSeekSlider;
     private int _scrubQueueIndex = -1;
     private double _scrubSeconds;
@@ -173,7 +183,12 @@ public sealed partial class MainWindow : Window
         SeekSlider.AddHandler(
             UIElement.PointerCaptureLostEvent,
             new PointerEventHandler(OnSeekPointerReleased), true);
-        _seekTimer.Tick += (_, _) => UpdateSeekUi();
+        _seekTimer.Tick += (_, _) =>
+        {
+            ApplyPendingRestorePosition();
+            UpdateSeekUi();
+            MaybeSaveQueuePosition();
+        };
         _seekTimer.Start();
         RestoreOutputSetting();
         RestoreRepeatShuffle();
@@ -692,7 +707,8 @@ public sealed partial class MainWindow : Window
             ApplicationData.Current.LocalFolder.Path,
             "QueueV1.txt");
 
-    // Persists queue paths + current index for the next
+    // Persists queue paths + current index + position within
+    // the current track for the next
     // launch, in a LocalFolder file for the same reason as
     // playlists (the 8192-byte LocalSettings cap). A queue
     // that cannot be restored faithfully (pathless entry,
@@ -701,7 +717,7 @@ public sealed partial class MainWindow : Window
     // resurrect. Best-effort: persistence must never disturb
     // playback, so failures are swallowed like the other
     // settings saves.
-    private void SaveQueue()
+    private void SaveQueue(long positionMs = 0)
     {
         try
         {
@@ -709,7 +725,7 @@ public sealed partial class MainWindow : Window
             foreach (StorageFile file in _queue)
                 paths.Add(file.Path);
             string? encoded = PlaylistCodec.EncodeQueue(
-                paths, _queueIndex);
+                paths, _queueIndex, Math.Max(0, positionMs));
             string path = QueueFilePath();
             if (encoded == null)
             {
@@ -725,6 +741,71 @@ public sealed partial class MainWindow : Window
         {
             // Best-effort; see RestoreRepeatShuffle.
         }
+    }
+
+    // The position a save should record right now: a pending
+    // restore position for the current track (the session
+    // still reads ~0 until it is applied, and recording that
+    // would erase the place being restored), else the
+    // session's own position.
+    private long CurrentPositionMsForSave()
+    {
+        return _pendingRestoreQueueIndex == _queueIndex &&
+               _pendingRestorePositionMs > 0
+            ? _pendingRestorePositionMs
+            : (long)_player.PlaybackSession.Position
+                .TotalMilliseconds;
+    }
+
+    // Android parity: while playing, re-save the queue with
+    // the current position every 5 s, so a crash or kill
+    // loses at most that much of the place (pause, seek and
+    // track changes save immediately at their own sites).
+    private void MaybeSaveQueuePosition()
+    {
+        if (!_playing ||
+            !TransportLogic.HasCurrent(
+                _queueIndex, _queue.Count))
+        {
+            _positionSaveTicks = 0;
+            return;
+        }
+        if (++_positionSaveTicks < 10) return;
+        _positionSaveTicks = 0;
+        SaveQueue(CurrentPositionMsForSave());
+    }
+
+    // Applies a restored queue's saved position once the
+    // loaded item is seekable with a known duration, then
+    // re-saves the clamped value actually used. A pending
+    // position whose track is no longer current is dropped,
+    // never applied to a different track.
+    private void ApplyPendingRestorePosition()
+    {
+        if (_pendingRestorePositionMs <= 0) return;
+        if (_pendingRestoreQueueIndex != _queueIndex ||
+            !TransportLogic.HasCurrent(
+                _queueIndex, _queue.Count))
+        {
+            _pendingRestorePositionMs = 0;
+            _pendingRestoreQueueIndex = -1;
+            return;
+        }
+        MediaPlaybackSession session =
+            _player.PlaybackSession;
+        TimeSpan duration = session.NaturalDuration;
+        if (!session.CanSeek || duration <= TimeSpan.Zero ||
+            duration >= TimeSpan.FromDays(1))
+            return; // not opened yet; retry next tick
+        long target = PlaylistCodec.RestoredPositionMs(
+            _pendingRestorePositionMs,
+            (long)duration.TotalMilliseconds);
+        _pendingRestorePositionMs = 0;
+        _pendingRestoreQueueIndex = -1;
+        if (target > 0)
+            session.Position =
+                TimeSpan.FromMilliseconds(target);
+        SaveQueue(target);
     }
 
     // Rebuilds the saved queue on launch, paused at the
@@ -782,16 +863,37 @@ public sealed partial class MainWindow : Window
             saved.Index, kept);
         if (index < 0) return;
         int missing = kept.Count - files.Count;
+        // The saved position belongs to the saved track
+        // only; a neighbouring survivor starts at 0.
+        long positionMs =
+            PlaylistCodec.RestoredQueuePositionMs(
+                saved.Index, kept, saved.PositionMs);
         _queue.AddRange(files);
-        await PlayQueueItemAsync(index, startPaused: true);
+        await PlayQueueItemAsync(
+            index, startPaused: true,
+            restorePositionMs: positionMs);
         if (_queueIndex == index && !_playing)
+        {
+            // Applied by the seek timer once the item
+            // reports a seekable duration; until then the
+            // saved file already carries the position (the
+            // restore save above), so closing the app in
+            // between loses nothing.
+            _pendingRestorePositionMs = positionMs;
+            _pendingRestoreQueueIndex = index;
             StatusText.Text +=
                 " (queue restored, paused" +
+                (positionMs > 0
+                    ? " at " + TransportLogic
+                        .FormatTimeSeconds(
+                            positionMs / 1000.0)
+                    : "") +
                 (missing > 0
                     ? $"; {missing} track(s) missing or " +
                       "inaccessible"
                     : "") +
                 ")";
+        }
     }
 
     // Builds a playable item for a queue entry without touching the
@@ -947,9 +1049,15 @@ public sealed partial class MainWindow : Window
     // track into the list for gapless advance.
     private async Task PlayQueueItemAsync(
         int index, bool currentEnded = false,
-        bool startPaused = false)
+        bool startPaused = false,
+        long restorePositionMs = 0)
     {
         if (index < 0 || index >= _queue.Count) return;
+        // A fresh start supersedes any pending restore
+        // position; the restore itself re-arms it after this
+        // returns, for the track it just loaded.
+        _pendingRestorePositionMs = 0;
+        _pendingRestoreQueueIndex = -1;
         // An explicit play supersedes a playlist still resolving
         // its paths; the automatic MediaEnded advance
         // (currentEnded, its only caller) does not, or a track
@@ -1035,7 +1143,7 @@ public sealed partial class MainWindow : Window
             _player.Play();
             _playing = true;
         }
-        SaveQueue();
+        SaveQueue(restorePositionMs);
         StatusText.Text = track.Status;
         RefreshExclusiveProbeIfEnabled();
         await UpdateSmtcMetadataAsync(track);
@@ -1218,6 +1326,11 @@ public sealed partial class MainWindow : Window
                     track = candidate;
             if (track == null) return;
             _queueIndex = track.QueueIndex;
+            if (_pendingRestoreQueueIndex != _queueIndex)
+            {
+                _pendingRestorePositionMs = 0;
+                _pendingRestoreQueueIndex = -1;
+            }
             SaveQueue();
             if (args.Reason == MediaPlaybackItemChangedReason.EndOfStream)
                 _playing = true; // gapless advance keeps playing
@@ -1499,10 +1612,20 @@ public sealed partial class MainWindow : Window
         // Play/pause state is preserved, as on Android.
         ++_generation;
         ++_playIntentGeneration;
-        session.Position = TimeSpan.FromSeconds(
+        // The user's seek supersedes a pending restore
+        // position, and is itself saved at once (Android
+        // saves on position discontinuity), so a restart
+        // resumes from the seek target, not from wherever
+        // the last periodic save landed.
+        _pendingRestorePositionMs = 0;
+        _pendingRestoreQueueIndex = -1;
+        double targetSeconds =
             TransportLogic.SeekTargetSeconds(
                 requestedSeconds,
-                session.NaturalDuration.TotalSeconds));
+                session.NaturalDuration.TotalSeconds);
+        session.Position =
+            TimeSpan.FromSeconds(targetSeconds);
+        SaveQueue((long)(targetSeconds * 1000));
         UpdateTransport();
         StartPreloadNext(_generation);
     }
@@ -1569,6 +1692,11 @@ public sealed partial class MainWindow : Window
             return;
         if (playing) _player.Play(); else _player.Pause();
         _playing = playing;
+        // Pausing is where the place matters most: save it
+        // now rather than at the next periodic tick (which
+        // only runs while playing).
+        if (!playing)
+            SaveQueue(CurrentPositionMsForSave());
         UpdateTransport();
     }
 
@@ -1647,6 +1775,9 @@ public sealed partial class MainWindow : Window
                 ++_generation;
                 ++_playIntentGeneration;
                 _player.PlaybackSession.Position = TimeSpan.Zero;
+                _pendingRestorePositionMs = 0;
+                _pendingRestoreQueueIndex = -1;
+                SaveQueue();
                 UpdateTransport();
                 StartPreloadNext(_generation);
                 break;
@@ -1905,6 +2036,7 @@ public sealed partial class MainWindow : Window
                     _player.PlaybackSession.Position = TimeSpan.Zero;
                     _player.Play();
                     _playing = true;
+                    SaveQueue();
                     UpdateTransport();
                 }
                 else
@@ -1922,6 +2054,11 @@ public sealed partial class MainWindow : Window
             else if (nextIndex < 0)
             {
                 _playing = false;
+                // Queue finished: record the end position, so
+                // the next launch restores this track at its
+                // beginning (RestoredPositionMs), not seconds
+                // from the end where the periodic save left it.
+                SaveQueue(CurrentPositionMsForSave());
                 UpdateTransport();
             }
             // Otherwise the effective next is already the

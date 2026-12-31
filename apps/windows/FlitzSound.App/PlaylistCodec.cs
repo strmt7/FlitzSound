@@ -15,14 +15,15 @@ namespace FlitzSound.App;
 internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
 
 /// <summary>
-/// The persisted playback queue: track paths in play order
-/// plus the current index, restored paused on the next
-/// launch (the Android player's QueueState, minus position
-/// and metadata, which Windows re-reads from the files).
-/// Repeat/shuffle and volume already persist separately.
+/// The persisted playback queue: track paths in play order,
+/// the current index, and the position within that track,
+/// restored paused on the next launch (the Android player's
+/// QueueState, minus metadata, which Windows re-reads from
+/// the files). Repeat/shuffle and volume already persist
+/// separately.
 /// </summary>
 internal sealed record QueueSnapshot(
-    IReadOnlyList<string> Paths, int Index);
+    IReadOnlyList<string> Paths, int Index, long PositionMs);
 
 /// <summary>
 /// Playlist persistence in one stored string: length-prefixed
@@ -160,10 +161,12 @@ internal static class PlaylistCodec
     /// Android - the caller clears the saved queue instead.
     /// </summary>
     internal static string? EncodeQueue(
-        IReadOnlyList<string?> paths, int index)
+        IReadOnlyList<string?> paths, int index,
+        long positionMs = 0)
     {
         if (paths.Count == 0 || paths.Count > MaxQueueItems ||
-            index < 0 || index >= paths.Count)
+            index < 0 || index >= paths.Count ||
+            positionMs < 0)
             return null;
         foreach (string? path in paths)
             if (string.IsNullOrEmpty(path))
@@ -171,11 +174,12 @@ internal static class PlaylistCodec
         var builder = new System.Text.StringBuilder();
         void Field(string value) =>
             builder.Append(value.Length).Append(':').Append(value);
-        Field("1"); // version
+        Field("2"); // version (1 had no position field)
         Field(paths.Count.ToString());
         foreach (string? path in paths)
             Field(path!);
         Field(index.ToString());
+        Field(positionMs.ToString());
         return builder.ToString();
     }
 
@@ -199,7 +203,8 @@ internal static class PlaylistCodec
             pos = colon + 1 + length;
             return value;
         }
-        if (Field() != "1")
+        string? version = Field();
+        if (version != "1" && version != "2")
             return null;
         if (!int.TryParse(Field(), out int count) ||
             count <= 0 || count > MaxQueueItems)
@@ -213,10 +218,19 @@ internal static class PlaylistCodec
             paths.Add(path);
         }
         if (!int.TryParse(Field(), out int index) ||
-            index < 0 || index >= count ||
-            pos != encoded.Length)
+            index < 0 || index >= count)
             return null;
-        return new QueueSnapshot(paths, index);
+        // A version-1 queue (written before position was
+        // persisted) restores at the track start, exactly as
+        // it did when written; it is not malformed.
+        long positionMs = 0;
+        if (version == "2" &&
+            (!long.TryParse(Field(), out positionMs) ||
+             positionMs < 0))
+            return null;
+        if (pos != encoded.Length)
+            return null;
+        return new QueueSnapshot(paths, index, positionMs);
     }
 
     /// <summary>
@@ -241,5 +255,38 @@ internal static class PlaylistCodec
             newIndex++;
         }
         return newIndex > 0 ? newIndex - 1 : -1;
+    }
+
+    /// <summary>
+    /// The saved position applies only when the saved current
+    /// track itself survived: when it is missing and restore
+    /// lands on a neighbouring track, that track starts at
+    /// its beginning, not at the missing track's position.
+    /// </summary>
+    internal static long RestoredQueuePositionMs(
+        int savedIndex, IReadOnlyList<bool> kept,
+        long positionMs)
+    {
+        return savedIndex >= 0 && savedIndex < kept.Count &&
+               kept[savedIndex] && positionMs > 0
+            ? positionMs
+            : 0;
+    }
+
+    /// <summary>
+    /// Where a restored track actually starts once its
+    /// duration is known: the saved position, unless it is
+    /// at/past the end (the track had finished, or the file
+    /// was replaced by a shorter one), in which case the
+    /// beginning - seeking to the exact end would end or
+    /// advance the track the moment the user presses Play.
+    /// </summary>
+    internal static long RestoredPositionMs(
+        long savedPositionMs, long durationMs)
+    {
+        return savedPositionMs > 0 && durationMs > 0 &&
+               savedPositionMs < durationMs
+            ? savedPositionMs
+            : 0;
     }
 }

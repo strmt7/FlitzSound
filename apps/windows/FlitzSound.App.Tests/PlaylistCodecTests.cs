@@ -47,6 +47,10 @@ internal static class PlaylistCodecTests
                    QueueUnsavableAndMalformed));
         tests.Add(("queue/restored-index-after-skips",
                    QueueRestoredIndex));
+        tests.Add(("queue/position-round-trip-and-v1",
+                   QueuePositionRoundTrip));
+        tests.Add(("queue/restored-position-guards",
+                   QueueRestoredPosition));
     }
 
     // Playlist record equality compares Paths by reference,
@@ -355,5 +359,65 @@ internal static class PlaylistCodecTests
         Check.Equal(-1, PlaylistCodec.RestoredQueueIndex(
             5, new List<bool> { true }),
             "saved index out of range restores nothing");
+    }
+
+    private static void QueuePositionRoundTrip()
+    {
+        var paths = new List<string?> { @"C:\a.flac" };
+        string? encoded =
+            PlaylistCodec.EncodeQueue(paths, 0, 83_000);
+        Check.True(encoded != null, "queue with position encodes");
+        QueueSnapshot? decoded =
+            PlaylistCodec.DecodeQueue(encoded);
+        Check.True(decoded != null, "queue with position decodes");
+        Check.Equal(83_000L, decoded!.PositionMs,
+            "position survives round-trip");
+        // A version-1 queue (no position field) still
+        // decodes, at the track start.
+        QueueSnapshot? v1 = PlaylistCodec.DecodeQueue(
+            "1:1" + "1:1" + "6:a.flac" + "1:0");
+        Check.True(v1 != null, "v1 queue decodes");
+        Check.Equal(0L, v1!.PositionMs, "v1 position is 0");
+        Check.Equal<string?>(null,
+            PlaylistCodec.EncodeQueue(paths, 0, -1),
+            "negative position unsavable");
+        Check.Equal<QueueSnapshot?>(null,
+            PlaylistCodec.DecodeQueue(
+                "1:2" + "1:1" + "6:a.flac" + "1:0" + "2:-5"),
+            "negative stored position is malformed");
+        Check.Equal<QueueSnapshot?>(null,
+            PlaylistCodec.DecodeQueue(
+                "1:3" + "1:1" + "6:a.flac" + "1:0" + "1:0"),
+            "unknown version is malformed");
+    }
+
+    private static void QueueRestoredPosition()
+    {
+        // Saved current survived: its position applies.
+        Check.Equal(83_000L,
+            PlaylistCodec.RestoredQueuePositionMs(
+                1, new List<bool> { true, true }, 83_000),
+            "survived current keeps position");
+        // Saved current missing: the neighbouring survivor
+        // starts at its own beginning.
+        Check.Equal(0L,
+            PlaylistCodec.RestoredQueuePositionMs(
+                1, new List<bool> { true, false }, 83_000),
+            "missing current drops position");
+        // At/past the end (finished, or a shorter file now
+        // sits at the path): start over, never seek to the
+        // exact end.
+        Check.Equal(83_000L,
+            PlaylistCodec.RestoredPositionMs(83_000, 200_000),
+            "mid-track position kept");
+        Check.Equal(0L,
+            PlaylistCodec.RestoredPositionMs(200_000, 200_000),
+            "end position restarts");
+        Check.Equal(0L,
+            PlaylistCodec.RestoredPositionMs(83_000, 60_000),
+            "past-end position restarts");
+        Check.Equal(0L,
+            PlaylistCodec.RestoredPositionMs(0, 200_000),
+            "zero stays zero");
     }
 }
