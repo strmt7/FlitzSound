@@ -306,6 +306,15 @@ fun NowPlayingScreen(
     var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
+    // A scrub belongs to the media item it started on. If that
+    // item ends (or Next/queue replacement intervenes) mid-drag,
+    // scrubMs is a position in the old track: releasing the
+    // slider must not seek the new track to it. The generation
+    // bumps on every transition; a scrub captures it at drag
+    // start (-1 = no scrub in progress) and only a matching
+    // generation may seek on release.
+    var transitionGeneration by remember { mutableIntStateOf(0) }
+    var scrubGeneration by remember { mutableIntStateOf(-1) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     // Transport enablement mirrors what the buttons can actually
     // do. Previous/Play/Next used to be always enabled: before
@@ -479,6 +488,12 @@ fun NowPlayingScreen(
                     ) {
                         positionMs = 0L
                         durationMs = c.duration
+                        // Cancel any in-progress scrub's display;
+                        // its captured generation is now stale, so
+                        // continued dragging cannot recapture and
+                        // release cannot seek this item.
+                        transitionGeneration++
+                        scrubbing = false
                         playbackError = ""
                         refreshTransport(c)
                     }
@@ -748,13 +763,21 @@ fun NowPlayingScreen(
                 0f
             },
             onValueChange = { fraction ->
-                scrubbing = true
-                scrubMs = (fraction * duration).toLong()
+                if (scrubGeneration < 0) {
+                    scrubGeneration = transitionGeneration
+                }
+                if (scrubGeneration == transitionGeneration) {
+                    scrubbing = true
+                    scrubMs = (fraction * duration).toLong()
+                }
             },
             onValueChangeFinished = {
-                controller?.seekTo(scrubMs)
-                positionMs = scrubMs
+                if (scrubGeneration == transitionGeneration) {
+                    controller?.seekTo(scrubMs)
+                    positionMs = scrubMs
+                }
                 scrubbing = false
+                scrubGeneration = -1
             },
             enabled = duration > 0,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
