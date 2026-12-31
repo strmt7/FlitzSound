@@ -138,4 +138,24 @@ internal static class TransportLogic
             : currentEnded
                 ? PrepareFailureOutcome.MarkEnded
                 : PrepareFailureOutcome.KeepCurrentState;
+
+    /// <summary>
+    /// Whether an asynchronous SMTC metadata update may still
+    /// apply its result. Writing the embedded picture to the
+    /// thumbnail stream is awaited, so a rapid track change can
+    /// start (and finish) a newer track's update while an older
+    /// one is still writing its artwork. Without a guard the
+    /// older update then resumes and applies its thumbnail over
+    /// the newer track's title/artist - and replaces the
+    /// thumbnail stream the newer update is keeping alive - so
+    /// the system flyout pairs one track's name with another
+    /// track's cover. Each update takes the next token when it
+    /// starts; only the latest token may apply. Token 0 (and
+    /// below) means no update has started and never applies,
+    /// so a default/uninitialised token cannot win by matching
+    /// an equally uninitialised latest value.
+    /// </summary>
+    internal static bool ShouldApplyMetadataUpdate(
+        int updateToken, int latestToken) =>
+        updateToken > 0 && updateToken == latestToken;
 }

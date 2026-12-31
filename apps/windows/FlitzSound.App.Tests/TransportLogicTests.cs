@@ -47,6 +47,12 @@ internal static class TransportLogicTests
                    SameQueueSlotPath));
         tests.Add(("transport/same-queue-slot-no-match",
                    SameQueueSlotNoMatch));
+        tests.Add(("transport/metadata-update-latest-applies",
+                   MetadataUpdateLatestApplies));
+        tests.Add(("transport/metadata-update-superseded",
+                   MetadataUpdateSuperseded));
+        tests.Add(("transport/metadata-update-no-token",
+                   MetadataUpdateNoToken));
     }
 
     private static void EmptyQueue()
@@ -274,5 +280,46 @@ internal static class TransportLogicTests
         Check.True(
             !TransportLogic.SameQueueSlot(false, @"C:\Music\A.fls", ""),
             "slot pathless");
+    }
+
+    private static void MetadataUpdateLatestApplies()
+    {
+        // The only update in flight, and the newest of several:
+        // both may apply their thumbnail.
+        Check.True(
+            TransportLogic.ShouldApplyMetadataUpdate(1, 1),
+            "sole update applies");
+        Check.True(
+            TransportLogic.ShouldApplyMetadataUpdate(7, 7),
+            "latest update applies");
+    }
+
+    private static void MetadataUpdateSuperseded()
+    {
+        // A rapid track change started a newer SMTC update while
+        // this one was writing its artwork: applying now would
+        // pair the newer track's title with this track's cover.
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(1, 2),
+            "superseded by the next track");
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(2, 5),
+            "superseded several tracks ago");
+    }
+
+    private static void MetadataUpdateNoToken()
+    {
+        // Token 0 means no update has started; it must never
+        // apply, not even against an equally uninitialised
+        // latest value.
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(0, 0),
+            "no update started");
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(0, 1),
+            "tokenless against a real update");
+        Check.True(
+            !TransportLogic.ShouldApplyMetadataUpdate(-1, -1),
+            "negative token never applies");
     }
 }

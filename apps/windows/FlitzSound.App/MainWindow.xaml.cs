@@ -58,6 +58,10 @@ public sealed partial class MainWindow : Window
     private int _queueIndex = -1;
     // Kept alive while SMTC may read the thumbnail stream.
     private InMemoryRandomAccessStream? _thumbnailStream;
+    // Token of the latest SMTC metadata update; an update that
+    // was superseded while writing its thumbnail must not apply
+    // (see TransportLogic.ShouldApplyMetadataUpdate).
+    private int _smtcUpdateToken;
     private bool _playing;
 
     // Gapless queue advance: the queue plays through a
@@ -670,6 +674,11 @@ public sealed partial class MainWindow : Window
         StatusText.Text = track.Status;
         RefreshExclusiveProbeIfEnabled();
         await UpdateSmtcMetadataAsync(track);
+        // Superseded while the SMTC update was in flight: the
+        // newer play owns the transport and the preload; starting
+        // this generation's preload would only prepare a track
+        // for it to discard.
+        if (generation != _generation) return;
         UpdateTransport();
         StartPreloadNext(generation);
     }
@@ -772,6 +781,7 @@ public sealed partial class MainWindow : Window
 
     private async Task UpdateSmtcMetadataAsync(PreparedTrack track)
     {
+        int token = ++_smtcUpdateToken;
         SystemMediaTransportControlsDisplayUpdater updater = _smtc.DisplayUpdater;
         // Clear first so a track without artwork never inherits the
         // previous track's thumbnail.
@@ -794,6 +804,18 @@ public sealed partial class MainWindow : Window
                 writer.DetachStream();
             }
             stream.Seek(0);
+            if (!TransportLogic.ShouldApplyMetadataUpdate(
+                    token, _smtcUpdateToken))
+            {
+                // A newer track's update started (and may already
+                // have applied) while this artwork was being
+                // written. Applying now would pair the newer
+                // track's title/artist with this track's cover
+                // and replace the thumbnail stream it keeps
+                // alive; drop this stream instead.
+                stream.Dispose();
+                return;
+            }
             _thumbnailStream = stream;
             updater.Thumbnail =
                 RandomAccessStreamReference.CreateFromStream(stream);
