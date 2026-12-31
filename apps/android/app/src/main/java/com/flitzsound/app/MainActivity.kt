@@ -285,6 +285,14 @@ fun NowPlayingScreen(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    // Latest explicit play request made before the controller
+    // connects. queueTracks/picker used to update the title and
+    // then drop the request on `controller?.let`, so a tap during
+    // connect (restored-folder scan can finish first; a failed
+    // connect leaves the controller null for good) changed the
+    // title and played nothing, with no hint. The connect
+    // listener replays this once; a newer tap replaces it.
+    var pendingPlay by remember { mutableStateOf<(() -> Unit)?>(null) }
     val usbOutputStatus by UsbOutputState.status.collectAsState()
 
     var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
@@ -309,6 +317,13 @@ fun NowPlayingScreen(
         title = tracks[start].displayTitle
         artist = tracks[start].displayArtist
         playbackError = ""
+        if (controller == null) {
+            pendingPlay = { queueTracks(tracks, index) }
+            // This tap is later than any unconsumed ACTION_VIEW
+            // file; do not let that replay over it on connect.
+            onViewUriConsumed()
+            return
+        }
         controller?.let { player ->
             player.setMediaItems(
                 tracks.map { track ->
@@ -331,6 +346,21 @@ fun NowPlayingScreen(
             player.prepare()
             player.play()
         }
+    }
+
+    fun playUri(uri: Uri, fallbackTitle: String) {
+        title = uri.lastPathSegment ?: fallbackTitle
+        artist = ""
+        playbackError = ""
+        val player = controller
+        if (player == null) {
+            pendingPlay = { playUri(uri, fallbackTitle) }
+            onViewUriConsumed()
+            return
+        }
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.play()
     }
 
     fun updatePlaylists(updated: List<Playlist>) {
@@ -418,6 +448,11 @@ fun NowPlayingScreen(
                     )
                 }
                 controller = c
+                // Replay the latest pre-connect play request, if
+                // any; clear first so it can never run twice.
+                val pending = pendingPlay
+                pendingPlay = null
+                pending?.invoke()
             },
             MoreExecutors.directExecutor(),
         )
@@ -474,13 +509,7 @@ fun NowPlayingScreen(
             } catch (e: SecurityException) {
                 // Non-persistable grant: still usable for this session.
             }
-            title = uri.lastPathSegment ?: "Selected file"
-            artist = ""
-            controller?.let {
-                it.setMediaItem(MediaItem.fromUri(uri))
-                it.prepare()
-                it.play()
-            }
+            playUri(uri, "Selected file")
         }
     }
 
