@@ -25,7 +25,10 @@ artist; clicking a group shows its tracks and queues exactly that
 list. Playlists persist in LocalSettings (created from the current
 library; missing/inaccessible tracks are counted and reported on
 play, never silently dropped). SMTC carries title/artist/album/
-track number/artwork for .fls. Compile-verified in CI only
+track number for .fls (from its tags, with embedded artwork)
+and for common formats (from the shell music properties,
+filename title when the shell reports none; no artwork).
+Compile-verified in CI only
 (app-windows job: WinUI build + unsigned MSIX); no real Windows 11
 runtime test yet — exact remaining steps in
 ../../docs/PLAYER_OUTPUT.md.

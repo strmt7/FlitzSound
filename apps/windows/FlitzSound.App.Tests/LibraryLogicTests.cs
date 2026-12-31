@@ -44,6 +44,12 @@ internal static class LibraryLogicTests
         tests.Add(("library/artists-padded-values-merge",
                    ArtistsPaddedValuesMerge));
         tests.Add(("library/empty-input", EmptyInput));
+        tests.Add(("library/playback-metadata-shell-values",
+                   PlaybackMetadataShellValues));
+        tests.Add(("library/playback-metadata-fallbacks",
+                   PlaybackMetadataFallbacks));
+        tests.Add(("library/playback-metadata-blank-and-track",
+                   PlaybackMetadataBlankAndTrack));
     }
 
     private static LibraryTrackMetadata Track(
@@ -276,5 +282,75 @@ internal static class LibraryLogicTests
         var none = Array.Empty<LibraryTrackMetadata>();
         Check.Equal(0, LibraryLogic.Albums(none).Count, "no albums");
         Check.Equal(0, LibraryLogic.Artists(none).Count, "no artists");
+    }
+
+    private static void PlaybackMetadataShellValues()
+    {
+        // Regression: common-format preparation never read the
+        // shell properties, so SMTC got the filename title and
+        // blank artist/album/track for every tagged MP3/FLAC.
+        PlaybackMetadata metadata = PlaybackMetadata.Resolve(
+            "01 - Song", "Song", "Singer", "Record", "Band", 1);
+        Check.Equal("Song", metadata.Title, "shell title wins");
+        Check.Equal("Singer", metadata.Artist, "shell artist");
+        Check.Equal("Record", metadata.Album, "shell album");
+        Check.Equal(1, metadata.TrackNumber, "shell track number");
+
+        // Non-blank values stay verbatim, as DisplayTitle keeps
+        // them; only grouping keys/labels trim.
+        PlaybackMetadata padded = PlaybackMetadata.Resolve(
+            "file", " Song ", " Singer ", " Record ", "", 2);
+        Check.Equal(" Song ", padded.Title, "title verbatim");
+        Check.Equal(" Singer ", padded.Artist, "artist verbatim");
+        Check.Equal(" Record ", padded.Album, "album verbatim");
+    }
+
+    private static void PlaybackMetadataFallbacks()
+    {
+        // No shell title: the filename title remains.
+        Check.Equal(
+            "01 - Song",
+            PlaybackMetadata.Resolve(
+                "01 - Song", null, "Singer", "Record", "", 1).Title,
+            "filename title fallback");
+        Check.Equal(
+            "01 - Song",
+            PlaybackMetadata.Resolve(
+                "01 - Song", "  ", "Singer", "Record", "", 1).Title,
+            "whitespace title fallback");
+
+        // Artist falls back to album artist, as DisplayArtist
+        // does; a real artist is never replaced by it.
+        Check.Equal(
+            "Band",
+            PlaybackMetadata.Resolve(
+                "file", "Song", "", "Record", "Band", 1).Artist,
+            "artist from album artist");
+        Check.Equal(
+            "Band",
+            PlaybackMetadata.Resolve(
+                "file", "Song", null, "Record", "Band", 1).Artist,
+            "null artist from album artist");
+    }
+
+    private static void PlaybackMetadataBlankAndTrack()
+    {
+        // Unknown artist/album stay blank for the flyout, not
+        // "Unknown …" (that wording is library grouping only).
+        PlaybackMetadata blank = PlaybackMetadata.Resolve(
+            "file", null, " ", "\t", null, 0);
+        Check.Equal("file", blank.Title, "blank keeps filename");
+        Check.Equal("", blank.Artist, "blank artist stays blank");
+        Check.Equal("", blank.Album, "blank album stays blank");
+        Check.Equal(0, blank.TrackNumber, "no track number");
+
+        // Non-positive track numbers (absent, or a shell uint
+        // too large for int wrapping negative) are unnumbered.
+        Check.Equal(
+            0,
+            PlaybackMetadata.Resolve(
+                "file", "Song", "Singer", "Record", "", -3)
+                .TrackNumber,
+            "negative track number unnumbered");
     }
 }

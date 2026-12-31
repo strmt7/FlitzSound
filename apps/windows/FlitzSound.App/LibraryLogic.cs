@@ -156,3 +156,58 @@ internal static class LibraryLogic
         return groups;
     }
 }
+
+/// <summary>
+/// The title/artist/album/track number a prepared common-format
+/// track carries into now-playing and SMTC, resolved from the
+/// shell music properties. Pure data + resolution, so it lives
+/// in this dependency-light file and is unit-tested with the
+/// grouping logic above.
+///
+/// Before this, preparation of a common-format track never read
+/// the shell properties at all: SMTC showed the filename as the
+/// title and blank artist/album/track number for every MP3/FLAC/
+/// etc., even though the library scan of the same file had read
+/// those properties and grouped/displayed by them. Only .fls
+/// playback carried real metadata to the system flyout.
+///
+/// Resolution mirrors the library scan and display fallbacks:
+/// a non-blank shell title wins over the filename fallback;
+/// artist falls back to album artist (as DisplayArtist does);
+/// whitespace-only values count as absent; non-blank values are
+/// kept verbatim, padding included, exactly as DisplayTitle
+/// keeps them. Unknown artist/album stay blank here rather
+/// than "Unknown …": that wording is for library grouping,
+/// while the flyout simply omits what the file did not report
+/// (the same as .fls playback with missing tags). A
+/// non-positive track number (absent, or a shell value too
+/// large for int) resolves to 0 = unnumbered, which the SMTC
+/// update already omits.
+/// </summary>
+internal sealed record PlaybackMetadata(
+    string Title,
+    string Artist,
+    string Album,
+    int TrackNumber)
+{
+    internal static PlaybackMetadata Resolve(
+        string fallbackTitle,
+        string? title,
+        string? artist,
+        string? album,
+        string? albumArtist,
+        int trackNumber) =>
+        new(
+            Title: !string.IsNullOrWhiteSpace(title)
+                ? title
+                : fallbackTitle,
+            Artist: !string.IsNullOrWhiteSpace(artist)
+                ? artist
+                : !string.IsNullOrWhiteSpace(albumArtist)
+                    ? albumArtist
+                    : "",
+            Album: !string.IsNullOrWhiteSpace(album)
+                ? album
+                : "",
+            TrackNumber: trackNumber > 0 ? trackNumber : 0);
+}

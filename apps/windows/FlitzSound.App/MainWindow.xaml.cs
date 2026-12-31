@@ -504,14 +504,48 @@ public sealed partial class MainWindow : Window
                 // the StorageFile also carries the broker grant
                 // the packaged app needs and works when Path is
                 // empty.
+                //
+                // Now-playing/SMTC metadata from the shell music
+                // properties, as the library scan already reads
+                // them: without this every common-format track
+                // reached the system flyout as filename title
+                // with blank artist/album/track number, however
+                // well tagged the file was. Metadata must never
+                // block playback, though: the shell may not
+                // parse every container the OS decoder accepts
+                // (e.g. .opus/.ogg), so a property failure keeps
+                // the filename title instead of failing
+                // preparation. Callers already re-check their
+                // generation after this await, so a superseded
+                // preparation is still discarded.
+                PlaybackMetadata metadata = PlaybackMetadata.Resolve(
+                    title, null, null, null, null, 0);
+                try
+                {
+                    var props =
+                        await file.Properties.GetMusicPropertiesAsync();
+                    metadata = PlaybackMetadata.Resolve(
+                        title,
+                        props.Title,
+                        props.Artist,
+                        props.Album,
+                        props.AlbumArtist,
+                        (int)props.TrackNumber);
+                }
+                catch
+                {
+                    // Filename title and blank fields remain.
+                }
                 return new PreparedTrack
                 {
                     QueueIndex = index,
                     File = file,
                     Item = new MediaPlaybackItem(
                         MediaSource.CreateFromStorageFile(file)),
-                    Title = title,
-                    Artist = artist,
+                    Title = metadata.Title,
+                    Artist = metadata.Artist,
+                    Album = metadata.Album,
+                    TrackNumber = metadata.TrackNumber,
                     Status = file.Name,
                 };
             }
