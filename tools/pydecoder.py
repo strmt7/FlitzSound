@@ -4716,13 +4716,150 @@ def wav_bytes(audio: DecodedAudio) -> bytes:
             + b"data" + struct.pack("<I", len(data)) + data + pad)
 
 
+_CONFORMANCE_VALID_KEYS = {"file", "valid", "sample_rate", "channels",
+                           "bits", "samples", "pcm_sha256",
+                           "file_sha256", "bytes"}
+_CONFORMANCE_INVALID_KEYS = {"file", "valid", "why", "file_sha256",
+                             "bytes"}
+
+
+def _is_plain_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_sha256_hex(value):
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in "0123456789abcdef" for c in value))
+
+
+def _validate_conformance_manifest(base, manifest):
+    """Closed-schema validation of a conformance manifest.
+
+    Returns the case list; raises ValueError on any violation.
+    The manifest is the evidence record for the conformance run:
+    a field the checker never reads (sample_rate/channels/bits/
+    bytes/why), a duplicated case inflating the pass count, a
+    truthy non-boolean "valid", or a case file escaping the
+    conformance directory must not print the same OK as a
+    truthful manifest. Bounds are docs/FORMAT.md StreamInfo
+    ranges (rate 1..768000, channels 1-8, bits 8/16/24/32).
+    """
+    if not isinstance(manifest, dict) \
+            or set(manifest) != {"format", "note", "cases"}:
+        raise ValueError(
+            "conformance manifest must have exactly "
+            "format/note/cases keys")
+    if not isinstance(manifest["format"], str) \
+            or not manifest["format"] \
+            or not isinstance(manifest["note"], str):
+        raise ValueError("conformance manifest format/note malformed")
+    cases = manifest["cases"]
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("conformance manifest has no cases")
+    seen = {}
+    for case in cases:
+        if not isinstance(case, dict):
+            raise ValueError("conformance case is not an object")
+        valid = case.get("valid")
+        if not isinstance(valid, bool):
+            raise ValueError(
+                f"conformance case valid must be a boolean: "
+                f"{case.get('file')!r}")
+        want = (_CONFORMANCE_VALID_KEYS if valid
+                else _CONFORMANCE_INVALID_KEYS)
+        if set(case) != want:
+            raise ValueError(
+                f"conformance case keys mismatch for "
+                f"{case.get('file')!r}: extra="
+                f"{sorted(set(case) - want)} missing="
+                f"{sorted(want - set(case))}")
+        name = case["file"]
+        if (not isinstance(name, str) or not name
+                or name in (".", "..") or "/" in name
+                or "\\" in name or "\x00" in name
+                or any(ord(c) < 0x20 for c in name)
+                or not name.endswith(".fls")):
+            raise ValueError(
+                f"conformance case file must be a plain .fls "
+                f"filename: {name!r}")
+        folded = name.casefold()
+        if folded in seen:
+            raise ValueError(
+                f"duplicate conformance case file {name!r} "
+                f"(also {seen[folded]!r})")
+        seen[folded] = name
+        if not _is_sha256_hex(case["file_sha256"]):
+            raise ValueError(f"{name}: file_sha256 malformed")
+        if not _is_plain_int(case["bytes"]) or case["bytes"] <= 0:
+            raise ValueError(f"{name}: bytes must be a positive int")
+        path = base / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(
+                f"{name}: not a regular file in the conformance "
+                f"directory")
+        if valid:
+            if not _is_sha256_hex(case["pcm_sha256"]):
+                raise ValueError(f"{name}: pcm_sha256 malformed")
+            if not _is_plain_int(case["sample_rate"]) \
+                    or not 1 <= case["sample_rate"] <= 768000:
+                raise ValueError(f"{name}: sample_rate out of range")
+            if not _is_plain_int(case["channels"]) \
+                    or not 1 <= case["channels"] <= 8:
+                raise ValueError(f"{name}: channels out of range")
+            if not _is_plain_int(case["bits"]) \
+                    or case["bits"] not in (8, 16, 24, 32):
+                raise ValueError(f"{name}: bits out of range")
+            if not _is_plain_int(case["samples"]) \
+                    or case["samples"] < 0:
+                raise ValueError(f"{name}: samples must be an int >= 0")
+        elif not isinstance(case["why"], str) or not case["why"].strip():
+            raise ValueError(f"{name}: invalid case needs a why")
+    # Every .fls vector in the directory must be listed exactly
+    # once: an unlisted vector is an unchecked vector, and a
+    # listed-but-absent one already failed the is_file check.
+    on_disk = {entry.name for entry in base.iterdir()
+               if entry.name.endswith(".fls")}
+    listed = {case["file"] for case in cases}
+    if on_disk != listed:
+        raise ValueError(
+            f"conformance .fls files on disk != manifest cases: "
+            f"unlisted={sorted(on_disk - listed)} "
+            f"missing={sorted(listed - on_disk)}")
+    return cases
+
+
 def check_conformance(directory: str) -> int:
     """Verify every vector in a conformance directory's manifest."""
     base = pathlib.Path(directory)
-    manifest = json.loads((base / "manifest.json").read_text())
+
+    def no_dup_keys(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(
+                    f"duplicate key in conformance manifest: {key!r}")
+            obj[key] = value
+        return obj
+
+    def no_const(name):
+        raise ValueError(
+            f"non-finite constant in conformance manifest: {name}")
+
+    try:
+        manifest = json.loads(
+            (base / "manifest.json").read_text(),
+            object_pairs_hook=no_dup_keys, parse_constant=no_const)
+        cases = _validate_conformance_manifest(base, manifest)
+    except ValueError as error:
+        print(f"pydecoder: {error}", file=sys.stderr)
+        return 1
     failures = 0
-    for case in manifest["cases"]:
+    for case in cases:
         data = (base / case["file"]).read_bytes()
+        if len(data) != case["bytes"]:
+            print(f"{case['file']}: byte count mismatch")
+            failures += 1
+            continue
         if hashlib.sha256(data).hexdigest() != case["file_sha256"]:
             print(f"{case['file']}: file SHA-256 mismatch")
             failures += 1
@@ -4745,12 +4882,20 @@ def check_conformance(directory: str) -> int:
         elif audio.total_samples != case["samples"]:
             print(f"{case['file']}: sample count mismatch")
             failures += 1
+        elif (audio.sample_rate != case["sample_rate"]
+                or audio.channels != case["channels"]
+                or audio.bits_per_sample != case["bits"]):
+            print(f"{case['file']}: stream parameters mismatch "
+                  f"(manifest {case['sample_rate']} Hz/"
+                  f"{case['channels']}ch/{case['bits']}bit, decoded "
+                  f"{audio.sample_rate} Hz/{audio.channels}ch/"
+                  f"{audio.bits_per_sample}bit)")
+            failures += 1
         else:
             print(f"{case['file']}: OK")
-    print(f"{len(manifest['cases']) - failures}/"
-          f"{len(manifest['cases'])} conformance cases pass")
+    print(f"{len(cases) - failures}/{len(cases)} "
+          f"conformance cases pass")
     return 1 if failures else 0
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
