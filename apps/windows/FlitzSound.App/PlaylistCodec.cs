@@ -91,6 +91,24 @@ internal static class PlaylistCodec
             ?? new List<Playlist>();
     }
 
+    /// <summary>
+    /// The playlist with the track at
+    /// <paramref name="trackIndex"/> removed, or null when
+    /// the index names no track. Removal is by position, not
+    /// path: the same path can legitimately appear twice and
+    /// one removal must drop only the selected occurrence.
+    /// The input playlist is not mutated.
+    /// </summary>
+    internal static Playlist? RemoveTrackAt(
+        Playlist playlist, int trackIndex)
+    {
+        if (trackIndex < 0 || trackIndex >= playlist.Paths.Count)
+            return null;
+        var paths = new List<string>(playlist.Paths);
+        paths.RemoveAt(trackIndex);
+        return new Playlist(playlist.Name, paths);
+    }
+
     internal static string Encode(IReadOnlyList<Playlist> playlists)
     {
         var builder = new System.Text.StringBuilder();

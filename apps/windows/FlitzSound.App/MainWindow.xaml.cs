@@ -64,6 +64,17 @@ public sealed partial class MainWindow : Window
     // same list, so picker, drop and activation agree.
     internal static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
+    // Open playlist contents: index into _playlists, or -1
+    // for the playlist list. A playlist row click opens its
+    // tracks (like an album/artist group) instead of playing
+    // it sight unseen; Play playlist inside plays it. The
+    // snapshot is the paths the displayed rows named when
+    // last rebuilt, so Remove re-checks the selected row
+    // against the live playlist and fails closed if it
+    // changed under the view instead of removing whatever
+    // shifted into that index.
+    private int _openPlaylistIndex = -1;
+    private List<string> _playlistViewPaths = new();
     private int _queueIndex = -1;
     // Queue-view snapshot: the files the displayed rows named
     // when last rebuilt, and the current index then. Play/Remove
@@ -704,12 +715,14 @@ public sealed partial class MainWindow : Window
             _ => LibraryView.Library,
         };
         _openGroup = null;
+        _openPlaylistIndex = -1;
         RefreshLibraryView();
     }
 
     private void OnBackClicked(object sender, RoutedEventArgs e)
     {
         _openGroup = null;
+        _openPlaylistIndex = -1;
         RefreshLibraryView();
     }
 
@@ -764,10 +777,14 @@ public sealed partial class MainWindow : Window
         var items = new List<string>();
         _displayedGroups = new List<LibraryGroup>();
         _displayedTracks = new List<LibraryEntry>();
-        BackButton.Visibility = _openGroup != null
-            ? Visibility.Visible : Visibility.Collapsed;
+        if (_openPlaylistIndex >= _playlists.Count)
+            _openPlaylistIndex = -1;
+        BackButton.Visibility =
+            _openGroup != null || _openPlaylistIndex >= 0
+                ? Visibility.Visible : Visibility.Collapsed;
         NewPlaylistButton.Visibility =
-            _view == LibraryView.Playlists && _openGroup == null
+            _view == LibraryView.Playlists && _openGroup == null &&
+            _openPlaylistIndex < 0
                 ? Visibility.Visible : Visibility.Collapsed;
         if (QueuePlayButton != null && QueueRemoveButton != null)
         {
@@ -799,6 +816,48 @@ public sealed partial class MainWindow : Window
                     ? $"{entry.TrackNumber}. " : "";
                 items.Add(
                     $"{number}{entry.DisplayTitle} — {entry.DisplayArtist}");
+            }
+        }
+        else if (_view == LibraryView.Playlists &&
+                 _openPlaylistIndex >= 0)
+        {
+            Playlist playlist = _playlists[_openPlaylistIndex];
+            ViewTitleText.Text = playlist.Paths.Count == 0
+                ? $"{playlist.Name} (empty)"
+                : $"{playlist.Name} ({playlist.Paths.Count} tracks)";
+            _playlistViewPaths = new List<string>(playlist.Paths);
+            // Row labels use the library entry's title/artist
+            // when the path is in the loaded library (one path
+            // lookup for the whole rebuild, first entry wins),
+            // else the filename the playlist actually holds:
+            // playlist paths need not be in the library, and
+            // nothing is guessed beyond the filename.
+            var libraryByPath =
+                new Dictionary<string, string>(
+                    StringComparer.OrdinalIgnoreCase);
+            foreach (LibraryEntry entry in _library)
+                if (!string.IsNullOrEmpty(entry.File.Path) &&
+                    !libraryByPath.ContainsKey(entry.File.Path))
+                    libraryByPath[entry.File.Path] =
+                        $"{entry.DisplayTitle} — {entry.DisplayArtist}";
+            for (int i = 0; i < playlist.Paths.Count; i++)
+            {
+                string path = playlist.Paths[i];
+                string label;
+                if (!string.IsNullOrEmpty(path) &&
+                    libraryByPath.TryGetValue(path, out string? tagged))
+                {
+                    label = tagged;
+                }
+                else
+                {
+                    string fileName = Path.GetFileName(path);
+                    label = !string.IsNullOrEmpty(fileName)
+                        ? fileName
+                        : string.IsNullOrEmpty(path)
+                            ? "(no path)" : path;
+                }
+                items.Add($"{i + 1}. {label}");
             }
         }
         else
@@ -869,6 +928,25 @@ public sealed partial class MainWindow : Window
         LibraryList.ItemsSource = items;
         LibraryList.SelectedIndex = -1;
         _refreshingList = false;
+        // Play/Remove/Delete act on the open playlist and its
+        // selected track row, so they show only inside it.
+        // The list-view Delete playlist button follows
+        // NewPlaylistButton above and is list-only: inside an
+        // open playlist the list selection is a track row,
+        // not a playlist row, so it must not read it.
+        if (PlaylistPlayButton != null &&
+            PlaylistRemoveTrackButton != null &&
+            PlaylistDeleteButton != null)
+        {
+            Visibility playlistButtons =
+                _view == LibraryView.Playlists &&
+                _openGroup == null && _openPlaylistIndex >= 0
+                    ? Visibility.Visible : Visibility.Collapsed;
+            PlaylistPlayButton.Visibility = playlistButtons;
+            PlaylistRemoveTrackButton.Visibility =
+                playlistButtons;
+            PlaylistDeleteButton.Visibility = playlistButtons;
+        }
     }
 
     private async void OnLibrarySelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -886,10 +964,17 @@ public sealed partial class MainWindow : Window
         }
         if (_openGroup == null && _view == LibraryView.Queue)
             return; // selection only; Play/Remove buttons act
+        if (_openGroup == null && _view == LibraryView.Playlists &&
+            _openPlaylistIndex >= 0)
+            return; // selection only; Play/Remove/Delete act
         if (_openGroup == null && _view == LibraryView.Playlists)
         {
             if (index >= _playlists.Count) return;
-            await PlayPlaylistAsync(_playlists[index]);
+            _openPlaylistIndex = index;
+            RefreshLibraryView();
+            StatusText.Text = _playlists[index].Paths.Count == 0
+                ? "This playlist is empty."
+                : "Select a track to remove it, or Play playlist.";
             return;
         }
         // SelectionChanged fires only when the selection changes,
@@ -1084,6 +1169,94 @@ public sealed partial class MainWindow : Window
             $"Removed \"{name}\" from the queue " +
             $"({_queue.Count} tracks).";
         UpdateTransport();
+    }
+
+    private async void OnPlaylistPlayClicked(
+        object sender, RoutedEventArgs e)
+    {
+        if (_view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex < 0 ||
+            _openPlaylistIndex >= _playlists.Count)
+        {
+            StatusText.Text = "Open a playlist first.";
+            return;
+        }
+        await PlayPlaylistAsync(_playlists[_openPlaylistIndex]);
+    }
+
+    private void OnPlaylistRemoveTrackClicked(
+        object sender, RoutedEventArgs e)
+    {
+        if (_view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex < 0 ||
+            _openPlaylistIndex >= _playlists.Count)
+        {
+            StatusText.Text = "Open a playlist first.";
+            return;
+        }
+        int index = LibraryList.SelectedIndex;
+        if (index < 0 || index >= _playlistViewPaths.Count)
+        {
+            StatusText.Text = "Select a playlist track first.";
+            return;
+        }
+        Playlist playlist = _playlists[_openPlaylistIndex];
+        // Fail closed if the playlist changed since the rows
+        // were built: the selected index must still name the
+        // same path, or Remove would drop a shifted track.
+        if (index >= playlist.Paths.Count ||
+            playlist.Paths[index] != _playlistViewPaths[index])
+        {
+            StatusText.Text =
+                "Playlist changed; that track was not removed. " +
+                "Select it again.";
+            RefreshLibraryView();
+            return;
+        }
+        Playlist? updated =
+            PlaylistCodec.RemoveTrackAt(playlist, index);
+        if (updated == null)
+        {
+            StatusText.Text =
+                "Playlist changed; that track was not removed. " +
+                "Select it again.";
+            RefreshLibraryView();
+            return;
+        }
+        string removedPath = _playlistViewPaths[index];
+        string removed = Path.GetFileName(removedPath);
+        if (string.IsNullOrEmpty(removed))
+            removed = string.IsNullOrEmpty(removedPath)
+                ? "(no path)" : removedPath;
+        _playlists[_openPlaylistIndex] = updated;
+        SavePlaylists();
+        RefreshLibraryView();
+        StatusText.Text =
+            $"Removed \"{removed}\" from \"{playlist.Name}\".";
+    }
+
+    private void OnPlaylistDeleteClicked(
+        object sender, RoutedEventArgs e)
+    {
+        if (_view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex < 0)
+        {
+            StatusText.Text = "Open a playlist first.";
+            return;
+        }
+        if (_openPlaylistIndex >= _playlists.Count)
+        {
+            _openPlaylistIndex = -1;
+            RefreshLibraryView();
+            StatusText.Text = "That playlist is no longer there.";
+            return;
+        }
+        string name = _playlists[_openPlaylistIndex].Name;
+        _playlists.RemoveAt(_openPlaylistIndex);
+        _openPlaylistIndex = -1;
+        SavePlaylists();
+        RefreshLibraryView();
+        StatusText.Text = $"Deleted playlist \"{name}\".";
     }
 
     private void OnNewPlaylistClicked(object sender, RoutedEventArgs e)

@@ -33,6 +33,8 @@ internal static class PlaylistCodecTests
                    CountMismatch));
         tests.Add(("playlists/overflowing-length-decodes-null",
                    OverflowingLength));
+        tests.Add(("playlists/remove-track-at",
+                   RemoveTrackAt));
         tests.Add(("playlists/unicode-round-trip",
                    UnicodeRoundTrip));
         tests.Add(("playlists/snapshot-paths-skips-pathless",
@@ -51,6 +53,39 @@ internal static class PlaylistCodecTests
                    QueuePositionRoundTrip));
         tests.Add(("queue/restored-position-guards",
                    QueueRestoredPosition));
+    }
+
+    private static void RemoveTrackAt()
+    {
+        // Removal is by position: a duplicated path loses
+        // only the selected occurrence, the remaining order
+        // is kept, and the input playlist is not mutated.
+        var playlist = new Playlist("Mix",
+            new[] { "a.fls", "b.fls", "a.fls" });
+        Playlist? removed =
+            PlaylistCodec.RemoveTrackAt(playlist, 2);
+        Check.True(removed != null, "remove duplicate not null");
+        Check.Equal("Mix", removed!.Name, "remove keeps name");
+        Check.Equal(2, removed.Paths.Count, "remove count");
+        Check.Equal("a.fls", removed.Paths[0],
+                    "first duplicate kept");
+        Check.Equal("b.fls", removed.Paths[1],
+                    "order kept after removal");
+        Check.Equal(3, playlist.Paths.Count,
+                    "input playlist not mutated");
+        Playlist? middle =
+            PlaylistCodec.RemoveTrackAt(playlist, 1);
+        Check.True(middle != null, "remove middle not null");
+        Check.Equal("a.fls", middle!.Paths[1],
+                    "middle removal closes the gap");
+        // An index naming no track removes nothing.
+        Check.True(PlaylistCodec.RemoveTrackAt(playlist, -1)
+                   == null, "negative index removes nothing");
+        Check.True(PlaylistCodec.RemoveTrackAt(playlist, 3)
+                   == null, "past-end index removes nothing");
+        Check.True(PlaylistCodec.RemoveTrackAt(
+                       new Playlist("Empty", new string[0]), 0)
+                   == null, "empty playlist removes nothing");
     }
 
     // Playlist record equality compares Paths by reference,
