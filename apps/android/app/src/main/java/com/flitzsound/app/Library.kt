@@ -167,6 +167,30 @@ object LibraryLogic {
         return name to value
     }
 
+    /**
+     * Library search: every whitespace-separated term must appear
+     * (case-insensitively) in the title, artist, album or album
+     * artist, so "miles kind" finds a track across fields. A
+     * blank query returns the library unchanged and order is
+     * preserved. Display fields are searched, so blank metadata
+     * matches "unknown" exactly as it is shown and grouped.
+     */
+    fun search(
+        tracks: List<LibraryTrack>,
+        query: String,
+    ): List<LibraryTrack> {
+        val terms = query.trim().lowercase()
+            .split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return tracks
+        return tracks.filter { track ->
+            val haystack = listOf(
+                track.displayTitle, track.displayArtist,
+                track.displayAlbum, track.displayAlbumArtist,
+            ).joinToString("\n").lowercase()
+            terms.all { it in haystack }
+        }
+    }
+
     /** Parses "3", "3/12", " 03 " tag values; 0 when absent/invalid. */
     fun parseNumberTag(value: String?): Int {
         val head = value?.substringBefore('/')?.trim() ?: return 0

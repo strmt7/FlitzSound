@@ -41,6 +41,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -424,6 +425,7 @@ fun NowPlayingScreen(
 
     var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
+    var searchQuery by remember { mutableStateOf("") }
     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
     var folderStatus by remember { mutableStateOf("") }
@@ -1160,6 +1162,50 @@ fun NowPlayingScreen(
             }
         }
 
+        // Search filters Tracks/Albums/Artists (not Playlists):
+        // with up to 5,000 MediaStore tracks loaded, scrolling
+        // was the only way to find one. Changing the query
+        // closes any open group, whose tracks came from the
+        // previous filter.
+        val filteredLibrary = remember(library, searchQuery) {
+            LibraryLogic.search(library, searchQuery)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    openGroup = null
+                },
+                label = { Text(text = "Search library") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            if (searchQuery.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        searchQuery = ""
+                        openGroup = null
+                    },
+                ) {
+                    Text(text = "Clear")
+                }
+            }
+        }
+        if (searchQuery.isNotBlank()) {
+            Text(
+                text = "${filteredLibrary.size} of ${library.size} " +
+                    "tracks match",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
         val group = openGroup
         if (group != null) {
             Row(
@@ -1200,21 +1246,26 @@ fun NowPlayingScreen(
                     }
                 }
                 tab == LibraryTab.TRACKS -> {
-                    items(library) { track ->
+                    items(filteredLibrary) { track ->
                         TrackRow(
                             track = track,
-                            onPlay = { queueTracks(library, library.indexOf(track)) },
+                            onPlay = {
+                                queueTracks(
+                                    filteredLibrary,
+                                    filteredLibrary.indexOf(track),
+                                )
+                            },
                             onAddToPlaylist = { addToPlaylist(track) },
                         )
                     }
                 }
                 tab == LibraryTab.ALBUMS -> {
-                    items(LibraryLogic.albums(library)) { album ->
+                    items(LibraryLogic.albums(filteredLibrary)) { album ->
                         GroupRow(album) { openGroup = album }
                     }
                 }
                 tab == LibraryTab.ARTISTS -> {
-                    items(LibraryLogic.artists(library)) { artistGroup ->
+                    items(LibraryLogic.artists(filteredLibrary)) { artistGroup ->
                         GroupRow(artistGroup) { openGroup = artistGroup }
                     }
                 }

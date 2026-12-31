@@ -54,6 +54,45 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun searchMatchesEveryTermAcrossFieldsCaseInsensitively() {
+        val tracks = listOf(
+            track("1", "So What", "Miles Davis", "Kind of Blue"),
+            track("2", "Blue in Green", "Miles Davis", "Kind of Blue"),
+            track("3", "So What", "Other", "Kind of Blue"),
+        )
+        // Terms may come from different fields; all must match.
+        assertEquals(
+            listOf("1"),
+            LibraryLogic.search(tracks, "  MILES   what ")
+                .map { it.id },
+        )
+        assertEquals(
+            listOf("1", "2"),
+            LibraryLogic.search(tracks, "kind davis").map { it.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            LibraryLogic.search(tracks, "miles other").map { it.id },
+        )
+    }
+
+    @Test
+    fun searchBlankQueryReturnsLibraryAndUnknownMatchesDisplay() {
+        val tracks = listOf(
+            track("1", "Song"),
+            track("2", "Tune", "Singer", "Record"),
+        )
+        assertEquals(tracks, LibraryLogic.search(tracks, ""))
+        assertEquals(tracks, LibraryLogic.search(tracks, "   "))
+        // Blank artist/album display (and group) as "Unknown ...",
+        // so searching that word finds the untagged track only.
+        assertEquals(
+            listOf("1"),
+            LibraryLogic.search(tracks, "unknown").map { it.id },
+        )
+    }
+
+    @Test
     fun blankMetadataGroupsAsUnknown() {
         val albums = LibraryLogic.albums(listOf(track("1", "Song")))
         assertEquals(LibraryTrack.UNKNOWN_ALBUM, albums[0].title)
