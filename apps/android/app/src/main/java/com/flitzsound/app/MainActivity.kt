@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -685,6 +686,57 @@ fun NowPlayingScreen(
         hasNextItem = player.hasNextMediaItem()
         repeatMode = player.repeatMode
         shuffleEnabled = player.shuffleModeEnabled
+    }
+
+    // Track awaiting a playlist choice in the add-to-playlist
+    // dialog (null = dialog closed). Tapping + used to append to
+    // the last playlist sight unseen, so with more than one
+    // playlist there was no way to add a track to any other.
+    var addToPlaylistTarget by remember {
+        mutableStateOf<LibraryTrack?>(null)
+    }
+
+    fun choosePlaylistFor(track: LibraryTrack) {
+        // With no playlist yet there is nothing to choose: create
+        // the first one exactly as + always did.
+        if (playlists.isEmpty()) {
+            addToPlaylist(track)
+        } else {
+            addToPlaylistTarget = track
+        }
+    }
+
+    fun addToChosenPlaylist(playlistIndex: Int) {
+        val track = addToPlaylistTarget ?: return
+        addToPlaylistTarget = null
+        val result = LibraryLogic.addTrackToPlaylist(
+            playlists, playlistIndex, track.id,
+        )
+        if (result == null) {
+            folderStatus = "That playlist no longer exists; " +
+                "\"${track.displayTitle}\" was not added"
+            return
+        }
+        val (updated, added) = result
+        if (added) updatePlaylists(updated)
+        folderStatus = if (added) {
+            "Added \"${track.displayTitle}\" to " +
+                "\"${updated[playlistIndex].name}\""
+        } else {
+            "\"${track.displayTitle}\" is already in " +
+                "\"${updated[playlistIndex].name}\""
+        }
+    }
+
+    fun addToNewPlaylist() {
+        val track = addToPlaylistTarget ?: return
+        addToPlaylistTarget = null
+        val updated = LibraryLogic.newPlaylistWithTrack(
+            playlists, track.id,
+        )
+        updatePlaylists(updated)
+        folderStatus = "Added \"${track.displayTitle}\" to " +
+            "\"${updated.last().name}\""
     }
 
     DisposableEffect(Unit) {
@@ -1577,6 +1629,48 @@ fun NowPlayingScreen(
             }
         }
 
+        addToPlaylistTarget?.let { track ->
+            AlertDialog(
+                onDismissRequest = { addToPlaylistTarget = null },
+                title = { Text(text = "Add to playlist") },
+                text = {
+                    Column {
+                        Text(
+                            text = track.displayTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        playlists.forEachIndexed { index, playlist ->
+                            TextButton(
+                                onClick = { addToChosenPlaylist(index) },
+                            ) {
+                                Text(
+                                    text = if (track.id in playlist.trackIds) {
+                                        "${playlist.name} " +
+                                            "(${playlist.trackIds.size})" +
+                                            " — already added"
+                                    } else {
+                                        "${playlist.name} " +
+                                            "(${playlist.trackIds.size})"
+                                    },
+                                )
+                            }
+                        }
+                        TextButton(onClick = { addToNewPlaylist() }) {
+                            Text(text = "New playlist")
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(
+                        onClick = { addToPlaylistTarget = null },
+                    ) {
+                        Text(text = "Cancel")
+                    }
+                },
+            )
+        }
+
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             when {
                 group != null -> {
@@ -1591,7 +1685,7 @@ fun NowPlayingScreen(
                             },
                             onPlayNext = { playNext(track) },
                             onAddToQueue = { addToEndOfQueue(track) },
-                            onAddToPlaylist = { addToPlaylist(track) },
+                            onAddToPlaylist = { choosePlaylistFor(track) },
                         )
                     }
                 }
@@ -1607,7 +1701,7 @@ fun NowPlayingScreen(
                             },
                             onPlayNext = { playNext(track) },
                             onAddToQueue = { addToEndOfQueue(track) },
-                            onAddToPlaylist = { addToPlaylist(track) },
+                            onAddToPlaylist = { choosePlaylistFor(track) },
                         )
                     }
                 }

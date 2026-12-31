@@ -513,6 +513,47 @@ object LibraryLogic {
         return updated to true
     }
 
+    /**
+     * Adds [trackId] to the playlist at [playlistIndex] only,
+     * returning the updated list and whether anything was added,
+     * or null when the index names no playlist. A track already
+     * in that playlist is a no-op (added = false, list unchanged);
+     * membership in another playlist does not block the add. The
+     * input list is not mutated.
+     */
+    fun addTrackToPlaylist(
+        playlists: List<Playlist>,
+        playlistIndex: Int,
+        trackId: String,
+    ): Pair<List<Playlist>, Boolean>? {
+        val target = playlists.getOrNull(playlistIndex) ?: return null
+        if (trackId in target.trackIds) return playlists to false
+        val updated = playlists.mapIndexed { index, playlist ->
+            if (index == playlistIndex) {
+                playlist.copy(trackIds = playlist.trackIds + trackId)
+            } else {
+                playlist
+            }
+        }
+        return updated to true
+    }
+
+    /**
+     * Appends a new playlist holding only [trackId], named
+     * "Playlist N" for the smallest N >= 1 not already in use, so
+     * deleting a playlist cannot make the next auto name collide
+     * with a surviving one. The input list is not mutated.
+     */
+    fun newPlaylistWithTrack(
+        playlists: List<Playlist>,
+        trackId: String,
+    ): List<Playlist> {
+        val names = playlists.map { it.name }.toSet()
+        var number = 1
+        while ("Playlist $number" in names) number++
+        return playlists + Playlist("Playlist $number", listOf(trackId))
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

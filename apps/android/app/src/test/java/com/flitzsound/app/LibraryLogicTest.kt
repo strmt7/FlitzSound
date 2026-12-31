@@ -469,6 +469,56 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun addTrackToChosenPlaylistOnly() {
+        val playlists = listOf(
+            Playlist("First", listOf("a")),
+            Playlist("Last", listOf("b")),
+        )
+        // Chosen (non-last) playlist gets the track; the last one,
+        // which + used to target sight unseen, is untouched.
+        val (updated, added) =
+            LibraryLogic.addTrackToPlaylist(playlists, 0, "c")!!
+        assertTrue(added)
+        assertEquals(listOf("a", "c"), updated[0].trackIds)
+        assertEquals(listOf("b"), updated[1].trackIds)
+        assertEquals(listOf("a"), playlists[0].trackIds)
+        // Already in the chosen playlist: no-op, reported as such.
+        val (same, readded) =
+            LibraryLogic.addTrackToPlaylist(playlists, 1, "b")!!
+        assertTrue(!readded)
+        assertEquals(playlists, same)
+        // Membership elsewhere does not block the chosen add.
+        assertTrue(
+            LibraryLogic.addTrackToPlaylist(playlists, 0, "b")!!.second,
+        )
+        // An index naming no playlist adds nothing.
+        assertNull(LibraryLogic.addTrackToPlaylist(playlists, 2, "c"))
+        assertNull(LibraryLogic.addTrackToPlaylist(playlists, -1, "c"))
+        assertNull(
+            LibraryLogic.addTrackToPlaylist(emptyList(), 0, "c"),
+        )
+    }
+
+    @Test
+    fun newPlaylistWithTrackNamesWithoutCollision() {
+        val playlists = listOf(
+            Playlist("Playlist 1", listOf("a")),
+            Playlist("Playlist 3", listOf("b")),
+        )
+        val updated =
+            LibraryLogic.newPlaylistWithTrack(playlists, "c")
+        assertEquals(3, updated.size)
+        assertEquals("Playlist 2", updated.last().name)
+        assertEquals(listOf("c"), updated.last().trackIds)
+        assertEquals(2, playlists.size)
+        assertEquals(
+            "Playlist 1",
+            LibraryLogic.newPlaylistWithTrack(emptyList(), "c")
+                .last().name,
+        )
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)
