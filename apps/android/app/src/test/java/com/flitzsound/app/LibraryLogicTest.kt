@@ -431,6 +431,44 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun removeTrackFromPlaylistRemovesOneOccurrenceOnly() {
+        val playlists = listOf(
+            Playlist("First", listOf("t1", "t2")),
+            Playlist("Last", listOf("t3", "t3", "t4")),
+        )
+        // Middle removal preserves the order of what remains and
+        // leaves the other playlist untouched.
+        val (removed, didRemove) =
+            LibraryLogic.removeTrackFromPlaylist(playlists, 0, "t1")
+        assertTrue(didRemove)
+        assertEquals(listOf("t2"), removed[0].trackIds)
+        assertEquals(listOf("t3", "t3", "t4"), removed[1].trackIds)
+        // A duplicated id loses one copy per removal, not both.
+        val (oneCopy, oneRemoved) =
+            LibraryLogic.removeTrackFromPlaylist(playlists, 1, "t3")
+        assertTrue(oneRemoved)
+        assertEquals(listOf("t3", "t4"), oneCopy[1].trackIds)
+        // Absent id, empty playlist and out-of-range indices are
+        // no-ops returning the input unchanged.
+        val (absent, absentRemoved) =
+            LibraryLogic.removeTrackFromPlaylist(playlists, 0, "nope")
+        assertEquals(false, absentRemoved)
+        assertEquals(playlists, absent)
+        for (index in listOf(-1, 2)) {
+            val (unchanged, changed) =
+                LibraryLogic.removeTrackFromPlaylist(playlists, index, "t1")
+            assertEquals(false, changed)
+            assertEquals(playlists, unchanged)
+        }
+        val (empty, emptyRemoved) = LibraryLogic
+            .removeTrackFromPlaylist(
+                listOf(Playlist("Empty", emptyList())), 0, "t1",
+            )
+        assertEquals(false, emptyRemoved)
+        assertEquals(listOf(Playlist("Empty", emptyList())), empty)
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

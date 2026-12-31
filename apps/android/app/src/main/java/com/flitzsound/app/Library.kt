@@ -480,6 +480,39 @@ object LibraryLogic {
         return updated to true
     }
 
+    /**
+     * Removes the first occurrence of [trackId] from the playlist
+     * at [playlistIndex], returning the updated list and whether
+     * anything was removed. First occurrence only: a playlist
+     * built from a library holding the same id twice legitimately
+     * holds it twice, and one removal must not drop both copies.
+     * An out-of-range index or an absent id is a no-op returning
+     * the input unchanged with false, so the caller can say so
+     * instead of claiming a removal that did not happen (and skip
+     * re-persisting an identical list). Other playlists are
+     * untouched, and playlist order is otherwise preserved.
+     */
+    fun removeTrackFromPlaylist(
+        playlists: List<Playlist>,
+        playlistIndex: Int,
+        trackId: String,
+    ): Pair<List<Playlist>, Boolean> {
+        val playlist = playlists.getOrNull(playlistIndex)
+            ?: return playlists to false
+        val at = playlist.trackIds.indexOf(trackId)
+        if (at < 0) return playlists to false
+        val ids = playlist.trackIds.toMutableList()
+            .apply { removeAt(at) }
+        val updated = playlists.mapIndexed { index, entry ->
+            if (index == playlistIndex) {
+                entry.copy(trackIds = ids)
+            } else {
+                entry
+            }
+        }
+        return updated to true
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

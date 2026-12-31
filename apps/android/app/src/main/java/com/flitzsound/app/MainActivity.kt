@@ -442,6 +442,10 @@ fun NowPlayingScreen(
     var searchQuery by remember { mutableStateOf("") }
     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
+    // Playlist whose tracks are expanded in the Playlists tab
+    // (null = none). Value equality: identical duplicate
+    // playlists expand together and are interchangeable.
+    var expandedPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var folderStatus by remember { mutableStateOf("") }
     var playbackError by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
@@ -1738,6 +1742,7 @@ fun NowPlayingScreen(
                         }
                     }
                     items(playlists) { playlist ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(
@@ -1776,6 +1781,24 @@ fun NowPlayingScreen(
                                 )
                             }
                             TextButton(
+                                onClick = {
+                                    expandedPlaylist =
+                                        if (expandedPlaylist == playlist) {
+                                            null
+                                        } else {
+                                            playlist
+                                        }
+                                },
+                            ) {
+                                Text(
+                                    text = if (expandedPlaylist == playlist) {
+                                        "Hide"
+                                    } else {
+                                        "Tracks"
+                                    },
+                                )
+                            }
+                            TextButton(
                                 modifier = Modifier.semantics {
                                     contentDescription =
                                         "Delete playlist ${playlist.name}"
@@ -1787,6 +1810,108 @@ fun NowPlayingScreen(
                             ) {
                                 Text(text = "Delete")
                             }
+                        }
+                        if (expandedPlaylist == playlist) {
+                            // Playlist order is trackIds order,
+                            // resolved against the full loaded
+                            // library (not a search filter).
+                            // Ids the library does not hold are
+                            // counted, never guessed at: they
+                            // cannot be inspected or removed
+                            // until that library is loaded.
+                            val byId = library.associateBy { it.id }
+                            val resolved = playlist.trackIds
+                                .mapNotNull { byId[it] }
+                            if (playlist.trackIds.isEmpty()) {
+                                Text(
+                                    text = "This playlist is empty.",
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 16.dp, top = 4.dp),
+                                )
+                            }
+                            resolved.forEach { track ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = 16.dp,
+                                            top = 4.dp,
+                                            bottom = 4.dp,
+                                        ),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.displayTitle,
+                                            style = MaterialTheme
+                                                .typography.bodyMedium,
+                                        )
+                                        Text(
+                                            text = track.displayArtist,
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val index =
+                                                playlists.indexOf(playlist)
+                                            val (updated, removed) =
+                                                LibraryLogic
+                                                    .removeTrackFromPlaylist(
+                                                        playlists,
+                                                        index,
+                                                        track.id,
+                                                    )
+                                            if (removed) {
+                                                updatePlaylists(updated)
+                                                // Keep this playlist
+                                                // expanded under its
+                                                // new value.
+                                                expandedPlaylist =
+                                                    updated[index]
+                                                folderStatus =
+                                                    "Removed \"" +
+                                                        track.displayTitle +
+                                                        "\" from \"" +
+                                                        playlist.name + "\""
+                                            } else {
+                                                folderStatus =
+                                                    "\"" +
+                                                        track.displayTitle +
+                                                        "\" is no longer " +
+                                                        "in \"" +
+                                                        playlist.name + "\""
+                                            }
+                                        },
+                                    ) {
+                                        Text(text = "Remove")
+                                    }
+                                }
+                            }
+                            val missing =
+                                playlist.trackIds.size - resolved.size
+                            if (missing > 0) {
+                                Text(
+                                    text = "$missing track(s) not " +
+                                        "in the loaded library; load " +
+                                        "it to inspect or remove them.",
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 16.dp, top = 4.dp),
+                                )
+                            }
+                        }
                         }
                     }
                 }
