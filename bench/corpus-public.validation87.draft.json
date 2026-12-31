@@ -124,9 +124,9 @@
   {
    "archival_rank_in_stratum": 1,
    "archival_subset": true,
-   "attribution": "tagged Czech National Symphony Orchestra (likely mis-tag) — Borodin String Quartet No.1 in A major III Scherzo Prestissimo (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "tagged Czech National Symphony Orchestra (likely mis-tag) \u2014 Borodin String Quartet No.1 in A major III Scherzo Prestissimo (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0bf62a393d9750da9832e37bd1d25eef86394e7f03250b48318b070a73076adf",
    "channels": 2,
    "cluster": "tagged Czech National Symphony Orchestra (likely mis-tag)",
    "cluster_key": "03711f782336065a13b6062a284ef292c550dc2d5eaf979a82d3a06b745779da",
@@ -137,11 +137,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 5513535,
    "frames_approx_from_rounded_duration": 5513760,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B5-licence-url-http",
     "B5-licence-evidence-missing"
    ],
@@ -155,8 +153,8 @@
    "licence_url_note": "original http URL not preserved by wave391 generator; licence_url is an UNVERIFIED https rewrite. Restore original + verify target at freeze (B5) before attribution is quoted.",
    "licence_url_original": null,
    "path": "05_borodin_quartet1_scherzo.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 33081210,
+   "pcm_sha256": "4d4b234c9ff677e674cba3868b14ba8cf266647ddae7a2dcd4cbf406bee5ad0f",
    "performer": "tagged Czech National Symphony Orchestra (likely mis-tag)",
    "sample_rate": 48000,
    "source_item": "https://archive.org/details/MusopenCollectionAsFlac",
@@ -172,9 +170,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "John F. Kennedy — The President and the Press (Secret Societies speech), 1961-04-27 (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "John F. Kennedy \u2014 The President and the Press (Secret Societies speech), 1961-04-27 (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "24815a4b8b88eb2078f469b76349d90a6f6675d6f7bd8d397d7a1134fad1e7ec",
    "channels": 1,
    "cluster": "John F. Kennedy",
    "cluster_key": "efd5fd072480bf4473669835df358133a5f22e10957fc8ff7c0fe905a9a29bf6",
@@ -185,12 +183,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 50765568,
    "frames_approx_from_rounded_duration": 50765715,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "109_jfk_secret_societies_speech",
    "kind": "lossy-sourced",
    "kind_basis": "speech (historical, possibly lossy-derived)",
@@ -200,8 +195,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "109_jfk_secret_societies_speech.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 101531136,
+   "pcm_sha256": "5d70dd7e1daa88d58cc489142db0ff2ea313bc8d111857cfb36ceb1dd9fa99b9",
    "performer": "John F. Kennedy",
    "sample_rate": 44100,
    "source_item": "https://commons.wikimedia.org/wiki/File:Secret_Societies_speech.flac",
@@ -217,9 +212,9 @@
   {
    "archival_rank_in_stratum": 12,
    "archival_subset": true,
-   "attribution": "Cloudkicker — Let yourself be huge (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Cloudkicker \u2014 Let yourself be huge (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "a3aa03ad6cf82f5ee36938bda001b9aadff3211b8bd2d3a2ffeb01e06a2aa29f",
    "channels": 2,
    "cluster": "Cloudkicker",
    "cluster_key": "e4ae918e814829604dd5bfa388cc2f94ccdc3591b11e47057c10430482536362",
@@ -230,12 +225,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11516902,
    "frames_approx_from_rounded_duration": 11516715,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "113_cloudkicker_let_yourself_be_huge",
    "kind": "music",
    "kind_basis": "metal/post-metal",
@@ -245,8 +237,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "113_cloudkicker_let_yourself_be_huge.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 46067608,
+   "pcm_sha256": "b13bb6349a58a0c4294ae9f10681c1a6d3c1a0f49957ef50cace3ec8ec929ba8",
    "performer": "Cloudkicker",
    "sample_rate": 44100,
    "source_item": "https://commons.wikimedia.org/wiki/File:Cloudkicker_-_Let_Yourself_Be_Huge.flac",
@@ -262,9 +254,9 @@
   {
    "archival_rank_in_stratum": 4,
    "archival_subset": true,
-   "attribution": "Friendly Clip Art Collective — Khepri's Escape (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "Friendly Clip Art Collective \u2014 Khepri's Escape (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "cd2b41dadc705abefe13476c5b5f01bf37707eeeeb4c2e3fce62af6b4ea06e57",
    "channels": 2,
    "cluster": "Friendly Clip Art Collective",
    "cluster_key": "fc26b0134614d0484404351c6821b9e5714b3007d48f9d0ff7e9e8890ed1f4e6",
@@ -275,12 +267,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11716152,
    "frames_approx_from_rounded_duration": 11716047,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "116_friendly_clip_art_khepris_escape",
    "kind": "music",
    "kind_basis": "electronic/avant-progressive",
@@ -290,8 +279,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "116_friendly_clip_art_khepris_escape.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 46864608,
+   "pcm_sha256": "7a45e09dfe08f24e45f2fa87815cd890553ba8fc03e9740ccb33db2153f50c06",
    "performer": "Friendly Clip Art Collective",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/friendly-clip-art-collective-nanoempathy",
@@ -307,9 +296,9 @@
   {
    "archival_rank_in_stratum": 9,
    "archival_subset": true,
-   "attribution": "Beats Antique — Beauty Beats (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Beats Antique \u2014 Beauty Beats (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "91bfdddcff5cec1c1cf354b7755580f1fa2e439f8da922fe0098faa3dfb96d00",
    "channels": 2,
    "cluster": "Beats Antique",
    "cluster_key": "44f5b9c452204a3b69341384a0f0ab525bb2359cfb803d6037a399e1f812e8e3",
@@ -320,12 +309,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9878400,
    "frames_approx_from_rounded_duration": 9878400,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "124_beats_antique_beauty_beats",
    "kind": "music",
    "kind_basis": "world fusion/electronic",
@@ -335,8 +321,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "124_beats_antique_beauty_beats.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 39513600,
+   "pcm_sha256": "cafb6f1ecbbcd407f1bafce29db6a757e0a60a26eeac5deb67769bf7462f694f",
    "performer": "Beats Antique",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-222-collide",
@@ -352,9 +338,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Beats Antique — Nesatovo (feat. Brass Menazeri) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Beats Antique \u2014 Nesatovo (feat. Brass Menazeri) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "bde11b6ceee6da4d05fe7eb307c53f7e8ae6029aebbee850559d2bfc47ec6fa1",
    "channels": 2,
    "cluster": "Beats Antique",
    "cluster_key": "44f5b9c452204a3b69341384a0f0ab525bb2359cfb803d6037a399e1f812e8e3",
@@ -365,12 +351,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10364088,
    "frames_approx_from_rounded_duration": 10363941,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "125_beats_antique_nesatovo",
    "kind": "music",
    "kind_basis": "Balkan brass/world fusion",
@@ -380,8 +363,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "125_beats_antique_nesatovo.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 41456352,
+   "pcm_sha256": "0b8b39d514576a3c317fb2cc499b1d075e2e3bb5f191ffdb73d45f3a9a230feb",
    "performer": "Beats Antique",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-222-collide",
@@ -397,9 +380,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Beats Antique — Borino (feat. Brass Menazeri) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Beats Antique \u2014 Borino (feat. Brass Menazeri) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "15610c5875e8b6eb05c76018b0b536aafeceeba49d08469ef447eb9f68380a17",
    "channels": 2,
    "cluster": "Beats Antique",
    "cluster_key": "44f5b9c452204a3b69341384a0f0ab525bb2359cfb803d6037a399e1f812e8e3",
@@ -410,12 +393,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 12171012,
    "frames_approx_from_rounded_duration": 12171159,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "126_beats_antique_borino",
    "kind": "music",
    "kind_basis": "Balkan brass/dub fusion",
@@ -425,8 +405,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "126_beats_antique_borino.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 48684048,
+   "pcm_sha256": "ad145b16c11360bb6aead4fe9ab570a0f4c93e0b64dfb41e917056159b1f5930",
    "performer": "Beats Antique",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-222-collide",
@@ -442,9 +422,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Sousa's Band — Chinese Blues (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Sousa's Band \u2014 Chinese Blues (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "838ef743cf686bc5c23ba69954b5af0240a755152ec238d30b39dc84226bd5b4",
    "channels": 1,
    "cluster": "Sousa's Band",
    "cluster_key": "5806a0b07aca7a6491200ad2ab1e6cef93f6193aa1933770ffba22a53dc26dc9",
@@ -455,12 +435,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10798080,
    "frames_approx_from_rounded_duration": 10797885,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "141_sousas_band_chinese_blues",
    "kind": "music",
    "kind_basis": "wind band/ragtime (historical 78rpm transfer)",
@@ -470,8 +447,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "141_sousas_band_chinese_blues.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 21596160,
+   "pcm_sha256": "8c6d85f9fabb0d0c6a97bad2b5353d1e198b215aa3a461ca415beded44d3fea7",
    "performer": "Sousa's Band",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Sousas_Band-Chinese_Blues",
@@ -487,9 +464,9 @@
   {
    "archival_rank_in_stratum": 3,
    "archival_subset": true,
-   "attribution": "Louisiana Five — No Time To Have The Blues (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Louisiana Five \u2014 No Time To Have The Blues (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "2165141838b480660490b0aa0d063ee32064bf62f89c6d93a53db65bfb94fda8",
    "channels": 1,
    "cluster": "Louisiana Five",
    "cluster_key": "2fd6b99827ac3dc6b47d743b49eb6b95454915a670d153130f050b0db5369eb2",
@@ -500,12 +477,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9388100,
    "frames_approx_from_rounded_duration": 9388008,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "142_louisiana_five_no_time_blues",
    "kind": "music",
    "kind_basis": "jazz (historical 78rpm transfer)",
@@ -515,8 +489,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "142_louisiana_five_no_time_blues.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 18776200,
+   "pcm_sha256": "1068b8e519b456803e006bdc04ac0a3fbb5dba6040805d7f2893bb747498b3e0",
    "performer": "Louisiana Five",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Louisiana_Five-No_Time_To_Have_The_Blues",
@@ -532,9 +506,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ivan Dolgunov — Adagio, Violin Sonata No.1 in G minor BWV 1001 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ivan Dolgunov \u2014 Adagio, Violin Sonata No.1 in G minor BWV 1001 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "fc628f414b512443363bfb056720e94c657fcd0631757a5993f95782f08110ec",
    "channels": 2,
    "cluster": "Ivan Dolgunov",
    "cluster_key": "5ccae053a8b7276fff2c78e78df237c2fec74e3ad845cfd7004240e8efcea401",
@@ -545,12 +519,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8379000,
    "frames_approx_from_rounded_duration": 8379000,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "158_ivan_dolgunov_bach_bwv1001_adagio",
    "kind": "music",
    "kind_basis": "solo violin/viola Bach",
@@ -560,8 +531,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "158_ivan_dolgunov_bach_bwv1001_adagio.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 33516000,
+   "pcm_sha256": "63519a523f380c0c84a5e73ed147ae795b14a1eedd4365c0d670db458d330e9b",
    "performer": "Ivan Dolgunov",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2629-bach-johann-sebastian-suites-partitas-and-sonatas-part-2",
@@ -577,9 +548,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ivan Dolgunov — Presto, Violin Sonata No.1 in G minor BWV 1001 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ivan Dolgunov \u2014 Presto, Violin Sonata No.1 in G minor BWV 1001 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "db12a0bd3014d7a66b75d88714f0b0f22047f7f096c81297fa8a108dd9032403",
    "channels": 2,
    "cluster": "Ivan Dolgunov",
    "cluster_key": "5ccae053a8b7276fff2c78e78df237c2fec74e3ad845cfd7004240e8efcea401",
@@ -590,12 +561,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 14861700,
    "frames_approx_from_rounded_duration": 14861700,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "159_ivan_dolgunov_bach_bwv1001_presto",
    "kind": "music",
    "kind_basis": "solo violin/viola Bach",
@@ -605,8 +573,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "159_ivan_dolgunov_bach_bwv1001_presto.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 59446800,
+   "pcm_sha256": "8fabb51dad32ef39782544dca4da71efe71c89ea2241f9d5c3c0709436c097c2",
    "performer": "Ivan Dolgunov",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2629-bach-johann-sebastian-suites-partitas-and-sonatas-part-2",
@@ -622,9 +590,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Finn Anderson — Uncharted Lands (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Finn Anderson \u2014 Uncharted Lands (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "c501befbaa1258442ba70b31b7de171686289309e705bc2721d7c7b680f158ff",
    "channels": 2,
    "cluster": "Finn Anderson",
    "cluster_key": "6172908d881d3aa4a215cfe8144371572205b0ae6891201d2ec9559e3fe98548",
@@ -635,12 +603,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9961366,
    "frames_approx_from_rounded_duration": 9961308,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "160_finn_anderson_uncharted_lands",
    "kind": "music",
    "kind_basis": "folk singer-songwriter vocal",
@@ -650,8 +615,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "160_finn_anderson_uncharted_lands.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 39845464,
+   "pcm_sha256": "136f9c2f9d69f14e428a71239711c9f3c54be472f37aae65e8273dd3bf2c1855",
    "performer": "Finn Anderson",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2784-uncharted-lands",
@@ -667,9 +632,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Finn Anderson — Hitchcock (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Finn Anderson \u2014 Hitchcock (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "e5184754dc9d0a7b195f9cf2a042b9cb59bf9743386a6571259cfd43dd956973",
    "channels": 2,
    "cluster": "Finn Anderson",
    "cluster_key": "6172908d881d3aa4a215cfe8144371572205b0ae6891201d2ec9559e3fe98548",
@@ -680,12 +645,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10895807,
    "frames_approx_from_rounded_duration": 10895787,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "161_finn_anderson_hitchcock",
    "kind": "music",
    "kind_basis": "folk singer-songwriter vocal",
@@ -695,8 +657,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "161_finn_anderson_hitchcock.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 43583228,
+   "pcm_sha256": "edd1d624bb7fdf9435903702018d2caea6b11f36c0d9ab49e8c694c8ad37ee6a",
    "performer": "Finn Anderson",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2784-uncharted-lands",
@@ -712,9 +674,9 @@
   {
    "archival_rank_in_stratum": 3,
    "archival_subset": true,
-   "attribution": "Tinus Badenhorst — Hoe lieflik is u wonings, HEER (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Tinus Badenhorst \u2014 Hoe lieflik is u wonings, HEER (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "abf4e6250099b0544b54de896a51d38ebd3e2357eaeceeba03fc00cf39f51365",
    "channels": 2,
    "cluster": "Tinus Badenhorst",
    "cluster_key": "f7a027b2376b5ecf02bb93527cad2e9d2d2037ee9c2aff39efdae71f2fc7baa1",
@@ -725,12 +687,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8480572,
    "frames_approx_from_rounded_duration": 8480430,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "174_tinus_badenhorst_hoe_lieflik",
    "kind": "music",
    "kind_basis": "pipe organ hymn (Afrikaans)",
@@ -740,8 +699,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "174_tinus_badenhorst_hoe_lieflik.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 33922288,
+   "pcm_sha256": "8f5e9e40b1664d036a7b93d67a2a4f927d7e70ee09c0d14a3175c8d955b107ca",
    "performer": "Tinus Badenhorst",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7492-jesus-wat-my-liefhet-heer",
@@ -757,9 +716,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Tinus Badenhorst — Loof God, omdat Hy goed is (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Tinus Badenhorst \u2014 Loof God, omdat Hy goed is (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b7987c1087482b31f190f05367489999301a2567321d4854bd5206f05c107046",
    "channels": 2,
    "cluster": "Tinus Badenhorst",
    "cluster_key": "f7a027b2376b5ecf02bb93527cad2e9d2d2037ee9c2aff39efdae71f2fc7baa1",
@@ -770,12 +729,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8634299,
    "frames_approx_from_rounded_duration": 8634339,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "175_tinus_badenhorst_loof_god",
    "kind": "music",
    "kind_basis": "pipe organ hymn (Afrikaans)",
@@ -785,8 +741,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "175_tinus_badenhorst_loof_god.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 34537196,
+   "pcm_sha256": "de85d672da87a813068992bed7b0877e78ad4032f3bc94f4c545bce64d7aa3f7",
    "performer": "Tinus Badenhorst",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7492-jesus-wat-my-liefhet-heer",
@@ -802,9 +758,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Lavanya Kothandaraman — Kharaharapriya (alaapanai) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Lavanya Kothandaraman \u2014 Kharaharapriya (alaapanai) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "8ce8d1ad3cb5eb303a4c4e5359facc903f06ca482b6302792e4b59e60464ee3a",
    "channels": 2,
    "cluster": "Lavanya Kothandaraman",
    "cluster_key": "4ecce2d7c5da5f6a760d5b6f627769825dc06dc1571115050f0824223f96e4cd",
@@ -815,12 +771,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8135419,
    "frames_approx_from_rounded_duration": 8135568,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "182_lavanya_kothandaraman_kharaharapriya",
    "kind": "music",
    "kind_basis": "carnatic violin solo (live)",
@@ -830,8 +783,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "182_lavanya_kothandaraman_kharaharapriya.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 32541676,
+   "pcm_sha256": "54965bf52543a502104cc76a886ee3cd6f615d8fc457722e0ad5a2132ba278ce",
    "performer": "Lavanya Kothandaraman",
    "sample_rate": 44100,
    "source_item": "https://commons.wikimedia.org/wiki/File%3AKharaharapriya.wav",
@@ -847,11 +800,11 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ragnar Sundquist and Sven Hylén — Dizzy Accordion (CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Ragnar Sundquist and Sven Hyl\u00e9n \u2014 Dizzy Accordion (CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "a12e2b5253ea9758a1064f2f74b58103cf13d8e48ab8d78436a262bdfa2a2fb1",
    "channels": 1,
-   "cluster": "Ragnar Sundquist and Sven Hylén",
+   "cluster": "Ragnar Sundquist and Sven Hyl\u00e9n",
    "cluster_key": "9c01c6f205b53eb8a97de9211513db6f46a8eb1b735b1d39c6d027c8dd17d3cb",
    "distributed_bytes": 47564956,
    "distributed_format": "WAV",
@@ -860,24 +813,21 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 15854317,
    "frames_approx_from_rounded_duration": 15854400,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "184_sundquist_hylen_dizzy_accordion",
    "kind": "music",
    "kind_basis": "swedish folk accordion (historical transfer)",
    "licence": "CC0-1.0",
-   "licence_evidence": "Wikimedia Commons LicenseShortName=CC0; performers Ragnar Sundquist och Sven Hylén, provided by Svenskt visarkiv (Centre for Swedish Folk Music and Jazz Research), catalogue 78F_0678A",
+   "licence_evidence": "Wikimedia Commons LicenseShortName=CC0; performers Ragnar Sundquist och Sven Hyl\u00e9n, provided by Svenskt visarkiv (Centre for Swedish Folk Music and Jazz Research), catalogue 78F_0678A",
    "licence_source_text": "CC0 1.0",
    "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/zero/1.0/",
    "path": "184_sundquist_hylen_dizzy_accordion.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "Ragnar Sundquist and Sven Hylén",
+   "pcm_bytes": 47562951,
+   "pcm_sha256": "d60e554ca7109cb7081b34976ddc55d063a623a15278a9076e8e64a44b85a432",
+   "performer": "Ragnar Sundquist and Sven Hyl\u00e9n",
    "sample_rate": 96000,
    "source_item": "https://commons.wikimedia.org/wiki/File%3ADizzy%20Accordion%20-%20SMV%20-%2078F%200678A.wav",
    "source_manifest": "extra6-manifest.json",
@@ -892,9 +842,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Alfred A. Farland — Carnival of Venice (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Alfred A. Farland \u2014 Carnival of Venice (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "31c051c17b1f5d5661b102c7eb7e127267561ccc4b3cebf8923a80585938dfc1",
    "channels": 2,
    "cluster": "Alfred A. Farland",
    "cluster_key": "26252e98ddd1a669cbb497332c1ea82f27ec18aa934971274a06759abd85b3c3",
@@ -905,12 +855,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11037789,
    "frames_approx_from_rounded_duration": 11037789,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "185_alfred_farland_carnival_of_venice",
    "kind": "music",
    "kind_basis": "banjo solo (historical transfer)",
@@ -920,8 +867,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "185_alfred_farland_carnival_of_venice.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 44151156,
+   "pcm_sha256": "1102b38e329f23090cf36bfc30405971f213cef8aca0bcf880927c7fbc718b98",
    "performer": "Alfred A. Farland",
    "sample_rate": 44100,
    "source_item": "https://commons.wikimedia.org/wiki/File%3ACarnival%20of%20Venice%2C%20composed%20by%20Julius%20Benedict%2C%20arranged%20for%20banjo%20and%20played%20by%20Alfred%20A.%20Farland.flac",
@@ -937,9 +884,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Fiddlin' John Carson and His Virginia Reelers — Dixie Division (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Fiddlin' John Carson and His Virginia Reelers \u2014 Dixie Division (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "8b48a02305d46cf0b841d61904250c266f34a557798fe52a0ce95b5e9e3d30dd",
    "channels": 2,
    "cluster": "Fiddlin' John Carson and His Virginia Reelers",
    "cluster_key": "30745ca41b4688e7eeb89f3ab9212d7d4a13e067b1a0db0cf543a07323bac432",
@@ -950,12 +897,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 24137735,
    "frames_approx_from_rounded_duration": 24137280,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "187_fiddlin_john_carson_dixie_division",
    "kind": "music",
    "kind_basis": "old-time country fiddle band (historical transfer)",
@@ -965,8 +909,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "187_fiddlin_john_carson_dixie_division.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 144826410,
+   "pcm_sha256": "3622fecd9fbb21530ddf2e45091e40722c766729c8f5909c545e485989023b52",
    "performer": "Fiddlin' John Carson and His Virginia Reelers",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_dixie-division_fiddlin-john-carson-and-his-virginia-reelers_gbia0470734a",
@@ -982,9 +926,9 @@
   {
    "archival_rank_in_stratum": 1,
    "archival_subset": true,
-   "attribution": "Flonzaley Quartet — Drink to Me Only With Thine Eyes (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Flonzaley Quartet \u2014 Drink to Me Only With Thine Eyes (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "825422527f4a410daacf64a14460a99c7a6b37585601a580aec78f7e285f9e7e",
    "channels": 2,
    "cluster": "Flonzaley Quartet",
    "cluster_key": "b635a9c3ee0a85b7089af1192310bc29c4b3e38c8c23235e135837dca39fab0f",
@@ -995,12 +939,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 20124167,
    "frames_approx_from_rounded_duration": 20124480,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "194_flonzaley_quartet_drink_to_me_only",
    "kind": "music",
    "kind_basis": "string quartet (historical transfer)",
@@ -1010,8 +951,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "194_flonzaley_quartet_drink_to_me_only.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 120745002,
+   "pcm_sha256": "0c1a0ff5e315e60ff1e0feae1e1b29a5fe3cac5aac405b78e3dc8fb92bda2e1e",
    "performer": "Flonzaley Quartet",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_drink-to-me-only-with-thine-eyes_flonzaley-quartet-alfred-pochon-adolfo-betti-louis_gbia0044919a",
@@ -1027,9 +968,9 @@
   {
    "archival_rank_in_stratum": 6,
    "archival_subset": true,
-   "attribution": "Wloscianska Orkiestra — Biala Polka (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Wloscianska Orkiestra \u2014 Biala Polka (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "fa6fae485a2fbf84a4fe9bb5237330e696cdd03fa8a49519f9f350079fdb3792",
    "channels": 2,
    "cluster": "Wloscianska Orkiestra",
    "cluster_key": "6487265a3e1306dc2723f894ba81d59965a470e7731d903de29a0c45b60ccd1c",
@@ -1040,12 +981,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 17137663,
    "frames_approx_from_rounded_duration": 17137920,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "195_wloscianska_orkiestra_biala_polka",
    "kind": "music",
    "kind_basis": "polka orchestra (historical transfer)",
@@ -1055,8 +993,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "195_wloscianska_orkiestra_biala_polka.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 102825978,
+   "pcm_sha256": "2d5f82ddf6852d7cd3156b867bdeee199735ba8d2bbd116f7863d6dcc243be65",
    "performer": "Wloscianska Orkiestra",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_biala-polka_wloscianska-orkiestra_gbia0000956a",
@@ -1072,9 +1010,9 @@
   {
    "archival_rank_in_stratum": 2,
    "archival_subset": true,
-   "attribution": "LibriVox volunteer (speaker id 5338) — LibriSpeech dev-clean utterance 5338-24615-0002 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "LibriVox volunteer (speaker id 5338) \u2014 LibriSpeech dev-clean utterance 5338-24615-0002 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "8fb50a4d9976ee50bb9d2fc748ca8adb7bcf42adfe8ed007e9543a671eccd710",
    "channels": 1,
    "cluster": "LibriVox volunteer (speaker id 5338)",
    "cluster_key": "22892f355094df7e7d8af4162e6a9946b07ec8b37032f5dba05e4dd3229b49ec",
@@ -1088,11 +1026,9 @@
     "member_path": null,
     "type": "archive-member"
    },
-   "frames": null,
+   "frames": 514320,
    "frames_approx_from_rounded_duration": 514400,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B3-archive-member-fetch"
    ],
    "id": "19_librispeech_5338-24615-0002",
@@ -1104,8 +1040,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "19_librispeech_5338-24615-0002.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 1028640,
+   "pcm_sha256": "632f1dcdf086d491707e89769a0ebb5ba64e1d5c66d195537db1b6dac3830663",
    "performer": "LibriVox volunteer (speaker id 5338)",
    "sample_rate": 16000,
    "source_item": "https://www.openslr.org/12",
@@ -1121,9 +1057,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Original Dixieland Jazz Band — Margie (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Original Dixieland Jazz Band \u2014 Margie (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b9357677c599f288a5a5e43a70a78f5b697a7bc5e768d7cdd77d146fcdc28164",
    "channels": 2,
    "cluster": "Original Dixieland Jazz Band",
    "cluster_key": "48da6188ea4b616a0aee74b1e30218f4225f3de70f6da2e52c88bbf867d4d51e",
@@ -1134,12 +1070,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 20436827,
    "frames_approx_from_rounded_duration": 20436480,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "20_original_dixieland_jazz_band_margie",
    "kind": "music",
    "kind_basis": "jazz (historical 78rpm transfer)",
@@ -1149,8 +1082,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "20_original_dixieland_jazz_band_margie.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 122620962,
+   "pcm_sha256": "4f7d3d7c22d25c96eed1f41595ebaf37687502ccf06e857a1800d734ed2793d8",
    "performer": "Original Dixieland Jazz Band",
    "sample_rate": 96000,
    "source_item": "https://commons.wikimedia.org/wiki/File%3AMargie_-_Original_Dixieland_Jazz_Band.flac",
@@ -1166,9 +1099,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Naftule Brandwine — Der Ziser Bulgar (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Naftule Brandwine \u2014 Der Ziser Bulgar (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "3a7267df9d40733965bf823e7a2b2be7e0c4507e1698d3a1ba70c4d1eb2e499e",
    "channels": 2,
    "cluster": "Naftule Brandwine",
    "cluster_key": "c6126176cb67bc22802503c8f3f78d43ee99f7ca8b832963d53f58c2735f4d80",
@@ -1179,12 +1112,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 19165191,
    "frames_approx_from_rounded_duration": 19165440,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "242_naftule_brandwine_der_ziser_bulgar",
    "kind": "music",
    "kind_basis": "klezmer clarinet (historical transfer)",
@@ -1194,8 +1124,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "242_naftule_brandwine_der_ziser_bulgar.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 114991146,
+   "pcm_sha256": "675ea9301432f97347abae61fc9315fad96cdc1c07c3ac4709c26964b276fc84",
    "performer": "Naftule Brandwine",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_der-ziser-bulgar_naftule-brandwine_gbia0465162a",
@@ -1211,9 +1141,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Uncle Eph — Old Time Reels, Part II (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Uncle Eph \u2014 Old Time Reels, Part II (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "3b109cdb14cfc28db49edec000bc47b6d66dee2c6bd452b98cf9fc02d688f61b",
    "channels": 2,
    "cluster": "Uncle Eph",
    "cluster_key": "2d6727374f0debc223455da4a8ba05cf70291044ad77754d901bfb477e553e35",
@@ -1224,12 +1154,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 17276423,
    "frames_approx_from_rounded_duration": 17276160,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "246_uncle_eph_old_time_reels_part_ii",
    "kind": "music",
    "kind_basis": "harmonica old-time reels (historical transfer)",
@@ -1239,8 +1166,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "246_uncle_eph_old_time_reels_part_ii.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 103658538,
+   "pcm_sha256": "18a0458db76cc8d39ad9bdc474e8a005b26a96df8e2e8023da01131d76c9e146",
    "performer": "Uncle Eph",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_old-time-reels-part-ii_uncle-eph_gbia0435891b",
@@ -1256,9 +1183,9 @@
   {
    "archival_rank_in_stratum": 1,
    "archival_subset": true,
-   "attribution": "Mark Nelson (LibriSpeech speaker 251) — LibriSpeech dev-clean utterance 251-136532-0004 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "Mark Nelson (LibriSpeech speaker 251) \u2014 LibriSpeech dev-clean utterance 251-136532-0004 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "863f16a85853316d6a3f0c2f2b52512329c21c4c3eaaf4cdaa7093469e607b05",
    "channels": 1,
    "cluster": "Mark Nelson (LibriSpeech speaker 251)",
    "cluster_key": "e5272fa0c7da559512e96df03b9b83966a624c8b65ad7d8ec678464a9e4c2a5e",
@@ -1272,11 +1199,9 @@
     "member_path": null,
     "type": "archive-member"
    },
-   "frames": null,
+   "frames": 396800,
    "frames_approx_from_rounded_duration": 396800,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B3-archive-member-fetch"
    ],
    "id": "257_librispeech_mark_nelson_251-136532-0004",
@@ -1288,8 +1213,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "257_librispeech_mark_nelson_251-136532-0004.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 793600,
+   "pcm_sha256": "45fb50243e278d3cab5644daecf330606a16b190f5b8b563135c6bc654e2d949",
    "performer": "Mark Nelson (LibriSpeech speaker 251)",
    "sample_rate": 16000,
    "source_item": "https://www.openslr.org/12/",
@@ -1305,9 +1230,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "DW FNIA — Paper Chasing (Dthekid ft. Rylo) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "DW FNIA \u2014 Paper Chasing (Dthekid ft. Rylo) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "39375abc52252815fd29f0a91b6dd709032cbe511880888d348c44ad3ab9a9e6",
    "channels": 2,
    "cluster": "DW FNIA",
    "cluster_key": "a54fb1b2d69f441d9184df77c5710748161471d92fdf00526beea57b2227720e",
@@ -1318,12 +1243,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 14118913,
    "frames_approx_from_rounded_duration": 14119056,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "260_dw_fnia_dthekid_ft_rylo_paper_chasing",
    "kind": "music",
    "kind_basis": "trap hip-hop",
@@ -1333,8 +1255,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "260_dw_fnia_dthekid_ft_rylo_paper_chasing.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 56475652,
+   "pcm_sha256": "4c9486b431bc706b83b4b875035ea7f3fe3d5ce34c0f0194dabc66ad496e23a9",
    "performer": "DW FNIA",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-11493-we-been-fly",
@@ -1350,9 +1272,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "DW FNIA — Talkin Bout (Dthekid ft. KDthekid) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "DW FNIA \u2014 Talkin Bout (Dthekid ft. KDthekid) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b09012207b4684dbd9303346f805528ec28a320f84cecf1bfa0ed063a373caff",
    "channels": 2,
    "cluster": "DW FNIA",
    "cluster_key": "a54fb1b2d69f441d9184df77c5710748161471d92fdf00526beea57b2227720e",
@@ -1363,12 +1285,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8396640,
    "frames_approx_from_rounded_duration": 8396640,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "261_dw_fnia_dthekid_ft_kdthekid_talkin_bout",
    "kind": "music",
    "kind_basis": "trap hip-hop",
@@ -1378,8 +1297,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "261_dw_fnia_dthekid_ft_kdthekid_talkin_bout.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 33586560,
+   "pcm_sha256": "07bcf2b6b816021fae9f6fb712c5b841384dfd3afa3a2db442b746f3bb81ecab",
    "performer": "DW FNIA",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-11493-we-been-fly",
@@ -1395,9 +1314,9 @@
   {
    "archival_rank_in_stratum": 14,
    "archival_subset": true,
-   "attribution": "CB2OOO — LOST AND FOUND (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "CB2OOO \u2014 LOST AND FOUND (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "57c1f26d7682536e6203a241071532298b688a07c8f6cba87dfebba0682d2736",
    "channels": 2,
    "cluster": "CB2OOO",
    "cluster_key": "c14080c84674ccc480eb604c24da835696d3834b1a2be37cff3638da9fa25517",
@@ -1408,12 +1327,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 12173184,
    "frames_approx_from_rounded_duration": 12173364,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "262_cb2ooo_lost_and_found",
    "kind": "music",
    "kind_basis": "power metal",
@@ -1423,8 +1339,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "262_cb2ooo_lost_and_found.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 48692736,
+   "pcm_sha256": "c86b68b0a1a49e18235415d6a12c7c6cf292aa37873d1c0c29d8155b47bf46ef",
    "performer": "CB2OOO",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2312-chaos-theory",
@@ -1440,9 +1356,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "CB2OOO — ECLIPSE (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "CB2OOO \u2014 ECLIPSE (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "c2eb5e9cc826161b810047c28c6945d26ae0cc245e1d698027de19b31a2a13bd",
    "channels": 2,
    "cluster": "CB2OOO",
    "cluster_key": "c14080c84674ccc480eb604c24da835696d3834b1a2be37cff3638da9fa25517",
@@ -1453,12 +1369,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9074304,
    "frames_approx_from_rounded_duration": 9074457,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "263_cb2ooo_eclipse",
    "kind": "music",
    "kind_basis": "power metal",
@@ -1468,8 +1381,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "263_cb2ooo_eclipse.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 36297216,
+   "pcm_sha256": "84d02b574e965daeed7c1bd92c2407951c47d97008248ee74f90b2e94543a241",
    "performer": "CB2OOO",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2312-chaos-theory",
@@ -1485,9 +1398,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Cachito Perez — Spirit Scream (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Cachito Perez \u2014 Spirit Scream (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "28b3dae4be8e5a794ce4e407085095ddfa6508e9c9437626b016d7597e82868c",
    "channels": 2,
    "cluster": "Cachito Perez",
    "cluster_key": "59f606a0503755f930f91a642dd8439c5ee5e555841d11a4bfe3b0e4599913dd",
@@ -1498,12 +1411,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7931520,
    "frames_approx_from_rounded_duration": 7931385,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "264_cachito_perez_spirit_scream",
    "kind": "music",
    "kind_basis": "film score classical/electronic",
@@ -1513,8 +1423,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "264_cachito_perez_spirit_scream.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 31726080,
+   "pcm_sha256": "5320f59448626f66f064f3e09d2c58b691de6ad7bee13f580bea02c73ddd0b12",
    "performer": "Cachito Perez",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-11828-under-effect",
@@ -1530,9 +1440,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Cachito Perez — Implosion (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Cachito Perez \u2014 Implosion (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "4873ffa14269b45fcf7fb84d4fd0c4328816b0a7e7de080ecf1819cb2b73069a",
    "channels": 2,
    "cluster": "Cachito Perez",
    "cluster_key": "59f606a0503755f930f91a642dd8439c5ee5e555841d11a4bfe3b0e4599913dd",
@@ -1543,12 +1453,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7610112,
    "frames_approx_from_rounded_duration": 7609896,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "265_cachito_perez_implosion",
    "kind": "music",
    "kind_basis": "film score classical/electronic",
@@ -1558,8 +1465,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "265_cachito_perez_implosion.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 30440448,
+   "pcm_sha256": "81f6bebbe7feef31590e21bcbe6302a65e7ea607868645cd8e7ec6691f2c259b",
    "performer": "Cachito Perez",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-11828-under-effect",
@@ -1575,9 +1482,9 @@
   {
    "archival_rank_in_stratum": 6,
    "archival_subset": true,
-   "attribution": "ProfesorJ — ALL YOU LOVE (I MISS LOVIN) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "ProfesorJ \u2014 ALL YOU LOVE (I MISS LOVIN) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b5495ebc952210cf7ca73f44b459281b57ae724ea97523880888d186f525ea5f",
    "channels": 2,
    "cluster": "ProfesorJ",
    "cluster_key": "1288d02c0f2484fc17b934405a4f1eba214e9c960db1d634958fb906c50d5507",
@@ -1588,12 +1495,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 13935600,
    "frames_approx_from_rounded_duration": 13935600,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "266_profesorj_all_you_love_i_miss_lovin",
    "kind": "music",
    "kind_basis": "jazz fusion/blues guitar",
@@ -1603,8 +1507,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "266_profesorj_all_you_love_i_miss_lovin.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 55742400,
+   "pcm_sha256": "a289e180eb5f2b858ae0d0b00383c577b3979e462119d94b71a8e87ef5fe79aa",
    "performer": "ProfesorJ",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6909-bluesman",
@@ -1620,9 +1524,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "ProfesorJ — GAVIOTAS y FLAMENCO (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "ProfesorJ \u2014 GAVIOTAS y FLAMENCO (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "ce4f56108a49c12e7bddd8c57b4b3703cc3547ae15a97d7acdc5da73cca5a9d6",
    "channels": 2,
    "cluster": "ProfesorJ",
    "cluster_key": "1288d02c0f2484fc17b934405a4f1eba214e9c960db1d634958fb906c50d5507",
@@ -1633,12 +1537,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 18345600,
    "frames_approx_from_rounded_duration": 18345600,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "267_profesorj_gaviotas_y_flamenco",
    "kind": "music",
    "kind_basis": "jazz fusion/blues guitar",
@@ -1648,8 +1549,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "267_profesorj_gaviotas_y_flamenco.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 73382400,
+   "pcm_sha256": "049a7f09526c3cbcba0a0b7180437b33ad621f505770502024f1dd3e17096d35",
    "performer": "ProfesorJ",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6909-bluesman",
@@ -1665,9 +1566,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Mauro Red — la bomba sexy e l innamorata (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Mauro Red \u2014 la bomba sexy e l innamorata (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "e226e2480fa5796fc1efc316b81209b3705a7833dada4f85f08497870b3b23ab",
    "channels": 2,
    "cluster": "Mauro Red",
    "cluster_key": "c1a3201e57b1408120fbd68f7b2599494cbd6b58094b5642d5aa2dbfeb58c08b",
@@ -1678,12 +1579,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11615028,
    "frames_approx_from_rounded_duration": 11615058,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "268_mauro_red_la_bomba_sexy_e_l_innamorata",
    "kind": "music",
    "kind_basis": "blues rock/pop",
@@ -1693,8 +1591,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "268_mauro_red_la_bomba_sexy_e_l_innamorata.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 46460112,
+   "pcm_sha256": "3a9e4e1a7f8ae6cfe509129e4744112e1f16a873dd1f43e429c0303c62f7d0e6",
    "performer": "Mauro Red",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7336-la-bomba-sexy-e-linnamorata",
@@ -1710,9 +1608,9 @@
   {
    "archival_rank_in_stratum": 10,
    "archival_subset": true,
-   "attribution": "Mauro Red — fermati (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Mauro Red \u2014 fermati (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "a0d111d4041d5ee945114974e5fb1e02e32f06efd7b82c3a727ce4e52b8ab1a9",
    "channels": 2,
    "cluster": "Mauro Red",
    "cluster_key": "c1a3201e57b1408120fbd68f7b2599494cbd6b58094b5642d5aa2dbfeb58c08b",
@@ -1723,12 +1621,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10171317,
    "frames_approx_from_rounded_duration": 10171224,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "269_mauro_red_fermati",
    "kind": "music",
    "kind_basis": "blues rock/pop",
@@ -1738,8 +1633,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "269_mauro_red_fermati.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 40685268,
+   "pcm_sha256": "d2cbb07da65c0a5d14e416e98b96cd731fd780cd79ecaa76b6f5ada610cef10e",
    "performer": "Mauro Red",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7336-la-bomba-sexy-e-linnamorata",
@@ -1755,9 +1650,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ole Tunn — Queen of Clubs (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ole Tunn \u2014 Queen of Clubs (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "8c950bbbb982ce436626c31458b80e05543b5038a7c525aa91dec12db66cf3ba",
    "channels": 2,
    "cluster": "Ole Tunn",
    "cluster_key": "0bb4f11b63c5ce1644650f05499932983d6eff54872c589985643b875e84a874",
@@ -1768,12 +1663,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11551703,
    "frames_approx_from_rounded_duration": 11551554,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "270_ole_tunn_04_queen_of_clubs",
    "kind": "music",
    "kind_basis": "80s/90s pop rock",
@@ -1783,8 +1675,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "270_ole_tunn_04_queen_of_clubs.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 46206812,
+   "pcm_sha256": "eeb8a241d3fd055570851f6f0f5f603136152d8fe2dc8b10dcaed8c014507ae8",
    "performer": "Ole Tunn",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7989-gettin-wild",
@@ -1800,9 +1692,9 @@
   {
    "archival_rank_in_stratum": 11,
    "archival_subset": true,
-   "attribution": "Ole Tunn — Balerins (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ole Tunn \u2014 Balerins (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "6c68c794a29580958a576f26952d5e7e3e32c6b8c58f81fa0a5d4cb879e08d6b",
    "channels": 2,
    "cluster": "Ole Tunn",
    "cluster_key": "0bb4f11b63c5ce1644650f05499932983d6eff54872c589985643b875e84a874",
@@ -1813,12 +1705,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9232465,
    "frames_approx_from_rounded_duration": 9232335,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "271_ole_tunn_11_balerins",
    "kind": "music",
    "kind_basis": "80s/90s pop rock",
@@ -1828,8 +1717,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "271_ole_tunn_11_balerins.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 36929860,
+   "pcm_sha256": "f6448c4cb10a028643cd2a0bd6738d134042a2f4651711972a2e1b83b93b92a1",
    "performer": "Ole Tunn",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7989-gettin-wild",
@@ -1845,9 +1734,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ostenvegr — Zipping Through the Andromeda Galaxy (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ostenvegr \u2014 Zipping Through the Andromeda Galaxy (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b1320f6b29c43ec2c7d90a97da6deecebffee4be6c369be6232c3200e5003099",
    "channels": 2,
    "cluster": "Ostenvegr",
    "cluster_key": "3b92c01093fccea0f9e3ece69157cbf53bac29fd8fdf968322e81e0ad0f0d40e",
@@ -1858,12 +1747,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 13759201,
    "frames_approx_from_rounded_duration": 13759200,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "272_ostenvegr_zipping_through_the_andromeda_galaxy",
    "kind": "music",
    "kind_basis": "experimental electronic/space",
@@ -1873,8 +1759,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "272_ostenvegr_zipping_through_the_andromeda_galaxy.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 55036804,
+   "pcm_sha256": "febda9de2f3fa71cffb43f8d177b7c2a1b3e4ee9274423a7aad2a1edaa964d94",
    "performer": "Ostenvegr",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-5183-the-space-travel-of-ostenvegr",
@@ -1890,9 +1776,9 @@
   {
    "archival_rank_in_stratum": 7,
    "archival_subset": true,
-   "attribution": "Ostenvegr — Crossing the Threshold of Cosmos (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Ostenvegr \u2014 Crossing the Threshold of Cosmos (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "ded731758c02456fefe2dc1ce6be5c7c8b3591814e1925ffb588f98957e31e3e",
    "channels": 2,
    "cluster": "Ostenvegr",
    "cluster_key": "3b92c01093fccea0f9e3ece69157cbf53bac29fd8fdf968322e81e0ad0f0d40e",
@@ -1903,12 +1789,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 13305601,
    "frames_approx_from_rounded_duration": 13305411,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "273_ostenvegr_crossing_the_threshold_of_cosmos",
    "kind": "music",
    "kind_basis": "experimental electronic/space",
@@ -1918,8 +1801,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "273_ostenvegr_crossing_the_threshold_of_cosmos.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 53222404,
+   "pcm_sha256": "94f0bfb1ca4faff4d409c452eba34dea8ff1fa26f2a80c4420d77d4212de7204",
    "performer": "Ostenvegr",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-5183-the-space-travel-of-ostenvegr",
@@ -1935,9 +1818,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "GUNSHOT BRIDE — 13 Roses (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "GUNSHOT BRIDE \u2014 13 Roses (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "209ffb8b3d85c585d0e733476a2953ed31c78290796d170c00fc76f572a1b80d",
    "channels": 2,
    "cluster": "GUNSHOT BRIDE",
    "cluster_key": "66b5b6eab748ced23fb22610ecb86d14865054e11ac663f0a031c801579a0175",
@@ -1948,12 +1831,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10186512,
    "frames_approx_from_rounded_duration": 10186659,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "274_gunshot_bride_gunshot_bride_13_roses",
    "kind": "music",
    "kind_basis": "blues/metal rock",
@@ -1963,8 +1843,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "274_gunshot_bride_gunshot_bride_13_roses.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 40746048,
+   "pcm_sha256": "d6205a6101156dfcb50b9a85d551ac0320240f0a4f21a9926aef0b816b3dae47",
    "performer": "GUNSHOT BRIDE",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-9023-ready",
@@ -1980,9 +1860,9 @@
   {
    "archival_rank_in_stratum": 2,
    "archival_subset": true,
-   "attribution": "GUNSHOT BRIDE — Ready (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "GUNSHOT BRIDE \u2014 Ready (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0bb5404250c0b7dc9a5012d7cd1684c1f19291ba912a657667b21c261afd2e6b",
    "channels": 2,
    "cluster": "GUNSHOT BRIDE",
    "cluster_key": "66b5b6eab748ced23fb22610ecb86d14865054e11ac663f0a031c801579a0175",
@@ -1993,12 +1873,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10575180,
    "frames_approx_from_rounded_duration": 10575180,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "275_gunshot_bride_gunshot_bride_ready",
    "kind": "music",
    "kind_basis": "blues/metal rock",
@@ -2008,8 +1885,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "275_gunshot_bride_gunshot_bride_ready.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 42300720,
+   "pcm_sha256": "8118be2e7b39e0e07cb3d56b0acc22416d5b0ec12534d7d52afb2dadbc4ff25f",
    "performer": "GUNSHOT BRIDE",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-9023-ready",
@@ -2025,9 +1902,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Humdrm — Empty buildings (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Humdrm \u2014 Empty buildings (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "7dfbfd402fa520e0cc330968e46d117969bfa342cee98b917c1fb700b8029911",
    "channels": 2,
    "cluster": "Humdrm",
    "cluster_key": "81d3791b3fb9b7845b639c5af8be7d5c2c4e3efd24a535f5b5e6fa32f6e7819b",
@@ -2038,12 +1915,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 15985152,
    "frames_approx_from_rounded_duration": 15985368,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "276_humdrm_empty_buildings",
    "kind": "music",
    "kind_basis": "downtempo/dub electronic",
@@ -2053,8 +1927,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "276_humdrm_empty_buildings.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 63940608,
+   "pcm_sha256": "4e1788709a23a27ef1404d2d9378c1d68d0c9f54f6fae4dff52b43e9ecc4f894",
    "performer": "Humdrm",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6623-stop-playing-with-my-emotions",
@@ -2070,9 +1944,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Humdrm — Innocent flow (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Humdrm \u2014 Innocent flow (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "7c950eb2fac82ae8616b13027a0686c5f5a4c5239d0abbc9e27e18dfa5ea160a",
    "channels": 2,
    "cluster": "Humdrm",
    "cluster_key": "81d3791b3fb9b7845b639c5af8be7d5c2c4e3efd24a535f5b5e6fa32f6e7819b",
@@ -2083,12 +1957,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 16570368,
    "frames_approx_from_rounded_duration": 16570575,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "277_humdrm_innocent_flow",
    "kind": "music",
    "kind_basis": "downtempo/dub electronic",
@@ -2098,8 +1969,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "277_humdrm_innocent_flow.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 66281472,
+   "pcm_sha256": "6ff9c4128e6c5b051bf2ab61d5e34fe1b8ae88d3890431753a26b6952be10b87",
    "performer": "Humdrm",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6623-stop-playing-with-my-emotions",
@@ -2115,9 +1986,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Peony Su — White Hibiscus At Night (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Peony Su \u2014 White Hibiscus At Night (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "919ad8d3e8caa9a439b2264d6cfcc4c61f2873bf8b999a743dea830da882b6b5",
    "channels": 1,
    "cluster": "Peony Su",
    "cluster_key": "70ad7e56982c1f86471e826992fc7051194f22d070771df70c0e59bad1ab2c15",
@@ -2128,12 +1999,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8148036,
    "frames_approx_from_rounded_duration": 8147916,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "300_peony_su_white_hibiscus_at_night",
    "kind": "music",
    "kind_basis": "cantonese opera vocal (historical transfer)",
@@ -2143,8 +2011,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "300_peony_su_white_hibiscus_at_night.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 16296072,
+   "pcm_sha256": "1165ae89fe5d195ad2474a6524ff0f40c7507a9baad63e88ad36a2729726e53f",
    "performer": "Peony Su",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Peony_Su_White_Hibiscus_At_Night",
@@ -2160,9 +2028,9 @@
   {
    "archival_rank_in_stratum": 2,
    "archival_subset": true,
-   "attribution": "Jim Europe's Four Harmony Kings — Swing Low, Sweet Chariot (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Jim Europe's Four Harmony Kings \u2014 Swing Low, Sweet Chariot (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "1621309692ab2b8b5bc6a60bfa666b10ff127dd7e85a48808271e0acdeb72db5",
    "channels": 2,
    "cluster": "Jim Europe's Four Harmony Kings",
    "cluster_key": "a96c1d96109c6e320dbc3928c4c21c5f9608c4d001f29d9044cfd580f2e87708",
@@ -2173,12 +2041,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 16052231,
    "frames_approx_from_rounded_duration": 16052160,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "301_jim_europe_s_four_harmony_kings_swing_low_sweet_chariot",
    "kind": "music",
    "kind_basis": "spiritual vocal quartet (historical transfer)",
@@ -2188,8 +2053,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "301_jim_europe_s_four_harmony_kings_swing_low_sweet_chariot.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 96313386,
+   "pcm_sha256": "6c31732e38d6f4f369aed952eebbecec9adfc88fd1002c0f0631e61c66dbfc20",
    "performer": "Jim Europe's Four Harmony Kings",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_swing-low-sweet-chariot_jim-europes-four-harmony-kings_gbia0395184b",
@@ -2205,9 +2070,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Stovepipe No. 1 — I've Got Salvation In My Heart (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Stovepipe No. 1 \u2014 I've Got Salvation In My Heart (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "be41dd7383ae2d459a05d34f28982f75b70bb375e1aa7636b9e9049a9ca16781",
    "channels": 1,
    "cluster": "Stovepipe No. 1",
    "cluster_key": "43728d59a31bfa8932973137fb51ea4ffe7d5a17edef031c4969b864cbe85304",
@@ -2218,12 +2083,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8001672,
    "frames_approx_from_rounded_duration": 8001504,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "302_stovepipe_no_1_two_country_gospel_tunes_from_1924",
    "kind": "music",
    "kind_basis": "country gospel harmonica/guitar (historical transfer)",
@@ -2233,8 +2095,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "302_stovepipe_no_1_two_country_gospel_tunes_from_1924.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 16003344,
+   "pcm_sha256": "88570ddf7597e3ab707337a2889343aa3c1fe6d92127fa5c89a2fa3e2378e167",
    "performer": "Stovepipe No. 1",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/StovepipeNo.1-TwoCountryGospelTunesFrom1924",
@@ -2250,9 +2112,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Kelly Harrell — I Wish I Was A Single Girl Again (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Kelly Harrell \u2014 I Wish I Was A Single Girl Again (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "6625d8513f173f4eb564594ec18cd62b40d4b2fa005a33f1f4d2f7e17105e201",
    "channels": 1,
    "cluster": "Kelly Harrell",
    "cluster_key": "bf55cb58a9eff4e2a789a6d37f854e7c2c73b25b0d6a29221a30559b83aab827",
@@ -2263,12 +2125,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7671876,
    "frames_approx_from_rounded_duration": 7672077,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "303_kelly_harrell_i_wish_i_was_a_single_girl_again",
    "kind": "music",
    "kind_basis": "old-time appalachian folk/country vocal (historical transfer)",
@@ -2278,8 +2137,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "303_kelly_harrell_i_wish_i_was_a_single_girl_again.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 15343752,
+   "pcm_sha256": "1ff48a8b579d9099a0872c1ac8cc530c76a99e1780696f81f9746c0076227447",
    "performer": "Kelly Harrell",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Kelly_Harrell_I_Wish_I_Was_A_Single_Girl_Again",
@@ -2295,9 +2154,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Grigori Matusewitz — Concert Polka (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Grigori Matusewitz \u2014 Concert Polka (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "450e4b0133e7f0eabb57539353f0f3034ced68d0698bfe619664397ce62e1858",
    "channels": 1,
    "cluster": "Grigori Matusewitz",
    "cluster_key": "b092377af6efdebcf70119620062c1499dd8919ac0ab174b5196653e26c16406",
@@ -2308,12 +2167,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8271240,
    "frames_approx_from_rounded_duration": 8271396,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "304_grigori_matusewitz_concert_polka",
    "kind": "music",
    "kind_basis": "concertina polka (historical transfer)",
@@ -2323,8 +2179,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "304_grigori_matusewitz_concert_polka.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 16542480,
+   "pcm_sha256": "810346d70f07f001f74f1f8d99de32a33e8d4d6d979a14ffa9d671071b9a985d",
    "performer": "Grigori Matusewitz",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/GrigoriMatusewitz-ConcertPolka",
@@ -2340,9 +2196,9 @@
   {
    "archival_rank_in_stratum": 4,
    "archival_subset": true,
-   "attribution": "Fred Van Eps — Rag Pickings (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Fred Van Eps \u2014 Rag Pickings (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "83529204c3eb390f523c32a1dcc900cd1c674cb54b26a8d8bd30d58119e143be",
    "channels": 1,
    "cluster": "Fred Van Eps",
    "cluster_key": "7eb95463bbbb143f5cb9653c740e504b861fd8bc148a1189973e7d5387e1e7da",
@@ -2353,12 +2209,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7050021,
    "frames_approx_from_rounded_duration": 7049826,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "305_fred_van_eps_rag_pickings",
    "kind": "music",
    "kind_basis": "five-string banjo ragtime (historical transfer)",
@@ -2368,8 +2221,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "305_fred_van_eps_rag_pickings.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 14100042,
+   "pcm_sha256": "744d0018a7ea953e12afa1b25d7395c3d7c19aab94737c4244e217b09ef65b07",
    "performer": "Fred Van Eps",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Fred_Van_Eps-Rag_Pickings",
@@ -2385,9 +2238,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Peter Wyper — Highland Schottische (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Peter Wyper \u2014 Highland Schottische (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "710b42e1606f861ee5a88a76e2a4e297a6d5d1749e04706232bb4aaa82bd1c83",
    "channels": 1,
    "cluster": "Peter Wyper",
    "cluster_key": "01f3196c333dee016a10d3704da1d910a0d96ce8c3e8d3b2d4819e776db1c9b7",
@@ -2398,12 +2251,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6979464,
    "frames_approx_from_rounded_duration": 6979266,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "306_peter_wyper_highland_schottische",
    "kind": "music",
    "kind_basis": "scottish accordion/melodeon (historical transfer)",
@@ -2413,8 +2263,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "306_peter_wyper_highland_schottische.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 13958928,
+   "pcm_sha256": "d4b56d6cd590f9de15b64ec34fb394ecf1f03ac5e0122c640f3f405147e40ca2",
    "performer": "Peter Wyper",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/PeterWyper-HighlandSchottische",
@@ -2430,9 +2280,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Trinity Choir — There is a fountain fill'd with blood (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Trinity Choir \u2014 There is a fountain fill'd with blood (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "abf6c6fec17097241b8808cee528ad574adec219eb0610aa109022cdc978adc0",
    "channels": 1,
    "cluster": "Trinity Choir",
    "cluster_key": "ac56e7b00ae342862857d2c9696bd7cf257155afe17804fadc755afa8faa0f7d",
@@ -2443,12 +2293,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7503615,
    "frames_approx_from_rounded_duration": 7503615,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "307_trinity_choir_there_is_a_fountain_fill_d_with_blood",
    "kind": "music",
    "kind_basis": "gospel hymn choir (historical transfer)",
@@ -2458,8 +2305,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "307_trinity_choir_there_is_a_fountain_fill_d_with_blood.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 15007230,
+   "pcm_sha256": "15fc2fd35dd47f746d0ed6e038f646b0b2f56049e970f597346a29ac79b258d4",
    "performer": "Trinity Choir",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/ThereIsAFountainFilldWithBlood",
@@ -2475,9 +2322,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Ransom (LibriSpeech speaker 1988) — LibriSpeech dev-clean utterance 1988-148538-0006 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "Ransom (LibriSpeech speaker 1988) \u2014 LibriSpeech dev-clean utterance 1988-148538-0006 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "d89c69d1d51daf2dac661bc47d858dd520c40cff4e3badbd2e86e355a0302580",
    "channels": 1,
    "cluster": "Ransom (LibriSpeech speaker 1988)",
    "cluster_key": "0f83872d7b693d17b8333d6d03f03456abb0329f4c6c4c556042e8468a0b7c2f",
@@ -2491,11 +2338,9 @@
     "member_path": null,
     "type": "archive-member"
    },
-   "frames": null,
+   "frames": 365840,
    "frames_approx_from_rounded_duration": 365760,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B3-archive-member-fetch"
    ],
    "id": "319_librispeech_ransom_1988-148538-0006",
@@ -2507,8 +2352,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "319_librispeech_ransom_1988-148538-0006.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 731680,
+   "pcm_sha256": "773008ecc2d33d9239bcdb989ffd5b11b8e6bb9ae77f1e2f3d4d9ab86aadf5c0",
    "performer": "Ransom (LibriSpeech speaker 1988)",
    "sample_rate": 16000,
    "source_item": "https://www.openslr.org/12/",
@@ -2524,9 +2369,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Kathy Caver (LibriSpeech speaker 2078) — LibriSpeech dev-clean utterance 2078-142845-0005 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "Kathy Caver (LibriSpeech speaker 2078) \u2014 LibriSpeech dev-clean utterance 2078-142845-0005 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "7cfff0f6e9f978dbe0b736926de36207872c60099bb09ca8fef5d76a6a0fc8e2",
    "channels": 1,
    "cluster": "Kathy Caver (LibriSpeech speaker 2078)",
    "cluster_key": "6135891ea64a31dd1f864de382eebaa579b3e52a1c8bd4fa9e8726809b844b23",
@@ -2540,11 +2385,9 @@
     "member_path": null,
     "type": "archive-member"
    },
-   "frames": null,
+   "frames": 502000,
    "frames_approx_from_rounded_duration": 502080,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B3-archive-member-fetch"
    ],
    "id": "324_librispeech_kathy_caver_2078-142845-0005",
@@ -2556,8 +2399,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "324_librispeech_kathy_caver_2078-142845-0005.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 1004000,
+   "pcm_sha256": "6a422c38486e8d2f29a1e340b1564ceff41e339f6056085e63f839139068eb32",
    "performer": "Kathy Caver (LibriSpeech speaker 2078)",
    "sample_rate": 16000,
    "source_item": "https://www.openslr.org/12/",
@@ -2573,9 +2416,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Nicodemus (LibriSpeech speaker 2086) — LibriSpeech dev-clean utterance 2086-149220-0003 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "Nicodemus (LibriSpeech speaker 2086) \u2014 LibriSpeech dev-clean utterance 2086-149220-0003 (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "ffde9768c4bb4bf2afe26a06a32f69a042353ba1d509fc4a8df57c2ac49d5bc8",
    "channels": 1,
    "cluster": "Nicodemus (LibriSpeech speaker 2086)",
    "cluster_key": "68f54d416d604017e145eb9f5cbc049d4bf0bb958fd14495aa81a619bf395534",
@@ -2589,11 +2432,9 @@
     "member_path": null,
     "type": "archive-member"
    },
-   "frames": null,
+   "frames": 364960,
    "frames_approx_from_rounded_duration": 364960,
    "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames",
     "B3-archive-member-fetch"
    ],
    "id": "325_librispeech_nicodemus_2086-149220-0003",
@@ -2605,8 +2446,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "325_librispeech_nicodemus_2086-149220-0003.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 729920,
+   "pcm_sha256": "5cb4bc4e4bb6021642497e27d416fe56485be037c88de6d932b925b08f764576",
    "performer": "Nicodemus (LibriSpeech speaker 2086)",
    "sample_rate": 16000,
    "source_item": "https://www.openslr.org/12/",
@@ -2622,9 +2463,9 @@
   {
    "archival_rank_in_stratum": 1,
    "archival_subset": true,
-   "attribution": "Orquesta Arrecife — Sad clown (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Orquesta Arrecife \u2014 Sad clown (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "af3e32098295b6fa780199562136f200a78c7f3638d3f8503636c5bcae45f544",
    "channels": 2,
    "cluster": "Orquesta Arrecife",
    "cluster_key": "78da9c46ac994ff2024075429ecb770d9b8dd543fa8738837a51e6cce5078704",
@@ -2635,12 +2476,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 4668034,
    "frames_approx_from_rounded_duration": 4667985,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "327_orquesta_arrecife_sad_clown",
    "kind": "music",
    "kind_basis": "orchestral/classical film score",
@@ -2650,8 +2488,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "327_orquesta_arrecife_sad_clown.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 18672136,
+   "pcm_sha256": "34aac6afae320140a7777cfe33942849f3ae038c8816c50673e9a7d30c4dd01e",
    "performer": "Orquesta Arrecife",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-10308-bandas-sonoras",
@@ -2667,9 +2505,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Orquesta Arrecife — El parque vacío (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Orquesta Arrecife \u2014 El parque vac\u00edo (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "3653e8d3c1f639098c4e39ab0ffd3d190816c61ae599163d5e949768912c47cc",
    "channels": 2,
    "cluster": "Orquesta Arrecife",
    "cluster_key": "78da9c46ac994ff2024075429ecb770d9b8dd543fa8738837a51e6cce5078704",
@@ -2680,12 +2518,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6615000,
    "frames_approx_from_rounded_duration": 6615000,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "328_orquesta_arrecife_el_parque_vac_o",
    "kind": "music",
    "kind_basis": "orchestral/classical film score",
@@ -2695,8 +2530,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "328_orquesta_arrecife_el_parque_vac_o.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 26460000,
+   "pcm_sha256": "afe257d20ef5847200b722660174babc93d2968609c2262798d88db8447fd027",
    "performer": "Orquesta Arrecife",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-10308-bandas-sonoras",
@@ -2706,15 +2541,15 @@
    "split_bucket": 74,
    "stratum": "primary-16bit-44-48-stereo",
    "tier": "public",
-   "title": "El parque vacío",
+   "title": "El parque vac\u00edo",
    "wasted_bits": 0
   },
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Anna Case and Paul Althouse — Miserere (Il Trovatore) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Anna Case and Paul Althouse \u2014 Miserere (Il Trovatore) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "c9b53d63cbdcfbd3b74ff793c59421826fb3a644464126295603b916c5bf5426",
    "channels": 1,
    "cluster": "Anna Case and Paul Althouse",
    "cluster_key": "5471fcee842bccee4b7867ad0b73f73658ac9727e3707bc4cc1bb617ac8b518b",
@@ -2725,12 +2560,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10568318,
    "frames_approx_from_rounded_duration": 10568124,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "368_anna_case_and_paul_althouse_miserere_il_trovatore",
    "kind": "music",
    "kind_basis": "opera duet (historical transfer)",
@@ -2740,8 +2572,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "368_anna_case_and_paul_althouse_miserere_il_trovatore.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 21136636,
+   "pcm_sha256": "1793d8c6a54ba12adcabb9b2a7d83da236877f833ce8507c974e03093c5deb05",
    "performer": "Anna Case and Paul Althouse",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/edba-28197",
@@ -2757,9 +2589,9 @@
   {
    "archival_rank_in_stratum": 1,
    "archival_subset": true,
-   "attribution": "Sistine Chapel Choir — Palestrina: Exsultate Deo (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Sistine Chapel Choir \u2014 Palestrina: Exsultate Deo (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "2b28b97b445069b1ffb5b22d0022d48ed8a7644eeffaa9812ebeea8761ac56d7",
    "channels": 1,
    "cluster": "Sistine Chapel Choir",
    "cluster_key": "efda39041d0b4b07b6c80e5a93865784616ed2e0f7f193181d75672fd02d4b73",
@@ -2770,12 +2602,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 7659081,
    "frames_approx_from_rounded_duration": 7659288,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "370_sistine_chapel_choir_palestrina_parlophone_r_20001",
    "kind": "music",
    "kind_basis": "choir polyphony Palestrina (historical transfer)",
@@ -2785,8 +2614,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "370_sistine_chapel_choir_palestrina_parlophone_r_20001.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 15318162,
+   "pcm_sha256": "06a03f45429ce8d559d4037cc4b6bf2da47ecb2f576f1c920272aa75a2f69fed",
    "performer": "Sistine Chapel Choir",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/1-sistine-chapel-choir-lebel-odeon-lxx-76820-1-1925",
@@ -2802,9 +2631,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Original Memphis Five — Somebody Stole My Gal (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Original Memphis Five \u2014 Somebody Stole My Gal (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "020cbed182571eb8f8b6c1d7beadedce2bc11e43b358b77e4312acf2e2c1e9a5",
    "channels": 2,
    "cluster": "Original Memphis Five",
    "cluster_key": "398f2012eafabecf34d471f25f6027f1b4d9357a7366be1082b3be65b3f867f9",
@@ -2815,12 +2644,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 19467783,
    "frames_approx_from_rounded_duration": 19467840,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "376_original_memphis_five_somebody_stole_my_gal",
    "kind": "music",
    "kind_basis": "swing/dixieland jazz band (historical transfer)",
@@ -2830,8 +2656,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "376_original_memphis_five_somebody_stole_my_gal.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 116806698,
+   "pcm_sha256": "0fef5fe5b539aa8dc996a6095767fce9425c9a1cb36160d8f94aa25371229917",
    "performer": "Original Memphis Five",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_somebody-stole-my-gal_original-memphis-five-wood_gbia0092531b",
@@ -2847,9 +2673,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Judge Sturdy's Orchestra — Hiram's Valley (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Judge Sturdy's Orchestra \u2014 Hiram's Valley (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "ab4329d8d968afa62193a7e5310811070c03c5738fcf3baa8b7c2d807fde15f1",
    "channels": 1,
    "cluster": "Judge Sturdy's Orchestra",
    "cluster_key": "45eaa2a2633aa5dad8aea29dcccf0316dccc184aeddf8a6fc6da50f9a389eec2",
@@ -2860,12 +2686,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8181828,
    "frames_approx_from_rounded_duration": 8181873,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "380_judge_sturdy_s_orchestra_hiram_s_valley",
    "kind": "music",
    "kind_basis": "appalachian old-time string band (historical transfer)",
@@ -2875,8 +2698,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "380_judge_sturdy_s_orchestra_hiram_s_valley.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 16363656,
+   "pcm_sha256": "c6efeea71bf937bae62225d7e458f0227c39cabf93d15fc39efee8b43a7b98db",
    "performer": "Judge Sturdy's Orchestra",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/Judge_Sturdy_Hirams_Valley",
@@ -2892,9 +2715,9 @@
   {
    "archival_rank_in_stratum": 5,
    "archival_subset": true,
-   "attribution": "Ferrera Trio — A Mahina Malamalama (Lazy Moon) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Ferrera Trio \u2014 A Mahina Malamalama (Lazy Moon) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "467cce7382aae9ee37d161ff0ce1361d1b754bcd10063b551f9445241a2d9be2",
    "channels": 2,
    "cluster": "Ferrera Trio",
    "cluster_key": "dc63bb0f269237905228ca7d7ced4dcc105208a444b687a29a9b677e0d12cad3",
@@ -2905,12 +2728,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 16570887,
    "frames_approx_from_rounded_duration": 16570560,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "381_ferrera_trio_a_mahina_malamalama_lazy_moon",
    "kind": "music",
    "kind_basis": "hawaiian steel guitar trio (historical transfer)",
@@ -2920,8 +2740,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "381_ferrera_trio_a_mahina_malamalama_lazy_moon.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 99425322,
+   "pcm_sha256": "88a631e0ceab3d09c4cfa2a0cef988b893cb0d649c7f5c462d642b0c17e7d212",
    "performer": "Ferrera Trio",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_a-mahina-malamalama-lazy-moon_ferrera-trio_gbia0100286a",
@@ -2937,9 +2757,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Kaplan's Melodists — Spanish Rose (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Kaplan's Melodists \u2014 Spanish Rose (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "57b4bc755656f041b4cef78b0163e8b298f649b95f23c5cffd1320b7194bfe4e",
    "channels": 2,
    "cluster": "Kaplan's Melodists",
    "cluster_key": "dde9f3e58f446689b2d8fe3286bde3cf0d2ce2593b340c718a8e52301b01306e",
@@ -2950,12 +2770,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 25821184,
    "frames_approx_from_rounded_duration": 25821120,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "382_kaplan_s_melodists_spanish_rose",
    "kind": "music",
    "kind_basis": "tango dance orchestra (historical transfer)",
@@ -2965,8 +2782,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "382_kaplan_s_melodists_spanish_rose.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 154927104,
+   "pcm_sha256": "5d1720cbff8932fd1c0e91d566d95b9ea56ed20e0595587d94e277de26f38ce5",
    "performer": "Kaplan's Melodists",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_spanish-rose_cyril-travis-kaplans-melodists_gbia0000910a",
@@ -2982,11 +2799,11 @@
   {
    "archival_rank_in_stratum": 5,
    "archival_subset": true,
-   "attribution": "Sven Forsén — Gammpolska från Fredrika (CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Sven Fors\u00e9n \u2014 Gammpolska fr\u00e5n Fredrika (CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "63a6c079c4eaa298e791c05ded006f5a1b493dbf0dc9e764f7ddeac7508007de",
    "channels": 1,
-   "cluster": "Sven Forsén",
+   "cluster": "Sven Fors\u00e9n",
    "cluster_key": "7f0bd2bf19d543de2c4495777df96afc9b4f411b2c1202ce325e0b94a79fa0b1",
    "distributed_bytes": 42703750,
    "distributed_format": "WAV",
@@ -2995,24 +2812,21 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 14232161,
    "frames_approx_from_rounded_duration": 14232000,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "386_sven_forsen_gammpolska_fran_fredrika",
    "kind": "music",
    "kind_basis": "swedish folk accordion (1957 tape transfer)",
    "licence": "CC0-1.0",
-   "licence_evidence": "Wikimedia Commons LicenseShortName=CC0, Credit=Swedish Performing Arts Agency, Centre for Swedish Folk Music and Jazz Research, released CC0 per agency decision 2023-11-17 (Cc-zero-Musikverket urn:nbn:se:statensmusikverk-56467), performer Sven Forsén, performance 1957, archive digitisation 96 kHz 24-bit mono WAV from reel tape",
+   "licence_evidence": "Wikimedia Commons LicenseShortName=CC0, Credit=Swedish Performing Arts Agency, Centre for Swedish Folk Music and Jazz Research, released CC0 per agency decision 2023-11-17 (Cc-zero-Musikverket urn:nbn:se:statensmusikverk-56467), performer Sven Fors\u00e9n, performance 1957, archive digitisation 96 kHz 24-bit mono WAV from reel tape",
    "licence_source_text": "CC0 1.0 Universal",
    "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/zero/1.0/",
    "path": "386_sven_forsen_gammpolska_fran_fredrika.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "Sven Forsén",
+   "pcm_bytes": 42696483,
+   "pcm_sha256": "482c245d6107695b0416d14bc87efc0e918509fb9985d1f15c8fcfd3bb7954a8",
+   "performer": "Sven Fors\u00e9n",
    "sample_rate": 96000,
    "source_item": "https://commons.wikimedia.org/wiki/File:Gammpolska_fr%C3%A5n_Fredrika_-_SMV_-_SVA_BB_3559_03.wav",
    "source_manifest": "extra9-manifest.json",
@@ -3021,15 +2835,15 @@
    "split_bucket": 79,
    "stratum": "mono",
    "tier": "public",
-   "title": "Gammpolska från Fredrika",
+   "title": "Gammpolska fr\u00e5n Fredrika",
    "wasted_bits": 0
   },
   {
    "archival_rank_in_stratum": 5,
    "archival_subset": true,
-   "attribution": "Al Ryden — What to tell the stones     RELOADED (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Al Ryden \u2014 What to tell the stones     RELOADED (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "83962bea61ab9be00393edeecbbc2f8616938feb3307875f91e5dc11039c2b80",
    "channels": 2,
    "cluster": "Al Ryden",
    "cluster_key": "a4f06595a6e7a08685831aaf786ba270e07d41a4ea29ebe1cfa7c7bb1437aa16",
@@ -3040,12 +2854,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 14858185,
    "frames_approx_from_rounded_duration": 14858172,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "389_al_ryden_what_to_tell_the_stones_reloaded",
    "kind": "music",
    "kind_basis": "blues rock electric guitar",
@@ -3055,8 +2866,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "389_al_ryden_what_to_tell_the_stones_reloaded.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 59432740,
+   "pcm_sha256": "f8855b9b9e32a093d6d692e4550ea705b373fb7d0cbbc137bd8bfa7d25459865",
    "performer": "Al Ryden",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-1810-what-to-tell-the-stones-reloaded",
@@ -3072,9 +2883,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Al Ryden — Where the Wild Eagles   RELOADED (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Al Ryden \u2014 Where the Wild Eagles   RELOADED (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "beda16a9764b5afd66e98586c0c49a04490fcb4a58c2be1044684ff1b62ff01a",
    "channels": 2,
    "cluster": "Al Ryden",
    "cluster_key": "a4f06595a6e7a08685831aaf786ba270e07d41a4ea29ebe1cfa7c7bb1437aa16",
@@ -3085,12 +2896,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 17838100,
    "frames_approx_from_rounded_duration": 17838009,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "390_al_ryden_where_the_wild_eagles_reloaded",
    "kind": "music",
    "kind_basis": "blues rock electric guitar",
@@ -3100,8 +2908,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "390_al_ryden_where_the_wild_eagles_reloaded.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 71352400,
+   "pcm_sha256": "4a4fa02a252cb2642e1478f03fcd9b6bb0ed973c46a5dd9fce804e739f1ae317",
    "performer": "Al Ryden",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-1810-what-to-tell-the-stones-reloaded",
@@ -3117,9 +2925,9 @@
   {
    "archival_rank_in_stratum": 13,
    "archival_subset": true,
-   "attribution": "Aufklarung — Little Eternity (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Aufklarung \u2014 Little Eternity (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0ef7f25844bc820a8dc2e45ce8092d2c74a184018b85200089fea04128536119",
    "channels": 2,
    "cluster": "Aufklarung",
    "cluster_key": "3036b7038e031337c3b30aaaa8b8c3271a1fdb94b0449f855f93f86402e35095",
@@ -3130,12 +2938,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10098900,
    "frames_approx_from_rounded_duration": 10098900,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "391_aufklarung_little_eternity",
    "kind": "music",
    "kind_basis": "classical romantic piano solo",
@@ -3145,8 +2950,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "391_aufklarung_little_eternity.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 40395600,
+   "pcm_sha256": "d6dd4e17617c1d2a8d48a1f8a0dff176ef4bf21529439ad1e7827c3fa425904e",
    "performer": "Aufklarung",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-12318-piano-solo",
@@ -3162,9 +2967,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Aufklarung — Only for You (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Aufklarung \u2014 Only for You (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "6d5c6e530b8a40061ce516e014747bdf2da0277ab8f26257aa2e30c66c1a6234",
    "channels": 2,
    "cluster": "Aufklarung",
    "cluster_key": "3036b7038e031337c3b30aaaa8b8c3271a1fdb94b0449f855f93f86402e35095",
@@ -3175,12 +2980,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6174000,
    "frames_approx_from_rounded_duration": 6174000,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "392_aufklarung_only_for_you",
    "kind": "music",
    "kind_basis": "classical romantic piano solo",
@@ -3190,8 +2992,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "392_aufklarung_only_for_you.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 24696000,
+   "pcm_sha256": "0a8550dd65b5a98fe53a6cdaa72d5ecf19cf4a972cc1c9d58348d0744b036df6",
    "performer": "Aufklarung",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-12318-piano-solo",
@@ -3207,11 +3009,11 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "rebéelot — 12 - After Later (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "reb\u00e9elot \u2014 12 - After Later (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "fa355482c7d0a6d59041318b67cf2696040ab91b5516f152dcdd12012e1c6ea9",
    "channels": 2,
-   "cluster": "rebéelot",
+   "cluster": "reb\u00e9elot",
    "cluster_key": "8e32371980c7dd25016b20aaaa41cc535137492be5c64bd3fbd68f060a6408ef",
    "distributed_bytes": 21228162,
    "distributed_format": "FLAC",
@@ -3220,12 +3022,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10385550,
    "frames_approx_from_rounded_duration": 10385550,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "393_rebeelot_reb_elot_12_after_later",
    "kind": "music",
    "kind_basis": "cambodian hip-hop rap electronic",
@@ -3235,9 +3034,9 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "393_rebeelot_reb_elot_12_after_later.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "rebéelot",
+   "pcm_bytes": 41542200,
+   "pcm_sha256": "8c85b39aed8e213b97bc958b42662358d8ef24ec4f5e3d69cb587f7a50cf05a9",
+   "performer": "reb\u00e9elot",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-1804-katram",
    "source_manifest": "extra10-manifest.json",
@@ -3252,11 +3051,11 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "rebéelot — 10 - Mialgia (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "reb\u00e9elot \u2014 10 - Mialgia (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "4ba0e23e7ca012da5c52de38012049509ac09b210770b19db706d130446eb5db",
    "channels": 2,
-   "cluster": "rebéelot",
+   "cluster": "reb\u00e9elot",
    "cluster_key": "8e32371980c7dd25016b20aaaa41cc535137492be5c64bd3fbd68f060a6408ef",
    "distributed_bytes": 22888989,
    "distributed_format": "FLAC",
@@ -3265,12 +3064,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 10760400,
    "frames_approx_from_rounded_duration": 10760400,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "394_rebeelot_reb_elot_10_mialgia",
    "kind": "music",
    "kind_basis": "cambodian hip-hop rap electronic",
@@ -3280,9 +3076,9 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "394_rebeelot_reb_elot_10_mialgia.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "rebéelot",
+   "pcm_bytes": 43041600,
+   "pcm_sha256": "a276396154fc721d5dd60acfd479d63880c9feca01f91261e635c4fb5e146d32",
+   "performer": "reb\u00e9elot",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-1804-katram",
    "source_manifest": "extra10-manifest.json",
@@ -3297,11 +3093,11 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "DJ Ларс — Wonders of nature    (LARS) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "DJ \u041b\u0430\u0440\u0441 \u2014 Wonders of nature    (LARS) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "3f76b2a73db7cfc67fe3054327b7cee468d15e806f206ea906803a4ddc8a51ab",
    "channels": 2,
-   "cluster": "DJ Ларс",
+   "cluster": "DJ \u041b\u0430\u0440\u0441",
    "cluster_key": "2bff93a5b025284160bd36a63a0de1c1e9dec040890f36e6ab57a4b67f3d6726",
    "distributed_bytes": 34000761,
    "distributed_format": "FLAC",
@@ -3310,12 +3106,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 12584495,
    "frames_approx_from_rounded_duration": 12584376,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "395_dj_wonders_of_nature_lars",
    "kind": "music",
    "kind_basis": "house trance dance guitar",
@@ -3325,9 +3118,9 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "395_dj_wonders_of_nature_lars.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "DJ Ларс",
+   "pcm_bytes": 50337980,
+   "pcm_sha256": "d114858860e4375b52fac3e9c726449c17e4740cb8128aef6c7ca8b9f1c36c82",
+   "performer": "DJ \u041b\u0430\u0440\u0441",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2164-feelings",
    "source_manifest": "extra10-manifest.json",
@@ -3342,11 +3135,11 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "DJ Ларс — Feelings    (LARS) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "DJ \u041b\u0430\u0440\u0441 \u2014 Feelings    (LARS) (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "39c9d3a65c396df1105e235782608409180d440f68888c12822d8032d3d249a1",
    "channels": 2,
-   "cluster": "DJ Ларс",
+   "cluster": "DJ \u041b\u0430\u0440\u0441",
    "cluster_key": "2bff93a5b025284160bd36a63a0de1c1e9dec040890f36e6ab57a4b67f3d6726",
    "distributed_bytes": 44930048,
    "distributed_format": "FLAC",
@@ -3355,12 +3148,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 16318127,
    "frames_approx_from_rounded_duration": 16318323,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "396_dj_feelings_lars",
    "kind": "music",
    "kind_basis": "house trance dance guitar",
@@ -3370,9 +3160,9 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "396_dj_feelings_lars.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
-   "performer": "DJ Ларс",
+   "pcm_bytes": 65272508,
+   "pcm_sha256": "e0c7045661e2fa197c6cd13199fc6d1264d86faa318cb08fcf513d76a39b3862",
+   "performer": "DJ \u041b\u0430\u0440\u0441",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-2164-feelings",
    "source_manifest": "extra10-manifest.json",
@@ -3387,9 +3177,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Tramrail — Tramrail-Strange behavior (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Tramrail \u2014 Tramrail-Strange behavior (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "b0b981507fda5639ded0521092132aed16cba6fa7fed60577e591f7d7e3360c5",
    "channels": 2,
    "cluster": "Tramrail",
    "cluster_key": "11b22af4f407cbe026ec4a6ea6c2a85a72b726c6d1429d12f3e59bd48989ac68",
@@ -3400,12 +3190,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 12051072,
    "frames_approx_from_rounded_duration": 12051207,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "397_tramrail_tramrail_strange_behavior",
    "kind": "music",
    "kind_basis": "house techno bass electronic",
@@ -3415,8 +3202,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "397_tramrail_tramrail_strange_behavior.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 48204288,
+   "pcm_sha256": "8072a077fca7ef0c4f6ffd12799524a0823fe4d972bd39f4c433f06b1ed64645",
    "performer": "Tramrail",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-4700-spiritus-saponatus",
@@ -3432,9 +3219,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Tramrail — Tramrail-What turns us on (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Tramrail \u2014 Tramrail-What turns us on (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "97bdea9b31b6b6031c5707a9a7db48749792f4a753070c2edea5bb0b2c59dd6f",
    "channels": 2,
    "cluster": "Tramrail",
    "cluster_key": "11b22af4f407cbe026ec4a6ea6c2a85a72b726c6d1429d12f3e59bd48989ac68",
@@ -3445,12 +3232,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 13680000,
    "frames_approx_from_rounded_duration": 13679820,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "398_tramrail_tramrail_what_turns_us_on",
    "kind": "music",
    "kind_basis": "house techno bass electronic",
@@ -3460,8 +3244,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "398_tramrail_tramrail_what_turns_us_on.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 54720000,
+   "pcm_sha256": "44c8a2e2951bc0dc5c65bb6e7b74e6494e490bb8865c099dca1d165d2ba6177e",
    "performer": "Tramrail",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-4700-spiritus-saponatus",
@@ -3477,9 +3261,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Z Asmut — Z Asmut-鍾馗 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Z Asmut \u2014 Z Asmut-\u937e\u9997 (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "18185c34de0d3f037b7b126288d3e7d5f305b8212c29fed39d519f76e8b59d11",
    "channels": 2,
    "cluster": "Z Asmut",
    "cluster_key": "b90496a2f73c9c075a0229731c11210b1376a96057e464e5ff19f3b17f978e3e",
@@ -3490,12 +3274,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 8304686,
    "frames_approx_from_rounded_duration": 8304471,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "399_z_asmut_track",
    "kind": "music",
    "kind_basis": "lo-fi dark ambient illbient",
@@ -3505,8 +3286,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "399_z_asmut_track.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 33218744,
+   "pcm_sha256": "035a14b0dbc83bc41c5893db469e763ffa09f12d35839e76e83c969a668c560a",
    "performer": "Z Asmut",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-9367-sound-images-iii",
@@ -3516,15 +3297,15 @@
    "split_bucket": 66,
    "stratum": "primary-16bit-44-48-stereo",
    "tier": "public",
-   "title": "Z Asmut-鍾馗",
+   "title": "Z Asmut-\u937e\u9997",
    "wasted_bits": 0
   },
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Z Asmut — Z Asmut- sonitu rabie (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Z Asmut \u2014 Z Asmut- sonitu rabie (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "811fac9de4fb426dfd6adab4aa16ef23da41da5ada230dc674f7e73295a24704",
    "channels": 2,
    "cluster": "Z Asmut",
    "cluster_key": "b90496a2f73c9c075a0229731c11210b1376a96057e464e5ff19f3b17f978e3e",
@@ -3535,12 +3316,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 4591161,
    "frames_approx_from_rounded_duration": 4591251,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "400_z_asmut_z_asmut_sonitu_rabie",
    "kind": "music",
    "kind_basis": "lo-fi dark ambient illbient",
@@ -3550,8 +3328,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "400_z_asmut_z_asmut_sonitu_rabie.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 18364644,
+   "pcm_sha256": "6bdaacddd583f2ebd9e6b35913acac4e85a2d7ff8d5f80eb0e8bfd5d63e45252",
    "performer": "Z Asmut",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-9367-sound-images-iii",
@@ -3567,9 +3345,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Christian-Z — My beautiful (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Christian-Z \u2014 My beautiful (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "a280d28dd65fab3d51c66042d1ba04f746031f06b6cd674cb3aaefea0bed45f6",
    "channels": 2,
    "cluster": "Christian-Z",
    "cluster_key": "127d76479f01aba9fe9d7c84dbd2075a9a855ff4493043dbb5bea5492c76cef2",
@@ -3580,12 +3358,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6426112,
    "frames_approx_from_rounded_duration": 6426252,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "401_christian_z_my_beautiful",
    "kind": "music",
    "kind_basis": "pop saxophone chillout",
@@ -3595,8 +3370,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "401_christian_z_my_beautiful.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 25704448,
+   "pcm_sha256": "8be2360381f283ac3520df933ca78ea4d1ad79bc6ba2211dddf8e47d74a45075",
    "performer": "Christian-Z",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7925-my-beautiful",
@@ -3612,9 +3387,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Christian-Z — As before (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Christian-Z \u2014 As before (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "9a0705591df84335d3f65d848889dc3c92deff87a3a3da65150afc4db5d79664",
    "channels": 2,
    "cluster": "Christian-Z",
    "cluster_key": "127d76479f01aba9fe9d7c84dbd2075a9a855ff4493043dbb5bea5492c76cef2",
@@ -3625,12 +3400,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6535076,
    "frames_approx_from_rounded_duration": 6535179,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "402_christian_z_as_before",
    "kind": "music",
    "kind_basis": "pop saxophone chillout",
@@ -3640,8 +3412,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "402_christian_z_as_before.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 26140304,
+   "pcm_sha256": "1e76a396caf3d929c9b62ffa2d29db596fbac175c45adff95335b47c5da74fab",
    "performer": "Christian-Z",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-7925-my-beautiful",
@@ -3657,9 +3429,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Osmoze — Praying in Temple (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Osmoze \u2014 Praying in Temple (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "319c3a801b47e9435df0aafd7a81d57e02aedd113a7dabba8a02253ae13b5516",
    "channels": 2,
    "cluster": "Osmoze",
    "cluster_key": "34496bd498a22f376131d4677fb089aaad2ce1ddd86073a8480e4f197904dd1c",
@@ -3670,12 +3442,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 16386972,
    "frames_approx_from_rounded_duration": 16387119,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "403_osmoze_praying_in_temple",
    "kind": "music",
    "kind_basis": "cinematic chillout downtempo",
@@ -3685,8 +3454,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "403_osmoze_praying_in_temple.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 65547888,
+   "pcm_sha256": "b844855df00dda3ca6c4a19f83d8777507ceafdfa73142a079bd8ca9f1d3f306",
    "performer": "Osmoze",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6020-osmoze",
@@ -3702,9 +3471,9 @@
   {
    "archival_rank_in_stratum": 8,
    "archival_subset": true,
-   "attribution": "Osmoze — Foreing Sunshine (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
+   "attribution": "Osmoze \u2014 Foreing Sunshine (CC-BY-3.0, https://creativecommons.org/licenses/by/3.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0da178492ea36f6970e60e75f8f9ceaa6fa02ef44096f9c636dfdf7d018f1c7d",
    "channels": 2,
    "cluster": "Osmoze",
    "cluster_key": "34496bd498a22f376131d4677fb089aaad2ce1ddd86073a8480e4f197904dd1c",
@@ -3715,12 +3484,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 15504972,
    "frames_approx_from_rounded_duration": 15505119,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "404_osmoze_foreing_sunshine",
    "kind": "music",
    "kind_basis": "cinematic chillout downtempo",
@@ -3730,8 +3496,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/3.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/3.0/",
    "path": "404_osmoze_foreing_sunshine.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 62019888,
+   "pcm_sha256": "bc5556a73c6c6f38c29ce64f93f6554e52897e5d30043dbab35a2211014fe74f",
    "performer": "Osmoze",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/pandacd-6020-osmoze",
@@ -3747,9 +3513,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Jenny Sonnenberg — Ottone aria (Handel) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Jenny Sonnenberg \u2014 Ottone aria (Handel) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "c22b24f94883e2293f8d931f602439e515917845d5b3a2ecfed9568a2b5fd7e8",
    "channels": 2,
    "cluster": "Jenny Sonnenberg",
    "cluster_key": "a1810356b1721f344d437ce0013387460ec6e0db4cf11c522bfd4f1fd127d819",
@@ -3760,12 +3526,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 9505608,
    "frames_approx_from_rounded_duration": 9505755,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "433_jenny_sonnenberg_ottone_aria_handel",
    "kind": "music",
    "kind_basis": "contralto opera aria Handel (historical transfer)",
@@ -3775,8 +3538,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "433_jenny_sonnenberg_ottone_aria_handel.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 38022432,
+   "pcm_sha256": "c9d0aeeb27e29f0f666e770f4fee11fca4d1586081d44d5b6fb4abc11304be17",
    "performer": "Jenny Sonnenberg",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/JennySonnenberg66081Ottone",
@@ -3792,9 +3555,9 @@
   {
    "archival_rank_in_stratum": 2,
    "archival_subset": true,
-   "attribution": "Nebe-Quartett — Weihnachtslieder-Potpourri (Christmas Carol Medley) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Nebe-Quartett \u2014 Weihnachtslieder-Potpourri (Christmas Carol Medley) (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "87141752eec1d4eda5b3f7f582c2c6bf541f4b45fa0c18c326d72c0745900b59",
    "channels": 1,
    "cluster": "Nebe-Quartett",
    "cluster_key": "c06629ec47569892b3d6be144360c2ce6be129c4f6a2834b8a3f40ef2835fe34",
@@ -3805,12 +3568,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 11166361,
    "frames_approx_from_rounded_duration": 11166561,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "435_nebe_quartett_weihnachtslieder_potpourri_christmas_carol_medle",
    "kind": "music",
    "kind_basis": "german vocal quartet christmas medley (historical transfer)",
@@ -3820,8 +3580,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "435_nebe_quartett_weihnachtslieder_potpourri_christmas_carol_medle.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 22332722,
+   "pcm_sha256": "aa1afcc712d341e41e7f4c5c8e81c3f726ffbd5e67973c46b63c73266a7cffb8",
    "performer": "Nebe-Quartett",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/eda-15125",
@@ -3837,9 +3597,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Gibbs & Watson — John Henry (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Gibbs & Watson \u2014 John Henry (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "8621fc6530ec32f3c696ae5c06186af892153daf31824bdb5979f6958656191a",
    "channels": 2,
    "cluster": "Gibbs & Watson",
    "cluster_key": "3d5a055163befeac83dac64fa2ec1e7ff122d34594d1b34518e4826c05ac091f",
@@ -3850,12 +3610,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 20217855,
    "frames_approx_from_rounded_duration": 20217600,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "440_gibbs_watson_john_henry",
    "kind": "music",
    "kind_basis": "hillbilly old-time vocal (historical transfer)",
@@ -3865,8 +3622,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "440_gibbs_watson_john_henry.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 121307130,
+   "pcm_sha256": "836900a8e50c394d35284d127a7ecd3c342e9281b772c0e7c238916ad316c4ee",
    "performer": "Gibbs & Watson",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_john-henry_gibbs--watson_gbia0008761b",
@@ -3882,9 +3639,9 @@
   {
    "archival_rank_in_stratum": 3,
    "archival_subset": true,
-   "attribution": "Alfred Apaka and His Hawaiians — Cast Your Cares to the Tradewinds (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Alfred Apaka and His Hawaiians \u2014 Cast Your Cares to the Tradewinds (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0dfdba727a159d08f034160cd5a983cfcbc83914cedf13379559708697f73cb8",
    "channels": 2,
    "cluster": "Alfred Apaka and His Hawaiians",
    "cluster_key": "c51390a5672eb45493be3ac583ffc87282513c95cd4edc7d0f687db6b720a6d5",
@@ -3895,12 +3652,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 18342407,
    "frames_approx_from_rounded_duration": 18342720,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "441_alfred_apaka_and_his_hawaiians_cast_your_cares_to_the_tradewinds",
    "kind": "music",
    "kind_basis": "hawaiian vocal orchestra (historical transfer)",
@@ -3910,8 +3664,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "441_alfred_apaka_and_his_hawaiians_cast_your_cares_to_the_tradewinds.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 110054442,
+   "pcm_sha256": "99adec334c0e010d8550045f408ddd0e900d11e1d76cd1898cf3c12bb3718fa7",
    "performer": "Alfred Apaka and His Hawaiians",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_cast-your-cares-to-the-tradewinds_alfred-apaka-and-his-hawaiians-don-mcdiarmid-alfr_gbia0034082a",
@@ -3927,9 +3681,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "Bohemian Band — Gold and Silver - Waltz (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Bohemian Band \u2014 Gold and Silver - Waltz (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 16,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "0432d5480586f3b6b6ece9297775cefc2fd9f2a4e7a293db5b38fb72b9b543b3",
    "channels": 1,
    "cluster": "Bohemian Band",
    "cluster_key": "2c33cebc0fa317f0e2abb09a7209e895b7f5e737bc3569c2eb394fb191c99bdb",
@@ -3940,12 +3694,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 6113942,
    "frames_approx_from_rounded_duration": 6114024,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "442_bohemian_band_gold_and_silver_waltz",
    "kind": "music",
    "kind_basis": "waltz brass band Lehar (historical transfer)",
@@ -3955,8 +3706,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "442_bohemian_band_gold_and_silver_waltz.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 12227884,
+   "pcm_sha256": "5eb81b1c99df32057e5f46ecf23bbe3f4f3840168913e76a6c50cfc9d3645c92",
    "performer": "Bohemian Band",
    "sample_rate": 44100,
    "source_item": "https://archive.org/details/edbell-735",
@@ -3972,9 +3723,9 @@
   {
    "archival_rank_in_stratum": null,
    "archival_subset": false,
-   "attribution": "GioMilko — C Major 9 Bossa Nova Guitar Loop (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+   "attribution": "GioMilko \u2014 C Major 9 Bossa Nova Guitar Loop (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "fed52cbf06eb4b7447df9a4f2fc31738f08ebef92d339ace64bbd167c3d2935f",
    "channels": 1,
    "cluster": "GioMilko",
    "cluster_key": "3a9230c9b23eed9ed9d43b49ebb7efbe3333665fa6b981b7490e301cbf0528b2",
@@ -3985,12 +3736,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 512000,
    "frames_approx_from_rounded_duration": 512160,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "446_giomilko_c_major_9_bossa_nova_guitar_loop",
    "kind": "music",
    "kind_basis": "bossa nova guitar loop",
@@ -4000,8 +3748,8 @@
    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
    "licence_url_original": "https://creativecommons.org/licenses/by/4.0/",
    "path": "446_giomilko_c_major_9_bossa_nova_guitar_loop.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 1536000,
+   "pcm_sha256": "228d5d96ac274758056493f9b09876c49f8628e22c9f3c86be0ab5b496bbeaef",
    "performer": "GioMilko",
    "sample_rate": 48000,
    "source_item": "https://commons.wikimedia.org/wiki/File:344211_giomilko_c-major-9-bossa-nova-guitar.wav",
@@ -4017,9 +3765,9 @@
   {
    "archival_rank_in_stratum": 4,
    "archival_subset": true,
-   "attribution": "Dan W. Quinn — Make a Fuss Over Me (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
+   "attribution": "Dan W. Quinn \u2014 Make a Fuss Over Me (public-domain, https://creativecommons.org/publicdomain/mark/1.0/)",
    "bits": 24,
-   "canonical_identity_sha256": null,
+   "canonical_identity_sha256": "1d2a35cd8b63eca0042e8a834140f4cbf05cdafe90fbac2bb0e47b9e30f2e056",
    "channels": 2,
    "cluster": "Dan W. Quinn",
    "cluster_key": "63fb79aae1131926bd3feb31db235c1daf8382cdbd791cde6a3137f9087faa2b",
@@ -4030,12 +3778,9 @@
    "fetch": {
     "type": "direct"
    },
-   "frames": null,
+   "frames": 14969351,
    "frames_approx_from_rounded_duration": 14969280,
-   "freeze_blockers": [
-    "B1-pcm_sha256",
-    "B2-exact-frames"
-   ],
+   "freeze_blockers": [],
    "id": "449_dan_w_quinn_make_a_fuss_over_me",
    "kind": "music",
    "kind_basis": "old-time popular vocal (historical transfer)",
@@ -4045,8 +3790,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
    "licence_url_original": "https://creativecommons.org/publicdomain/mark/1.0/",
    "path": "449_dan_w_quinn_make_a_fuss_over_me.wav",
-   "pcm_bytes": null,
-   "pcm_sha256": null,
+   "pcm_bytes": 89816106,
+   "pcm_sha256": "c5724a9eca0df24ba8edb667f74c61d57de9b55a4759f149f4661d73f0f7de2d",
    "performer": "Dan W. Quinn",
    "sample_rate": 96000,
    "source_item": "https://archive.org/details/78_make-a-fuss-over-me_dan-w-quinn_gbia0385819a",
