@@ -85,6 +85,10 @@ internal static class TransportLogicTests
                    SmtcTimelinePresent));
         tests.Add(("transport/smtc-timeline-absent-clamps",
                    SmtcTimelineAbsentClamps));
+        tests.Add(("transport/smtc-repeat-mode-names",
+                   SmtcRepeatModeNames));
+        tests.Add(("transport/smtc-repeat-mode-unknown",
+                   SmtcRepeatModeUnknown));
     }
 
     private static void EmptyQueue()
@@ -670,5 +674,48 @@ internal static class TransportLogicTests
                 true, true, TimeSpan.FromSeconds(-5),
                 TimeSpan.FromSeconds(180)).Position,
             "negative position clamps to zero");
+    }
+
+    private static void SmtcRepeatModeNames()
+    {
+        // By name, never by cast: the system enum orders Track
+        // (1) before List (2), the internal one All (1) before
+        // One (2).
+        Check.Equal(TransportLogic.SmtcRepeatMode.None,
+            TransportLogic.SmtcRepeatModeFor(
+                TransportLogic.RepeatMode.Off), "off is none");
+        Check.Equal(TransportLogic.SmtcRepeatMode.List,
+            TransportLogic.SmtcRepeatModeFor(
+                TransportLogic.RepeatMode.All), "all is list");
+        Check.Equal(TransportLogic.SmtcRepeatMode.Track,
+            TransportLogic.SmtcRepeatModeFor(
+                TransportLogic.RepeatMode.One), "one is track");
+        Check.Equal<TransportLogic.RepeatMode?>(
+            TransportLogic.RepeatMode.Off,
+            TransportLogic.RepeatModeFromSmtc(
+                TransportLogic.SmtcRepeatMode.None),
+            "none requests off");
+        Check.Equal<TransportLogic.RepeatMode?>(
+            TransportLogic.RepeatMode.All,
+            TransportLogic.RepeatModeFromSmtc(
+                TransportLogic.SmtcRepeatMode.List),
+            "list requests all");
+        Check.Equal<TransportLogic.RepeatMode?>(
+            TransportLogic.RepeatMode.One,
+            TransportLogic.RepeatModeFromSmtc(
+                TransportLogic.SmtcRepeatMode.Track),
+            "track requests one");
+    }
+
+    private static void SmtcRepeatModeUnknown()
+    {
+        Check.Equal<TransportLogic.RepeatMode?>(null,
+            TransportLogic.RepeatModeFromSmtc(
+                (TransportLogic.SmtcRepeatMode)(-1)),
+            "unknown request ignored, not read as off");
+        Check.Equal(TransportLogic.SmtcRepeatMode.None,
+            TransportLogic.SmtcRepeatModeFor(
+                (TransportLogic.RepeatMode)99),
+            "corrupt internal mode claims no repeat");
     }
 }

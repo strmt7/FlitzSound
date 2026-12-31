@@ -151,6 +151,10 @@ public sealed partial class MainWindow : Window
         _smtc.ButtonPressed += OnSmtcButtonPressed;
         _smtc.PlaybackPositionChangeRequested +=
             OnSmtcPositionChangeRequested;
+        _smtc.AutoRepeatModeChangeRequested +=
+            OnSmtcAutoRepeatModeChangeRequested;
+        _smtc.ShuffleEnabledChangeRequested +=
+            OnSmtcShuffleEnabledChangeRequested;
         _player.MediaEnded += OnMediaEnded;
         // handledEventsToo: the Slider marks pointer events
         // handled for its own thumb drag, so plain XAML
@@ -1206,6 +1210,29 @@ public sealed partial class MainWindow : Window
         // Click handler, not Checked/Unchecked, so reflecting the
         // state here cannot re-enter the toggle logic.
         ShuffleButton.IsChecked = _shuffleEnabled;
+        // Mirror repeat/shuffle to the system controls too:
+        // manual SMTC integration means nothing else does, and
+        // the change-request events are only raised once an
+        // initial value has been set (Microsoft manual-SMTC
+        // docs), so without this push the flyout shows neither
+        // state - a restored repeat-all/shuffle preset is
+        // invisible outside the window - and offers no way to
+        // change either. UpdateTransport runs in the ctor
+        // after RestoreRepeatShuffle, so the first push is the
+        // restored state. Conversion is by name
+        // (TransportLogic.SmtcRepeatModeFor): the system enum
+        // orders Track before List, the internal one All
+        // before One, and a cast would swap them.
+        _smtc.AutoRepeatMode =
+            TransportLogic.SmtcRepeatModeFor(_repeatMode) switch
+            {
+                TransportLogic.SmtcRepeatMode.List =>
+                    MediaPlaybackAutoRepeatMode.List,
+                TransportLogic.SmtcRepeatMode.Track =>
+                    MediaPlaybackAutoRepeatMode.Track,
+                _ => MediaPlaybackAutoRepeatMode.None,
+            };
+        _smtc.ShuffleEnabled = _shuffleEnabled;
         PlayPauseButton.Content = _playing ? "Pause" : "Play";
         // Play/Pause is only meaningful with a current track:
         // SetPlaying refuses without one, so leaving the button
@@ -1503,6 +1530,65 @@ public sealed partial class MainWindow : Window
 
     private async void OnNextClicked(object sender, RoutedEventArgs e) =>
         await MoveToQueueItemAsync(EffectiveManualNextIndex());
+
+    // Flyout repeat/shuffle requests, raised off the UI
+    // thread like ButtonPressed: capture, marshal, then apply
+    // through OnRepeatShuffleChanged - the same persistence,
+    // stale-preload drop and re-push the in-window buttons
+    // use. An unrecognised or already-current request changes
+    // nothing but still re-pushes via UpdateTransport, so the
+    // flyout cannot keep showing a state playback will not
+    // follow (the documented ignore-and-republish pattern).
+    private void OnSmtcAutoRepeatModeChangeRequested(
+        SystemMediaTransportControls sender,
+        AutoRepeatModeChangeRequestedEventArgs args)
+    {
+        TransportLogic.SmtcRepeatMode requested =
+            args.RequestedAutoRepeatMode switch
+            {
+                MediaPlaybackAutoRepeatMode.List =>
+                    TransportLogic.SmtcRepeatMode.List,
+                MediaPlaybackAutoRepeatMode.Track =>
+                    TransportLogic.SmtcRepeatMode.Track,
+                MediaPlaybackAutoRepeatMode.None =>
+                    TransportLogic.SmtcRepeatMode.None,
+                // Outside the named modes: RepeatModeFromSmtc
+                // returns null for it and the request is
+                // ignored below.
+                _ => (TransportLogic.SmtcRepeatMode)(-1),
+            };
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            TransportLogic.RepeatMode? mode =
+                TransportLogic.RepeatModeFromSmtc(requested);
+            if (mode == null || mode == _repeatMode)
+            {
+                UpdateTransport();
+                return;
+            }
+            _repeatMode = mode.Value;
+            OnRepeatShuffleChanged();
+        });
+    }
+
+    private void OnSmtcShuffleEnabledChangeRequested(
+        SystemMediaTransportControls sender,
+        ShuffleEnabledChangeRequestedEventArgs args)
+    {
+        bool requested = args.RequestedShuffleEnabled;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (requested == _shuffleEnabled)
+            {
+                UpdateTransport();
+                return;
+            }
+            _shuffleEnabled = requested;
+            _shuffleNextIndex = -1;
+            _shuffleForQueueIndex = -1;
+            OnRepeatShuffleChanged();
+        });
+    }
 
     // Repeat/shuffle can be preset before any queue exists (as on
     // Android) and survive opening one; with a current track the

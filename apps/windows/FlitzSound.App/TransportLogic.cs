@@ -165,6 +165,49 @@ internal static class TransportLogic
             _ => RepeatMode.Off,
         };
 
+    /// <summary>Repeat mode as the system transport controls
+    /// name it (MediaPlaybackAutoRepeatMode: None / Track /
+    /// List). Kept as its own enum because the numeric values
+    /// do NOT line up with RepeatMode: the system orders Track
+    /// (1) before List (2), this player orders All (1) before
+    /// One (2), so a cast either way would silently swap
+    /// repeat-all and repeat-one in the flyout. Conversion is
+    /// by name only, in the two functions below.</summary>
+    internal enum SmtcRepeatMode
+    {
+        None,
+        Track,
+        List,
+    }
+
+    /// <summary>The system-controls name for a repeat mode;
+    /// an out-of-range internal value (corrupt state) reads as
+    /// no repeat rather than claiming a repeat that automatic
+    /// advance will not perform.</summary>
+    internal static SmtcRepeatMode SmtcRepeatModeFor(
+        RepeatMode mode) =>
+        mode switch
+        {
+            RepeatMode.All => SmtcRepeatMode.List,
+            RepeatMode.One => SmtcRepeatMode.Track,
+            _ => SmtcRepeatMode.None,
+        };
+
+    /// <summary>The repeat mode a system-controls change
+    /// request asks for, or null for a value outside the three
+    /// named modes: the caller then keeps its current mode and
+    /// re-pushes it, instead of guessing (turning repeat off
+    /// on an unrecognised request would lose the setting).</summary>
+    internal static RepeatMode? RepeatModeFromSmtc(
+        SmtcRepeatMode mode) =>
+        mode switch
+        {
+            SmtcRepeatMode.None => RepeatMode.Off,
+            SmtcRepeatMode.List => RepeatMode.All,
+            SmtcRepeatMode.Track => RepeatMode.One,
+            _ => null,
+        };
+
     private static bool ValidShuffleNext(
         int queueIndex, int queueCount, int shuffleNextIndex) =>
         shuffleNextIndex >= 0 && shuffleNextIndex < queueCount &&
