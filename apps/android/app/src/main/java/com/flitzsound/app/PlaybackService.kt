@@ -138,6 +138,17 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 monitor.updatePlayback(player)
+                // End of queue fires no other save trigger: no
+                // item transition (nothing follows), playWhenReady
+                // stays true, and the periodic saver only runs
+                // while isPlaying. Without this the last saved
+                // position is up to POSITION_SAVE_MS before the
+                // end (or the start, for a short final track),
+                // so a restore after process death replays the
+                // tail of a queue that already finished.
+                if (playbackState == Player.STATE_ENDED) {
+                    saveQueue(player)
+                }
             }
 
             override fun onVolumeChanged(volume: Float) {
