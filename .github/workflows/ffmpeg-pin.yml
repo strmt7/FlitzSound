@@ -121,12 +121,17 @@ jobs:
               open(src, "wb").write(wav)
               probe = run(["ffmpeg-9.1/ffprobe", "-v", "error",
                            "-select_streams", "a:0", "-show_entries",
-                           "stream=sample_rate,channels,bits_per_raw_sample",
+                           "stream=sample_rate,channels,"
+                           "bits_per_raw_sample,bits_per_sample",
                            "-of", "json", src])
               assert probe.returncode == 0, probe.stderr.decode()
               st = json.loads(probe.stdout)["streams"][0]
+              # WAV streams may carry bits_per_sample instead of
+              # bits_per_raw_sample; either must equal the pilot depth.
+              got_bits = st.get("bits_per_raw_sample",
+                                st.get("bits_per_sample"))
               assert (int(st["sample_rate"]), int(st["channels"]),
-                      int(st["bits_per_raw_sample"])) == (rate, ch, bits), st
+                      int(got_bits)) == (rate, ch, bits), st
               dec = run(["ffmpeg-9.1/ffmpeg", "-v", "error", "-i", src,
                          "-map", "0:a:0", "-c:a", f"pcm_s{bits}le",
                          "-f", f"s{bits}le", "-"])
