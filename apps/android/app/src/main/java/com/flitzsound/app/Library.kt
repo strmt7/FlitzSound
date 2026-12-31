@@ -205,6 +205,65 @@ object AddToQueueLogic {
         if (itemCount <= 0) null else itemCount
 }
 
+/**
+ * Queue ("up next") view model. Pure Kotlin (the caller maps
+ * MediaItem metadata in) so entry labelling and the removal
+ * guard are unit-testable without a player.
+ *
+ * Titles are only what the item actually carries: metadata
+ * title first, then the tail of its media id (opened/shared
+ * files carry no metadata title), then "Unknown title" --
+ * never guessed from the library. The current item cannot be
+ * removed from the queue view, so removing a queued track can
+ * never stop or skip what is playing; [matches] lets the
+ * caller re-check that the index still names the same item
+ * before acting on a snapshot row.
+ */
+object QueueViewLogic {
+    data class Entry(
+        val index: Int,
+        val title: String,
+        val subtitle: String,
+        val isCurrent: Boolean,
+        val mediaId: String,
+        val rawTitle: String,
+    )
+
+    fun entry(
+        index: Int,
+        itemCount: Int,
+        currentIndex: Int,
+        title: String?,
+        artist: String?,
+        album: String?,
+        mediaId: String,
+    ): Entry? {
+        if (index < 0 || index >= itemCount) return null
+        val cleanTitle = title?.trim().orEmpty()
+        val fallback = mediaId.substringAfterLast('/').trim()
+        return Entry(
+            index = index,
+            title = cleanTitle.ifEmpty {
+                fallback.ifEmpty { LibraryTrack.UNKNOWN_TITLE }
+            },
+            subtitle = listOfNotNull(
+                artist?.trim()?.takeIf { it.isNotEmpty() },
+                album?.trim()?.takeIf { it.isNotEmpty() },
+            ).joinToString(" \u2014 "),
+            isCurrent = index == currentIndex,
+            mediaId = mediaId,
+            rawTitle = cleanTitle,
+        )
+    }
+
+    fun canRemove(entry: Entry, itemCount: Int, currentIndex: Int): Boolean =
+        entry.index in 0 until itemCount && entry.index != currentIndex
+
+    fun matches(entry: Entry, title: String?, mediaId: String): Boolean =
+        entry.mediaId == mediaId &&
+            entry.rawTitle == title?.trim().orEmpty()
+}
+
 object LibraryLogic {
     /** Sort orders for the flat Tracks list (see [sortedTracks]). */
     enum class TrackSortOrder(val label: String) {

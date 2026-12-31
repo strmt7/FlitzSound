@@ -102,6 +102,44 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun queueViewEntriesMarkCurrentAndGuardRemoval() {
+        val current = QueueViewLogic.entry(
+            1, 3, 1, " Song ", "Artist", "Album", "id1",
+        )!!
+        assertEquals("Song", current.title)
+        assertEquals("Artist \u2014 Album", current.subtitle)
+        assertTrue(current.isCurrent)
+        // The current track is never removable from the queue
+        // view; a queued one is.
+        assertEquals(false, QueueViewLogic.canRemove(current, 3, 1))
+        val next = QueueViewLogic.entry(
+            2, 3, 1, null, "", "", "content://doc/next.fls",
+        )!!
+        // No metadata title (opened/shared file): media-id tail.
+        assertEquals("next.fls", next.title)
+        assertEquals("", next.subtitle)
+        assertTrue(QueueViewLogic.canRemove(next, 3, 1))
+        // Out-of-range indices and an empty queue yield no entry.
+        assertNull(QueueViewLogic.entry(3, 3, 1, "X", "", "", "id"))
+        assertNull(QueueViewLogic.entry(-1, 3, 1, "X", "", "", "id"))
+        assertNull(QueueViewLogic.entry(0, 0, -1, "X", "", "", "id"))
+        // Neither title nor media id: honest unknown, not a guess.
+        assertEquals(
+            LibraryTrack.UNKNOWN_TITLE,
+            QueueViewLogic.entry(0, 1, 0, " ", null, null, "")!!.title,
+        )
+        // Snapshot identity re-check before jump/remove.
+        assertTrue(
+            QueueViewLogic.matches(next, null, "content://doc/next.fls"),
+        )
+        assertEquals(
+            false,
+            QueueViewLogic.matches(next, "Other", "content://doc/next.fls"),
+        )
+        assertEquals(false, QueueViewLogic.matches(next, null, "id9"))
+    }
+
+    @Test
     fun playerVolumeMappingAndLabels() {
         assertEquals(1f, PlayerVolumeLogic.gainForPercent(100))
         assertEquals(0.5f, PlayerVolumeLogic.gainForPercent(50))

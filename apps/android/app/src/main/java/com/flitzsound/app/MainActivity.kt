@@ -21,6 +21,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -340,6 +342,7 @@ private enum class LibraryTab(val label: String) {
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     PLAYLISTS("Playlists"),
+    QUEUE("Queue"),
 }
 
 private const val PLAYLIST_PREFS = "flitzsound_library"
@@ -432,6 +435,9 @@ fun NowPlayingScreen(
         mutableStateOf(LibraryLogic.TrackSortOrder.TITLE)
     }
     var library by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
+    var queueEntries by remember {
+        mutableStateOf<List<QueueViewLogic.Entry>>(emptyList())
+    }
     var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
@@ -603,6 +609,54 @@ fun NowPlayingScreen(
         )
         folderStatus = "\"${track.displayTitle}\" added to the " +
             "end of the queue (${at + 1} tracks)"
+    }
+
+    // Queue-view actions. Both re-check the snapshot row
+    // against the live queue first: the queue can change
+    // between snapshot and tap (track ends, external
+    // controller, another removal), and acting on a shifted
+    // index would play/remove the wrong track. Fail closed
+    // with a status instead. Removing the current track is
+    // not offered (QueueViewLogic.canRemove), so removal can
+    // never stop or skip what is playing.
+    fun jumpToQueueEntry(entry: QueueViewLogic.Entry) {
+        val player = controller
+        if (player == null || entry.index !in 0 until player.mediaItemCount) {
+            folderStatus = "Queue changed; \"${entry.title}\" was not played"
+            return
+        }
+        val item = player.getMediaItemAt(entry.index)
+        if (!QueueViewLogic.matches(
+                entry, item.mediaMetadata.title?.toString(), item.mediaId,
+            )
+        ) {
+            folderStatus = "Queue changed; \"${entry.title}\" was not played"
+            return
+        }
+        player.seekTo(entry.index, 0L)
+        player.prepare()
+        player.play()
+    }
+
+    fun removeQueueEntry(entry: QueueViewLogic.Entry) {
+        val player = controller
+        if (player == null || !QueueViewLogic.canRemove(
+                entry, player.mediaItemCount, player.currentMediaItemIndex,
+            )
+        ) {
+            folderStatus = "Queue changed; \"${entry.title}\" was not removed"
+            return
+        }
+        val item = player.getMediaItemAt(entry.index)
+        if (!QueueViewLogic.matches(
+                entry, item.mediaMetadata.title?.toString(), item.mediaId,
+            )
+        ) {
+            folderStatus = "Queue changed; \"${entry.title}\" was not removed"
+            return
+        }
+        player.removeMediaItem(entry.index)
+        folderStatus = "Removed \"${entry.title}\" from the queue"
     }
 
     fun addToPlaylist(track: LibraryTrack) {
@@ -790,6 +844,36 @@ fun NowPlayingScreen(
         player.prepare()
         player.play()
         onPendingUrisConsumed()
+    }
+
+    // Queue-tab snapshot, refreshed while the tab is open so
+    // removals, track transitions and external changes show
+    // up without leaving the tab. Timeline (queue) order, not
+    // shuffle playback order. Reading the controller is
+    // synchronous on the main thread, like its callbacks, so
+    // the item count cannot change mid-snapshot.
+    LaunchedEffect(controller, tab) {
+        if (tab != LibraryTab.QUEUE) return@LaunchedEffect
+        while (true) {
+            val player = controller
+            queueEntries = if (player == null) {
+                emptyList()
+            } else {
+                val count = player.mediaItemCount
+                val current = player.currentMediaItemIndex
+                (0 until count).mapNotNull { index ->
+                    val item = player.getMediaItemAt(index)
+                    QueueViewLogic.entry(
+                        index, count, current,
+                        item.mediaMetadata.title?.toString(),
+                        item.mediaMetadata.artist?.toString(),
+                        item.mediaMetadata.albumTitle?.toString(),
+                        item.mediaId,
+                    )
+                }
+            }
+            delay(500)
+        }
     }
 
     // Poll position/duration for the seek bar.
@@ -1406,7 +1490,8 @@ fun NowPlayingScreen(
         }
 
         Row(
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (entry in LibraryTab.entries) {
@@ -1530,6 +1615,77 @@ fun NowPlayingScreen(
                 tab == LibraryTab.ARTISTS -> {
                     items(LibraryLogic.artists(filteredLibrary)) { artistGroup ->
                         GroupRow(artistGroup) { openGroup = artistGroup }
+                    }
+                }
+                tab == LibraryTab.QUEUE -> {
+                    val queuePlayer = controller
+                    if (queueEntries.isEmpty()) {
+                        item {
+                            Text(
+                                text = if (queuePlayer == null) {
+                                    "Player is still connecting\u2026"
+                                } else if (queuePlayer.mediaItemCount > 0) {
+                                    // First snapshot not taken yet;
+                                    // do not claim an empty queue.
+                                    "Loading queue\u2026"
+                                } else {
+                                    "Queue is empty. Play a track " +
+                                        "and it will appear here."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        item {
+                            Text(
+                                text = "${queueEntries.size} track(s) " +
+                                    "in queue order \u00b7 tap to play",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        items(queueEntries, key = { it.index }) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { jumpToQueueEntry(entry) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (entry.isCurrent) {
+                                            "Now: ${entry.title}"
+                                        } else {
+                                            "${entry.index + 1}. " +
+                                                entry.title
+                                        },
+                                        style = MaterialTheme.typography
+                                            .bodyLarge,
+                                    )
+                                    if (entry.subtitle.isNotBlank()) {
+                                        Text(
+                                            text = entry.subtitle,
+                                            style = MaterialTheme.typography
+                                                .bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (!entry.isCurrent) {
+                                    TextButton(
+                                        onClick = {
+                                            removeQueueEntry(entry)
+                                        },
+                                    ) {
+                                        Text(text = "Remove")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 tab == LibraryTab.PLAYLISTS -> {
