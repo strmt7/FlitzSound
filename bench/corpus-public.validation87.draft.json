@@ -1018,16 +1018,14 @@
    "distributed_sha256": "d3a5227e3555c5f5919286da69bd41515a90d9344fec6f5d0278d91ae6548630",
    "duration_s_source_rounded": 32.15,
    "fetch": {
-    "archive_sha256": null,
+    "archive_sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
     "archive_url": "https://www.openslr.org/resources/12/dev-clean.tar.gz",
-    "member_path": null,
+    "member_path": "LibriSpeech/dev-clean/5338/24615/5338-24615-0002.flac",
     "type": "archive-member"
    },
    "frames": 514320,
    "frames_approx_from_rounded_duration": 514400,
-   "freeze_blockers": [
-    "B3-archive-member-fetch"
-   ],
+   "freeze_blockers": [],
    "id": "19_librispeech_5338-24615-0002",
    "kind": "lossy-sourced",
    "kind_basis": "speech (lossy-derived: LibriVox mp3 source, label as such)",
@@ -1191,16 +1189,14 @@
    "distributed_sha256": "4abd24933e4f3c770c84aac015b5db129cb2ea3a46f67a600f3f49d3ce9a19b5",
    "duration_s_source_rounded": 24.8,
    "fetch": {
-    "archive_sha256": null,
+    "archive_sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
     "archive_url": "https://openslr.trmal.net/resources/12/dev-clean.tar.gz",
-    "member_path": null,
+    "member_path": "LibriSpeech/dev-clean/251/136532/251-136532-0004.flac",
     "type": "archive-member"
    },
    "frames": 396800,
    "frames_approx_from_rounded_duration": 396800,
-   "freeze_blockers": [
-    "B3-archive-member-fetch"
-   ],
+   "freeze_blockers": [],
    "id": "257_librispeech_mark_nelson_251-136532-0004",
    "kind": "lossy-sourced",
    "kind_basis": "speech read audiobook (male, lossy-derived: LibriVox mp3 source, label as such)",
@@ -2330,16 +2326,14 @@
    "distributed_sha256": "ef4f8e30f156802e6433d2b1df70576fb524a0c1b7a22e86aa1776f1c3aa2800",
    "duration_s_source_rounded": 22.86,
    "fetch": {
-    "archive_sha256": null,
+    "archive_sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
     "archive_url": "https://openslr.trmal.net/resources/12/dev-clean.tar.gz",
-    "member_path": null,
+    "member_path": "LibriSpeech/dev-clean/1988/148538/1988-148538-0006.flac",
     "type": "archive-member"
    },
    "frames": 365840,
    "frames_approx_from_rounded_duration": 365760,
-   "freeze_blockers": [
-    "B3-archive-member-fetch"
-   ],
+   "freeze_blockers": [],
    "id": "319_librispeech_ransom_1988-148538-0006",
    "kind": "lossy-sourced",
    "kind_basis": "speech read audiobook (female, lossy-derived: LibriVox mp3 source, label as such)",
@@ -2377,16 +2371,14 @@
    "distributed_sha256": "d358a8fdfb582e4035eccd34b89b88d8ea54d5220962d7fb0713eaa1ababbe86",
    "duration_s_source_rounded": 31.38,
    "fetch": {
-    "archive_sha256": null,
+    "archive_sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
     "archive_url": "https://openslr.trmal.net/resources/12/dev-clean.tar.gz",
-    "member_path": null,
+    "member_path": "LibriSpeech/dev-clean/2078/142845/2078-142845-0005.flac",
     "type": "archive-member"
    },
    "frames": 502000,
    "frames_approx_from_rounded_duration": 502080,
-   "freeze_blockers": [
-    "B3-archive-member-fetch"
-   ],
+   "freeze_blockers": [],
    "id": "324_librispeech_kathy_caver_2078-142845-0005",
    "kind": "lossy-sourced",
    "kind_basis": "speech read audiobook (male, lossy-derived: LibriVox mp3 source, label as such)",
@@ -2424,16 +2416,14 @@
    "distributed_sha256": "205c13b43b5bdb880275bfce7c1e69073d9a0e7b82d977c2c32f4f704308a19e",
    "duration_s_source_rounded": 22.81,
    "fetch": {
-    "archive_sha256": null,
+    "archive_sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
     "archive_url": "https://openslr.trmal.net/resources/12/dev-clean.tar.gz",
-    "member_path": null,
+    "member_path": "LibriSpeech/dev-clean/2086/149220/2086-149220-0003.flac",
     "type": "archive-member"
    },
    "frames": 364960,
    "frames_approx_from_rounded_duration": 364960,
-   "freeze_blockers": [
-    "B3-archive-member-fetch"
-   ],
+   "freeze_blockers": [],
    "id": "325_librispeech_nicodemus_2086-149220-0003",
    "kind": "lossy-sourced",
    "kind_basis": "speech read audiobook (male, lossy-derived: LibriVox mp3 source, label as such)",
