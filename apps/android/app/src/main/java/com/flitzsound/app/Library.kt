@@ -129,6 +129,27 @@ object PlayerVolumeLogic {
     }
 }
 
+/**
+ * Fixed-step seek (-10s/+10s) for long tracks, where dragging the
+ * position slider cannot land precisely. Pure Kotlin so clamping
+ * is unit-testable. A non-positive duration means unknown/live:
+ * only the start bound applies. Overflow saturates, never wraps.
+ */
+object SeekSkipLogic {
+    const val STEP_MS = 10_000L
+
+    fun target(positionMs: Long, deltaMs: Long, durationMs: Long): Long {
+        val base = positionMs.coerceAtLeast(0L)
+        val moved = when {
+            deltaMs > 0 && base > Long.MAX_VALUE - deltaMs -> Long.MAX_VALUE
+            deltaMs < 0 && base < -deltaMs -> 0L
+            else -> base + deltaMs
+        }
+        return if (durationMs > 0) moved.coerceIn(0L, durationMs)
+        else moved.coerceAtLeast(0L)
+    }
+}
+
 object LibraryLogic {
     // Corrupt-prefs caps, mirroring QueueStateCodec.MAX_ITEMS.
     private const val MAX_PLAYLISTS = 10_000

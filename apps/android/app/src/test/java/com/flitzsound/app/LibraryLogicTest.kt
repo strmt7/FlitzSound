@@ -306,6 +306,22 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun seekSkipTargetClampsToTrackBounds() {
+        assertEquals(10_000L, SeekSkipLogic.STEP_MS)
+        assertEquals(25_000L, SeekSkipLogic.target(15_000, 10_000, 60_000))
+        assertEquals(5_000L, SeekSkipLogic.target(15_000, -10_000, 60_000))
+        assertEquals(0L, SeekSkipLogic.target(5_000, -10_000, 60_000))
+        assertEquals(60_000L, SeekSkipLogic.target(55_000, 10_000, 60_000))
+        // Unknown duration: no end bound, start bound still applies.
+        assertEquals(65_000L, SeekSkipLogic.target(55_000, 10_000, 0))
+        assertEquals(0L, SeekSkipLogic.target(-5_000, -10_000, 0))
+        assertEquals(
+            Long.MAX_VALUE,
+            SeekSkipLogic.target(Long.MAX_VALUE - 1, 10_000, 0),
+        )
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

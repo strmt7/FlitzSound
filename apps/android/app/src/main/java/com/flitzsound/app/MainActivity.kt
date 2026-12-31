@@ -1077,6 +1077,36 @@ fun NowPlayingScreen(
                 Text(text = "Next")
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                onClick = {
+                    controller?.let {
+                        val target = SeekSkipLogic.target(
+                            it.currentPosition, -SeekSkipLogic.STEP_MS, duration,
+                        )
+                        it.seekTo(target)
+                        positionMs = target
+                    }
+                },
+                enabled = duration > 0 && !scrubbing,
+            ) {
+                Text(text = "-10s")
+            }
+            TextButton(
+                onClick = {
+                    controller?.let {
+                        val target = SeekSkipLogic.target(
+                            it.currentPosition, SeekSkipLogic.STEP_MS, duration,
+                        )
+                        it.seekTo(target)
+                        positionMs = target
+                    }
+                },
+                enabled = duration > 0 && !scrubbing,
+            ) {
+                Text(text = "+10s")
+            }
+        }
 
         Row(
             modifier = Modifier.padding(top = 4.dp),
