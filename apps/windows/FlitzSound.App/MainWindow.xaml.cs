@@ -394,7 +394,7 @@ public sealed partial class MainWindow : Window
         // SelectionChanged fires only when the selection changes,
         // so leaving this row selected makes re-clicking it a
         // no-op: no restart of the playing track (there is no seek
-        // bar, and Previous is disabled at queue index 0), no
+        // bar), no
         // replay after the queue ends, and no retry after a
         // prepare failure. Clear the selection, guarded so the
         // clear does not re-enter this handler, so the next click
@@ -1111,8 +1111,49 @@ public sealed partial class MainWindow : Window
         await PlayQueueItemAsync(index);
     }
 
+    // Previous restarts the current track once it is past the
+    // restart threshold (or is the first/only track) and steps
+    // to the previous queue item only near the track start;
+    // TransportLogic.PreviousActionFor decides, shared by the
+    // in-window button and the SMTC Previous command so the two
+    // cannot disagree. Restarting seeks within the loaded item:
+    // play/pause state is preserved, as on Android.
+    private async Task PreviousAsync()
+    {
+        switch (TransportLogic.PreviousActionFor(
+            _queueIndex, _queue.Count,
+            _player.PlaybackSession.Position))
+        {
+            case TransportLogic.PreviousAction.PreviousTrack:
+                await MoveToQueueItemAsync(_queueIndex - 1);
+                break;
+            case TransportLogic.PreviousAction.RestartCurrent:
+                // A degenerate source that cannot seek (a .fls
+                // reporting zero samples sets CanSeek false in
+                // FlitzStreamSource) cannot restart; leave it
+                // playing rather than throwing on the seek.
+                if (!_player.PlaybackSession.CanSeek) break;
+                // Latest transport intent, exactly as the
+                // in-window switch in MoveToQueueItemAsync: a
+                // slow prepare or playlist load started before
+                // this press must not complete afterwards and
+                // undo the restart. The generation bump also
+                // discards a preload append still in flight, and
+                // a seek raises no CurrentItemChanged to start a
+                // fresh one, so restart the preload explicitly
+                // (it no-ops when the next item is already in
+                // the list).
+                ++_generation;
+                ++_playIntentGeneration;
+                _player.PlaybackSession.Position = TimeSpan.Zero;
+                UpdateTransport();
+                StartPreloadNext(_generation);
+                break;
+        }
+    }
+
     private async void OnPreviousClicked(object sender, RoutedEventArgs e) =>
-        await MoveToQueueItemAsync(_queueIndex - 1);
+        await PreviousAsync();
 
     private async void OnNextClicked(object sender, RoutedEventArgs e) =>
         await MoveToQueueItemAsync(_queueIndex + 1);
@@ -1136,7 +1177,7 @@ public sealed partial class MainWindow : Window
                     await MoveToQueueItemAsync(_queueIndex + 1);
                     break;
                 case SystemMediaTransportControlsButton.Previous:
-                    await MoveToQueueItemAsync(_queueIndex - 1);
+                    await PreviousAsync();
                     break;
             }
         });

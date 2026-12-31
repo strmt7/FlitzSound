@@ -45,13 +45,58 @@ internal static class TransportLogic
     internal static bool HasCurrent(int queueIndex, int queueCount) =>
         queueIndex >= 0 && queueIndex < queueCount;
 
+    /// <summary>What pressing Previous does.</summary>
+    internal enum PreviousAction
+    {
+        /// <summary>No current track: Previous does nothing.</summary>
+        None,
+
+        /// <summary>Seek the current track back to its start.</summary>
+        RestartCurrent,
+
+        /// <summary>Step to the previous queue item.</summary>
+        PreviousTrack,
+    }
+
+    /// <summary>
+    /// How far into a track Previous still steps to the previous
+    /// queue item instead of restarting the current one. Matches
+    /// the Android player's Media3 seekToPrevious default
+    /// (maxSeekToPreviousPosition, 3 s) so both players' Previous
+    /// - in-window and system controls alike - behave the same.
+    /// </summary>
+    internal static readonly TimeSpan PreviousRestartThreshold =
+        TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Standard transport semantics for Previous: step to the
+    /// previous queue item only when one exists and the current
+    /// track has barely started; otherwise restart the current
+    /// track. The old behaviour always stepped back (and was
+    /// disabled on the first or only track), so mid-track there
+    /// was no way to restart a track at all - Windows has no
+    /// seek bar - and on a single-track queue Previous never
+    /// did anything.
+    /// </summary>
+    internal static PreviousAction PreviousActionFor(
+        int queueIndex, int queueCount, TimeSpan position) =>
+        !HasCurrent(queueIndex, queueCount)
+            ? PreviousAction.None
+            : queueIndex > 0 && position <= PreviousRestartThreshold
+                ? PreviousAction.PreviousTrack
+                : PreviousAction.RestartCurrent;
+
     internal static TransportState Compute(
         int queueIndex, int queueCount, bool playing)
     {
         bool hasCurrent = HasCurrent(queueIndex, queueCount);
         return new TransportState(
             HasCurrent: hasCurrent,
-            PreviousEnabled: hasCurrent && queueIndex > 0,
+            // Previous restarts the current track when it is
+            // the first/only one or already past the restart
+            // threshold (PreviousActionFor), so it is enabled
+            // whenever a track is current, like Play.
+            PreviousEnabled: hasCurrent,
             NextEnabled: hasCurrent && queueIndex < queueCount - 1,
             // The label only earns its place in a multi-track
             // queue, and only once a track is actually current:

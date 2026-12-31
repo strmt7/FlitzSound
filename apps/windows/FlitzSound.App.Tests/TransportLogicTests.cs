@@ -47,6 +47,14 @@ internal static class TransportLogicTests
                    SameQueueSlotPath));
         tests.Add(("transport/same-queue-slot-no-match",
                    SameQueueSlotNoMatch));
+        tests.Add(("transport/previous-restarts-past-threshold",
+                   PreviousRestartsPastThreshold));
+        tests.Add(("transport/previous-steps-back-near-start",
+                   PreviousStepsBackNearStart));
+        tests.Add(("transport/previous-first-and-single-restart",
+                   PreviousFirstAndSingleRestart));
+        tests.Add(("transport/previous-none-without-current",
+                   PreviousNoneWithoutCurrent));
         tests.Add(("transport/metadata-update-latest-applies",
                    MetadataUpdateLatestApplies));
         tests.Add(("transport/metadata-update-superseded",
@@ -102,7 +110,8 @@ internal static class TransportLogicTests
     {
         TransportState state = TransportLogic.Compute(0, 3, true);
         Check.True(state.HasCurrent, "first is current");
-        Check.True(!state.PreviousEnabled, "no previous");
+        // Previous restarts the first track, so it stays enabled.
+        Check.True(state.PreviousEnabled, "previous restarts first");
         Check.True(state.NextEnabled, "next enabled");
         Check.Equal("Track 1 of 3", state.QueueText, "label");
         Check.Equal(
@@ -131,7 +140,8 @@ internal static class TransportLogicTests
     {
         TransportState state = TransportLogic.Compute(0, 1, true);
         Check.True(state.HasCurrent, "sole track current");
-        Check.True(!state.PreviousEnabled, "no previous");
+        // Previous restarts the sole track, so it stays enabled.
+        Check.True(state.PreviousEnabled, "previous restarts sole");
         Check.True(!state.NextEnabled, "no next");
         Check.Equal("", state.QueueText, "label earns no place");
         Check.Equal(
@@ -334,5 +344,81 @@ internal static class TransportLogicTests
         Check.True(
             !TransportLogic.ShouldApplyMetadataUpdate(-1, -1),
             "negative token never applies");
+    }
+
+    private static void PreviousRestartsPastThreshold()
+    {
+        // Mid-track Previous restarts instead of skipping back a
+        // whole track (there is no seek bar to do it with).
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                1, 3, TimeSpan.FromSeconds(60)),
+            "60 s into track 2 restarts it");
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                2, 3, TimeSpan.FromSeconds(3.001)),
+            "just past the threshold restarts");
+    }
+
+    private static void PreviousStepsBackNearStart()
+    {
+        Check.Equal(
+            TransportLogic.PreviousAction.PreviousTrack,
+            TransportLogic.PreviousActionFor(
+                1, 3, TimeSpan.FromSeconds(1)),
+            "1 s into track 2 steps back");
+        // The threshold itself still steps back, matching
+        // Media3's <= maxSeekToPreviousPosition comparison.
+        Check.Equal(
+            TransportLogic.PreviousAction.PreviousTrack,
+            TransportLogic.PreviousActionFor(
+                1, 3, TransportLogic.PreviousRestartThreshold),
+            "exactly at the threshold steps back");
+        Check.Equal(
+            TimeSpan.FromSeconds(3),
+            TransportLogic.PreviousRestartThreshold,
+            "threshold matches Android/Media3 default");
+    }
+
+    private static void PreviousFirstAndSingleRestart()
+    {
+        // No previous item exists: restart at any position,
+        // including near the start.
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                0, 3, TimeSpan.FromSeconds(60)),
+            "first track restarts");
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                0, 3, TimeSpan.FromSeconds(1)),
+            "first track restarts near start too");
+        Check.Equal(
+            TransportLogic.PreviousAction.RestartCurrent,
+            TransportLogic.PreviousActionFor(
+                0, 1, TimeSpan.FromSeconds(60)),
+            "sole track restarts");
+    }
+
+    private static void PreviousNoneWithoutCurrent()
+    {
+        Check.Equal(
+            TransportLogic.PreviousAction.None,
+            TransportLogic.PreviousActionFor(
+                -1, 3, TimeSpan.FromSeconds(60)),
+            "nothing started");
+        Check.Equal(
+            TransportLogic.PreviousAction.None,
+            TransportLogic.PreviousActionFor(
+                5, 2, TimeSpan.FromSeconds(60)),
+            "stale index past end");
+        Check.Equal(
+            TransportLogic.PreviousAction.None,
+            TransportLogic.PreviousActionFor(
+                0, 0, TimeSpan.Zero),
+            "empty queue");
     }
 }
