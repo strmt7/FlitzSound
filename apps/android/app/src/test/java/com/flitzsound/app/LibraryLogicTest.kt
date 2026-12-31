@@ -95,6 +95,75 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun paddedOnlyGroupLabelsTrimmed() {
+        // No unpadded twin to merge with: the padded spelling is
+        // the only one, and its label must still be trimmed (and
+        // sort by the trimmed label) in both views. Tab/newline
+        // padding trims exactly like spaces (keyOf uses trim()).
+        val tracks = listOf(
+            track("1", "One", "\tZebra ", " Record\n", trackNumber = 1),
+            track("2", "Two", "Ann", "Apple", trackNumber = 1),
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(listOf("Apple", "Record"), albums.map { it.title })
+        assertEquals(listOf("Ann", "Zebra"), albums.map { it.subtitle })
+        assertEquals(
+            listOf("Ann", "Zebra"),
+            LibraryLogic.artists(tracks).map { it.title },
+        )
+    }
+
+    @Test
+    fun internalSpacingStillDistinguishesGroups() {
+        // Only the ends are trimmed: "The  Band" (double space)
+        // is a different artist/album group from "The Band",
+        // and the internal spacing survives in the label.
+        val tracks = listOf(
+            track("1", "One", "The  Band", "Record", trackNumber = 1),
+            track("2", "Two", "The Band", "Record", trackNumber = 1),
+        )
+        assertEquals(
+            listOf("The  Band", "The Band"),
+            LibraryLogic.artists(tracks).map { it.title },
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(2, albums.size)
+        assertEquals(
+            listOf("The  Band", "The Band"),
+            albums.map { it.subtitle },
+        )
+    }
+
+    @Test
+    fun paddedAlbumArtistLabelTrimmed() {
+        // The compilation path: subtitle comes from the explicit
+        // albumArtist field, not the artist fallback the other
+        // label tests exercise.
+        val tracks = listOf(
+            track(
+                "1", "One", "Artist A", " Compilation ",
+                " Various Artists ", trackNumber = 1,
+            ),
+            track(
+                "2", "Two", "Artist B", " Compilation ",
+                " Various Artists ", trackNumber = 2,
+            ),
+            track("3", "Three", "Ann", "Apple", trackNumber = 1),
+        )
+        val albums = LibraryLogic.albums(tracks)
+        assertEquals(2, albums.size)
+        assertEquals(
+            listOf("Apple", "Compilation"),
+            albums.map { it.title },
+        )
+        assertEquals(
+            listOf("Ann", "Various Artists"),
+            albums.map { it.subtitle },
+        )
+        assertEquals(2, albums[1].tracks.size)
+    }
+
+    @Test
     fun numberTagsAndMediaStoreTrackDecode() {
         assertEquals(3, LibraryLogic.parseNumberTag("3/12"))
         assertEquals(3, LibraryLogic.parseNumberTag(" 03 "))
