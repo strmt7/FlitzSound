@@ -259,4 +259,34 @@ class LibraryLogicTest {
             ),
         )
     }
+
+    @Test
+    fun addTrackToLastPlaylistReportsDuplicateAsNoOp() {
+        // No playlist yet: creates "My playlist" holding the track.
+        val (created, createdAdded) =
+            LibraryLogic.addTrackToLastPlaylist(emptyList(), "t1")
+        assertTrue(createdAdded)
+        assertEquals(listOf(Playlist("My playlist", listOf("t1"))), created)
+        // New track goes to the last playlist only.
+        val two = listOf(
+            Playlist("First", listOf("t1")),
+            Playlist("Last", listOf("t2")),
+        )
+        val (appended, appendedAdded) =
+            LibraryLogic.addTrackToLastPlaylist(two, "t3")
+        assertTrue(appendedAdded)
+        assertEquals(listOf("t1"), appended[0].trackIds)
+        assertEquals(listOf("t2", "t3"), appended[1].trackIds)
+        // Already in the last playlist: unchanged list, not added,
+        // so the UI must not claim "Added".
+        val (duplicate, duplicateAdded) =
+            LibraryLogic.addTrackToLastPlaylist(appended, "t3")
+        assertEquals(false, duplicateAdded)
+        assertEquals(appended, duplicate)
+        // Present only in an earlier playlist still adds to last.
+        val (earlier, earlierAdded) =
+            LibraryLogic.addTrackToLastPlaylist(two, "t1")
+        assertTrue(earlierAdded)
+        assertEquals(listOf("t2", "t1"), earlier[1].trackIds)
+    }
 }

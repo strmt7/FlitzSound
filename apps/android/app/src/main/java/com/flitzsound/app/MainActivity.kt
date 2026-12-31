@@ -325,20 +325,14 @@ fun NowPlayingScreen(
     }
 
     fun addToPlaylist(track: LibraryTrack) {
-        val current = playlists
-        val updated = if (current.isEmpty()) {
-            listOf(Playlist("My playlist", listOf(track.id)))
+        val (updated, added) =
+            LibraryLogic.addTrackToLastPlaylist(playlists, track.id)
+        if (added) updatePlaylists(updated)
+        folderStatus = if (added) {
+            "Added \"${track.displayTitle}\" to \"${updated.last().name}\""
         } else {
-            current.mapIndexed { index, playlist ->
-                if (index == current.lastIndex && track.id !in playlist.trackIds) {
-                    playlist.copy(trackIds = playlist.trackIds + track.id)
-                } else {
-                    playlist
-                }
-            }
+            "\"${track.displayTitle}\" is already in \"${updated.last().name}\""
         }
-        updatePlaylists(updated)
-        folderStatus = "Added \"${track.displayTitle}\" to \"${updated.last().name}\""
     }
 
     DisposableEffect(Unit) {

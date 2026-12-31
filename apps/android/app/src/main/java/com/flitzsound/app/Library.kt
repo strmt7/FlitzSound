@@ -184,6 +184,28 @@ object LibraryLogic {
         else -> 0 to value
     }
 
+    /**
+     * Adds [trackId] to the last playlist (creating "My playlist"
+     * when none exists), returning the updated list and whether
+     * anything changed. A track already in that playlist is a
+     * no-op: the input list is returned unchanged with false, so
+     * the caller can say so instead of claiming an add that did
+     * not happen (and skip re-persisting an identical list).
+     * Membership in an earlier playlist does not block the add:
+     * the target is the last playlist only.
+     */
+    fun addTrackToLastPlaylist(
+        playlists: List<Playlist>,
+        trackId: String,
+    ): Pair<List<Playlist>, Boolean> {
+        val last = playlists.lastOrNull()
+            ?: return listOf(Playlist("My playlist", listOf(trackId))) to true
+        if (trackId in last.trackIds) return playlists to false
+        val updated = playlists.dropLast(1) +
+            last.copy(trackIds = last.trackIds + trackId)
+        return updated to true
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;
