@@ -106,6 +106,12 @@
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <!-- Media-library browsing (Android Auto and other
+                     MediaBrowser clients bind via these actions;
+                     a MediaSessionService-only declaration serves
+                     no content tree to the car). -->
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <!-- Playback resumption: Media3 requires this receiver
@@ -120,5 +126,11 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+        <!-- Declares FlitzSound as an automotive media app so
+             Android Auto lists it; without this meta-data the
+             car never offers the app even with a browse tree. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

@@ -1,11 +1,13 @@
 package com.flitzsound.app
 
 import android.app.PendingIntent
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -22,7 +24,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -35,8 +38,9 @@ import com.google.common.util.concurrent.ListenableFuture
  * bit-perfect USB claim; see UsbOutputMonitor).
  */
 @UnstableApi
-class PlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var mediaSession:
+        MediaLibraryService.MediaLibrarySession? = null
     private var usbOutput: UsbOutputMonitor? = null
     private var playerRef: ExoPlayer? = null
     private var restoringQueue = false
@@ -198,13 +202,15 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE,
         )
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaLibraryService.MediaLibrarySession
+            .Builder(this, player, LibraryCallback())
             .setSessionActivity(sessionActivity)
-            .setCallback(ResumptionCallback())
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(
+        controllerInfo: MediaSession.ControllerInfo,
+    ): MediaLibraryService.MediaLibrarySession? =
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -311,7 +317,8 @@ class PlaybackService : MediaSessionService() {
     // signature is the media3-session 1.5.1 one (the
     // isForPlayback parameter arrived in 1.9). No saved queue
     // fails the future instead of preparing an empty playlist.
-    private inner class ResumptionCallback : MediaSession.Callback {
+    private inner class LibraryCallback :
+        MediaLibraryService.MediaLibrarySession.Callback {
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -329,6 +336,164 @@ class PlaybackService : MediaSessionService() {
                     state.positionMs,
                 ),
             )
+        }
+
+        // Android Auto / media-browser browsing: a plain
+        // MediaSessionService serves no content tree, so the car
+        // (and any MediaBrowser) cannot discover or start the
+        // library -- only an already-playing session is visible.
+        // Serve the MediaStore library as one flat playable list
+        // under a browsable root, mirroring the in-app library
+        // query (same columns, title order, 5000 cap).
+        override fun onGetLibraryRoot(
+            session: MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<
+            MediaLibraryService.LibraryResult<MediaItem>> =
+            Futures.immediateFuture(
+                MediaLibraryService.LibraryResult.ofItem(
+                    MediaItem.Builder()
+                        .setMediaId(ROOT_ID)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle("FlitzSound")
+                                .setIsBrowsable(true)
+                                .setIsPlayable(false)
+                                .build(),
+                        )
+                        .build(),
+                    params,
+                ),
+            )
+
+        override fun onGetChildren(
+            session: MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<MediaLibraryService.LibraryResult<
+            ImmutableList<MediaItem>>> {
+            val all = if (parentId == ROOT_ID) browseItems()
+                else emptyList()
+            val from = (page.toLong() * pageSize)
+                .coerceIn(0L, all.size.toLong()).toInt()
+            val to = (from + pageSize).coerceAtMost(all.size)
+            return Futures.immediateFuture(
+                MediaLibraryService.LibraryResult.ofItemList(
+                    ImmutableList.copyOf(all.subList(from, to)),
+                    params,
+                ),
+            )
+        }
+
+        // Browsed items cross processes without their URI
+        // (LocalConfiguration is not parceled), so resolve the
+        // mediaId -- the content URI browseItems() issued --
+        // back to a playable item. Items that already carry a
+        // URI (the in-app controller) pass through unchanged.
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> =
+            Futures.immediateFuture(
+                mediaItems.map { item ->
+                    if (item.localConfiguration?.uri != null ||
+                        item.mediaId.isBlank() ||
+                        item.mediaId == ROOT_ID
+                    ) {
+                        item
+                    } else {
+                        item.buildUpon()
+                            .setUri(Uri.parse(item.mediaId))
+                            .build()
+                    }
+                }.toMutableList(),
+            )
+    }
+
+    private fun browseItems(): List<MediaItem> {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val columns = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ARTIST,
+            MediaStore.Audio.Media.TRACK,
+        )
+        val found = mutableListOf<LibraryTrack>()
+        try {
+            contentResolver.query(
+                collection, columns, null, null,
+                MediaStore.Audio.Media.TITLE + " ASC",
+            )?.use { cursor ->
+                fun col(name: String) = cursor.getColumnIndex(name)
+                val idCol = col(columns[0])
+                val titleCol = col(columns[1])
+                val artistCol = col(columns[2])
+                val albumCol = col(columns[3])
+                val albumArtistCol = col(columns[4])
+                val trackCol = col(columns[5])
+                fun text(index: Int): String =
+                    if (index >= 0) {
+                        cursor.getString(index)?.trim().orEmpty()
+                    } else {
+                        ""
+                    }
+                while (cursor.moveToNext() &&
+                    found.size < MAX_BROWSE_ITEMS
+                ) {
+                    val (disc, track) =
+                        LibraryLogic.decodeMediaStoreTrack(
+                            if (trackCol >= 0) {
+                                cursor.getInt(trackCol)
+                            } else {
+                                0
+                            },
+                        )
+                    found += LibraryTrack(
+                        id = ContentUris.withAppendedId(
+                            collection, cursor.getLong(idCol),
+                        ).toString(),
+                        title = text(titleCol),
+                        artist = text(artistCol),
+                        album = text(albumCol),
+                        albumArtist = text(albumArtistCol),
+                        trackNumber = track,
+                        discNumber = disc,
+                    )
+                }
+            }
+        } catch (e: SecurityException) {
+            // READ_MEDIA_AUDIO not granted yet: serve an empty
+            // tree instead of crashing the browser connection.
+            return emptyList()
+        }
+        return found.map { track ->
+            MediaItem.Builder()
+                .setMediaId(track.id)
+                .setUri(Uri.parse(track.id))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.displayTitle)
+                        .setArtist(track.displayArtist)
+                        .setAlbumTitle(track.displayAlbum)
+                        .setAlbumArtist(track.displayAlbumArtist)
+                        .setTrackNumber(
+                            track.trackNumber.takeIf { it > 0 },
+                        )
+                        .setDiscNumber(
+                            track.discNumber.takeIf { it > 0 },
+                        )
+                        .setIsBrowsable(false)
+                        .setIsPlayable(true)
+                        .build(),
+                )
+                .build()
         }
     }
 
@@ -354,5 +519,7 @@ class PlaybackService : MediaSessionService() {
         const val QUEUE_PREFS = "flitzsound_playback"
         const val QUEUE_KEY = "queue_v1"
         const val POSITION_SAVE_MS = 5_000L
+        const val ROOT_ID = "flitzsound_root"
+        const val MAX_BROWSE_ITEMS = 5_000
     }
 }
