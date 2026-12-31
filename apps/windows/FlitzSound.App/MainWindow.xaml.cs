@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window
     private readonly SystemMediaTransportControls _smtc;
     private readonly List<StorageFile> _queue = new();
     private readonly List<LibraryEntry> _library = new();
-    private enum LibraryView { Library, Albums, Artists, Playlists }
+    private enum LibraryView { Library, Albums, Artists, Playlists, Queue }
     private LibraryView _view = LibraryView.Library;
     // Flat Library list sort order; applied to _library itself
     // so the queue follows the order on screen.
@@ -65,6 +65,14 @@ public sealed partial class MainWindow : Window
     internal static readonly string[] AudioExtensions =
         { ".fls", ".flsound", ".flac", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
     private int _queueIndex = -1;
+    // Queue-view snapshot: the files the displayed rows named
+    // when last rebuilt, and the current index then. Play/Remove
+    // re-check the selected row against the live queue and fail
+    // closed if it changed under the view (play-next/add/open
+    // from the buttons above it, a track ending), instead of
+    // acting on whatever shifted into that index.
+    private List<StorageFile> _queueViewSnapshot = new();
+    private int _queueViewCurrentIndex = -2;
     // Kept alive while SMTC may read the thumbnail stream.
     private InMemoryRandomAccessStream? _thumbnailStream;
     // Token of the latest SMTC metadata update; an update that
@@ -692,6 +700,7 @@ public sealed partial class MainWindow : Window
             "Albums" => LibraryView.Albums,
             "Artists" => LibraryView.Artists,
             "Playlists" => LibraryView.Playlists,
+            "Queue" => LibraryView.Queue,
             _ => LibraryView.Library,
         };
         _openGroup = null;
@@ -760,6 +769,14 @@ public sealed partial class MainWindow : Window
         NewPlaylistButton.Visibility =
             _view == LibraryView.Playlists && _openGroup == null
                 ? Visibility.Visible : Visibility.Collapsed;
+        if (QueuePlayButton != null && QueueRemoveButton != null)
+        {
+            Visibility queueButtons =
+                _view == LibraryView.Queue && _openGroup == null
+                    ? Visibility.Visible : Visibility.Collapsed;
+            QueuePlayButton.Visibility = queueButtons;
+            QueueRemoveButton.Visibility = queueButtons;
+        }
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         List<LibraryEntry> filtered =
             LibraryGrouping.Search(_library, _searchQuery);
@@ -808,6 +825,37 @@ public sealed partial class MainWindow : Window
                         items.Add(
                             $"{playlist.Name} ({playlist.Paths.Count} tracks)");
                     break;
+                case LibraryView.Queue:
+                    // In queue (timeline) order, current marked;
+                    // under shuffle the actual next track can
+                    // differ, so the title does not promise play
+                    // order. Selecting a row only selects it (see
+                    // OnLibrarySelectionChanged): Play/Remove act
+                    // on the selection, unlike the library views
+                    // where a click replaces the queue and plays.
+                    ViewTitleText.Text = _queue.Count == 0
+                        ? "Queue (empty)"
+                        : "Queue \u2014 in queue order";
+                    _queueViewSnapshot =
+                        new List<StorageFile>(_queue);
+                    _queueViewCurrentIndex = _queueIndex;
+                    // One path lookup for the whole rebuild,
+                    // not a library scan per row.
+                    var libraryByPath =
+                        new Dictionary<string, string>(
+                            StringComparer.OrdinalIgnoreCase);
+                    foreach (LibraryEntry entry in _library)
+                        if (!string.IsNullOrEmpty(entry.File.Path) &&
+                            !libraryByPath.ContainsKey(entry.File.Path))
+                            libraryByPath[entry.File.Path] =
+                                $"{entry.DisplayTitle} \u2014 {entry.DisplayArtist}";
+                    for (int i = 0; i < _queue.Count; i++)
+                        items.Add(
+                            TransportLogic.QueueRowPrefix(
+                                i, _queueIndex) +
+                            QueueDisplayName(
+                                _queue[i], libraryByPath));
+                    break;
                 default:
                     ViewTitleText.Text = "Library";
                     _displayedTracks = new List<LibraryEntry>(filtered);
@@ -836,6 +884,8 @@ public sealed partial class MainWindow : Window
             RefreshLibraryView();
             return;
         }
+        if (_openGroup == null && _view == LibraryView.Queue)
+            return; // selection only; Play/Remove buttons act
         if (_openGroup == null && _view == LibraryView.Playlists)
         {
             if (index >= _playlists.Count) return;
@@ -918,6 +968,122 @@ public sealed partial class MainWindow : Window
             : $"Playing playlist \"{playlist.Name}\" " +
               $"({missing} track(s) missing or inaccessible)";
         await PlayQueueItemAsync(0, recordHistory: false);
+    }
+
+    // Display name for a queue row: the library entry's tags
+    // when the file is in the library (same object, or same
+    // non-empty path for a playlist-resolved copy), else the
+    // filename the queue actually holds. Queued files need not
+    // be in the library (play-next/add/playlist), and nothing
+    // is guessed beyond the filename.
+    private string QueueDisplayName(
+        StorageFile file,
+        Dictionary<string, string>? libraryByPath = null)
+    {
+        if (libraryByPath != null &&
+            !string.IsNullOrEmpty(file.Path) &&
+            libraryByPath.TryGetValue(file.Path, out string? label))
+            return label;
+        foreach (LibraryEntry entry in _library)
+        {
+            if (ReferenceEquals(entry.File, file) ||
+                (libraryByPath == null &&
+                 !string.IsNullOrEmpty(file.Path) &&
+                 string.Equals(entry.File.Path, file.Path,
+                     StringComparison.OrdinalIgnoreCase)))
+                return $"{entry.DisplayTitle} \u2014 {entry.DisplayArtist}";
+        }
+        string name = Path.GetFileNameWithoutExtension(file.Name);
+        return string.IsNullOrWhiteSpace(name) ? file.Name : name;
+    }
+
+    // The selected queue row, re-checked against the live
+    // queue: -1 (with the view rebuilt and a status line) when
+    // nothing is selected or the queue changed since the rows
+    // were built, so Play/Remove never act on a shifted index.
+    private int SelectedQueueIndex(string action)
+    {
+        int index = LibraryList.SelectedIndex;
+        if (index < 0 || index >= _queue.Count)
+        {
+            StatusText.Text = "Select a queue track first.";
+            return -1;
+        }
+        if (index >= _queueViewSnapshot.Count ||
+            !ReferenceEquals(_queueViewSnapshot[index], _queue[index]))
+        {
+            RefreshLibraryView();
+            StatusText.Text =
+                $"Queue changed; that track was not {action}. " +
+                "Select it again.";
+            return -1;
+        }
+        return index;
+    }
+
+    private async void OnQueuePlayClicked(
+        object sender, RoutedEventArgs e)
+    {
+        int index = SelectedQueueIndex("played");
+        if (index < 0) return;
+        // Jump within the existing queue; it is not replaced
+        // (unlike a library row click). Selecting the current
+        // track restarts it.
+        await PlayQueueItemAsync(index);
+    }
+
+    private void OnQueueRemoveClicked(
+        object sender, RoutedEventArgs e)
+    {
+        int index = SelectedQueueIndex("removed");
+        if (index < 0) return;
+        if (!TransportLogic.CanRemoveFromQueue(
+                index, _queueIndex, _queue.Count))
+        {
+            // Only tracks after the current one: removing the
+            // current or an earlier track would shift the
+            // current index and stale every prepared item.
+            StatusText.Text =
+                "Only tracks after the current track can be " +
+                "removed from the queue.";
+            return;
+        }
+        string name = QueueDisplayName(_queue[index]);
+        bool hadCurrent =
+            TransportLogic.HasCurrent(_queueIndex, _queue.Count);
+        _queue.RemoveAt(index);
+        if (hadCurrent)
+        {
+            // The preloaded following item may be the removed
+            // track (or, under shuffle/repeat on the stack, any
+            // later pick): evict every non-current following
+            // item, discard a preload in flight, and prepare
+            // the real next track. Previous/current indices do
+            // not move, since only a later track was removed.
+            if (_playbackList != null)
+            {
+                int position = -1;
+                for (int i = 0; i < _listTracks.Count; i++)
+                    if (ReferenceEquals(
+                            _listTracks[i].Item,
+                            _playbackList.CurrentItem))
+                        position = i;
+                while (position >= 0 &&
+                       _listTracks.Count > position + 1)
+                {
+                    _playbackList.Items.RemoveAt(
+                        _listTracks.Count - 1);
+                    _listTracks.RemoveAt(_listTracks.Count - 1);
+                }
+            }
+            ++_generation;
+            StartPreloadNext(_generation);
+        }
+        RefreshLibraryView();
+        StatusText.Text =
+            $"Removed \"{name}\" from the queue " +
+            $"({_queue.Count} tracks).";
+        UpdateTransport();
     }
 
     private void OnNewPlaylistClicked(object sender, RoutedEventArgs e)
@@ -1900,6 +2066,19 @@ public sealed partial class MainWindow : Window
         SeekBackButton.IsEnabled = state.HasCurrent;
         SeekForwardButton.IsEnabled = state.HasCurrent;
         QueueText.Text = state.QueueText;
+        // Keep an open Queue view honest: rebuild it when the
+        // current track or the queue itself changed (track
+        // advance, play-next/add/open above the view). The
+        // selection is cleared by the rebuild rather than left
+        // naming a possibly shifted row.
+        if (_view == LibraryView.Queue && _openGroup == null &&
+            LibraryList != null &&
+            (_queueViewCurrentIndex != _queueIndex ||
+             _queueViewSnapshot.Count != _queue.Count ||
+             (_queue.Count > 0 && _queueViewSnapshot.Count > 0 &&
+              !ReferenceEquals(
+                  _queueViewSnapshot[0], _queue[0]))))
+            RefreshLibraryView();
         _smtc.IsPreviousEnabled = state.PreviousEnabled;
         _smtc.IsNextEnabled = state.NextEnabled;
         _smtc.IsPlayEnabled = state.HasCurrent;

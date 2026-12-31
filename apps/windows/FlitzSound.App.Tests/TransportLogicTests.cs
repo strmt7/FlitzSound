@@ -51,6 +51,8 @@ internal static class TransportLogicTests
                    PrepareFailedAfterEnd));
         tests.Add(("transport/play-next-insert-index",
                    PlayNextInsertIndexCases));
+        tests.Add(("transport/queue-view-row-and-remove",
+                   QueueViewRowAndRemove));
         tests.Add(("transport/same-queue-slot-object",
                    SameQueueSlotObject));
         tests.Add(("transport/same-queue-slot-path",
@@ -459,6 +461,40 @@ internal static class TransportLogicTests
             (int?)null,
             TransportLogic.PlayNextInsertIndex(3, 3),
             "play-next stale index");
+    }
+
+    private static void QueueViewRowAndRemove()
+    {
+        // Current row marked, others numbered; a stale index
+        // past the end and a not-started -1 mark nothing.
+        Check.Equal("1. ", TransportLogic.QueueRowPrefix(0, 1),
+                    "queue row before current numbered");
+        Check.Equal("Now: ", TransportLogic.QueueRowPrefix(1, 1),
+                    "queue row current marked");
+        Check.Equal("3. ", TransportLogic.QueueRowPrefix(2, 1),
+                    "queue row after current numbered");
+        Check.Equal("1. ", TransportLogic.QueueRowPrefix(0, -1),
+                    "queue row not started unmarked");
+        Check.Equal("1. ", TransportLogic.QueueRowPrefix(0, 3),
+                    "queue row stale index unmarked");
+        // Removal: only strictly after the current track.
+        Check.True(!TransportLogic.CanRemoveFromQueue(0, 1, 3),
+                   "queue remove earlier refused");
+        Check.True(!TransportLogic.CanRemoveFromQueue(1, 1, 3),
+                   "queue remove current refused");
+        Check.True(TransportLogic.CanRemoveFromQueue(2, 1, 3),
+                   "queue remove upcoming allowed");
+        Check.True(!TransportLogic.CanRemoveFromQueue(3, 1, 3),
+                   "queue remove past end refused");
+        Check.True(!TransportLogic.CanRemoveFromQueue(-1, 1, 3),
+                   "queue remove negative refused");
+        // Nothing current: any in-range row may go.
+        Check.True(TransportLogic.CanRemoveFromQueue(0, -1, 3),
+                   "queue remove not started allowed");
+        Check.True(TransportLogic.CanRemoveFromQueue(2, 5, 3),
+                   "queue remove stale index allowed");
+        Check.True(!TransportLogic.CanRemoveFromQueue(0, -1, 0),
+                   "queue remove empty refused");
     }
 
     private static void SameQueueSlotObject()

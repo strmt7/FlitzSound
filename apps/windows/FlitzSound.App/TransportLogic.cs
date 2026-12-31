@@ -103,6 +103,29 @@ internal static class TransportLogic
          endSeconds <= durationSeconds);
 
     /// <summary>
+    /// Queue-view row prefix: the current track is marked, the
+    /// rest carry their 1-based queue position. A stale or
+    /// not-started index marks nothing.
+    /// </summary>
+    internal static string QueueRowPrefix(
+        int index, int queueIndex) =>
+        index == queueIndex ? "Now: " : $"{index + 1}. ";
+
+    /// <summary>
+    /// Whether a queue row may be removed from the queue view:
+    /// in range, and strictly after the current track, so the
+    /// current index and the prepared previous/current items
+    /// never move (the caller evicts and re-prepares the
+    /// following item). With nothing current (empty, not
+    /// started, or a stale index) any in-range row may go:
+    /// no loaded track's position depends on it.
+    /// </summary>
+    internal static bool CanRemoveFromQueue(
+        int index, int queueIndex, int queueCount) =>
+        index >= 0 && index < queueCount &&
+        (!HasCurrent(queueIndex, queueCount) || index > queueIndex);
+
+    /// <summary>
     /// True once playback reaches B and must jump back to A.
     /// A degenerate (too-short) loop never fires.
     /// </summary>
