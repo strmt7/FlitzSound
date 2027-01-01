@@ -4,17 +4,97 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 0'
 
 permissions:
   contents: read
 
-# A newer push supersedes older runs on the same ref: cancel them
-# instead of stacking full matrices that report on stale heads.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+# A docs-only or isolated shared-guard change must not cancel an in-flight
+# product matrix. Main jobs retain running measurements; a pending job may be
+# superseded by GitHub concurrency. Judge a commit by its own finished checks.
 jobs:
+  ci-select:
+    name: Select complete product verification
+    if: >-
+      ${{ github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.select.outputs.full }}
+    steps:
+      - name: Current shallow tree for a normal main push
+        if: >-
+          ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.run_attempt == '1' && github.workflow_sha == github.sha &&
+          toJSON(github.event.forced) == 'false' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
+          lfs: false
+          submodules: false
+      - name: Fail-closed exact changed source roles
+        id: select
+        shell: bash
+        env:
+          NORMAL_MAIN: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+            github.run_attempt == '1' && github.workflow_sha == github.sha &&
+            toJSON(github.event.forced) == 'false' }}
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          full=true
+          if [[ "$NORMAL_MAIN" == true ]]; then
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
+            export GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+            test "$RUNNER_ENVIRONMENT" = github-hosted
+            test "$GITHUB_REPOSITORY:$GITHUB_REPOSITORY_ID" = strmt7/FlitzSound:1496313846
+            test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+            test "$GITHUB_REF" = refs/heads/main
+            test "$GITHUB_RUN_ATTEMPT" = 1
+            head="$(/usr/bin/git rev-parse --verify HEAD)"
+            test "$head" = "$GITHUB_SHA"
+            format="$(/usr/bin/git rev-parse --show-object-format)"
+            test "$format" = sha1
+            status="$(/usr/bin/git status --porcelain --untracked-files=no)"
+            test -z "$status"
+            /usr/bin/python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools');runpy.run_path('tools/test_check_ci_affected.py',run_name='__main__')"
+            # Missing/old base, force, non-main, PR/manual/weekly or unknown
+            # comparisons never justify an isolated-docs skip. No lazy fetch.
+            if [[ "$EVENT_BEFORE" =~ ^[0-9a-f]{40}$ && "$EVENT_BEFORE" != 0000000000000000000000000000000000000000 ]] &&
+               /usr/bin/git merge-base --is-ancestor "$EVENT_BEFORE" "$GITHUB_SHA"; then
+              # Never allow the selector, its tests, or the carrier to waive their own change.
+              stable=true
+              for rel in .github/workflows/ci.yml tools/check_ci_affected.py tools/test_check_ci_affected.py; do
+                if ! a="$(/usr/bin/git rev-parse --verify "$EVENT_BEFORE:$rel")" ||
+                   ! b="$(/usr/bin/git rev-parse --verify "$GITHUB_SHA:$rel")" ||
+                   [[ ! "$a" =~ ^[0-9a-f]{40}$ || "$a" != "$b" ]]; then
+                  stable=false
+                  break
+                fi
+              done
+              umask 077
+              capture="$(mktemp -- "$RUNNER_TEMP/flitzsound-ci-affected.XXXXXXXX")"
+              if [[ "$stable" == true ]] && (ulimit -f 2048 &&
+                  /usr/bin/git --no-pager diff --raw -z --no-renames --no-ext-diff --abbrev=40 \
+                    "$EVENT_BEFORE" "$GITHUB_SHA" --) > "$capture"; then
+                verdict="$(/usr/bin/python3 -I -S -B tools/check_ci_affected.py < "$capture")"
+                if [[ "$verdict" == ISOLATED ]]; then full=false; fi
+              fi
+            fi
+            status="$(/usr/bin/git status --porcelain --untracked-files=no)"
+            test -z "$status"
+          fi
+          printf 'full=%s\n' "$full" >> "$GITHUB_OUTPUT"
+          printf 'SOUND_CI_AFFECTED full=%s\n' "$full"
+
   # Full-size normative suite, sharded across parallel runners.
   # Previously one serial ctest job: on 0750bd6 (run 50488484284)
   # core-linux took 92m25s (flitzsound_tests 5440s, fuzz smoke
@@ -40,6 +120,15 @@ jobs:
   # (was 120/105) so a hang fails fast; tighten once per-shard
   # timings from the first sharded runs are known.
   core-linux:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-core-linux-${{ matrix.shard.name }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -114,6 +203,35 @@ jobs:
           set -o pipefail
           python3 tools/check_ci_shards.py --self-test
           ./build/flitzsound_tests --list-groups | python3 tools/check_ci_shards.py --check
+      - name: Compiled shard dispatch refusals (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          capture="$(mktemp -d -- "$RUNNER_TEMP/flitzsound-shard-refusal.XXXXXXXX")"
+          refuse() {
+            local label="$1" expected="$2" rc
+            shift 2
+            if (ulimit -f 8 && timeout --signal=TERM --kill-after=5s 10s ./build/flitzsound_tests "$@") \
+                > "$capture/$label.stdout" 2> "$capture/$label.stderr"; then
+              printf 'CI_SHARD_DISPATCH_HOLD case=%s\n' "$label" >&2
+              return 1
+            else
+              rc=$?
+            fi
+            if [[ "$rc" != 2 || -s "$capture/$label.stdout" ]] ||
+               ! printf 'unknown/duplicate test group: %s\n' "$expected" |
+                 cmp -s - "$capture/$label.stderr"; then
+              printf 'CI_SHARD_DISPATCH_HOLD case=%s\n' "$label" >&2
+              return 1
+            fi
+            printf 'CI_SHARD_DISPATCH_REFUSAL PASS case=%s natural=2 no_test_started=YES\n' "$label"
+          }
+          refuse unknown unknown hashes unknown
+          refuse duplicate hashes hashes hashes
+          refuse list-mixed --list-groups --list-groups hashes
       - name: Test shard ${{ matrix.shard.name }} (full-size)
         timeout-minutes: 50
         run: time ./build/flitzsound_tests ${{ matrix.shard.groups }}
@@ -171,6 +289,15 @@ jobs:
   # C API tests and fuzz smoke), and a hard 30-minute job timeout
   # so a regression fails fast instead of burning 6 hours.
   core-linux-sanitizers:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-core-linux-sanitizers-${{ matrix.shard.name }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -237,6 +364,15 @@ jobs:
   # (archival e8/9/10 searches); core-linux remains the full-size
   # normative run. Union of shards = all 28 groups + C API + fuzz.
   core-windows:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-core-windows-${{ matrix.shard.name }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
@@ -286,6 +422,15 @@ jobs:
           .\build\Release\flitzsound_fuzz_smoke.exe 200
 
   core-android:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-core-android
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
@@ -303,6 +448,15 @@ jobs:
           cmake --build build-android -j
 
   app-windows:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-app-windows
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     runs-on: windows-2025
     steps:
@@ -334,6 +488,15 @@ jobs:
           Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
 
   app-android:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-app-android
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
@@ -359,6 +522,15 @@ jobs:
             | tail -5
 
   gpu-linux:
+    needs: ci-select
+    if: >-
+      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}
+    concurrency:
+      group: sound-ci-${{ github.ref }}-gpu-linux
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
