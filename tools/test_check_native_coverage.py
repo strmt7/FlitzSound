@@ -1,0 +1,176 @@
+"""Invented only: exact inventory and typed LLVM summary semantics."""
+from copy import deepcopy
+import json
+import unittest
+
+from check_native_coverage import (Hold, METRICS, MANIFEST, classify, coverage_report,
+                                  manifest_roles, tracked_roles, summary, wire)
+
+ROOT = "/invented/repo"
+GENERATED = "/invented/build/generated/flitzsound/version.hpp"
+HEAD = "a" * 40
+
+
+def counters(count=3, covered=1):
+    values = {}
+    for key in METRICS:
+        values[key] = {"count": count, "covered": covered,
+                       "percent": 100 * covered / count if count else 0}
+        if key in ("regions", "branches", "mcdc"):
+            values[key]["notcovered"] = count - covered
+    return values
+
+
+def roles():
+    paths = ["cli/main.cpp", "core/src/codec.cpp", "core/include/flitzsound/codec.hpp",
+             "core/include/flitzsound/version.hpp.in", "tests/test_codec.cpp",
+             "tests/test_gpu.cpp", "gpu/src/gpu_search.cpp", "tools/adapt_probe.cpp",
+             "tools/test_check_native_coverage.py", "apps/windows/FlitzSound.App/MainWindow.xaml.cs",
+             "apps/android/app/src/main/java/com/flitzsound/app/QueueState.kt",
+             "handoff/scratch/wave210/track5/g3_arith.py", MANIFEST]
+    return {p: classify(p) for p in sorted(paths)}
+
+
+def export():
+    items = [{"filename": ROOT + "/" + p, "summary": counters()} for p in (
+             "cli/main.cpp", "core/src/codec.cpp", "tests/test_codec.cpp")]
+    return {"type": "llvm.coverage.json.export", "version": "2.0.1",
+            "data": [{"files": items, "totals": counters(9, 3)}]}
+
+
+def read(obj):
+    return coverage_report(wire(obj), roles(), ROOT, GENERATED, HEAD)
+
+
+class CoverageControls(unittest.TestCase):
+    def test_inventory_complete_and_excluded_handoff(self):
+        r = roles()
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = wire({"schema": "flitzsound-source-inventory-v1",
+                         "roles": [{"path": p, "class": k} for p, k in r.items()]})
+        self.assertEqual(manifest_roles(manifest, tracked), r)
+        self.assertEqual(r["tests/test_gpu.cpp"], "native-gpu-test")
+        self.assertEqual(r["handoff/scratch/wave210/track5/g3_arith.py"], "handoff-excluded")
+
+    def test_inventory_omission_extra_class_and_case_alias(self):
+        r = roles()
+        t = b"\0".join(p.encode() for p in r) + b"\0"
+        obj = {"schema": "flitzsound-source-inventory-v1",
+               "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        for mutate in (lambda x: x["roles"].pop(),
+                       lambda x: x["roles"][0].update({"class": "native-cli"}),
+                       lambda x: x["roles"].append({"path": "tools/unknown.cpp", "class": "native-research"})):
+            bad = deepcopy(obj)
+            mutate(bad)
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), t)
+        with self.assertRaises(Hold):
+            tracked_roles(t + b"CLI/main.cpp\0")
+        with self.assertRaises(Hold):
+            tracked_roles(t + b"../unknown.py\0")
+
+    def test_mapped_and_unmeasured_never_pool(self):
+        result = read(export())
+        row = {v["path"]: v for v in result["rows"]}
+        self.assertEqual(set(row), set(roles()))
+        self.assertEqual(row["core/src/codec.cpp"]["state"], "MAPPED")
+        self.assertEqual(row["core/src/codec.cpp"]["counts"]["lines"], {"covered": 1, "count": 3})
+        self.assertIsNone(result["wholeProjectPercentage"])
+        for p in ("tests/test_gpu.cpp", "gpu/src/gpu_search.cpp", "core/include/flitzsound/codec.hpp",
+                  "tools/adapt_probe.cpp", "apps/android/app/src/main/java/com/flitzsound/app/QueueState.kt"):
+            self.assertEqual(row[p]["state"], "UNMEASURED")
+            self.assertIsNone(row[p]["counts"])
+
+    def test_generated_and_external_never_credited(self):
+        e = export()
+        e["data"][0]["files"] += [{"filename": GENERATED, "summary": counters(2, 0)},
+                                 {"filename": "/usr/include/example.hpp", "summary": counters(1, 1)}]
+        r = read(e)
+        self.assertEqual(r["outsideRepoMappedRows"], 1)
+        self.assertEqual(r["generatedHeaderCounts"]["lines"], {"count": 2, "covered": 0})
+        template = next(x for x in r["rows"] if x["path"].endswith("version.hpp.in"))
+        self.assertIsNone(template["counts"])
+        self.assertNotIn("/usr/include", wire(r).decode())
+
+    def test_expected_host_translation_unit_missing(self):
+        e = export()
+        e["data"][0]["files"].pop()
+        with self.assertRaisesRegex(Hold, "host-tu-roster"):
+            read(e)
+
+    def test_unknown_scope_and_path_alias(self):
+        for path in (ROOT + "/gpu/src/gpu_search.cpp", ROOT + "/tools/not-tracked.cpp",
+                     ROOT + "/core/src/../src/codec.cpp", "relative.cpp"):
+            e = export()
+            e["data"][0]["files"].append({"filename": path, "summary": counters()})
+            with self.assertRaises(Hold):
+                read(e)
+
+    def test_duplicate_and_case_alias_summary(self):
+        for path in (ROOT + "/cli/main.cpp", ROOT + "/CLI/Main.cpp"):
+            e = export()
+            e["data"][0]["files"].append({"filename": path, "summary": counters()})
+            with self.assertRaisesRegex(Hold, "file-duplicate"):
+                read(e)
+
+    def test_bad_metric_type_count_and_notcovered(self):
+        for key, value in (("count", True), ("covered", -1), ("covered", 4), ("percent", 98.0),
+                           ("notcovered", 8), ("count", 1_000_000_001)):
+            s = counters()
+            s["branches"][key] = value
+            with self.assertRaises(Hold):
+                summary(s)
+
+    def test_zero_counter_and_zero_unseen_are_distinct(self):
+        e = export()
+        e["data"][0]["files"][0]["summary"] = counters(0, 0)
+        row = {x["path"]: x for x in read(e)["rows"]}
+        self.assertEqual(row["cli/main.cpp"]["counts"]["lines"], {"count": 0, "covered": 0})
+        self.assertIsNone(row["tests/test_gpu.cpp"]["counts"])
+
+    def test_export_version_roster_and_duplicate_json(self):
+        for mutate in (lambda q: q.update({"version": "3.1.0"}),
+                       lambda q: q["data"].append(q["data"][0]),
+                       lambda q: q["data"][0]["files"][0].update({"segments": []})):
+            e = export()
+            mutate(e)
+            with self.assertRaises(Hold):
+                read(e)
+        raw = wire(export()).replace(b'"version":', b'"version":"2.0.1","version":', 1)
+        with self.assertRaisesRegex(Hold, "duplicate-json"):
+            coverage_report(raw, roles(), ROOT, GENERATED, HEAD)
+        raw = wire(export()).replace(b'"percent":33.333333333333336', b'"percent":NaN', 1)
+        self.assertIn(b"NaN", raw)
+        with self.assertRaisesRegex(Hold, "nonfinite"):
+            coverage_report(raw, roles(), ROOT, GENERATED, HEAD)
+
+
+    def test_checked_shell_joins_and_assertion_preserving_lane(self):
+        from pathlib import Path
+        wf = (Path(__file__).resolve().parents[1] / ".github/workflows/native-coverage.yml").read_text(
+            encoding="utf-8")
+        for command, check in (
+                ('head="$(/usr/bin/git rev-parse --verify HEAD)"', 'test "$head" = "$GITHUB_SHA"'),
+                ('format="$(/usr/bin/git rev-parse --show-object-format)"', 'test "$format" = sha1'),
+                ('status="$(/usr/bin/git status --porcelain --untracked-files=no)"', 'test -z "$status"')):
+            self.assertEqual(wf.count(command), 2)
+            self.assertEqual(wf.count(check), 2)
+        self.assertNotIn('test "$(git ', wf)
+        self.assertNotIn('test -z "$(git ', wf)
+        self.assertIn('profile_count="$(find ', wf)
+        self.assertIn('test "$profile_count" = 10', wf)
+        self.assertIn('-DCMAKE_BUILD_TYPE=Debug', wf)
+        self.assertIn('"-DCMAKE_C_FLAGS_DEBUG=-O2 -g" "-DCMAKE_CXX_FLAGS_DEBUG=-O2 -g"', wf)
+        self.assertNotIn("-DNDEBUG", wf)
+        self.assertIn("run_profile core 85m flitzsound_tests", wf)
+        self.assertEqual(wf.count("timeout-minutes: 120"), 1)
+
+
+    def test_explicit_codecov_configuration_role_only(self):
+        self.assertEqual(classify(".github/codecov.yml"), "build-config")
+        with self.assertRaises(Hold):
+            classify(".github/unknown.yml")
+
+
+if __name__ == "__main__":
+    unittest.main()
