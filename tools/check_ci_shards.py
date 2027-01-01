@@ -53,6 +53,8 @@ SYNTHETIC_METADATA_STEP = (
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_synthetic_metadata_selftests.py\',run_name=\'__main__\')"',
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_pool_container.py\',run_name=\'__main__\')"',
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_corpus_splits.py\',run_name=\'__main__\')"',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_inherit_form2_checklist_check.py\',run_name=\'__main__\')"',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_bench_metadata_gate.py\',run_name=\'__main__\')"',
 )
 
 VERSION_SURFACE_STEP = (
@@ -367,8 +369,8 @@ class Controls(unittest.TestCase):
                         step.replace("        timeout-minutes: 2\n",
                                      "        timeout-minutes: 2\n        continue-on-error: true\n"),
                         step.replace("tools/test_pool_container.py", "tools/test_unrelated.py"),
-                        step.replace(SYNTHETIC_METADATA_STEP[-2] + "\n", ""),
-                        step.replace(SYNTHETIC_METADATA_STEP[-2], SYNTHETIC_METADATA_STEP[-2] + " || true")):
+                        step.replace(SYNTHETIC_METADATA_STEP[5] + "\n", ""),
+                        step.replace(SYNTHETIC_METADATA_STEP[5], SYNTHETIC_METADATA_STEP[5] + " || true")):
             with self.subTest(changed=changed), self.assertRaises(CensusError):
                 verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
 
@@ -376,10 +378,35 @@ class Controls(unittest.TestCase):
         start = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n")
         end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", start)
         step = self.workflow[start:end]
-        corpus = SYNTHETIC_METADATA_STEP[-1]
+        corpus = SYNTHETIC_METADATA_STEP[6]
         for changed in (step.replace(corpus + "\n", ""),
                         step.replace("tools/test_corpus_splits.py", "tools/test_unrelated.py"),
                         step.replace(corpus, corpus + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_checklist_metadata_regression_cannot_be_omitted_or_softened(self):
+        start = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n")
+        end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", start)
+        step = self.workflow[start:end]
+        checklist = SYNTHETIC_METADATA_STEP[7]
+        for changed in (step.replace(checklist + "\n", ""),
+                        step.replace("tools/test_inherit_form2_checklist_check.py", "tools/test_unrelated.py"),
+                        step.replace(checklist, checklist + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_bench_metadata_regression_cannot_be_omitted_or_softened(self):
+        start = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n")
+        end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", start)
+        step = self.workflow[start:end]
+        checklist, bench = SYNTHETIC_METADATA_STEP[7:9]
+        ordered = checklist + "\n" + bench + "\n"
+        self.assertIn(ordered, step)
+        for changed in (step.replace(bench + "\n", ""),
+                        step.replace("tools/test_bench_metadata_gate.py", "tools/test_unrelated.py"),
+                        step.replace(bench, bench + " || true"),
+                        step.replace(ordered, bench + "\n" + checklist + "\n")):
             with self.subTest(changed=changed), self.assertRaises(CensusError):
                 verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
 

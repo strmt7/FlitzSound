@@ -13,9 +13,14 @@ coverage:
         informational: true
         if_ci_failed: error
 
-# First provider scope is maintained native source lines only. Never carry forward stale data.
-flags:
-  sound-linux-clang18-native-core:
+comment: false
+
+# Report only coverage measured at this commit; never carry forward stale flag data.
+flag_management:
+  default_rules:
     carryforward: false
 
-comment: false
+# Keep unexecuted files in the coverage denominator where the parser supports it.
+parsers:
+  v1:
+    include_full_missed_files: true

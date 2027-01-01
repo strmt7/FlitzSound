@@ -59,23 +59,131 @@ _MUTATORS = {"update", "setdefault", "pop", "popitem", "clear",
              "reverse", "__setitem__", "__delitem__", "__ior__"}
 
 
+_TEXT_CAP = 2 * 1024 * 1024
+_CONST_DEPTH = 32
+_CONST_NODES = 512
+_CONST_ITEMS = 128
+_CONST_STRING = 4096
+_CONST_BITS = 64
+
+
 def _read_regular_text(path):
-    # O_NONBLOCK + fstat: a FIFO/symlink planted at a tracked
-    # path refuses instead of hanging the checker (wave203).
+    # The checklist consumes small tracked source/metadata text only. Bound
+    # every read to the original regular extent, and refuse a changed name.
+    def mark(st):
+        return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_uid,
+                st.st_gid, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+    named = os.lstat(path)
+    if not stat.S_ISREG(named.st_mode) or not 0 <= named.st_size <= _TEXT_CAP:
+        raise ValueError(f"not bounded regular text: {path}")
+    before = mark(named)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW
                  | getattr(os, "O_NONBLOCK", 0))
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError(f"not a regular file: {path}")
+        if mark(os.fstat(fd)) != before or mark(os.lstat(path)) != before:
+            raise ValueError(f"text identity changed: {path}")
+        remaining = named.st_size
         chunks = []
-        while True:
-            chunk = os.read(fd, 1 << 20)
-            if not chunk:
-                break
+        while remaining:
+            if len(chunks) >= 32:
+                raise ValueError(f"text read count exceeded: {path}")
+            chunk = os.read(fd, min(remaining, 1 << 20))
+            if not chunk or len(chunk) > remaining:
+                raise ValueError(f"text extent changed: {path}")
             chunks.append(chunk)
+            remaining -= len(chunk)
+        if os.read(fd, 1) or mark(os.fstat(fd)) != before \
+                or mark(os.lstat(path)) != before:
+            raise ValueError(f"text identity changed: {path}")
     finally:
         os.close(fd)
+    if mark(os.lstat(path)) != before:
+        raise ValueError(f"text name changed after close: {path}")
     return b"".join(chunks).decode("utf-8")
+
+
+def _bounded_constant(node, *, arithmetic):
+    """Evaluate only the small literal/typed integer grammar used here.
+
+    No arbitrary expression execution, string multiplication, unbounded
+    shifts/intermediates, duplicate dictionary keys or recursive expansion.
+    Preserve container types so an equal-looking list cannot prove a tuple.
+    """
+    budget = _CONST_NODES
+
+    def checked_int(v):
+        if type(v) is not int or v.bit_length() > _CONST_BITS:
+            raise ValueError("critical integer exceeds bounded grammar")
+        return v
+
+    def visit(n, depth):
+        nonlocal budget
+        budget -= 1
+        if budget < 0 or depth > _CONST_DEPTH:
+            raise ValueError("critical constant exceeds AST budget")
+        if isinstance(n, ast.Constant):
+            v = n.value
+            if type(v) is int:
+                return checked_int(v)
+            if type(v) is str and len(v) <= _CONST_STRING:
+                return v
+            if v is None or type(v) is bool:
+                return v
+        elif isinstance(n, ast.UnaryOp):
+            if isinstance(n.op, (ast.USub, ast.UAdd)) or (
+                    arithmetic and isinstance(n.op, ast.Invert)):
+                v = checked_int(visit(n.operand, depth + 1))
+                return checked_int(-v if isinstance(n.op, ast.USub) else
+                                   +v if isinstance(n.op, ast.UAdd) else ~v)
+        elif arithmetic and isinstance(n, ast.BinOp):
+            a = checked_int(visit(n.left, depth + 1))
+            b = checked_int(visit(n.right, depth + 1))
+            if isinstance(n.op, ast.Add):
+                return checked_int(a + b)
+            if isinstance(n.op, ast.Sub):
+                return checked_int(a - b)
+            if isinstance(n.op, ast.Mult):
+                return checked_int(a * b)
+            if isinstance(n.op, (ast.LShift, ast.RShift)):
+                if not 0 <= b < _CONST_BITS:
+                    raise ValueError("critical shift exceeds bounded grammar")
+                return checked_int(a << b if isinstance(n.op, ast.LShift)
+                                   else a >> b)
+            if isinstance(n.op, ast.BitOr):
+                return checked_int(a | b)
+            if isinstance(n.op, ast.BitAnd):
+                return checked_int(a & b)
+        elif isinstance(n, (ast.Tuple, ast.List)):
+            if len(n.elts) > _CONST_ITEMS:
+                raise ValueError("critical sequence exceeds item budget")
+            values = [visit(e, depth + 1) for e in n.elts]
+            return tuple(values) if isinstance(n, ast.Tuple) else values
+        elif isinstance(n, ast.Dict):
+            if len(n.keys) != len(n.values) or len(n.keys) > _CONST_ITEMS:
+                raise ValueError("critical dictionary exceeds item budget")
+            values = {}
+            for key, value in zip(n.keys, n.values):
+                k = visit(key, depth + 1)
+                if type(k) not in (str, int) or k in values:
+                    raise ValueError("invalid or duplicate critical dictionary key")
+                values[k] = visit(value, depth + 1)
+            return values
+        raise ValueError("non-constant critical global value")
+
+    return visit(node, 0)
+
+
+def _same_constant(a, b):
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, (tuple, list)):
+        return len(a) == len(b) and all(_same_constant(x, y)
+                                       for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same_constant(a[k], b[k])
+                                            for k in a)
+    return a == b
 
 
 def amendment_section():
@@ -253,39 +361,6 @@ def wrapper_constants():
     # substring check stays green. Pin the scalar critical
     # globals and the filled CONSTANTS values this checker
     # claims to re-derive.
-    def const_eval(node):
-        if isinstance(node, ast.Constant):
-            return node.value
-        if isinstance(node, ast.UnaryOp) and isinstance(
-                node.op, (ast.USub, ast.UAdd, ast.Invert)):
-            v = const_eval(node.operand)
-            return -v if isinstance(node.op, ast.USub) else \
-                +v if isinstance(node.op, ast.UAdd) else ~v
-        if isinstance(node, ast.BinOp) and isinstance(
-                node.op, (ast.Add, ast.Sub, ast.Mult,
-                          ast.LShift, ast.RShift,
-                          ast.BitOr, ast.BitAnd)):
-            a, b = const_eval(node.left), const_eval(node.right)
-            if isinstance(node.op, ast.Add):
-                return a + b
-            if isinstance(node.op, ast.Sub):
-                return a - b
-            if isinstance(node.op, ast.Mult):
-                return a * b
-            if isinstance(node.op, ast.LShift):
-                return a << b
-            if isinstance(node.op, ast.RShift):
-                return a >> b
-            if isinstance(node.op, ast.BitOr):
-                return a | b
-            return a & b
-        if isinstance(node, (ast.Tuple, ast.List)):
-            return tuple(const_eval(e) for e in node.elts)
-        if isinstance(node, ast.Dict):
-            return {const_eval(k): const_eval(v)
-                    for k, v in zip(node.keys, node.values)}
-        raise ValueError("non-constant critical global value")
-
     assigned = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -319,10 +394,12 @@ def wrapper_constants():
     for name, want in expected_globals.items():
         if name not in assigned:
             raise ValueError(f"{name} has no constant assignment")
-        got = const_eval(assigned[name])
-        if got != want or type(got) is not type(want):
+        got = _bounded_constant(assigned[name], arithmetic=True)
+        if not _same_constant(got, want):
             raise ValueError(f"{name}={got!r}, expected {want!r}")
-    consts = ast.literal_eval(found[0].value)
+    consts = _bounded_constant(found[0].value, arithmetic=False)
+    if type(consts) is not dict:
+        raise ValueError("CONSTANTS must be a dictionary")
     pin = consts.get("pinned_commit")
     if pin is not None and not (
             isinstance(pin, str)

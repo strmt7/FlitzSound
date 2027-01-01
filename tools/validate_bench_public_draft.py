@@ -16,9 +16,10 @@ rules schema cannot express and is the freeze gate:
 Exit 0 = structurally valid draft (or frozen, with --require-frozen);
 exit 1 = list of errors. Draft nulls are reported as blockers, not
 errors, unless --require-frozen."""
-import argparse, hashlib, json, sys
+import argparse, hashlib, ipaddress, json, re, sys
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 BENCH = HERE.parent / "bench"
@@ -56,9 +57,12 @@ def archival_expected(tracks):
                           SEED + b"\x00" + t["id"].encode()).hexdigest())
         seen, rank = set(), 0
         for t in cand:
-            if t["cluster"] in seen:
+            # Match the canonical performer identity used by the split and
+            # cluster_key checks; spelling aliases cannot count as new clusters.
+            key = t["cluster"].strip().lower()
+            if key in seen:
                 continue
-            seen.add(t["cluster"]); rank += 1
+            seen.add(key); rank += 1
             if rank <= quota:
                 out[t["id"]] = rank
     return out
@@ -145,6 +149,51 @@ def validate_manifest(m, require_frozen, errors, blockers):
             errors.append(f"require-frozen: {len(blockers)} blockers remain")
 
 
+def _sha256_text(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _nonempty_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _web_url_scheme(url):
+    # urlsplit is a parser, not validation. Disallow ambiguous inputs before
+    # parsing because Python can silently strip control characters.
+    if not isinstance(url, str) or not url or "#" in url or any(
+            ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch == "\\" for ch in url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or not parsed.netloc.isascii() or "%" in parsed.netloc
+                or parsed.netloc.endswith(":") or port == 0):
+            return None
+        if parsed.netloc.startswith("["):
+            # Require the complete bracketed authority, not a trailing alias.
+            if not re.fullmatch(r"\[[^\]]+\](?::[0-9]+)?", parsed.netloc):
+                return None
+            ipaddress.IPv6Address(parsed.hostname)
+        else:
+            host = parsed.hostname.removesuffix(".")
+            if not host or len(host) > 253 or not all(
+                    re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                    for label in host.split(".")):
+                return None
+            if len(host.split(".")) == 4 and all(label.isdecimal() for label in host.split(".")):
+                ipaddress.IPv4Address(host)
+    except ValueError:
+        return None
+    return parsed.scheme
+
+
+def _argv_vector(value):
+    return (isinstance(value, list) and bool(value) and _nonempty_text(value[0])
+            and all(isinstance(arg, str) and "\x00" not in arg for arg in value))
+
+
 def validate_pins(p, require_frozen, errors, blockers):
     pins = p.get("pins", {})
     manual = set(p.get("manual_only_not_in_pins", {}))
@@ -154,6 +203,9 @@ def validate_pins(p, require_frozen, errors, blockers):
         if rid not in pins:
             errors.append(f"pins: registry row {rid} missing (G5)")
     for rid, row in sorted(pins.items()):
+        if not isinstance(row, dict):
+            errors.append(f"pins {rid}: row must be an object")
+            continue
         for k in ("encode_argv", "decode_argv", "version_argv",
                   "thread_control", "container_accounting",
                   "timeout_policy", "track_scope", "status"):
@@ -162,12 +214,22 @@ def validate_pins(p, require_frozen, errors, blockers):
         if row.get("track_scope") not in ("all87", "archival28"):
             errors.append(f"pins {rid}: bad track_scope")
         url = row.get("url")
-        if url and not url.startswith("https://"):
-            exc = row.get("http_exception")
-            if not (isinstance(exc, dict) and exc.get("decision")
-                    and exc.get("date") and row.get("sha256")):
-                errors.append(f"pins {rid}: non-https url without recorded "
-                              "http_exception decision+date+sha256 (G6)")
+        if url is not None:
+            scheme = _web_url_scheme(url)
+            if scheme is None:
+                errors.append(f"pins {rid}: malformed or unsupported resource URL (G6)")
+            elif scheme == "http":
+                exc = row.get("http_exception")
+                if not (isinstance(exc, dict) and _nonempty_text(exc.get("decision"))
+                        and _nonempty_text(exc.get("date")) and _sha256_text(row.get("sha256"))):
+                    errors.append(f"pins {rid}: http url without recorded "
+                                  "http_exception decision+date+sha256 (G6)")
+        for k in ("sha256", "licence_text_sha256", "binary_sha256"):
+            if row.get(k) is not None and not _sha256_text(row[k]):
+                errors.append(f"pins {rid}: malformed {k}")
+        for k in ("version", "version_output"):
+            if row.get(k) is not None and not _nonempty_text(row[k]):
+                errors.append(f"pins {rid}: empty or malformed {k}")
         if row.get("status") == "unresolved_blocker":
             blockers.append(f"pins {rid}: unresolved_blocker (G5)")
             if require_frozen:
@@ -177,10 +239,11 @@ def validate_pins(p, require_frozen, errors, blockers):
             if row.get(k) is None:
                 blockers.append(f"pins {rid}: {k} null")
         if require_frozen:
-            if not row.get("argv_verified"):
+            if row.get("argv_verified") is not True:
                 errors.append(f"pins {rid}: argv not verified at freeze")
-            if row.get("encode_argv") is None:
-                errors.append(f"pins {rid}: no encode_argv at freeze")
+            for k in ("encode_argv", "decode_argv", "version_argv"):
+                if not _argv_vector(row.get(k)):
+                    errors.append(f"pins {rid}: missing or malformed {k} at freeze")
     if require_frozen and blockers:
         errors.append("require-frozen: pin blockers remain (see list)")
 
