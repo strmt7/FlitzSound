@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   dotnet10-pure112:
-    if: github.repository == 'strmt7/FlitzSound' && github.event.repository.visibility == 'public' && github.event.before == 'b923477541bac92f58f0896b610076b8359613de' && github.event.after == github.sha && github.event.forced == false && github.run_attempt == 1
+    if: github.repository == 'strmt7/FlitzSound' && github.event.repository.visibility == 'public' && github.event.before == '967638523a81fbce11875a97fbb07aad9f80caa2' && github.event.after == github.sha && github.event.forced == false && github.run_attempt == 1
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -51,7 +51,7 @@ jobs:
               Need ($env:GITHUB_REPOSITORY -ceq 'strmt7/FlitzSound' -and $env:GITHUB_REPOSITORY_ID -ceq '1496313846' -and $env:GITHUB_REPOSITORY_OWNER_ID -ceq '28989754')
               Need ($env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_RUN_ATTEMPT -ceq '1')
               Need ($env:GITHUB_ACTOR -ceq 'strmt7' -and $env:GITHUB_TRIGGERING_ACTOR -ceq 'strmt7' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '^[1-9][0-9]{0,19}$')
-              Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq 'b923477541bac92f58f0896b610076b8359613de' -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
+              Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq '967638523a81fbce11875a97fbb07aad9f80caa2' -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
               Need ($env:GITHUB_SHA -cmatch '^[0-9a-f]{40}$' -and $env:ImageOS -ceq 'win25-vs2026' -and $env:ImageVersion -ceq '20261213.340.1')
               Need ($env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -ceq 'Core')
               Need ([string]::IsNullOrEmpty($env:GH_TOKEN) -and [string]::IsNullOrEmpty($env:GITHUB_TOKEN))
@@ -70,7 +70,7 @@ jobs:
                   $held.Position=0;$held.ReadExactly($b,0,$b.Length)
                   $sha=Sha $a
                   Need ($held.ReadByte() -eq -1 -and $held.Length -eq $named.length -and (Sha $b) -ceq $sha -and (StampActor $actor).mark -ceq $named.mark)
-                  Need (($a.Length -eq 33789 -and $sha -ceq '035d34fe96fc6c02c3c71b64d63231ee8c60433d3f7267237210a6c4057342d0') -or ($a.Length -eq 34348 -and $sha -ceq 'c939d5d4774485acf7a7cf0f3b75f43101be343a7e13b844225e25c591376b1a'))
+                  Need (($a.Length -eq 33789 -and $sha -ceq 'b4ba09b8c5dfa6089325587dbb7a2b345f38a61249e57db80239b5fdb2a586ec') -or ($a.Length -eq 34348 -and $sha -ceq '0f3fbd7dbb5d3e509d694b4516510bff237b76fa958d01eb6bd8b1765aafd49c'))
               } finally { $closing=$true;$held.Dispose();$closing=$false }
               Need ((StampActor $actor).mark -ceq $named.mark)
               $phase='actor-parse'

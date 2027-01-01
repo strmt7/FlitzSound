@@ -217,6 +217,83 @@ jobs:
           overwrite: false
           retention-days: 1
 
+  llvm18-zero-baseline:
+    if: >-
+      ${{ github.repository == 'strmt7/FlitzSound' &&
+      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' && github.workflow_sha == github.sha &&
+      toJSON(github.event.forced) == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          lfs: false
+          submodules: false
+      - name: Qualify exact LLVM18 zero baseline using invented prelink objects only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY:$GITHUB_REPOSITORY_ID" = strmt7/FlitzSound:1496313846
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          head="$(/usr/bin/git rev-parse --verify HEAD)"
+          format="$(/usr/bin/git rev-parse --show-object-format)"
+          status="$(/usr/bin/git status --porcelain --untracked-files=no)"
+          workspace="$(realpath -- "$GITHUB_WORKSPACE")"
+          runner_temp="$(realpath -- "$RUNNER_TEMP")"
+          test "$head" = "$GITHUB_SHA"
+          test "$format" = sha1
+          test -z "$status"
+          test "$workspace" = "$GITHUB_WORKSPACE"
+          test "$runner_temp" = "$RUNNER_TEMP"
+          # This qualification cannot publish or alter any current coverage report.
+          # No install or download: only exact stock tools on the standard runner.
+          for tool in /usr/bin/clang-18 /usr/bin/llvm-profdata-18 /usr/bin/llvm-cov-18 /usr/bin/ld; do
+            resolved="$(readlink -f -- "$tool")"
+            case "$resolved" in /usr/lib/llvm-18/bin/*|/usr/bin/*) ;; *) exit 78 ;; esac
+            uid="$(stat -Lc %u "$resolved")"
+            test "$uid" = 0
+            test -x "$resolved"
+            test ! -w "$resolved"
+          done
+          free_bytes="$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)"
+          free_kib="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)"
+          test "$free_bytes" -ge 12884901888
+          test "$free_kib" -ge 8388608
+          root="$(mktemp -d -- "$RUNNER_TEMP/flitzsound-native-coverage.XXXXXXXX")"
+          /usr/bin/git ls-files -z > "$root/tracked"
+          verify_source() {
+            /usr/bin/sha256sum --check <<'SHA256'
+          fa046714f2a9ef778c315c275239ca39d7715f7440a61e64112a8d848ad1e091  tools/check_llvm18_zero_baseline.py
+          781a1338c9bbf0e818d4a67783eb27b875277e49c657d1722aef19196fbbb02a  tools/test_check_llvm18_zero_baseline.py
+          SHA256
+          }
+          verify_source
+          /usr/bin/python3 -I -S -B -c "import sys,runpy;sys.path.insert(0,'tools');runpy.run_path('tools/test_check_llvm18_zero_baseline.py',run_name='__main__')"
+          # The actor rejects nonempty FE profiles, missing/mismatched mappings,
+          # unexpected stock, or unknown captures. No product/codecov action.
+          /usr/bin/python3 -I -S -B tools/check_llvm18_zero_baseline.py "$root" "$GITHUB_SHA"
+          verify_source
+          head="$(/usr/bin/git rev-parse --verify HEAD)"
+          format="$(/usr/bin/git rev-parse --show-object-format)"
+          status="$(/usr/bin/git status --porcelain --untracked-files=no)"
+          test "$head" = "$GITHUB_SHA"
+          test "$format" = sha1
+          test -z "$status"
+          /usr/bin/git ls-files -z > "$root/tracked-final"
+          cmp -- "$root/tracked" "$root/tracked-final"
+
   native-upload:
     needs: [native-cpu]
     if: >-

@@ -17,23 +17,10 @@
 #include <vector>
 
 #include "flitzsound/gpu_search.hpp"
+#include "gpu_numeric.hpp"
 
 namespace flitzsound::gpu {
 namespace {
-
-std::vector<int32_t> scale_to_int32(const int64_t* stream, size_t count) {
-    int64_t peak = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const int64_t v = stream[i];
-        peak = std::max(peak, v >= 0 ? v : -v);
-    }
-    int shift = 0;
-    while ((peak >> shift) > INT32_MAX && shift < 40) ++shift;
-    std::vector<int32_t> out(count);
-    for (size_t i = 0; i < count; ++i)
-        out[i] = static_cast<int32_t>(stream[i] >> shift);
-    return out;
-}
 
 class GpuAccelerator final : public SearchAccelerator {
   public:
@@ -42,17 +29,17 @@ class GpuAccelerator final : public SearchAccelerator {
 
     std::vector<double> autocorrelation(const int64_t* stream, size_t count,
                                         uint32_t max_lag) const override {
-        if (!stream || count == 0 || max_lag > 32) return {};
-        return gpu::autocorrelation(scale_to_int32(stream, count), max_lag);
+        if (!stream || !detail::stream_shape(count, max_lag)) return {};
+        return gpu::autocorrelation(detail::scale_to_int32(stream, count), max_lag);
     }
 
     std::vector<uint32_t> candidate_energy(
         const int64_t* stream, size_t count,
         const std::vector<std::vector<float>>& candidates,
         uint32_t order) const override {
-        if (!stream || count == 0 || candidates.empty() || order == 0 ||
-            order > 32)
-            return {};
+        if (!stream || !detail::candidate_shape(count, candidates.size(), order)) return {};
+        for (const auto& coeffs : candidates)
+            if (!detail::coefficients_ok(coeffs, order)) return {};
         std::vector<Candidate> gpu_candidates;
         gpu_candidates.reserve(candidates.size());
         for (const auto& coeffs : candidates) {
@@ -62,7 +49,7 @@ class GpuAccelerator final : public SearchAccelerator {
                 candidate.coeffs[i] = coeffs[i];
             gpu_candidates.push_back(std::move(candidate));
         }
-        return gpu::candidate_energy(scale_to_int32(stream, count),
+        return gpu::candidate_energy(detail::scale_to_int32(stream, count),
                                      gpu_candidates, order);
     }
 };

@@ -13,15 +13,18 @@ namespace flitzsound::gpu {
 // callers use the CPU path unchanged.
 
 struct Candidate {
-    // Float coefficients (quantized q / 2^shift), size = order.
+    // Float coefficients (quantized q / 2^shift). Missing entries are zero;
+    // entries past order are ignored. Used values must be finite and bounded.
     std::vector<float> coeffs;
 };
 
 bool available();
 std::string device_name();
+// Reports Vulkan's device type, not a physical GPU performance claim.
+bool device_is_cpu();
 
 // Approximate coded-bit energy per candidate over the stream.
-// Returns empty vector when no device is available.
+// Returns empty vector when no device is available or shape/budget is invalid.
 std::vector<uint32_t> candidate_energy(const std::vector<int32_t>& stream,
                                        const std::vector<Candidate>& candidates,
                                        uint32_t order);
@@ -35,7 +38,7 @@ std::vector<uint32_t> candidate_energy_cpu(const std::vector<int32_t>& stream,
 // lag = 0..max_lag (max_lag <= 32), the Toeplitz Gram row used to
 // build OLS/LPC predictor candidates. Raw (un-normalized) sums as
 // doubles. Returns empty vector when no device is available or
-// max_lag > 32.
+// max_lag > 32 or stream shape/budget is invalid.
 std::vector<double> autocorrelation(const std::vector<int32_t>& stream,
                                     uint32_t max_lag = 32);
 

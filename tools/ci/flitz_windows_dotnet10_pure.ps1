@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = 'b923477541bac92f58f0896b610076b8359613de'
+$ExpectedParent = '967638523a81fbce11875a97fbb07aad9f80caa2'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -19,6 +19,13 @@ $script:OwnerEofMask = 0
 $script:OwnerNatural = 'none'
 $script:OwnerCaptured = 0
 $script:OwnerRetired = 0
+$script:OwnerBytes = [long[]]@(0,0)
+$script:OwnerLastRead = [int[]]@(0,0)
+$script:OwnerReads = [int[]]@(0,0)
+$TrackedCount = 880
+$TrackedBytes = 33458
+$TrackedSHA = '6889d31d79285b4caa3e4c82b433ff67ab04fe2f18c8cd6597c772e75fb13bb0'
+$StatusBytes = 36098
 $utf8 = [System.Text.UTF8Encoding]::new($false,$true)
 $Roles = @(
     @{path='apps/windows/FlitzSound.App.Tests/CandidateTests.cs'; lfLength=10805; lf='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'; crlfLength=11084; crlf='b039aee1c688a0c92b24e297755cda0913d869acc4b39e74daf54c0d4b251647'; selectedLength=10805; selected='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'}
@@ -232,6 +239,9 @@ function RunOwned([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$
     $script:OwnerNatural='none'
     $script:OwnerCaptured=0
     $script:OwnerRetired=0
+    $script:OwnerBytes=[long[]]@(0,0)
+    $script:OwnerLastRead=[int[]]@(0,0)
+    $script:OwnerReads=[int[]]@(0,0)
     NoReparse $exe $true
     NoReparse $cwd $false
     $script:OwnerPhase='reserve'
@@ -286,9 +296,13 @@ function RunOwned([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$
                     Need ($n -ge 0 -and $n -le 8192)
                     if ($n -eq 0) { $eof[$i]=$true; $script:OwnerEofMask=$script:OwnerEofMask -bor (1 -shl $i) }
                     else {
+                        $script:OwnerLastRead[$i]=[int]$n
+                        $script:OwnerReads[$i]++
                         $script:OwnerPhase=if($i -eq 0){'stdout-bound'}else{'stderr-bound'}
-                        Need ($memory[$i].Length -le $limit-$n)
+                        Need ($memory[$i].Length -le ([long]$limit-[long]$n))
+                        $script:OwnerPhase=if($i -eq 0){'stdout-write'}else{'stderr-write'}
                         $memory[$i].Write($buffers[$i],0,$n)
+                        $script:OwnerBytes[$i]=$memory[$i].Length
                         $script:OwnerPhase=if($i -eq 0){'stdout-next-read'}else{'stderr-next-read'}
                         $pending[$i]=$streams[$i].ReadAsync($buffers[$i],0,8192)
                     }
@@ -349,13 +363,79 @@ function RunZero([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$l
     Write-Host "SOUND_DOTNET10_STAGE $script:Stage natural=0 stdout=$($r.stdout.Length) stderr=$($r.stderr.Length)"
     return $r
 }
+function StatusRows([byte[]]$bytes,[string[]]$paths) {
+    $members=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($path in $paths) { Need ($members.Add($path)) }
+    if ($bytes.Length -eq 0) { return @{count=0;mask=0} }
+    $txt=Text $bytes
+    Need ($txt.EndsWith([string][char]0,[StringComparison]::Ordinal))
+    $parts=@($txt.Split([char]0));Need ($parts.Count -ge 2 -and $parts[-1] -ceq '')
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $mask=0
+    for($i=0;$i -lt $parts.Count-1;$i++){
+        $line=$parts[$i]
+        Need ($line.Length -ge 4 -and $line[2] -ceq ' ' -and $line.Substring(0,2) -cmatch '^[ MADTU]{2}$' -and $line.Substring(0,2) -cne '  ')
+        $name=$line.Substring(3)
+        Need ($members.Contains($name) -and $seen.Add($name))
+        foreach($c in $line.Substring(0,2).ToCharArray()) {
+            switch -CaseSensitive ($c) {
+                'M' { $mask=$mask -bor 1 }; 'A' { $mask=$mask -bor 2 }; 'D' { $mask=$mask -bor 4 }
+                'T' { $mask=$mask -bor 8 }; 'U' { $mask=$mask -bor 16 }; ' ' {}
+                default { throw 'status code gate' }
+            }
+        }
+    }
+    return @{count=$seen.Count;mask=$mask}
+}
+function CheckoutStatusControls {
+    $paths=@('alpha.cpp','beta.cpp')
+    $clean=StatusRows ([byte[]]::new(0)) $paths
+    Need ($clean.count -eq 0 -and $clean.mask -eq 0)
+    $dirty=StatusRows ($utf8.GetBytes(" M alpha.cpp"+[char]0+"T  beta.cpp"+[char]0)) $paths
+    Need ($dirty.count -eq 2 -and $dirty.mask -eq 9)
+    # Parenthesize each concatenation: PowerShell binary comma has higher
+    # precedence than +. Check all intended fixture bytes before testing.
+    $badRows=@(
+        (" M other.cpp"+[char]0),
+        (" M alpha.cpp"+[char]0+"M  alpha.cpp"+[char]0),
+        ' M alpha.cpp',
+        ("?? alpha.cpp"+[char]0)
+    )
+    $badHex=@(
+        '204D206F746865722E63707000',
+        '204D20616C7068612E637070004D2020616C7068612E63707000',
+        '204D20616C7068612E637070',
+        '3F3F20616C7068612E63707000'
+    )
+    Need ($badRows.Count -eq 4 -and $badHex.Count -eq 4)
+    for($i=0;$i -lt $badRows.Count;$i++){
+        Need ($badRows[$i] -is [string])
+        $badBytes=$utf8.GetBytes($badRows[$i])
+        Need ([Convert]::ToHexString($badBytes) -ceq $badHex[$i])
+        $refused=$false
+        try { [void](StatusRows $badBytes $paths) } catch { $refused=$true }
+        Need $refused
+    }
+    Write-Host 'SOUND_DOTNET10_CHECKOUT_CONTROLS 6 PASS'
+}
 function JoinCheckout([bool]$postjoin) {
     $script:Stage=if($postjoin){'postjoin-checkout-head'}else{'checkout-head'}
     $r=RunZero $git @('-c','core.fsmonitor=false','rev-parse','HEAD') $repo 30 8192
     Need ((Text $r.stdout).TrimEnd([char]13,[char]10) -ceq $env:GITHUB_SHA -and $r.stderr.Length -eq 0)
+    $script:Stage=if($postjoin){'postjoin-checkout-roster'}else{'checkout-roster'}
+    $r=RunZero $git @('-c','core.fsmonitor=false','ls-files','-z') $repo 30 $TrackedBytes
+    Need ($r.stderr.Length -eq 0 -and $r.stdout.Length -eq $TrackedBytes -and (Sha $r.stdout) -ceq $TrackedSHA)
+    $txt=Text $r.stdout
+    Need ($txt.EndsWith([string][char]0,[StringComparison]::Ordinal))
+    $all=@($txt.Split([char]0));Need ($all.Count -eq $TrackedCount+1 -and $all[-1] -ceq '')
+    $paths=@($all[0..($TrackedCount-1)])
+    Need ($TrackedBytes+3*$paths.Count -eq $StatusBytes)
     $script:Stage=if($postjoin){'postjoin-checkout-status'}else{'checkout-status'}
-    $r=RunZero $git @('-c','core.fsmonitor=false','status','--porcelain','--untracked-files=no') $repo 30 8192
-    Need ($r.stdout.Length -eq 0 -and $r.stderr.Length -eq 0)
+    $r=RunZero $git @('-c','core.fsmonitor=false','status','--porcelain=v1','-z','--untracked-files=no','--no-renames') $repo 30 $StatusBytes
+    Need ($r.stderr.Length -eq 0)
+    $status=StatusRows $r.stdout $paths
+    Write-Host "SOUND_DOTNET10_CHECKOUT_STATUS count=$($status.count) mask=$($status.mask) max_bytes=$StatusBytes"
+    Need ($status.count -eq 0 -and $r.stdout.Length -eq 0)
 }
 function SourceBytes($r){
     $f=Join-Path $repo ($r.path.Replace('/','\'))
@@ -400,6 +480,7 @@ try {
     $script:Stage='diagnostic-controls'
     OwnerDiagnosticControls
     Write-Host 'SOUND_DOTNET10_DIAGNOSTIC_CONTROLS 6 PASS'
+    CheckoutStatusControls
     $script:Stage='preflight'
     $repo=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
     $tempRoot=[IO.Path]::GetFullPath($env:RUNNER_TEMP)
@@ -549,7 +630,7 @@ try {
     return 0
 } catch {
     if ($script:OwnerFault -ceq 'none') { $script:OwnerFault=OwnerFaultKind $_.Exception }
-    Write-Host "SOUND_DOTNET10_OWNER_DIAGNOSTIC stage=$script:Stage phase=$script:OwnerPhase fault=$script:OwnerFault born=$script:OwnerBorn eof_mask=$script:OwnerEofMask natural=$script:OwnerNatural captured=$script:OwnerCaptured retired=$script:OwnerRetired"
+    Write-Host "SOUND_DOTNET10_OWNER_DIAGNOSTIC stage=$script:Stage phase=$script:OwnerPhase fault=$script:OwnerFault born=$script:OwnerBorn eof_mask=$script:OwnerEofMask natural=$script:OwnerNatural captured=$script:OwnerCaptured retired=$script:OwnerRetired out_bytes=$($script:OwnerBytes[0]) err_bytes=$($script:OwnerBytes[1]) out_last=$($script:OwnerLastRead[0]) err_last=$($script:OwnerLastRead[1]) out_reads=$($script:OwnerReads[0]) err_reads=$($script:OwnerReads[1])"
     if ($script:CustodyUnknown -or $script:ProcessActive) {
         Write-Host "SOUND_DOTNET10_PURE112_UNKNOWN stage=$script:Stage no_successor=YES"
         return 79
