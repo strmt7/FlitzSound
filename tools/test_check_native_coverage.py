@@ -371,5 +371,133 @@ class CoverageControls(unittest.TestCase):
             classify(".github/unknown.yml")
 
 
+    def test_managed_pdb_study_roles_and_unmeasured_scope(self):
+        prefix = "tools/ci/managed_pdb_neutral/"
+        extra = {
+            prefix + "NuGet.Config": "build-config",
+            prefix + "global.json": "build-config",
+            prefix + "alpha/Alpha.cs": "windows-test",
+            prefix + "alpha/FlitzPdbAlpha.csproj": "build-config",
+            prefix + "beta/Beta.cs": "windows-test",
+            prefix + "beta/FlitzPdbBeta.csproj": "build-config",
+            prefix + "analyzer/FixtureMain.cs": "windows-test",
+            prefix + "analyzer/FlitzPdbNeutral.csproj": "build-config",
+            prefix + "analyzer/PortablePdbBaseline.cs": "managed-analysis-tool",
+            "tools/ci/flitz_windows_dotnet10_pdb_baseline.ps1": "powershell-maintained",
+            ".github/workflows/windows-dotnet10-pdb-baseline.yml": "workflow-config",
+        }
+        r = dict(sorted({**roles(), **extra}.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(tracked_roles(tracked), r)
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path, kind in extra.items():
+            self.assertEqual(classify(path), kind)
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+            bad = deepcopy(manifest)
+            bad["roles"] = [row for row in bad["roles"] if row["path"] != path]
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+            bad = deepcopy(manifest)
+            for row in bad["roles"]:
+                if row["path"] == path:
+                    row["class"] = "native-core"
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+        for unknown in (prefix + "unreviewed.cs", prefix + "obj/generated.cs",
+                        prefix + "unknown.json", prefix.upper() + "NuGet.Config"):
+            with self.assertRaises(Hold):
+                classify(unknown)
+
+    def test_managed_pdb_workflow_exact_actor_pin_and_checkout_gate(self):
+        import hashlib
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        actor = (root / "tools/ci/flitz_windows_dotnet10_pdb_baseline.ps1").read_bytes()
+        lf = actor.replace(b"\r\n", b"\n")
+        crlf = lf.replace(b"\n", b"\r\n")
+        self.assertNotIn(b"\r", lf)
+        self.assertIn(actor, (lf, crlf))
+        ls, cs = hashlib.sha256(lf).hexdigest(), hashlib.sha256(crlf).hexdigest()
+        text = lf.decode("utf-8")
+        parents = re.findall(r"^\$ExpectedParent = '([0-9a-f]{40})'$", text, re.M)
+        self.assertEqual(len(parents), 1)
+        parent = parents[0]
+        wf = (root / ".github/workflows/windows-dotnet10-pdb-baseline.yml").read_text(
+            encoding="utf-8")
+        metadata = f"Need ($named.length -in @({len(lf)},{len(crlf)}))"
+        joint = (f"Need (($a.Length -eq {len(lf)} -and $sha -ceq '{ls}') "
+                 f"-or ($a.Length -eq {len(crlf)} -and $sha -ceq '{cs}'))")
+        checkout = ("        env:\n"
+                    "          GIT_CONFIG_COUNT: '2'\n"
+                    "          GIT_CONFIG_KEY_0: core.autocrlf\n"
+                    "          GIT_CONFIG_VALUE_0: 'false'\n"
+                    "          GIT_CONFIG_KEY_1: core.eol\n"
+                    "          GIT_CONFIG_VALUE_1: lf\n"
+                    "        with:")
+        predicate = ("    if: github.repository == 'strmt7/FlitzSound' && "
+                     "github.event.repository.visibility == 'public' && "
+                     f"github.event.before == '{parent}' && github.event.after == github.sha && "
+                     "github.event.forced == false && github.run_attempt == 1")
+
+        def verify(w, a):
+            self.assertEqual(w.count(metadata), 1)
+            self.assertEqual(w.count(joint), 1)
+            self.assertLess(w.index(metadata), w.index("$held=[IO.File]::Open("))
+            self.assertLess(w.index(joint), w.index("$code=[ScriptBlock]::Create("))
+            self.assertEqual(w.count(predicate), 1)
+            self.assertEqual(w.count(checkout), 1)
+            self.assertEqual(w.count("GIT_CONFIG_COUNT:"), 1)
+            self.assertIn("tools\\ci\\flitz_windows_dotnet10_pdb_baseline.ps1", w)
+            self.assertEqual(a.count("JoinCheckout $false"), 1)
+            self.assertEqual(a.count("JoinCheckout $true"), 1)
+            self.assertLess(a.index("JoinCheckout $false"), a.index("JoinStudySources $true"))
+            self.assertEqual(a.count("CaptureTyped 'analyzer-only'"), 1)
+            self.assertEqual(a.count("fixtureAssemblyExecution=$false"), 1)
+            self.assertLess(w.index("Need ((StampActor $actor).mark -ceq $named.mark)"),
+                            w.index("$acquiring=$false", w.index("$held=[IO.File]::Open(")))
+            self.assertEqual(a.count("$script:Stage='analyzer-generated-prejoin'"), 1)
+            self.assertEqual(a.count("$script:Stage='analyzer-generated-postjoin'"), 1)
+            pre = a.index("$script:Stage='analyzer-generated-prejoin'")
+            birth = a.index("$r=RunOwned $dotnet $argv", pre)
+            sticky = a.index("$script:JoinActive=$true", birth)
+            post = a.index("$script:Stage='analyzer-generated-postjoin'", sticky)
+            result = a.index("$script:Stage=$label+'-result'", post)
+            self.assertLess(a.index("JoinGeneratedExact $generated", pre), birth)
+            self.assertLess(a.index("JoinGeneratedExact $generated", post), result)
+            self.assertLess(a.index("$script:JoinActive=$false", post), result)
+            self.assertIn("$runtimePin=$generated[$runtimeRole]", a)
+            self.assertIn("(Sha $runtimeBytes) -ceq $runtimePin.sha256", a)
+            self.assertIn("return (OwnerDisposition $script:ProcessActive $script:CustodyUnknown "
+                          "$script:FileActive $script:FileVerifyActive $script:JoinActive)", a)
+
+        verify(wf, text)
+        for w, a in (
+            (wf.replace(metadata, f"Need ($named.length -in @(1,{len(crlf)}))"), text),
+            (wf.replace(ls, "0" * 64), text),
+            (wf.replace(cs, "0" * 64), text),
+            (wf.replace(predicate, "    if: false"), text),
+            (wf.replace("GIT_CONFIG_VALUE_0: 'false'", "GIT_CONFIG_VALUE_0: 'true'"), text),
+            (wf, text.replace("JoinCheckout $false", "JoinCheckout $true")),
+            (wf, text.replace("CaptureTyped 'analyzer-only'", "CaptureTyped 'fixture-only'")),
+            (wf, text.replace("$script:Stage='analyzer-generated-prejoin'", "$script:Stage='omitted'")),
+            (wf, text.replace("$script:Stage='analyzer-generated-postjoin'", "$script:Stage='omitted'")),
+            (wf, text.replace("JoinGeneratedExact $generated", "JoinGenerated", 1)),
+            (wf, text.replace("(Sha $runtimeBytes) -ceq $runtimePin.sha256", "$true")),
+            (wf, text.replace("$script:FileVerifyActive $script:JoinActive)", "$script:FileVerifyActive $false)")),
+            (wf.replace("              Need ((StampActor $actor).mark -ceq $named.mark)\n"
+                        "              $acquiring=$false",
+                        "              $acquiring=$false\n"
+                        "              Need ((StampActor $actor).mark -ceq $named.mark)"), text),
+        ):
+            with self.assertRaises((AssertionError, ValueError)):
+                verify(w, a)
+
+
 if __name__ == "__main__":
     unittest.main()

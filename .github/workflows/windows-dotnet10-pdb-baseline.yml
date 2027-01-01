@@ -1,0 +1,99 @@
+name: Windows .NET 10 portable PDB denominator qualification
+
+# A single prospective, package-free compiler mapping proof with invented data.
+# Production app/MSIX target and provider coverage are unchanged.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet10-pdb-invented:
+    if: github.repository == 'strmt7/FlitzSound' && github.event.repository.visibility == 'public' && github.event.before == '3e6f707f47bec40eb61a420711b7eb9e2098d405' && github.event.after == github.sha && github.event.forced == false && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact commit without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        # Explicit byte-preserving checkout policy for this fresh QA job only.
+        # The isolated read-only Git status checks use the same two settings.
+        env:
+          GIT_CONFIG_COUNT: '2'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+          GIT_CONFIG_KEY_1: core.eol
+          GIT_CONFIG_VALUE_1: lf
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Preinstalled .NET 10 portable PDB study only
+        shell: pwsh
+        env:
+          SOUND_PUBLIC: ${{ github.event.repository.visibility }}
+          SOUND_PUSH_BEFORE: ${{ github.event.before }}
+          SOUND_PUSH_AFTER: ${{ github.event.after }}
+          SOUND_PUSH_FORCED: ${{ github.event.forced }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $phase='actor-metadata';$acquiring=$false;$closing=$false;$invoking=$false;$returned=$false;$rc=78
+          function Need([bool]$ok) { if (-not $ok) { throw 'actor-gate' } }
+          function Sha([byte[]]$b) { return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() }
+          function StampActor([string]$p) {
+              Need ([IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
+              $f=Get-Item -LiteralPath $p -Force
+              Need (-not $f.PSIsContainer -and -not ($f.Attributes -band [IO.FileAttributes]::ReparsePoint))
+              $parent=[IO.Path]::GetDirectoryName($p)
+              while ($null -ne $parent -and $parent.Length -gt 0) {
+                  $d=Get-Item -LiteralPath $parent -Force
+                  Need ($d.PSIsContainer -and -not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint))
+                  $next=[IO.Path]::GetDirectoryName($parent)
+                  Need ($next -cne $parent)
+                  $parent=$next
+              }
+              return @{length=[long]$f.Length; mark="$($f.Length):$($f.CreationTimeUtc.Ticks):$($f.LastWriteTimeUtc.Ticks):$([int]$f.Attributes)"}
+          }
+          try {
+              Need ($env:CI -ceq 'true' -and $env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted')
+              Need ($env:GITHUB_REPOSITORY -ceq 'strmt7/FlitzSound' -and $env:GITHUB_REPOSITORY_ID -ceq '1496313846' -and $env:GITHUB_REPOSITORY_OWNER_ID -ceq '28989754')
+              Need ($env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_RUN_ATTEMPT -ceq '1')
+              Need ($env:GITHUB_ACTOR -ceq 'strmt7' -and $env:GITHUB_TRIGGERING_ACTOR -ceq 'strmt7' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '^[1-9][0-9]{0,19}$')
+              Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq '3e6f707f47bec40eb61a420711b7eb9e2098d405' -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
+              Need ($env:GITHUB_SHA -cmatch '^[0-9a-f]{40}$' -and $env:ImageOS -ceq 'win25-vs2026' -and $env:ImageVersion -ceq '20261213.340.1')
+              Need ($env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -ceq 'Core')
+              Need ([string]::IsNullOrEmpty($env:GH_TOKEN) -and [string]::IsNullOrEmpty($env:GITHUB_TOKEN))
+              $actor=Join-Path $env:GITHUB_WORKSPACE 'tools\ci\flitz_windows_dotnet10_pdb_baseline.ps1'
+              $named=StampActor $actor
+              Need ($named.length -in @(56785,57749))
+              $phase='actor-held'
+              $acquiring=$true
+              $held=[IO.File]::Open($actor,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+              try {
+                  Need ($held.Length -eq $named.length -and (StampActor $actor).mark -ceq $named.mark)
+                  $a=[byte[]]::new([int]$named.length);$b=[byte[]]::new([int]$named.length)
+                  $held.ReadExactly($a,0,$a.Length)
+                  Need ($held.ReadByte() -eq -1)
+                  $held.Position=0;$held.ReadExactly($b,0,$b.Length)
+                  $sha=Sha $a
+                  Need ($held.ReadByte() -eq -1 -and $held.Length -eq $named.length -and (Sha $b) -ceq $sha -and (StampActor $actor).mark -ceq $named.mark)
+                  Need (($a.Length -eq 56785 -and $sha -ceq '8da9b0a52205b7f0ceda4d2bb450fcbb16d700c0355075d49366e59652be9f15') -or ($a.Length -eq 57749 -and $sha -ceq 'cc522207fb006ec4a2592ad7375accd821b922936c2641cebe01425c5f92baa3'))
+              } finally { $closing=$true;$held.Dispose();$closing=$false }
+              Need ((StampActor $actor).mark -ceq $named.mark)
+              $acquiring=$false
+              $phase='actor-parse'
+              $text=[System.Text.UTF8Encoding]::new($false,$true).GetString($a)
+              $code=[ScriptBlock]::Create($text)
+              $phase='actor-invoke';$invoking=$true
+              $result=& $code
+              Need ($result -is [int] -and $result -in @(0,78,79))
+              $rc=$result;$returned=$true;$invoking=$false
+          } catch {
+              if ($acquiring -or $closing -or $invoking) {$rc=79} else {$rc=78}
+          }
+          if (-not $returned) {
+              if ($rc -eq 79) { Write-Host "SOUND_DOTNET10_PDB_WRAPPER_UNKNOWN stage=$phase no_successor=YES" }
+              else { Write-Host "SOUND_DOTNET10_PDB_WRAPPER_HOLD stage=$phase no_successor=YES" }
+          }
+          exit $rc

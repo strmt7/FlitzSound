@@ -49,6 +49,20 @@ def absolute(p):
 def classify(p):
     relpath(p)
     name = p.rsplit("/", 1)[-1]
+    if p.casefold().startswith("tools/ci/managed_pdb_neutral/"):
+        managed_pdb = {
+            "tools/ci/managed_pdb_neutral/NuGet.Config": "build-config",
+            "tools/ci/managed_pdb_neutral/alpha/Alpha.cs": "windows-test",
+            "tools/ci/managed_pdb_neutral/alpha/FlitzPdbAlpha.csproj": "build-config",
+            "tools/ci/managed_pdb_neutral/analyzer/FixtureMain.cs": "windows-test",
+            "tools/ci/managed_pdb_neutral/analyzer/FlitzPdbNeutral.csproj": "build-config",
+            "tools/ci/managed_pdb_neutral/analyzer/PortablePdbBaseline.cs": "managed-analysis-tool",
+            "tools/ci/managed_pdb_neutral/beta/Beta.cs": "windows-test",
+            "tools/ci/managed_pdb_neutral/beta/FlitzPdbBeta.csproj": "build-config",
+            "tools/ci/managed_pdb_neutral/global.json": "build-config",
+        }
+        need(p in managed_pdb, "unclassified-managed-pdb-role")
+        return managed_pdb[p]
     if p in (MANIFEST, ".github/codecov.yml", ".gitattributes", "tools/ci/flitz_python_static_roles.json"):
         return "build-config"
     if PurePosixPath(p).suffix not in SUFFIXES and name not in ("CMakeLists.txt", "gradlew"):
