@@ -515,6 +515,91 @@ class CoverageControls(unittest.TestCase):
                                      "roles": rows}), tracked)
 
 
+    def test_supply_chain_scope_roles_are_explicit_unmeasured(self):
+        extra = {
+            ".github/dependabot.yml": "build-config",
+            ".github/workflows/dependency-review.yml": "workflow-config",
+        }
+        r = dict(sorted({**roles(), **extra}.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(tracked_roles(tracked), r)
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path, kind in extra.items():
+            self.assertEqual(classify(path), kind)
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+            for omit in (True, False):
+                bad = deepcopy(manifest)
+                if omit:
+                    bad["roles"] = [row for row in bad["roles"] if row["path"] != path]
+                else:
+                    for row in bad["roles"]:
+                        if row["path"] == path:
+                            row["class"] = "native-core"
+                with self.assertRaises(Hold):
+                    manifest_roles(wire(bad), tracked)
+        with self.assertRaises(Hold):
+            classify(".github/Dependabot.yml")
+
+    def test_supply_chain_configuration_exact_scopes_and_least_privilege(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        cfg = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
+        wf = (root / ".github/workflows/dependency-review.yml").read_text(encoding="utf-8")
+        expected_cfg = "version: 2\nupdates:\n"
+        for ecosystem, directory, time, prefix in (
+            ("github-actions", "/", "04:10", "actions"),
+            ("gradle", "/apps/android", "04:20", "android"),
+            ("nuget", "/apps/windows/FlitzSound.App", "04:30", "windows"),
+        ):
+            expected_cfg += (f"  - package-ecosystem: {ecosystem}\n"
+                             f"    directory: {directory}\n"
+                             "    schedule:\n"
+                             "      interval: weekly\n"
+                             "      day: monday\n"
+                             f'      time: "{time}"\n'
+                             "      timezone: UTC\n"
+                             "    cooldown:\n"
+                             "      default-days: 7\n"
+                             "    open-pull-requests-limit: 10\n")
+            if ecosystem == "github-actions":
+                expected_cfg += ("    groups:\n"
+                                 "      artifact-transport:\n"
+                                 "        applies-to: version-updates\n"
+                                 "        patterns:\n"
+                                 '          - "actions/upload-artifact"\n'
+                                 '          - "actions/download-artifact"\n')
+            expected_cfg += ("    commit-message:\n"
+                             f"      prefix: deps({prefix})\n")
+        expected_wf = 'name: dependency-review\n\non:\n  pull_request:\n\npermissions:\n  contents: read # allow dependency manifest diff inspection\n  pull-requests: read # allow dependency review on pull requests\n\nconcurrency:\n  group: dependency-review-${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  dependency-review:\n    name: Dependency review\n    runs-on: ubuntu-latest\n    timeout-minutes: 20\n    steps:\n      - name: Checkout\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Dependency Review\n        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1\n        with:\n          fail-on-severity: high\n          warn-only: false\n'
+        def verify(a, b):
+            self.assertEqual(a, expected_cfg)
+            self.assertEqual(b, expected_wf)
+
+        verify(cfg, wf)
+        for a, b in (
+            (cfg.replace("/apps/android", "/"), wf),
+            (cfg.replace("/apps/windows/FlitzSound.App", "/apps/windows"), wf),
+            (cfg.replace("package-ecosystem: gradle", "package-ecosystem: pip"), wf),
+            (cfg.replace("    cooldown:", "    ignore: []\n    cooldown:", 1), wf),
+            (cfg.replace("open-pull-requests-limit: 10", "open-pull-requests-limit: 0", 1), wf),
+            (cfg, wf.replace("pull_request:", "pull_request_target:")),
+            (cfg, wf.replace("contents: read", "contents: write")),
+            (cfg, wf.replace("persist-credentials: false", "persist-credentials: true")),
+            (cfg, wf.replace("bbc44d14a204704ccc493733616cd1e93a0321ec", "v5")),
+            (cfg, wf.replace("warn-only: false", "warn-only: true")),
+            (cfg, wf.replace("fail-on-severity: high", "fail-on-severity: critical")),
+            (cfg, wf + "      - run: echo auto-merge\n"),
+        ):
+            with self.assertRaises(AssertionError):
+                verify(a, b)
+
+
+
 
 if __name__ == "__main__":
     unittest.main()

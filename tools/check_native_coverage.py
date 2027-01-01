@@ -63,7 +63,8 @@ def classify(p):
         }
         need(p in managed_pdb, "unclassified-managed-pdb-role")
         return managed_pdb[p]
-    if p in (MANIFEST, ".github/codecov.yml", ".gitattributes", "tools/ci/flitz_python_static_roles.json",
+    if p in (MANIFEST, ".github/codecov.yml", ".github/dependabot.yml", ".gitattributes",
+             "tools/ci/flitz_python_static_roles.json",
              "tools/release/source_release_policy.json"):
         return "build-config"
     if PurePosixPath(p).suffix not in SUFFIXES and name not in ("CMakeLists.txt", "gradlew"):
