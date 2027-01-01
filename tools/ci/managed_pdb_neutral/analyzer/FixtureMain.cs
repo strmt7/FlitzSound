@@ -96,17 +96,147 @@ internal static class FixtureMain
         Refuse(() => PortablePdbBaseline.InstructionStarts(new byte[]{0x45,0xff,0xff,0xff,0xff}), "il-switch-tail");
         Refuse(() => PortablePdbBaseline.InstructionStarts(new byte[]{0x45,2,0,0,0,0,0,0,0}), "il-switch-tail");
     }
+    // The actor builds within 'study', under its unique private GUID
+    // root. Admit only that precise path shape before any fixture read.
+    private static bool StudyScope(string root)
+    {
+        if (!Path.IsPathFullyQualified(root) || Path.GetFullPath(root) != root ||
+            Path.GetFileName(root) != "study" ||
+            !Regex.IsMatch(root, @"^[A-Za-z]:\\"))
+            return false;
+        string? parent = Path.GetDirectoryName(root);
+        return parent is not null &&
+               Regex.IsMatch(Path.GetFileName(parent), @"^FlitzSound-PdbNeutral-[0-9a-f]{32}$");
+    }
+    private static void RootScopeControls()
+    {
+        const string parent = @"C:\fiction\FlitzSound-PdbNeutral-0123456789abcdef0123456789abcdef";
+        Need(StudyScope(parent + @"\study"), "root-shape-controls");
+        Need(!StudyScope(parent), "root-shape-controls");
+        Need(!StudyScope(parent + @"\study\child"), "root-shape-controls");
+        Need(!StudyScope(@"C:\fiction\wrong\study"), "root-shape-controls");
+        Need(!StudyScope(parent + @"\Study"), "root-shape-controls");
+        Need(!StudyScope(parent + @"\study\"), "root-shape-controls");
+        Need(!StudyScope(@"relative\study"), "root-shape-controls");
+        Need(!StudyScope(@"C:\fiction\FlitzSound-PdbNeutral-0123456789abcdef0123456789abcdeg\study"),
+             "root-shape-controls");
+    }
+    private static readonly HashSet<string> KnownCodes = new(StringComparer.Ordinal)
+    {
+        "ancestor-loop",
+        "ancestor-type",
+        "artifact-extent",
+        "checksum-kind",
+        "comment-hidden-not-mapped",
+        "control-not-refused:il-opcode",
+        "control-not-refused:il-opcode-tail",
+        "control-not-refused:il-operand-tail",
+        "control-not-refused:il-switch-head",
+        "control-not-refused:il-switch-tail",
+        "control-not-refused:pdb-checksum",
+        "control-not-refused:pdb-codeview-id",
+        "control-not-refused:pdb-document-count",
+        "control-not-refused:pdb-document-name",
+        "control-not-refused:pdb-document-sha",
+        "debug-roster",
+        "diagnostic-controls",
+        "event",
+        "file-birth",
+        "file-cap",
+        "file-eof",
+        "file-post-close",
+        "file-repeat",
+        "final-input-rejoin",
+        "hidden-evidence",
+        "il-aggregate-cap",
+        "il-duplicate",
+        "il-extent",
+        "il-final-extent",
+        "il-opcode",
+        "il-opcode-tail",
+        "il-operand",
+        "il-operand-tail",
+        "il-prefix-positive",
+        "il-short-positive",
+        "il-switch-head",
+        "il-switch-positive",
+        "il-switch-tail",
+        "managed-pe",
+        "method-final-join",
+        "method-il-missing",
+        "method-il-null",
+        "method-roster",
+        "method-row",
+        "mutation-index",
+        "mutation-needle",
+        "path-form",
+        "path-type",
+        "pdb-checksum",
+        "pdb-codeview-id",
+        "pdb-document-count",
+        "pdb-document-duplicate",
+        "pdb-document-name",
+        "pdb-document-roster",
+        "pdb-document-sha",
+        "pdb-header",
+        "pdb-id-extent",
+        "portable-codeview",
+        "root-scope",
+        "root-shape-controls",
+        "sequence-document",
+        "sequence-document-nil",
+        "sequence-line-aggregate-cap",
+        "sequence-offset",
+        "sequence-source-range",
+        "source-aggregate-cap",
+        "source-duplicate",
+        "source-encoding",
+        "source-extent",
+        "source-framing",
+        "source-line-cap",
+        "source-name",
+        "source-pin",
+        "source-roster",
+        "two-real-maps",
+    };
+    private static string DiagnosticCode(Exception e)
+    {
+        // Never forward arbitrary Message, StackTrace or source/file names.
+        // Our guard codes are exact finite admitted strings only.
+        if (e is InvalidDataException)
+            return KnownCodes.Contains(e.Message) ? e.Message : "invalid-data";
+        if (e is BadImageFormatException) return "bad-image";
+        if (e is UnauthorizedAccessException) return "unauthorized";
+        if (e is IOException) return "io";
+        if (e is ArgumentException) return "argument";
+        if (e is InvalidOperationException) return "invalid-operation";
+        if (e is OverflowException) return "overflow";
+        return "other";
+    }
+    private static void DiagnosticControls()
+    {
+        Need(DiagnosticCode(new InvalidDataException("root-scope")) == "root-scope", "diagnostic-controls");
+        Need(DiagnosticCode(new InvalidDataException("invented external text")) == "invalid-data", "diagnostic-controls");
+        Need(DiagnosticCode(new IOException("invented external text")) == "io", "diagnostic-controls");
+        Need(DiagnosticCode(new OverflowException("invented external text")) == "overflow", "diagnostic-controls");
+    }
     internal static int Main(string[] args)
     {
+        string phase = "event";
         try
         {
             Need(args.Length == 1 && OperatingSystem.IsWindows(), "event");
+            phase = "root-controls";
+            RootScopeControls();
+            DiagnosticControls();
+            phase = "root-scope";
             string root = args[0];
-            Need(Regex.IsMatch(Path.GetFileName(root), @"^FlitzSound-PdbNeutral-[0-9a-f]{32}$") &&
-                 Regex.IsMatch(root, @"^[A-Za-z]:\\") &&
+            Need(StudyScope(root) &&
                  new DriveInfo(Path.GetPathRoot(root)!).DriveType == DriveType.Fixed, "root-scope");
             NoReparse(root, false);
+            phase = "il-controls";
             CheckInstructions();
+            phase = "read-inputs";
             string aSource = Path.Combine(root, "alpha", "Alpha.cs");
             string bSource = Path.Combine(root, "beta", "Beta.cs");
             string aPe = Path.Combine(root, "alpha", "bin", "Release", "net10.0", "FlitzPdbAlpha.dll");
@@ -116,15 +246,20 @@ internal static class FixtureMain
             byte[] asrc = ReadHeld(aSource, 1024 * 1024), bsrc = ReadHeld(bSource, 1024 * 1024);
             byte[] ape = ReadHeld(aPe, ArtifactCap), apdb = ReadHeld(aPdb, ArtifactCap);
             byte[] bpe = ReadHeld(bPe, ArtifactCap), bpdb = ReadHeld(bPdb, ArtifactCap);
+            phase = "source-pin";
             Need(Hex(SHA256.HashData(asrc)) == AlphaSourceSha && Hex(SHA256.HashData(bsrc)) == BetaSourceSha, "source-pin");
+            phase = "alpha-map";
             var a = PortablePdbBaseline.Analyze(ape, apdb, One(aSource, asrc));
+            phase = "beta-map";
             var b = PortablePdbBaseline.Analyze(bpe, bpdb, One(bSource, bsrc));
+            phase = "map-evidence";
             Need(a.Documents.Length == 1 && b.Documents.Length == 1 &&
                  a.Documents[0].MappedLines.Length > 0 && b.Documents[0].MappedLines.Length > 0 &&
                  a.PeSha256 != b.PeSha256 && a.PdbSha256 != b.PdbSha256, "two-real-maps");
             Need(!a.Documents[0].MappedLines.Contains(4) && !a.Documents[0].MappedLines.Contains(10) &&
                  !b.Documents[0].MappedLines.Contains(4), "comment-hidden-not-mapped");
             Need(a.Documents[0].HiddenPoints + a.HiddenWithoutDocument > 0, "hidden-evidence");
+            phase = "authority-controls";
             // Six independently meaningful PE/PDB/source authority refusals.
             Refuse(() => PortablePdbBaseline.Analyze(ape, bpdb, One(aSource, asrc)), "pdb-codeview-id");
             Refuse(() => PortablePdbBaseline.Analyze(bpe, apdb, One(bSource, bsrc)), "pdb-codeview-id");
@@ -135,10 +270,12 @@ internal static class FixtureMain
             Refuse(() => PortablePdbBaseline.Analyze(ape, apdb, extra), "pdb-document-count");
             int at = UniqueNeedle(apdb, SHA256.HashData(asrc));
             Refuse(() => PortablePdbBaseline.Analyze(ape, Changed(apdb, at), One(aSource, asrc)), "pdb-checksum");
+            phase = "final-input-rejoin";
             // A second original read verifies both input objects and complete
             // source bytes, not any fixture runtime or test execution.
             foreach (var row in new[]{(aSource,asrc),(bSource,bsrc),(aPe,ape),(aPdb,apdb),(bPe,bpe),(bPdb,bpdb)})
                 Need(ReadHeld(row.Item1, ArtifactCap).AsSpan().SequenceEqual(row.Item2), "final-input-rejoin");
+            phase = "publish";
             var result = new
             {
                 schema = "flitz-managed-portable-pdb-baseline-invented-v1",
@@ -146,6 +283,8 @@ internal static class FixtureMain
                 fixture_assemblies_executed = 0,
                 fixture_assemblies_loaded = 0,
                 il_controls = 9,
+                root_controls = 8,
+                diagnostic_controls = 4,
                 authority_refusals = 6,
                 a = new { a.PeSha256,a.PdbSha256,a.PdbId,a.MethodDefs,a.MethodsWithPoints,a.MethodsWithoutPoints,
                     a.HiddenWithoutDocument,a.TotalPoints,source_sha256=a.Documents[0].Sha256,
@@ -161,7 +300,7 @@ internal static class FixtureMain
         catch (Exception e) when (e is InvalidDataException or IOException or BadImageFormatException or
                                   ArgumentException or InvalidOperationException or UnauthorizedAccessException or OverflowException)
         {
-            Console.Error.WriteLine("FLITZ_MANAGED_PDB_NEUTRAL_HOLD");
+            Console.Error.WriteLine($"FLITZ_MANAGED_PDB_NEUTRAL_HOLD phase={phase} code={DiagnosticCode(e)}");
             return 78;
         }
     }

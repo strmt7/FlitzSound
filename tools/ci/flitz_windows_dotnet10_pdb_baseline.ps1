@@ -2,7 +2,7 @@
 # No app migration, package install, audio, Store, provider, or collector equivalence.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '3e6f707f47bec40eb61a420711b7eb9e2098d405'
+$ExpectedParent = '6a7cd0b5f4bfb74872a7a91eb25b405e170a9967'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -37,7 +37,7 @@ $Roles = @(
     @{path='tools/ci/managed_pdb_neutral/NuGet.Config'; relative='NuGet.Config'; lfLength=187; lf='a1dd01c246e1243e1f9712f8d84faa43cfa092ea1d49f453931f676ab9526278'; crlfLength=188; crlf='314b8a896670914731900d73ae628c253866f4e2233d20a9b45eb2f436ea125e'}
     @{path='tools/ci/managed_pdb_neutral/alpha/Alpha.cs'; relative='alpha/Alpha.cs'; lfLength=354; lf='64b296b1325438b033e944c27851a9c8469a51ca99c8802b3a8998f741068c5b'; crlfLength=373; crlf='8aac2ecb7fcb1d1a4563f8eb234626338656c1802f868a2b0e32827c8051e3c9'}
     @{path='tools/ci/managed_pdb_neutral/alpha/FlitzPdbAlpha.csproj'; relative='alpha/FlitzPdbAlpha.csproj'; lfLength=902; lf='a7dd361e724fe2a6f3540df30d1d26d806312f1f2e5540c4c864f95d88fe5dba'; crlfLength=925; crlf='d6fbdb7cadf686c2a8ba4b32931764d7a75edc14dd7b5e8d1ce196392f70a9a4'}
-    @{path='tools/ci/managed_pdb_neutral/analyzer/FixtureMain.cs'; relative='analyzer/FixtureMain.cs'; lfLength=9783; lf='3e73a7b3a1cf26b8a1d18beef76b41d445bac128a25f077705dc1f16f9d179f5'; crlfLength=9953; crlf='32ca37e6497a70e09564ce15e308a75141e799195ac1c2f00f305d66393633a7'}
+    @{path='tools/ci/managed_pdb_neutral/analyzer/FixtureMain.cs'; relative='analyzer/FixtureMain.cs'; lfLength=15152; lf='efbd34f621555425b65bcca9103b2e4db95a9dc0d2d56c81f8a96259e012ef23'; crlfLength=15461; crlf='20054e191b8684ec3034494d3b051764ad07e955655d577a3f1fb333bbb24125'}
     @{path='tools/ci/managed_pdb_neutral/analyzer/FlitzPdbNeutral.csproj'; relative='analyzer/FlitzPdbNeutral.csproj'; lfLength=955; lf='ee73f7f27b65bb5aa1c691724e3917768f92a7630a780ab83e248626e8b34f59'; crlfLength=979; crlf='9d0288fac63fd39588e7e040ab626cc3f4e10a85ab3c110ecf97e8a36f21d9ae'}
     @{path='tools/ci/managed_pdb_neutral/analyzer/PortablePdbBaseline.cs'; relative='analyzer/PortablePdbBaseline.cs'; lfLength=13122; lf='b92d1b7b7119b7fa9ffd436049de1e16af8a9d15fa5edd575b4e1b481b33073a'; crlfLength=13377; crlf='a1fd3d71cc701bd0be5deabe70cde2292f66bccdcffb4c7012583b71280a0dc1'}
     @{path='tools/ci/managed_pdb_neutral/beta/Beta.cs'; relative='beta/Beta.cs'; lfLength=341; lf='c02bd5dc7227fd8e31f84b93ea3bc9a4827222a2bf76029722997d1f36a180b7'; crlfLength=359; crlf='3d2f464f893a7c775ff0e61a3872fc820912ba669340e0e9b39831c7c68aa3f0'}
@@ -664,6 +664,120 @@ function ProjectAsset([string]$project) {
     Need (@(Get-ChildItem -LiteralPath $emptySource -Force).Count -eq 0)
     return @{bytes=$b.Length;sha256=(Sha $b);mark=(Mark $p)}
 }
+function AnalyzerHold([byte[]]$raw) {
+    Need ($raw.Length -gt 0 -and $raw.Length -le 256)
+    $text=Text $raw
+    Need ($text -cmatch '\AFLITZ_MANAGED_PDB_NEUTRAL_HOLD phase=([a-z-]+) code=([a-z:-]+)\r?\n\z')
+    $phase=$Matches[1];$code=$Matches[2]
+    $phases=@('event','root-controls','root-scope','il-controls','read-inputs','source-pin','alpha-map','beta-map','map-evidence','authority-controls','final-input-rejoin','publish')
+    $codes=@(
+        'ancestor-loop',
+        'ancestor-type',
+        'argument',
+        'artifact-extent',
+        'bad-image',
+        'checksum-kind',
+        'comment-hidden-not-mapped',
+        'control-not-refused:il-opcode',
+        'control-not-refused:il-opcode-tail',
+        'control-not-refused:il-operand-tail',
+        'control-not-refused:il-switch-head',
+        'control-not-refused:il-switch-tail',
+        'control-not-refused:pdb-checksum',
+        'control-not-refused:pdb-codeview-id',
+        'control-not-refused:pdb-document-count',
+        'control-not-refused:pdb-document-name',
+        'control-not-refused:pdb-document-sha',
+        'debug-roster',
+        'diagnostic-controls',
+        'event',
+        'file-birth',
+        'file-cap',
+        'file-eof',
+        'file-post-close',
+        'file-repeat',
+        'final-input-rejoin',
+        'hidden-evidence',
+        'il-aggregate-cap',
+        'il-duplicate',
+        'il-extent',
+        'il-final-extent',
+        'il-opcode',
+        'il-opcode-tail',
+        'il-operand',
+        'il-operand-tail',
+        'il-prefix-positive',
+        'il-short-positive',
+        'il-switch-head',
+        'il-switch-positive',
+        'il-switch-tail',
+        'invalid-data',
+        'invalid-operation',
+        'io',
+        'managed-pe',
+        'method-final-join',
+        'method-il-missing',
+        'method-il-null',
+        'method-roster',
+        'method-row',
+        'mutation-index',
+        'mutation-needle',
+        'other',
+        'overflow',
+        'path-form',
+        'path-type',
+        'pdb-checksum',
+        'pdb-codeview-id',
+        'pdb-document-count',
+        'pdb-document-duplicate',
+        'pdb-document-name',
+        'pdb-document-roster',
+        'pdb-document-sha',
+        'pdb-header',
+        'pdb-id-extent',
+        'portable-codeview',
+        'root-scope',
+        'root-shape-controls',
+        'sequence-document',
+        'sequence-document-nil',
+        'sequence-line-aggregate-cap',
+        'sequence-offset',
+        'sequence-source-range',
+        'source-aggregate-cap',
+        'source-duplicate',
+        'source-encoding',
+        'source-extent',
+        'source-framing',
+        'source-line-cap',
+        'source-name',
+        'source-pin',
+        'source-roster',
+        'two-real-maps',
+        'unauthorized'
+    )
+    Need ($phases -ccontains $phase -and $codes -ccontains $code)
+    return @{phase=$phase; code=$code}
+}
+function AnalyzerHoldControls {
+    $text='FLITZ_MANAGED_PDB_NEUTRAL_HOLD phase=root-scope code=root-scope'
+    foreach($ending in @("`n","`r`n")) {
+        $r=AnalyzerHold ($utf8.GetBytes($text+$ending))
+        Need ($r.phase -ceq 'root-scope' -and $r.code -ceq 'root-scope')
+    }
+    $bad=@(
+        ($text.Replace('phase=root-scope','phase=foreign')+"`n"),
+        ($text.Replace('code=root-scope','code=foreign')+"`n"),
+        ($text+"`nraw-capture"),
+        $text,
+        ($text.Replace('HOLD','hold')+"`n")
+    )
+    Need ($bad.Count -eq 5)
+    foreach($v in $bad){
+        $refused=$false
+        try { [void](AnalyzerHold ($utf8.GetBytes($v))) } catch {$refused=$true}
+        Need $refused
+    }
+}
 function CaptureTyped([string]$label,[string[]]$argv,[int]$seconds,[int]$cap) {
     $script:Stage=$label+'-prejoin'
     JoinStudySources $false
@@ -688,6 +802,10 @@ function CaptureTyped([string]$label,[string[]]$argv,[int]$seconds,[int]$cap) {
     $script:JoinActive=$false
     $script:Stage=$label+'-result'
     Write-Host "SOUND_DOTNET10_PDB_STAGE $label natural=$($r.rc) stdout=$($r.stdout.Length) stderr=$($r.stderr.Length)"
+    if ($label -ceq 'analyzer-only' -and $r.rc -eq 78) {
+        $reason=AnalyzerHold $r.stderr
+        Write-Host "SOUND_DOTNET10_PDB_ANALYZER_HOLD phase=$($reason.phase) code=$($reason.code)"
+    }
     Need ($r.rc -eq 0 -and $r.stderr.Length -eq 0)
     $script:Stages.Add([ordered]@{
         label=$label; argv=$argv; natural=0;
@@ -758,6 +876,8 @@ try {
     OwnerDiagnosticControls
     CustodyControls
     GeneratedPinControls
+    AnalyzerHoldControls
+    Write-Host 'SOUND_DOTNET10_PDB_ANALYZER_HOLD_CONTROLS 7 PASS'
     Write-Host 'SOUND_DOTNET10_PDB_DIAGNOSTIC_CONTROLS 6 PASS'
     Write-Host 'SOUND_DOTNET10_PDB_CUSTODY_CONTROLS 6 PASS generated_pins=5'
     CheckoutStatusControls
@@ -905,6 +1025,7 @@ try {
     Need ($obs['schema'] -ceq 'flitz-managed-portable-pdb-baseline-invented-v1' -and
           $obs['compiler_mapped_assemblies'] -eq 2 -and $obs['fixture_assemblies_executed'] -eq 0 -and
           $obs['fixture_assemblies_loaded'] -eq 0 -and $obs['il_controls'] -eq 9 -and
+          $obs['root_controls'] -eq 8 -and $obs['diagnostic_controls'] -eq 4 -and
           $obs['authority_refusals'] -eq 6 -and
           $obs['collector_equivalence'] -is [bool] -and -not $obs['collector_equivalence'] -and
           $obs['product'] -is [bool] -and -not $obs['product'] -and
