@@ -10,9 +10,9 @@
 # - Provenance: Sigstore keyless attestations (actions/attest) for
 #   every asset plus an SBOM attestation. Attestations prove origin,
 #   not safety.
-# - Draft-first: this workflow creates a DRAFT release and stops.
-#   Publishing is Greg's explicit go (one click), which is also the
-#   point at which immutable-release locking takes effect.
+# - Draft-first after rights and corresponding-source clearance. Only the
+#   repository owner's explicit approval may authorize release publication.
+# - Current source/member rights review is HOLD before any release build.
 # - Windows binaries are unsigned in Tier A (disclosed in notes).
 #
 # Every action is SHA-pinned (v4 tags resolved via the GitHub API
@@ -96,6 +96,19 @@ jobs:
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
           echo "version=$version sha=$sha SOURCE_DATE_EPOCH=$epoch dry_run=$dry_run"
+      - name: Exact source member and corresponding-source rights preflight
+        shell: bash
+        env:
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$SHA"
+          source_tree="$(mktemp "$RUNNER_TEMP/flitz-source-tree.XXXXXX")"
+          git ls-tree -r -z -l --full-tree "$SHA" > "$source_tree"
+          python3 tools/release/package_release.py --source-preflight --tree "$source_tree" --policy tools/release/source_release_policy.json
+          # Until an independently authorized exact detached review and
+          # body/custody writer are qualified, no release build may proceed.
+          exit 78
       - name: Exact-tag CI gate (successful CI run for this SHA)
         if: steps.meta.outputs.dry_run == 'false'
         shell: bash
@@ -253,34 +266,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: git archive of exact tagged tree, deterministic gzip
+      - name: Source archive held pending exact rights and membership proof
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          # git archive stamps entries with the commit time and
-          # includes every tracked file (build scripts included).
-          # Landing check: no .gitattributes export-ignore may hide
-          # anything needed to build; corpus audio is not tracked.
-          git archive --format=tar \
-            --prefix="flitzsound-$VERSION/" "$SHA" > /tmp/source.tar
-          python3 - <<'PY'
-          import gzip, os, shutil
-          epoch = int(os.environ["SOURCE_DATE_EPOCH"])
-          version = os.environ["VERSION"]
-          out = f"dist/flitzsound-{version}-source.tar.gz"
-          with open("/tmp/source.tar", "rb") as src, open(out, "wb") as fh:
-              with gzip.GzipFile(filename="", mode="wb", fileobj=fh,
-                                 compresslevel=9, mtime=epoch) as gz:
-                  shutil.copyfileobj(src, gz)
-          PY
-          sha256sum dist/*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: dist-source
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
+          # The resolve job has a mandatory current rights preflight. There is
+          # deliberately no full-tree git archive or source artifact upload here.
+          # Reintroduce a verified allowlisted writer only after separate clearance.
+          echo "SOUND_SOURCE_RELEASE_HOLD rights_review_required" >&2
+          exit 78
 
   double-build:
     name: Double-build check (linux-x86_64)

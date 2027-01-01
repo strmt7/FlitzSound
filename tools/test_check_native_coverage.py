@@ -498,6 +498,23 @@ class CoverageControls(unittest.TestCase):
             with self.assertRaises((AssertionError, ValueError)):
                 verify(w, a)
 
+    def test_source_release_policy_is_build_metadata_not_executable_coverage(self):
+        path = "tools/release/source_release_policy.json"
+        self.assertEqual(classify(path), "build-config")
+        self.assertIsNone(classify("tools/release/source_release_policy_extra.json"))
+        self.assertIsNone(classify("tools/release/Source_release_policy.json"))
+        tracked = path.encode("ascii") + b"\0"
+        self.assertEqual(manifest_roles(wire({"schema": "flitzsound-source-inventory-v1",
+                                             "roles": [{"path": path, "class": "build-config"}]}),
+                                        tracked), {path: "build-config"})
+        for rows in ([], [{"path": path, "class": "python-maintained"}],
+                      [{"path": path, "class": "build-config"},
+                       {"path": path, "class": "build-config"}]):
+            with self.assertRaises(Hold):
+                manifest_roles(wire({"schema": "flitzsound-source-inventory-v1",
+                                     "roles": rows}), tracked)
+
+
 
 if __name__ == "__main__":
     unittest.main()

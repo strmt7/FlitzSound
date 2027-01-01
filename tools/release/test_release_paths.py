@@ -450,6 +450,90 @@ class ReleaseControls(unittest.TestCase):
         self.assertFalse(out.exists())
         self.assertEqual(sorted(p.name for p in self.outdir.iterdir()), sorted((a.name, b.name)))
 
+    def test_source_release_policy_and_corresponding_source_gate(self):
+        tree = (b"100644 blob " + b"a"*40 + b"      3\tLICENSE\0"
+                b"100644 blob " + b"b"*40 + b"      4\tcore/x.cpp\0"
+                b"100644 blob " + b"c"*40 + b"      5\thandoff/note.txt\0")
+        def encode(x):
+            return json.dumps(x, sort_keys=True, separators=(",", ":")).encode("ascii")
+        policy = {"schema": "flitz-Sound-source-release-member-policy-v1",
+                  "purpose": "CURRENT_RIGHTS_AND_CORRESPONDING_SOURCE_REVIEW_REQUIRED",
+                  "rows": [{"path":"LICENSE","category":"BUILD_OR_SOURCE_REQUIRED"},
+                           {"path":"core/x.cpp","category":"BUILD_OR_SOURCE_REQUIRED"},
+                           {"path":"handoff/note.txt","category":"REVIEW_HISTORICAL_OR_DOCUMENT"}]}
+        policy_raw = encode(policy)
+        review = {"schema": "flitz-Sound-source-release-detached-review-v1",
+                  "treeSHA256": hashlib.sha256(tree).hexdigest(),
+                  "policySHA256": hashlib.sha256(policy_raw).hexdigest(),
+                  "rows": []}
+        for path, (mode, digest, n) in pack.source_tree(tree).items():
+            include = not path.startswith("handoff/")
+            review["rows"].append({"path":path,"mode":mode,"git1":digest,"bytes":n,
+                                   "decision":"INCLUDE" if include else "EXCLUDE",
+                                   "correspondingSource":"REQUIRED" if include else "NOT_REQUIRED",
+                                   "evidenceSHA256":"d"*64})
+        chosen = pack.source_review_plan(tree, policy_raw, encode(review))
+        self.assertEqual(set(chosen), {"LICENSE", "core/x.cpp"})
+        with self.assertRaisesRegex(paths.ReleasePathError, "corresponding-source HOLD"):
+            pack.source_review_plan(tree, policy_raw, None)
+        for malformed in (tree[:-1], tree.replace(b"100644", b"120000", 1),
+                          tree.replace(b"core/x.cpp", b"../x.cpp"),
+                          tree + tree, tree.replace(b"core/x.cpp", b"license"),
+                          tree.replace(b" blob ", b" tree ", 1),
+                          tree + b"100644 blob " + b"e"*40 + b" 1\tCore/y.cpp\0",
+                          tree + b"100644 blob " + b"e"*40 + b" 1\tcore\0",
+                          tree + b"100644 blob " + b"e"*40 + b" 1\tLICENSE/y\0"):
+            with self.assertRaises((paths.ReleasePathError, UnicodeError)):
+                pack.source_tree(malformed)
+        # Exact same ancestor directory is legal; the two alias/prefix cases
+        # are not simply whole-path duplicate tests.
+        shared = tree + b"100644 blob " + b"e"*40 + b" 1\tcore/y.cpp\0"
+        self.assertIn("core/y.cpp", pack.source_tree(shared))
+        for field, value in (("path", "foreign"), ("mode","100755"),
+                             ("git1", "e"*40), ("bytes", True),
+                             ("evidenceSHA256", "unverified"),
+                             ("decision", "HOLD"), ("correspondingSource", "UNKNOWN")):
+            bad = json.loads(encode(review))
+            bad["rows"][0][field] = value
+            with self.assertRaises(paths.ReleasePathError):
+                pack.source_review_plan(tree, policy_raw, encode(bad))
+        for index in (0, 1):
+            bad = json.loads(encode(review))
+            bad["rows"][index]["decision"] = "EXCLUDE"
+            bad["rows"][index]["correspondingSource"] = "NOT_REQUIRED"
+            with self.assertRaisesRegex(paths.ReleasePathError, "excluded required"):
+                pack.source_review_plan(tree, policy_raw, encode(bad))
+        for change in (lambda p:p["rows"].pop(),
+                       lambda p:p["rows"].append(p["rows"][0]),
+                       lambda p:p["rows"].reverse()):
+            wrong = json.loads(policy_raw); change(wrong)
+            with self.assertRaises(paths.ReleasePathError):
+                pack.source_policy(encode(wrong), pack.source_tree(tree))
+        with self.assertRaises(paths.ReleasePathError):
+            pack.source_policy(b'{"schema":"x","schema":"y"}', pack.source_tree(tree))
+
+    def test_source_archive_membership_metadata_only(self):
+        selected = {"LICENSE": ("100644", "a"*40, 3),
+                    "core/x.cpp": ("100644", "b"*40, 4)}
+        def member(name, size, kind=tarfile.REGTYPE, mode=0o644):
+            info = tarfile.TarInfo(name)
+            info.size, info.type, info.mode = size, kind, mode
+            return info
+        members = [member("neutral", 0, tarfile.DIRTYPE, 0o755),
+                   member("neutral/LICENSE",3),
+                   member("neutral/core",0,tarfile.DIRTYPE,0o755),
+                   member("neutral/core/x.cpp",4)]
+        pack.verify_source_archive_members(members, "neutral", selected)
+        for wrong in (members[:-1], members+members[-1:],
+                      members+[member("neutral/handoff/opaque.fls",1)],
+                      members[:-1]+[member("neutral/core/x.cpp",3)],
+                      members[:-1]+[member("neutral/core/x.cpp",4,mode=0o755)],
+                      members[:-1]+[member("neutral/core/x.cpp",0,tarfile.SYMTYPE)],
+                      members+[member("other",0,tarfile.DIRTYPE)],
+                      members[:-1]+[member("neutral/../x.cpp",4)]):
+            with self.assertRaises(paths.ReleasePathError):
+                pack.verify_source_archive_members(wrong, "neutral", selected)
+
 
 if __name__ == "__main__":
     unittest.main()
