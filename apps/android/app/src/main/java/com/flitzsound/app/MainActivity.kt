@@ -442,6 +442,12 @@ fun NowPlayingScreen(
     var tab by remember { mutableStateOf(LibraryTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
     var openGroup by remember { mutableStateOf<LibraryGroup?>(null) }
+    // Playlist awaiting a new name in the rename dialog (null =
+    // none), plus the draft name. Playlists only ever got
+    // auto-generated names and could never be renamed.
+    var renameTarget by remember { mutableStateOf<Int?>(null) }
+    var renameSnapshot by remember { mutableStateOf<List<Playlist>?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
     // Playlist whose tracks are expanded in the Playlists tab
     // (null = none). Value equality: identical duplicate
@@ -530,6 +536,73 @@ fun NowPlayingScreen(
     fun updatePlaylists(updated: List<Playlist>) {
         playlists = updated
         savePlaylists(context, updated)
+    }
+
+    // Rename dialog. Fully qualified material3 names: the clean
+    // tree has no AlertDialog/OutlinedTextField imports and the
+    // stacked tree already does, so importing them here would
+    // duplicate on the stack.
+    renameTarget?.let { index ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                renameTarget = null
+                renameSnapshot = null
+            },
+            title = { Text(text = "Rename playlist") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    singleLine = true,
+                    label = { Text(text = "Playlist name") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val snapshot = renameSnapshot
+                        val stale = snapshot == null ||
+                            !LibraryLogic.samePlaylistSnapshot(playlists, snapshot)
+                        val result = if (stale) null else
+                            LibraryLogic.renamePlaylist(playlists, index, renameDraft)
+                        when {
+                            stale -> folderStatus =
+                                "Playlists changed; reopen the rename dialog."
+                            result == null -> folderStatus =
+                                if (index in playlists.indices) {
+                                    "Playlist name cannot be empty."
+                                } else {
+                                    "That playlist no longer " +
+                                        "exists; it was not renamed."
+                                }
+                            !result.second -> folderStatus =
+                                "\"${renameDraft.trim()}\" is already " +
+                                    "the name of a playlist."
+                            else -> {
+                                folderStatus = try {
+                                    updatePlaylists(result.first)
+                                    "Renamed playlist to \"${renameDraft.trim()}\" (save queued)."
+                                } catch (_: RuntimeException) {
+                                    "Playlist renamed in this session; saving failed."
+                                }
+                            }
+                        }
+                        renameTarget = null
+                        renameSnapshot = null
+                    },
+                ) {
+                    Text(text = "Rename")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    renameTarget = null
+                    renameSnapshot = null
+                }) {
+                    Text(text = "Cancel")
+                }
+            },
+        )
     }
 
     // "Play next": insert after the current track instead of
@@ -1873,6 +1946,23 @@ fun NowPlayingScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            TextButton(
+                                onClick = {
+                                    val snapshot = playlists.toList()
+                                    val matches = snapshot.indices.filter {
+                                        snapshot[it] === playlist
+                                    }
+                                    if (matches.size == 1) {
+                                        renameDraft = playlist.name
+                                        renameSnapshot = snapshot
+                                        renameTarget = matches.single()
+                                    } else {
+                                        folderStatus = "Playlist row is no longer unique."
+                                    }
+                                },
+                            ) {
+                                Text(text = "Rename")
                             }
                             TextButton(
                                 onClick = {

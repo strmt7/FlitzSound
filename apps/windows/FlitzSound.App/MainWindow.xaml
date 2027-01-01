@@ -117,6 +117,10 @@
                         <Button x:Name="BackButton" Content="Back"
                                 Visibility="Collapsed"
                                 Click="OnBackClicked" />
+                        <Button x:Name="RenamePlaylistButton"
+                                Content="Rename playlist"
+                                Visibility="Collapsed"
+                                Click="OnRenamePlaylistClicked" />
                         <Button x:Name="NewPlaylistButton"
                                 Content="New playlist from library"
                                 Visibility="Collapsed"
@@ -174,6 +178,14 @@
                     <ListView x:Name="LibraryList" Width="560" Height="240"
                               HorizontalAlignment="Center"
                               SelectionChanged="OnLibrarySelectionChanged" />
+                    <Button x:Name="AddToPlaylistButton"
+                            IsEnabled="False" MaxWidth="560"
+                            ToolTipService.ToolTip="Click a library track to add it to a playlist"
+                            Click="OnAddToPlaylistClicked">
+                        <TextBlock x:Name="AddToPlaylistLabel"
+                                   Text="Add clicked track to playlist&#x2026;"
+                                   MaxWidth="520" TextTrimming="CharacterEllipsis" />
+                    </Button>
                     <TextBlock x:Name="StatusText" Text=""
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" TextWrapping="Wrap" />

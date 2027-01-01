@@ -518,6 +518,55 @@ class LibraryLogicTest {
         )
     }
 
+
+    @Test
+    fun playlistModalSnapshotUsesReferenceIdentity() {
+        val current = listOf(
+            Playlist("A", listOf("a")), Playlist("B", listOf("b")),
+        )
+        val snapshot = current.toList()
+        assertTrue(LibraryLogic.samePlaylistSnapshot(current, snapshot))
+        assertTrue(!LibraryLogic.samePlaylistSnapshot(
+            listOf(current[0].copy(), current[1]), snapshot,
+        ))
+        assertTrue(!LibraryLogic.samePlaylistSnapshot(
+            listOf(current[1], current[0]), snapshot,
+        ))
+        assertTrue(!LibraryLogic.samePlaylistSnapshot(
+            listOf(current[0]), snapshot,
+        ))
+        assertTrue(!LibraryLogic.samePlaylistSnapshot(
+            current + current[0], snapshot,
+        ))
+    }
+
+    @Test
+    fun playlistRenameTrimsAndRejectsBlankDuplicateAndBadIndex() {
+        val playlists = listOf(
+            Playlist("Playlist 1", listOf("a")),
+            Playlist("Road", listOf("b", "c")),
+        )
+        val (renamed, didRename) =
+            LibraryLogic.renamePlaylist(playlists, 0, "  Gym  ")!!
+        assertTrue(didRename)
+        assertEquals("Gym", renamed[0].name)
+        assertEquals(listOf("a"), renamed[0].trackIds)
+        assertEquals(playlists[1], renamed[1])
+        assertEquals("Playlist 1", playlists[0].name)
+        // Duplicate of another playlist, and the current name,
+        // are honest no-ops rather than silent collisions.
+        assertEquals(
+            playlists to false,
+            LibraryLogic.renamePlaylist(playlists, 0, "Road"),
+        )
+        assertEquals(
+            playlists to false,
+            LibraryLogic.renamePlaylist(playlists, 1, " Road "),
+        )
+        assertNull(LibraryLogic.renamePlaylist(playlists, -1, "x"))
+        assertNull(LibraryLogic.renamePlaylist(playlists, 2, "x"))
+        assertNull(LibraryLogic.renamePlaylist(playlists, 0, "   "))
+    }
     @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)

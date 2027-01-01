@@ -20,7 +20,17 @@ internal static class PlaylistCodecTests
     public static void Register(
         List<(string Name, Action Run)> tests)
     {
+        tests.Add(("playlists/add-track-to-chosen-playlist",
+                   AddTrackToChosenPlaylist));
+        tests.Add(("playlists/modal-snapshot-identity",
+                   ModalSnapshotIdentity));
+        tests.Add(("playlists/last-clicked-track-authority",
+                   LastClickedTrackAuthority));
+        tests.Add(("playlists/save-authority-fallback",
+                   SaveAuthorityFallback));
         tests.Add(("playlists/wire-format-pinned", WireFormat));
+        tests.Add(("playlists/rename-trims-and-rejects",
+                   RenamePlaylist));
         tests.Add(("playlists/round-trip-separators",
                    RoundTripSeparators));
         tests.Add(("playlists/round-trip-empty-parts",
@@ -86,6 +96,139 @@ internal static class PlaylistCodecTests
         Check.True(PlaylistCodec.RemoveTrackAt(
                        new Playlist("Empty", new string[0]), 0)
                    == null, "empty playlist removes nothing");
+    }
+
+
+    private static void ModalSnapshotIdentity()
+    {
+        var current = new List<Playlist>
+        {
+            new("First", new[] { "a.fls" }),
+            new("Second", new[] { "b.fls" }),
+        };
+        var snapshot = new List<Playlist>(current);
+        Check.True(PlaylistCodec.SamePlaylistSnapshot(current, snapshot),
+                   "same references in copied list");
+        var sameNameReplacement = new List<Playlist>(current);
+        sameNameReplacement[0] = new Playlist("First", current[0].Paths);
+        Check.True(!PlaylistCodec.SamePlaylistSnapshot(sameNameReplacement, snapshot),
+                   "same-name replacement is stale");
+        Check.True(!PlaylistCodec.SamePlaylistSnapshot(
+                       new[] { current[1], current[0] }, snapshot),
+                   "reordered snapshot is stale");
+        Check.True(!PlaylistCodec.SamePlaylistSnapshot(
+                       new[] { current[0] }, snapshot),
+                   "removed playlist is stale");
+        Check.True(!PlaylistCodec.SamePlaylistSnapshot(
+                       new[] { current[0], current[1], current[0] }, snapshot),
+                   "appended playlist is stale");
+    }
+
+    private static void AddTrackToChosenPlaylist()
+    {
+        var playlists = new List<Playlist>
+        {
+            new("First", new[] { "a.fls" }),
+            new("Last", new[] { "b.fls" }),
+        };
+        // A non-last playlist can be chosen; the last one
+        // and the input list stay untouched.
+        var outcome = PlaylistCodec.AddTrackToPlaylist(
+            playlists, 0, "c.fls");
+        Check.True(outcome != null, "chosen add not null");
+        Check.True(outcome!.Value.Added, "chosen add added");
+        Check.Equal(2,
+            outcome.Value.Playlists[0].Paths.Count,
+            "chosen playlist count");
+        Check.Equal("c.fls",
+            outcome.Value.Playlists[0].Paths[1],
+            "chosen playlist appended");
+        Check.Equal(1,
+            outcome.Value.Playlists[1].Paths.Count,
+            "last playlist untouched");
+        Check.Equal(1, playlists[0].Paths.Count,
+                    "input not mutated");
+        // Already in the chosen playlist: honest no-op.
+        var duplicate = PlaylistCodec.AddTrackToPlaylist(
+            outcome.Value.Playlists, 0, "c.fls");
+        Check.True(duplicate != null, "duplicate not null");
+        Check.True(!duplicate!.Value.Added,
+                   "duplicate not added");
+        Check.Equal(2,
+            duplicate.Value.Playlists[0].Paths.Count,
+            "duplicate count unchanged");
+        // Membership in another playlist does not block.
+        var elsewhere = PlaylistCodec.AddTrackToPlaylist(
+            playlists, 1, "a.fls");
+        Check.True(elsewhere!.Value.Added,
+                   "membership elsewhere allowed");
+        // No such playlist / no path: null, never a guess.
+        Check.True(PlaylistCodec.AddTrackToPlaylist(
+            playlists, -1, "c.fls") == null,
+            "negative index null");
+        Check.True(PlaylistCodec.AddTrackToPlaylist(
+            playlists, 2, "c.fls") == null,
+            "past-end index null");
+        Check.True(PlaylistCodec.AddTrackToPlaylist(
+            playlists, 0, "") == null, "empty path null");
+        // New single-track playlist fills the smallest
+        // unused number instead of colliding after deletions.
+        var grown = PlaylistCodec.NewPlaylistWithTrack(
+            new List<Playlist>
+            {
+                new("Playlist 2", new[] { "a.fls" }),
+            },
+            "c.fls");
+        Check.Equal(2, grown.Count, "new playlist count");
+        Check.Equal("Playlist 1", grown[1].Name,
+                    "new playlist gap-filled name");
+        Check.Equal("c.fls", grown[1].Paths[0],
+                    "new playlist holds the track");
+        var first = PlaylistCodec.NewPlaylistWithTrack(
+            new List<Playlist>(), "c.fls");
+        Check.Equal("Playlist 1", first[0].Name,
+                    "first playlist name");
+    }
+
+    private static void RenamePlaylist()
+    {
+        var playlists = new List<Playlist>
+        {
+            new("Playlist 1", new[] { "a.fls", "b.fls" }),
+            new("Road", new[] { "c.fls" }),
+        };
+        var renamed = PlaylistCodec.RenamePlaylist(
+            playlists, 0, "  Evening  ");
+        Check.True(renamed != null, "rename not null");
+        Check.True(renamed!.Value.Renamed, "rename applied");
+        Check.Equal("Evening",
+            renamed.Value.Playlists[0].Name, "name trimmed");
+        Check.Equal(2,
+            renamed.Value.Playlists[0].Paths.Count,
+            "paths preserved");
+        Check.Equal("Road",
+            renamed.Value.Playlists[1].Name, "other untouched");
+        Check.Equal("Playlist 1", playlists[0].Name,
+            "input not mutated");
+        var duplicate = PlaylistCodec.RenamePlaylist(
+            playlists, 0, "Road");
+        Check.True(duplicate != null &&
+            !duplicate.Value.Renamed, "duplicate is no-op");
+        Check.Equal("Playlist 1",
+            duplicate!.Value.Playlists[0].Name,
+            "duplicate keeps name");
+        var same = PlaylistCodec.RenamePlaylist(
+            playlists, 1, " Road ");
+        Check.True(same != null && !same.Value.Renamed,
+            "same name is no-op");
+        Check.True(PlaylistCodec.RenamePlaylist(
+            playlists, -1, "X") == null, "negative index");
+        Check.True(PlaylistCodec.RenamePlaylist(
+            playlists, 2, "X") == null, "past-end index");
+        Check.True(PlaylistCodec.RenamePlaylist(
+            playlists, 0, "   ") == null, "blank name");
+        Check.True(PlaylistCodec.RenamePlaylist(
+            playlists, 0, null) == null, "null name");
     }
 
     // Playlist record equality compares Paths by reference,
@@ -261,6 +404,96 @@ internal static class PlaylistCodecTests
             PlaylistCodec.SnapshotPaths(new string?[] { "x.fls" });
         Check.Equal(1, all.Count, "all-pathed snapshot count");
         Check.Equal(0, noneSkipped, "all-pathed skipped count");
+    }
+
+    private static void LastClickedTrackAuthority()
+    {
+        var samePaths = new[] { "neutral-a.fls" };
+        var first = new Playlist("First", samePaths);
+        var equalReplacement = new Playlist("First", samePaths);
+        var second = new Playlist("Second", new[] { "neutral-b.fls" });
+        var displayed = new List<Playlist> { first, second, equalReplacement };
+        Check.True(first == equalReplacement &&
+                   !ReferenceEquals(first, equalReplacement),
+                   "fixture has equal values but distinct references");
+
+        var intent = PlaylistCodec.CaptureTrackIntent(displayed, 0, 7);
+        Check.True(intent != null, "exact clicked row admitted");
+        // The view clears SelectedIndex after the click; resolution never
+        // consumes that index again, only the captured clicked-row authority.
+        Check.True(ReferenceEquals(first,
+                   PlaylistCodec.ResolveTrackIntent(displayed, 7, intent)),
+                   "click intent survives replay selection clear");
+        Check.True(ReferenceEquals(equalReplacement,
+                   PlaylistCodec.ResolveTrackIntent(displayed, 7,
+                       PlaylistCodec.CaptureTrackIntent(displayed, 2, 7))),
+                   "distinct equal row can itself be clicked");
+        Check.True(PlaylistCodec.ResolveTrackIntent(displayed, 8, intent) == null,
+                   "new library scan invalidates old click");
+        Check.True(PlaylistCodec.ResolveTrackIntent(
+                       new List<Playlist>(displayed), 7, intent) == null,
+                   "view rebuild rejects old intent even with same rows");
+        displayed[0] = equalReplacement;
+        Check.True(PlaylistCodec.ResolveTrackIntent(displayed, 7, intent) == null,
+                   "equal-value replacement cannot become clicked row");
+        displayed[0] = second;
+        displayed[1] = first;
+        Check.True(PlaylistCodec.ResolveTrackIntent(displayed, 7, intent) == null,
+                   "reordered clicked row no longer occupies its index");
+        displayed[0] = first;
+        Check.True(PlaylistCodec.ResolveTrackIntent(displayed, 7, intent) == null,
+                   "duplicate exact reference refuses stale clicked authority");
+        Check.True(PlaylistCodec.CaptureTrackIntent(displayed, 0, 7) == null,
+                   "duplicate exact reference cannot be clicked for add");
+        Check.True(PlaylistCodec.CaptureTrackIntent(displayed, -1, 7) == null &&
+                   PlaylistCodec.CaptureTrackIntent(displayed, 3, 7) == null &&
+                   PlaylistCodec.ResolveTrackIntent(displayed, 7, null) == null,
+                   "no row, past end or no intent refuses");
+    }
+
+    private static void SaveAuthorityFallback()
+    {
+        string old = PlaylistCodec.Encode(new List<Playlist>
+        {
+            new("Old", new[] { "neutral-old.fls" }),
+        });
+        string updated = PlaylistCodec.Encode(new List<Playlist>
+        {
+            new("New", new[] { "neutral-new.fls" }),
+        });
+        string? primary = old;
+        string? legacy = old;
+        int primaryCalls = 0, legacyCalls = 0;
+
+        Check.True(!PlaylistCodec.SaveWithPrimaryAuthority(
+            () => { primaryCalls++; throw new InvalidOperationException(); },
+            () => { legacyCalls++; legacy = updated; }),
+            "legacy-only write does not confirm authoritative save");
+        Check.Equal(1, primaryCalls, "primary attempted once");
+        Check.Equal(1, legacyCalls, "fallback attempted once");
+        Check.Equal("Old", PlaylistCodec.ResolveStored(primary, legacy)[0].Name,
+                    "valid stale primary still wins after fallback");
+
+        Check.True(PlaylistCodec.SaveWithPrimaryAuthority(
+            () => { primaryCalls++; primary = updated; },
+            () => { legacyCalls++; throw new InvalidOperationException(); }),
+            "successful primary is authoritative");
+        Check.Equal(2, primaryCalls, "new primary attempted");
+        Check.Equal(1, legacyCalls, "no fallback after primary success");
+        Check.Equal("New", PlaylistCodec.ResolveStored(primary, legacy)[0].Name,
+                    "primary update restores new playlist");
+
+        primary = null;
+        Check.True(!PlaylistCodec.SaveWithPrimaryAuthority(
+            () => throw new InvalidOperationException(),
+            () => { legacy = updated; }),
+            "missing primary fallback is still only best effort");
+        Check.Equal("New", PlaylistCodec.ResolveStored(primary, legacy)[0].Name,
+                    "fallback migration remains available");
+        Check.True(!PlaylistCodec.SaveWithPrimaryAuthority(
+            () => throw new InvalidOperationException(),
+            () => throw new InvalidOperationException()),
+            "both stores failed");
     }
 
     private static void StoredSourceResolution()

@@ -554,6 +554,48 @@ object LibraryLogic {
         return playlists + Playlist("Playlist $number", listOf(trackId))
     }
 
+    // Modal operations compare exact object identities in order, not
+    // names or value equality; a same-name replacement must fail closed.
+    fun samePlaylistSnapshot(
+        current: List<Playlist>,
+        snapshot: List<Playlist>,
+    ): Boolean = current.size == snapshot.size &&
+        current.indices.all { current[it] === snapshot[it] }
+
+    /**
+     * Renames the playlist at [playlistIndex] to the trimmed
+     * [newName], returning the updated list and whether anything
+     * changed, or null when the index names no playlist or the
+     * name is blank after trimming. Renaming to the current name,
+     * or to a name another playlist already uses (exact match),
+     * is an honest no-op (renamed = false, list unchanged), so
+     * playlists stay distinguishable in the chooser. Track ids
+     * and playlist order are preserved; the input is not mutated.
+     * Playlists were previously stuck with their auto-generated
+     * names ("Playlist N" / "My playlist") forever.
+     */
+
+    fun renamePlaylist(
+        playlists: List<Playlist>,
+        playlistIndex: Int,
+        newName: String,
+    ): Pair<List<Playlist>, Boolean>? {
+        val target = playlists.getOrNull(playlistIndex) ?: return null
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed == target.name) return playlists to false
+        if (playlists.any { it.name == trimmed }) {
+            return playlists to false
+        }
+        val updated = playlists.mapIndexed { index, playlist ->
+            if (index == playlistIndex) {
+                playlist.copy(name = trimmed)
+            } else {
+                playlist
+            }
+        }
+        return updated to true
+    }
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

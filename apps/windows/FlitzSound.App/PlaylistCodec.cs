@@ -25,6 +25,12 @@ internal sealed record Playlist(string Name, IReadOnlyList<string> Paths);
 internal sealed record QueueSnapshot(
     IReadOnlyList<string> Paths, int Index, long PositionMs);
 
+// The last deliberate row click, independent of the ListView selection
+// which is cleared to let a second click replay the same track.
+internal sealed record PlaylistTrackIntent<T>(
+    IReadOnlyList<T> Display, int Index, T Track, int LibraryGeneration)
+    where T : class;
+
 /// <summary>
 /// Playlist persistence in one stored string: length-prefixed
 /// fields ("&lt;length&gt;:&lt;chars&gt;") so names and paths
@@ -109,6 +115,143 @@ internal static class PlaylistCodec
         return new Playlist(playlist.Name, paths);
     }
 
+    /// <summary>
+    /// The playlist set with <paramref name="path"/> appended
+    /// to the playlist at <paramref name="playlistIndex"/>
+    /// only, plus whether it was actually added: false (set
+    /// unchanged) when the track is already in that playlist,
+    /// so a duplicate add is reported honestly instead of
+    /// stacking copies. Membership in another playlist does
+    /// not block. Null when the index names no playlist or
+    /// the path is empty (a playlist persists paths only, so
+    /// a pathless track cannot be stored). The input list and
+    /// its playlists are not mutated.
+    /// </summary>
+    internal static (List<Playlist> Playlists, bool Added)?
+        AddTrackToPlaylist(
+            IReadOnlyList<Playlist> playlists,
+            int playlistIndex, string path)
+    {
+        if (playlistIndex < 0 ||
+            playlistIndex >= playlists.Count ||
+            string.IsNullOrEmpty(path))
+            return null;
+        Playlist target = playlists[playlistIndex];
+        var updated = new List<Playlist>(playlists);
+        foreach (string existing in target.Paths)
+        {
+            if (existing == path)
+                return (updated, false);
+        }
+        var paths = new List<string>(target.Paths) { path };
+        updated[playlistIndex] =
+            new Playlist(target.Name, paths);
+        return (updated, true);
+    }
+
+    /// <summary>
+    /// The playlist set plus a new playlist holding only
+    /// <paramref name="path"/>, named "Playlist N" for the
+    /// smallest unused N &gt;= 1 so the name cannot collide
+    /// with an existing playlist after deletions. The caller
+    /// must not pass an empty path. Input not mutated.
+    /// </summary>
+    internal static List<Playlist> NewPlaylistWithTrack(
+        IReadOnlyList<Playlist> playlists, string path)
+    {
+        var names = new HashSet<string>();
+        foreach (Playlist playlist in playlists)
+            names.Add(playlist.Name);
+        int number = 1;
+        while (names.Contains($"Playlist {number}"))
+            number++;
+        return new List<Playlist>(playlists)
+        {
+            new Playlist(
+                $"Playlist {number}",
+                new List<string> { path }),
+        };
+    }
+
+    // A modal chooser may outlive the displayed playlist set. Reference
+    // identity (not name or record value equality) refuses replacement,
+    // removal or reorder instead of mutating another playlist.
+    internal static bool SamePlaylistSnapshot(
+        IReadOnlyList<Playlist> current, IReadOnlyList<Playlist> snapshot)
+    {
+        if (current.Count != snapshot.Count)
+            return false;
+        for (int i = 0; i < current.Count; i++)
+            if (!ReferenceEquals(current[i], snapshot[i]))
+                return false;
+        return true;
+    }
+
+    // The displayed list is replaced on every view rebuild. Keep its exact
+    // identity, the clicked row and the unique object reference, not a path
+    // or a value-equal replacement. The library scan generation also guards
+    // a chooser that outlives a new folder/open request.
+    internal static PlaylistTrackIntent<T>? CaptureTrackIntent<T>(
+        IReadOnlyList<T> display, int index, int libraryGeneration)
+        where T : class
+    {
+        if (index < 0 || index >= display.Count)
+            return null;
+        T track = display[index];
+        return track is not null && UniqueTrackReference(display, track)
+            ? new PlaylistTrackIntent<T>(display, index, track, libraryGeneration)
+            : null;
+    }
+
+    internal static T? ResolveTrackIntent<T>(
+        IReadOnlyList<T> display, int libraryGeneration,
+        PlaylistTrackIntent<T>? intent) where T : class
+    {
+        if (intent == null || !ReferenceEquals(display, intent.Display) ||
+            intent.LibraryGeneration != libraryGeneration ||
+            intent.Index < 0 || intent.Index >= display.Count ||
+            !ReferenceEquals(display[intent.Index], intent.Track) ||
+            !UniqueTrackReference(display, intent.Track))
+            return null;
+        return intent.Track;
+    }
+
+    private static bool UniqueTrackReference<T>(
+        IReadOnlyList<T> display, T track) where T : class
+    {
+        int matches = 0;
+        foreach (T row in display)
+            if (ReferenceEquals(row, track) && ++matches > 1)
+                return false;
+        return matches == 1;
+    }
+
+    // ResolveStored gives a valid primary file precedence over legacy
+    // settings. A successful legacy write alone cannot confirm which
+    // snapshot will return on the next launch. Keep the migration fallback,
+    // but report success only after the authoritative file write completes.
+    internal static bool SaveWithPrimaryAuthority(Action primary, Action legacy)
+    {
+        try
+        {
+            primary();
+            return true;
+        }
+        catch
+        {
+            // Best-effort legacy fallback, not proof of durable authority.
+        }
+        try
+        {
+            legacy();
+        }
+        catch
+        {
+            // Neither path has a confirmed authoritative save.
+        }
+        return false;
+    }
+
     internal static string Encode(IReadOnlyList<Playlist> playlists)
     {
         var builder = new System.Text.StringBuilder();
@@ -123,6 +266,35 @@ internal static class PlaylistCodec
                 Field(path);
         }
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Rename one playlist, preserving its paths and every
+    /// other playlist. Returns null for a bad index or a name
+    /// blank after trimming; the stored name is trimmed.
+    /// Renaming to the current name or to a name another
+    /// playlist already uses (exact match) is a no-op
+    /// (Renamed false, list unchanged) so playlists stay
+    /// distinguishable by name. Input is not mutated.
+    /// </summary>
+    internal static (List<Playlist> Playlists, bool Renamed)?
+        RenamePlaylist(
+            IReadOnlyList<Playlist> playlists, int index,
+            string? newName)
+    {
+        string name = newName?.Trim() ?? "";
+        if (index < 0 || index >= playlists.Count ||
+            name.Length == 0)
+            return null;
+        for (int i = 0; i < playlists.Count; i++)
+        {
+            if (playlists[i].Name == name)
+                return (new List<Playlist>(playlists), false);
+        }
+        var updated = new List<Playlist>(playlists);
+        updated[index] = new Playlist(
+            name, playlists[index].Paths);
+        return (updated, true);
     }
 
     internal static List<Playlist>? Decode(string? encoded)
