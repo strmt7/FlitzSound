@@ -1220,6 +1220,42 @@ void mode3_window_max_excl(const std::vector<T>& v, int w,
     for (size_t i = 0; i < n; ++i) out[i] = std::max(left[i], right[i]);
 }
 
+// Mode 3 processes one leaf within a frame. Do not rely on an outer
+// caller's inferred allocation/offset range in the bitplane kernel.
+constexpr bool mode3_geometry_valid(size_t n, size_t cross_offset,
+                                    bool cross_enabled) noexcept {
+    return n <= kMaxFrameSamples &&
+           (!cross_enabled ||
+            (cross_offset <= kMaxFrameSamples &&
+             n <= kMaxFrameSamples - cross_offset));
+}
+constexpr int64_t kMode3MaxLogQ8 = 64 * 256;
+constexpr int64_t kMode3CrossWindow = 17;
+static_assert(kMode3CrossWindow * kMode3MaxLogQ8 <=
+              std::numeric_limits<int>::max());
+static_assert((int64_t{kMaxFrameSamples} + 16) * kMode3MaxLogQ8 <=
+              std::numeric_limits<int64_t>::max());
+static_assert(mode3_geometry_valid(0, 0, false));
+static_assert(mode3_geometry_valid(kMaxFrameSamples, 0, true));
+static_assert(mode3_geometry_valid(1, kMaxFrameSamples - 1, true));
+static_assert(mode3_geometry_valid(0, kMaxFrameSamples, true));
+static_assert(!mode3_geometry_valid(kMaxFrameSamples + 1, 0, false));
+static_assert(!mode3_geometry_valid(1, kMaxFrameSamples, true));
+static_assert(!mode3_geometry_valid(0, kMaxFrameSamples + 1, true));
+static_assert(!mode3_geometry_valid(std::numeric_limits<size_t>::max(),
+                                    std::numeric_limits<size_t>::max(), true));
+
+// Prefixes can exceed INT_MAX on long frames, although the difference
+// over seventeen samples is bounded (log2 of an int64_t magnitude).
+constexpr int mode3_cross_window_delta(int64_t lower, int64_t upper) {
+    if (lower < 0 || upper < lower ||
+        upper - lower > kMode3CrossWindow * kMode3MaxLogQ8)
+        throw std::runtime_error("flsound: invalid mode3 cross-log window");
+    return static_cast<int>(upper - lower);
+}
+static_assert(mode3_cross_window_delta(0, 0) == 0);
+static_assert(mode3_cross_window_delta(2147483648LL, 2147762176LL) == 278528);
+
 // Shared encode/decode loop for mode 3. kSubmode 0 = bundle,
 // 1 = mlp48. Encode: z holds zigzag residuals, returns payload
 // bytes (empty if abandoned past byte_limit). Decode: z is
@@ -1232,6 +1268,8 @@ std::vector<uint8_t> mode3_bitplane_loop(
     const std::vector<uint8_t>* payload, size_t byte_limit) {
     const size_t n = z.size();
     const bool cross_enabled = cross != nullptr;
+    if (!mode3_geometry_valid(n, cross_offset, cross_enabled))
+        throw std::runtime_error("flsound: invalid mode3 leaf geometry");
     // Cross leaf arrays (stream 0 zigzag/raw/known at this leaf).
     std::vector<uint64_t> cz_leaf;
     std::vector<int64_t> cr_leaf;
@@ -1252,11 +1290,11 @@ std::vector<uint8_t> mode3_bitplane_loop(
         if constexpr (kSubmode == 1) {
             // Energy window reaches 8 samples past the leaf on
             // both sides, into the frame's cross residuals.
-            const long base = static_cast<long>(cross_offset) - 8;
+            const int64_t base = static_cast<int64_t>(cross_offset) - 8;
             const size_t ext_n = n + 16;
-            std::vector<int> pref(ext_n + 1, 0);
+            std::vector<int64_t> pref(ext_n + 1, 0);
             for (size_t k = 0; k < ext_n; ++k) {
-                const long idx = base + static_cast<long>(k);
+                const int64_t idx = base + static_cast<int64_t>(k);
                 int v = 0;
                 if (idx >= 0 &&
                     cross->known_at(static_cast<size_t>(idx))) {
@@ -1269,7 +1307,7 @@ std::vector<uint8_t> mode3_bitplane_loop(
             }
             cross_log_sum.assign(n, 0);
             for (size_t i = 0; i < n; ++i)
-                cross_log_sum[i] = pref[i + 17] - pref[i];
+                cross_log_sum[i] = mode3_cross_window_delta(pref[i], pref[i + 17]);
         }
     }
     Mode3BundleModel bundle;
@@ -1560,6 +1598,8 @@ std::vector<uint8_t> encode_residuals_mode3(
     const std::vector<int64_t>& residuals, int submode,
     const CrossResiduals* cross, size_t cross_offset,
     const EntropyMeta& meta, size_t byte_limit) {
+    if (!mode3_geometry_valid(residuals.size(), cross_offset, cross != nullptr))
+        throw std::runtime_error("flsound: invalid mode3 leaf geometry");
     std::vector<uint64_t> z(residuals.size());
     uint64_t max_z = 0;
     for (size_t i = 0; i < residuals.size(); ++i) {
@@ -2493,6 +2533,8 @@ std::vector<int64_t> read_residuals_inner(BitReader& r, size_t count,
         std::vector<uint8_t> payload =
             r.read_payload(static_cast<size_t>(len));
         if (mode == 3) {
+            if (!mode3_geometry_valid(count, cross_offset, cross != nullptr))
+                throw std::runtime_error("flsound: invalid mode3 leaf geometry");
             std::vector<uint64_t> z(count, 0);
             if (submode == 0)
                 mode3_bitplane_loop<false, 0>(z, max_plane, cross,
