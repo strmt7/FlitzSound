@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '967638523a81fbce11875a97fbb07aad9f80caa2'
+$ExpectedParent = '468da5051df7fddf8ef3a2e218d0cccde71ba499'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'

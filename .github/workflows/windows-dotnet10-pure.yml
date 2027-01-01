@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   dotnet10-pure112:
-    if: github.repository == 'strmt7/FlitzSound' && github.event.repository.visibility == 'public' && github.event.before == '967638523a81fbce11875a97fbb07aad9f80caa2' && github.event.after == github.sha && github.event.forced == false && github.run_attempt == 1
+    if: github.repository == 'strmt7/FlitzSound' && github.event.repository.visibility == 'public' && github.event.before == '468da5051df7fddf8ef3a2e218d0cccde71ba499' && github.event.after == github.sha && github.event.forced == false && github.run_attempt == 1
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -51,13 +51,13 @@ jobs:
               Need ($env:GITHUB_REPOSITORY -ceq 'strmt7/FlitzSound' -and $env:GITHUB_REPOSITORY_ID -ceq '1496313846' -and $env:GITHUB_REPOSITORY_OWNER_ID -ceq '28989754')
               Need ($env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_RUN_ATTEMPT -ceq '1')
               Need ($env:GITHUB_ACTOR -ceq 'strmt7' -and $env:GITHUB_TRIGGERING_ACTOR -ceq 'strmt7' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '^[1-9][0-9]{0,19}$')
-              Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq '967638523a81fbce11875a97fbb07aad9f80caa2' -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
+              Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq '468da5051df7fddf8ef3a2e218d0cccde71ba499' -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
               Need ($env:GITHUB_SHA -cmatch '^[0-9a-f]{40}$' -and $env:ImageOS -ceq 'win25-vs2026' -and $env:ImageVersion -ceq '20261213.340.1')
               Need ($env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -ceq 'Core')
               Need ([string]::IsNullOrEmpty($env:GH_TOKEN) -and [string]::IsNullOrEmpty($env:GITHUB_TOKEN))
               $actor=Join-Path $env:GITHUB_WORKSPACE 'tools\ci\flitz_windows_dotnet10_pure.ps1'
               $named=StampActor $actor
-              Need ($named.length -in @(33789,34348))
+              Need ($named.length -in @(37971,38611))
               $phase='actor-held'
               $acquiring=$true
               $held=[IO.File]::Open($actor,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
@@ -70,7 +70,7 @@ jobs:
                   $held.Position=0;$held.ReadExactly($b,0,$b.Length)
                   $sha=Sha $a
                   Need ($held.ReadByte() -eq -1 -and $held.Length -eq $named.length -and (Sha $b) -ceq $sha -and (StampActor $actor).mark -ceq $named.mark)
-                  Need (($a.Length -eq 33789 -and $sha -ceq 'b4ba09b8c5dfa6089325587dbb7a2b345f38a61249e57db80239b5fdb2a586ec') -or ($a.Length -eq 34348 -and $sha -ceq '0f3fbd7dbb5d3e509d694b4516510bff237b76fa958d01eb6bd8b1765aafd49c'))
+                  Need (($a.Length -eq 37971 -and $sha -ceq 'ca58f58c9960c913d998f25a5043647b833eb878116901fa8b95fd04387dfbdf') -or ($a.Length -eq 38611 -and $sha -ceq 'cbaf94c4a6c1fb31ec315e7568f88cc2f6df8aded2d30a80bb3c157265b6e1f6'))
               } finally { $closing=$true;$held.Dispose();$closing=$false }
               Need ((StampActor $actor).mark -ceq $named.mark)
               $phase='actor-parse'

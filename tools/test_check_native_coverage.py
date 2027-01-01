@@ -200,14 +200,47 @@ class CoverageControls(unittest.TestCase):
         from pathlib import Path
         wf = (Path(__file__).resolve().parents[1] / ".github/workflows/native-coverage.yml").read_text(
             encoding="utf-8")
-        for command, check in (
-                ('head="$(/usr/bin/git rev-parse --verify HEAD)"', 'test "$head" = "$GITHUB_SHA"'),
-                ('format="$(/usr/bin/git rev-parse --show-object-format)"', 'test "$format" = sha1'),
-                ('status="$(/usr/bin/git status --porcelain --untracked-files=no)"', 'test -z "$status"')):
-            self.assertEqual(wf.count(command), 2)
-            self.assertEqual(wf.count(check), 2)
-        self.assertNotIn('test "$(git ', wf)
-        self.assertNotIn('test -z "$(git ', wf)
+        # Each original producer/uploader join remains mandatory. The
+        # distinct LLVM18 qualification adds two checked joins of its own.
+        def checked_joins(value):
+            self.assertEqual(value.count("  llvm18-zero-baseline:\n"), 1)
+            self.assertEqual(value.count("  native-upload:\n"), 1)
+            producer, rest = value.split("  llvm18-zero-baseline:\n")
+            pilot, upload = rest.split("  native-upload:\n")
+            for section, counts in ((producer, (2, 1)), (pilot, (2, 0)), (upload, (0, 2))):
+                for names, count in zip(
+                    (("head", "format", "status"), ("observed_commit", "sha_kind", "work_state")),
+                    counts, strict=True,
+                ):
+                    head, fmt, status = names
+                    for command, check in (
+                        (f'{head}="$(/usr/bin/git rev-parse --verify HEAD)"', f'test "${head}" = "$GITHUB_SHA"'),
+                        (f'{fmt}="$(/usr/bin/git rev-parse --show-object-format)"', f'test "${fmt}" = sha1'),
+                        (f'{status}="$(/usr/bin/git status --porcelain --untracked-files=no)"', f'test -z "${status}"'),
+                    ):
+                        starts = [i for i in range(len(section)) if section.startswith(command, i)]
+                        checks = [i for i in range(len(section)) if section.startswith(check, i)]
+                        self.assertEqual(len(starts), count)
+                        self.assertEqual(len(checks), count)
+                        self.assertTrue(all(i < j for i, j in zip(starts, checks, strict=True)))
+                        self.assertTrue(all(j < i for j, i in zip(checks[:-1], starts[1:], strict=True)))
+            for hidden in ('test "$(git ', 'test -z "$(git ',
+                           'test "$(/usr/bin/git ', 'test -z "$(/usr/bin/git '):
+                self.assertNotIn(hidden, value)
+
+        checked_joins(wf)
+        producer, rest = wf.split("  llvm18-zero-baseline:\n")
+        pilot, upload = rest.split("  native-upload:\n")
+        cmd = 'status="$(/usr/bin/git status --porcelain --untracked-files=no)"'
+        chk = 'test -z "$status"'
+        for a, b, c in (
+            (producer.replace(cmd, 'test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"', 1), pilot, upload),
+            (producer, pilot.replace(chk, 'true', 1), upload),
+            (producer, pilot + "\n" + cmd, upload),
+            (producer, pilot, upload.replace('test -z "$work_state"', 'true', 1)),
+        ):
+            with self.assertRaises(AssertionError):
+                checked_joins(a + "  llvm18-zero-baseline:\n" + b + "  native-upload:\n" + c)
         self.assertIn('profile_count="$(find ', wf)
         self.assertIn('test "$profile_count" = 10', wf)
         self.assertIn('-DCMAKE_BUILD_TYPE=Debug', wf)
@@ -216,6 +249,41 @@ class CoverageControls(unittest.TestCase):
         self.assertIn("run_profile core 85m flitzsound_tests", wf)
         self.assertEqual(wf.count("timeout-minutes: 120"), 1)
 
+
+    def test_windows_pure_actor_exact_LF_CRLF_length_hash_join(self):
+        import hashlib
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        raw = (root / "tools/ci/flitz_windows_dotnet10_pure.ps1").read_bytes()
+        lf = raw.replace(b"\r\n", b"\n")
+        crlf = lf.replace(b"\n", b"\r\n")
+        self.assertNotIn(b"\r", lf)
+        self.assertIn(raw, (lf, crlf))
+        ls = hashlib.sha256(lf).hexdigest()
+        cs = hashlib.sha256(crlf).hexdigest()
+        metadata = f"Need ($named.length -in @({len(lf)},{len(crlf)}))"
+        joint = (f"Need (($a.Length -eq {len(lf)} -and $sha -ceq '{ls}') "
+                 f"-or ($a.Length -eq {len(crlf)} -and $sha -ceq '{cs}'))")
+        wf = (root / ".github/workflows/windows-dotnet10-pure.yml").read_text(
+            encoding="utf-8")
+
+        def verify(value):
+            self.assertEqual(value.count(metadata), 1)
+            self.assertEqual(value.count(joint), 1)
+            self.assertLess(value.index(metadata), value.index("$held=[IO.File]::Open("))
+            self.assertLess(value.index(joint), value.index("$code=[ScriptBlock]::Create("))
+
+        verify(wf)
+        for bad in (
+            wf.replace(metadata, f"Need ($named.length -in @(1,{len(crlf)}))"),
+            wf.replace(joint, joint.replace(f"$a.Length -eq {len(lf)}", "$a.Length -eq 1")),
+            wf.replace(joint, joint.replace(f"$a.Length -eq {len(crlf)}", "$a.Length -eq 1")),
+            wf.replace(ls, "0" * 64),
+            wf.replace(cs, "0" * 64),
+            wf.replace(metadata, metadata + "\n" + metadata),
+        ):
+            with self.assertRaises(AssertionError):
+                verify(bad)
 
     def test_explicit_codecov_configuration_role_only(self):
         self.assertEqual(classify(".github/codecov.yml"), "build-config")

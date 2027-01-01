@@ -1,4 +1,5 @@
 """Pure controls for exact invented-fixture LLVM18 DA baseline joins."""
+import json
 import stat
 import unittest
 from pathlib import Path
@@ -106,6 +107,26 @@ class BaselineControls(unittest.TestCase):
                 probe.assert_called_once_with(41, 0)
                 closed.assert_not_called()
                 held.assert_not_called()
+
+    def test_finite_diagnostic_has_only_typed_progress(self):
+        with patch.dict(owner.DIAGNOSTIC, clear=True):
+            owner.phase("empty-profile")
+            owner.DIAGNOSTIC.update(child="empty-show", direct_rc=0, group_absent=True,
+                                    capture_closed=True, stdout=owner.pin(b"typed"),
+                                    stderr=owner.pin(b""))
+            raw = owner.diagnostic("HOLD")
+            prefix = "FLITZ_LLVM18_BASELINE_HOLD no_successor=YES "
+            self.assertTrue(raw.startswith(prefix))
+            self.assertEqual(json.loads(raw[len(prefix):]), owner.DIAGNOSTIC)
+            self.assertNotIn('"typed"', raw)
+            owner.phase("mismatch")
+            self.assertIsNone(owner.DIAGNOSTIC["stdout"])
+            self.assertIsNone(owner.DIAGNOSTIC["direct_rc"])
+            self.assertFalse(owner.DIAGNOSTIC["capture_closed"])
+            self.assertTrue(owner.diagnostic("UNKNOWN").startswith(
+                "FLITZ_LLVM18_BASELINE_UNKNOWN no_successor=YES "))
+            with self.assertRaises(Hold):
+                owner.phase("invented-unadmitted-phase")
 
     def test_version_specific_empty_profile_contract(self):
         verify_empty_show(EMPTY_SHOW)

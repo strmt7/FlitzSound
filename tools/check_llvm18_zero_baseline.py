@@ -29,6 +29,36 @@ SOURCES = {
 }
 
 
+# Finite typed diagnostic state only. It never reads an artifact or
+# capture on a failure path and never discloses a path or raw child output.
+PHASES = frozenset(("preflight", "capacity", "stock-clang", "stock-profdata",
+                    "stock-cov", "stock-ld", "create-root", "versions",
+                    "profile-runtime", "stock-runtime", "source-stage",
+                    "compile", "empty-profile", "zero-export", "actual-link",
+                    "actual-execute", "actual-profile", "actual-export",
+                    "mismatch", "rejoin", "complete"))
+CHILD_LABELS = frozenset(("none", "control", "version-0", "version-1", "version-2",
+                          "profile-runtime", "compile-entry", "compile-linked",
+                          "compile-omitted", "compile-mismatch", "empty-merge",
+                          "empty-show", "zero-entry", "zero-linked", "zero-omitted",
+                          "link", "execute", "actual-merge", "actual-export", "mismatch-export"))
+DIAGNOSTIC = {}
+
+
+def phase(name):
+    need(name in PHASES)
+    DIAGNOSTIC.clear()
+    DIAGNOSTIC.update(phase=name, child="none", direct_rc=None,
+                      group_absent=False, capture_closed=False, stdout=None, stderr=None)
+
+
+def diagnostic(state):
+    need(state in ("HOLD", "UNKNOWN"))
+    need(DIAGNOSTIC["phase"] in PHASES and DIAGNOSTIC["child"] in CHILD_LABELS)
+    return ("FLITZ_LLVM18_BASELINE_" + state + " no_successor=YES " +
+            json.dumps(DIAGNOSTIC, sort_keys=True, separators=(",", ":")))
+
+
 class Hold(ValueError):
     pass
 
@@ -195,7 +225,9 @@ def limits():
 
 def run(root, label, argv, env, allow_refusal=False):
     """Only original direct natural close admits captures; no signal/retry on UNKNOWN."""
-    need(re.fullmatch(r"[a-z0-9-]{1,48}", label) is not None)
+    need(label in CHILD_LABELS and label != "none")
+    DIAGNOSTIC.update(child=label, direct_rc=None, group_absent=False,
+                      capture_closed=False, stdout=None, stderr=None)
     if argv[0] not in (CLANG, PROFDATA, COV, LD, str(root / "actual")):
         raise Hold("llvm18-command")
     capacity(root)
@@ -222,12 +254,15 @@ def run(root, label, argv, env, allow_refusal=False):
         raise Unknown("launch") from e
     try:
         rc = p.wait(timeout=45)
+        if type(rc) is not int or not -255 <= rc <= 255:
+            raise Unknown("direct-result")
+        DIAGNOSTIC["direct_rc"] = rc
     except BaseException as e:
         raise Unknown("wait") from e
     try:
         os.killpg(p.pid, 0)
     except ProcessLookupError:
-        pass
+        DIAGNOSTIC["group_absent"] = True
     except BaseException as e:
         raise Unknown("group-probe") from e
     else:
@@ -252,6 +287,7 @@ def run(root, label, argv, env, allow_refusal=False):
                 captures.append(b"")
     except BaseException as e:
         raise Unknown("capture") from e
+    DIAGNOSTIC.update(capture_closed=True, stdout=pin(captures[0]), stderr=pin(captures[1]))
     if not allow_refusal:
         need(rc == 0 and not captures[1])
     return rc, *captures
@@ -271,6 +307,7 @@ def export(root, label, profile, obj, env, expected, zero=False, mismatch=None):
 
 
 def main(args):
+    phase("preflight")
     need(len(args) == 2 and re.fullmatch(r"[0-9a-f]{40}", args[1]))
     base = canonical_name(args[0])
     need(base.parent == canonical_name(os.environ["RUNNER_TEMP"]) and
@@ -279,34 +316,43 @@ def main(args):
          os.environ.get("GITHUB_REPOSITORY") == "strmt7/FlitzSound" and
          os.environ.get("GITHUB_SHA") == args[1] == os.environ.get("GITHUB_WORKFLOW_SHA") and
          os.environ.get("GITHUB_RUN_ATTEMPT") == "1")
+    phase("capacity")
     capacity(base)
-    stock = {p: tool_identity(p) for p in (CLANG, PROFDATA, COV, LD)}
+    stock = {}
+    for p, name in ((CLANG, "stock-clang"), (PROFDATA, "stock-profdata"),
+                    (COV, "stock-cov"), (LD, "stock-ld")):
+        phase(name)
+        stock[p] = tool_identity(p)
+    phase("create-root")
     root = base / "llvm18-zero-baseline"
     root.mkdir(mode=0o700)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "LANG": "C", "HOME": str(root),
            "TMPDIR": str(root)}
-    stage = "versions"
+    phase("versions")
     for i, tool in enumerate((CLANG, PROFDATA, COV)):
         _, out, _ = run(root, f"version-{i}", [tool, "--version"], env)
         need(re.search(rb"\bversion 18\.1\.3(?:\s|$)", out) is not None)
+    phase("profile-runtime")
     _, out, _ = run(root, "profile-runtime", [CLANG, "-print-file-name=libclang_rt.profile-x86_64.a"], env)
     runtime = Path(out.decode("ascii").strip())
     need(runtime.is_absolute() and runtime.name == "libclang_rt.profile-x86_64.a" and
          str(runtime.resolve(strict=True)).startswith("/usr/lib/llvm-18/"))
+    phase("stock-runtime")
     stock[str(runtime)] = tool_identity(str(runtime))
-    stage = "sources"
+    phase("source-stage")
     for name, body in SOURCES.items():
         put(root / name, body)
     put(root / "baseline.proftext", b":fe\n")
     flags = ["-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-Wall", "-Wextra", "-Werror"]
     objects = {}
+    phase("compile")
     for name in SOURCES:
         obj = root / name.replace(".c", ".o")
         _, out, _ = run(root, "compile-" + name[:-2], [CLANG, *flags, "-c", str(root / name),
                                                        "-o", str(obj)], env)
         need(not out)
         objects[name] = held(obj, CAP)[0][0]
-    stage = "zero"
+    phase("empty-profile")
     _, out, _ = run(root, "empty-merge", [PROFDATA, "merge", "--failure-mode=any",
                                          "-o", str(root / "baseline.profdata"),
                                          str(root / "baseline.proftext")], env)
@@ -315,6 +361,7 @@ def main(args):
     _, out, _ = run(root, "empty-show", [PROFDATA, "show", "--all-functions", "--counts",
                                         "--binary-ids", str(root / "baseline.profdata")], env)
     verify_empty_show(out)
+    phase("zero-export")
     baseline = {}
     names = ("entry.c", "linked.c", "omitted.c")
     paths = tuple(str(root / n) for n in names)
@@ -324,24 +371,27 @@ def main(args):
         row = export(root, "zero-" + name[:-2], root / "baseline.profdata",
                      root / name.replace(".c", ".o"), env, {p: counts[p]}, zero=True)
         baseline.update(row)
-    stage = "actual"
+    phase("actual-link")
     _, out, _ = run(root, "link", [CLANG, "-fprofile-instr-generate", "-fuse-ld=/usr/bin/ld",
                                   "-Wl,--build-id=sha1", str(root / "entry.o"), str(root / "linked.o"),
                                   "-o", str(root / "actual")], env)
     need(not out)
     executable = held(root / "actual", 16 << 20)[0][0]
+    phase("actual-execute")
     _, out, _ = run(root, "execute", [str(root / "actual")],
                     dict(env, LLVM_PROFILE_FILE=str(root / "actual.profraw")))
     need(not out)
     actual_raw = held(root / "actual.profraw", CAP)[0][0]
+    phase("actual-profile")
     _, out, _ = run(root, "actual-merge", [PROFDATA, "merge", "--failure-mode=any",
                                           "-o", str(root / "actual.profdata"),
                                           str(root / "actual.profraw")], env)
     need(not out)
+    phase("actual-export")
     actual = export(root, "actual-export", root / "actual.profdata", root / "actual", env,
                     {p: counts[p] for p in paths[:2]})
     merged = union_fixture(baseline, actual, paths)
-    stage = "refusals"
+    phase("mismatch")
     try:
         union_fixture({k: v for k, v in baseline.items() if k != paths[2]}, actual, paths)
     except Hold:
@@ -353,7 +403,7 @@ def main(args):
     mr, me, mo = export(root, "mismatch-export", root / "actual.profdata", root / "actual",
                         env, {p: counts[p] for p in paths[:2]}, mismatch=root / "mismatch.o")
     verify_mismatched_map(mr, me, mo, actual)
-    stage = "rejoin"
+    phase("rejoin")
     for name, body in SOURCES.items():
         need(held(root / name, CAP)[0][0] == pin(body))
         need(held(root / name.replace(".c", ".o"), CAP)[0][0] == objects[name])
@@ -370,6 +420,7 @@ def main(args):
               "missing_object_refused": True, "empty_profile": zero_profile,
               "product": False, "provider": False, "network_sandbox": False,
               "whole_tool_runtime_closure_claim": False}
+    phase("complete")
     print(json.dumps(result, sort_keys=True, separators=(",", ":")), flush=True)
     return 0
 
@@ -378,8 +429,8 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
     except Unknown:
-        print("FLITZ_LLVM18_BASELINE_UNKNOWN no_successor=YES", file=sys.stderr, flush=True)
+        print(diagnostic("UNKNOWN"), file=sys.stderr, flush=True)
         raise SystemExit(79) from None
     except (Hold, OSError, TypeError, KeyError, ValueError, UnicodeError):
-        print("FLITZ_LLVM18_BASELINE_HOLD", file=sys.stderr, flush=True)
+        print(diagnostic("HOLD"), file=sys.stderr, flush=True)
         raise SystemExit(78) from None
