@@ -189,7 +189,9 @@ jobs:
       - name: Version surfaces consistent (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 5
-        run: python3 tools/release/check_version.py --root .
+        run: |
+          python3 tools/release/check_version.py --root .
+          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools/release'); runpy.run_path('tools/release/test_check_version.py',run_name='__main__')"
       - name: Configure
         timeout-minutes: 5
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -268,6 +270,16 @@ jobs:
           python3 tools/ai449_canonical.py --self-test
           python3 tools/ai449_row_check.py --self-test
           python3 tools/d7d4_gate_check.py --self-test
+      - name: Independent FFmpeg signer metadata controls (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 2
+        run: python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_flitz_ffmpeg_pgp_gate.py',run_name='__main__')"
+      - name: Synthetic metadata and archive integrity (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 2
+        run: |
+          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_synthetic_metadata_selftests.py',run_name='__main__')"
+          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_pool_container.py',run_name='__main__')"
       - name: Independent Python decoder metadata (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 2

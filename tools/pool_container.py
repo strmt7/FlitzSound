@@ -220,7 +220,7 @@ class Archive:
         index_offset, = struct.unpack_from("<Q", data, 52)
         if magic != MAGIC or version != VERSION or hlen != HEADER_LEN:
             raise PoolError("bad header")
-        if count > MAX_TRACKS or shared_len > len(data) or \
+        if count > MAX_TRACKS or HEADER_LEN + shared_len > index_offset or \
                 index_offset > len(data) - FOOTER_LEN:
             raise PoolError("implausible lengths")
         self.pool_id, self.counter = pool_id, counter
@@ -229,8 +229,10 @@ class Archive:
             "<8sQQ", footer, 0)
         if fmagic != FOOTER_MAGIC or f_index_offset != index_offset:
             raise PoolError("bad footer")
-        if index_offset + index_len != len(data) - FOOTER_LEN:
-            raise PoolError("index does not end at footer")
+        index_end = index_offset + index_len
+        if index_end != len(data) - FOOTER_LEN or \
+                count > index_len // (INDEX_FIXED_LEN + 1):
+            raise PoolError("implausible index extent")
         # Shared state.
         self.shared = None
         pos = HEADER_LEN
@@ -241,9 +243,9 @@ class Archive:
             sha = data[pos + 16:pos + 48]
             manifest = data[pos + 48:pos + 80]
             crc, = struct.unpack_from("<I", data, pos + 80)
-            table = data[pos + SHARED_HEADER_LEN:pos + shared_len]
-            if table_len != len(table):
+            if table_len != shared_len - SHARED_HEADER_LEN:
                 raise PoolError("shared table length mismatch")
+            table = data[pos + SHARED_HEADER_LEN:pos + shared_len]
             if hashlib.sha256(table).digest() != sha:
                 raise PoolError("shared state SHA-256 mismatch")
             if crc32c_final(table) != crc:
@@ -256,14 +258,18 @@ class Archive:
             self.shared.manifest_sha256 = manifest
             self.shared.sha256 = sha
             pos += shared_len
-        # Index.
-        self.tracks = []
+        # Validate the complete index and payload geometry before slicing or
+        # hashing any track payload. Whole-archive SHA covers metadata, but
+        # alone does not establish a unique partition of the payload region.
+        entries = []
+        names = set()
         ipos = index_offset
         for _ in range(count):
-            if ipos + INDEX_FIXED_LEN > index_offset + index_len:
+            if ipos + INDEX_FIXED_LEN > index_end:
                 raise PoolError("index truncated")
             name_len, profile, _r = struct.unpack_from("<HBB", data, ipos)
-            if name_len == 0 or name_len > MAX_NAME:
+            name_end = ipos + INDEX_FIXED_LEN + name_len
+            if name_len == 0 or name_len > MAX_NAME or name_end > index_end:
                 raise PoolError("bad name length")
             offset, plen, standalone_len = struct.unpack_from(
                 "<QQQ", data, ipos + 4)
@@ -271,35 +277,54 @@ class Archive:
             shared_pin = data[ipos + 60:ipos + 76]
             crc, = struct.unpack_from("<I", data, ipos + 76)
             try:
-                name = data[ipos + 80:ipos + 80 + name_len].decode()
+                name = data[ipos + INDEX_FIXED_LEN:name_end].decode()
             except UnicodeDecodeError as exc:
                 raise PoolError("index name is not UTF-8") from exc
+            if name in names:
+                raise PoolError("duplicate track names")
+            names.add(name)
             if offset < pos or offset + plen > index_offset or \
                     plen > MAX_PAYLOAD:
                 raise PoolError(f"{name}: payload out of bounds")
-            payload = data[offset:offset + plen]
-            if hashlib.sha256(payload).digest() != sha:
-                raise PoolError(f"{name}: payload SHA-256 mismatch")
-            if crc32c_final(payload) != crc:
-                raise PoolError(f"{name}: payload CRC-32C mismatch")
+            if profile not in (PROFILE_STANDALONE, PROFILE_POOL):
+                raise PoolError("bad profile")
             if profile == PROFILE_POOL:
                 if self.shared is None:
                     raise PoolError(f"{name}: pool profile, no shared state")
                 if shared_pin != self.shared.sha256[:16]:
                     raise PoolError(
                         f"{name}: shared-state pin mismatch, refusing")
-            track = Track(name, payload, profile, standalone_len,
-                          self.shared.sha256 if self.shared else b"\0" * 32)
-            self.tracks.append(track)
-            ipos += INDEX_FIXED_LEN + name_len
-        if ipos != index_offset + index_len:
+            entries.append((name, profile, offset, plen, standalone_len, sha, crc))
+            ipos = name_end
+        if ipos != index_end:
             raise PoolError("index length mismatch")
+        # Index order need not match physical order. Sorting by start/end
+        # allows zero-byte tracks at boundaries, but neither gaps nor aliases
+        # can survive: every stored payload byte is assigned exactly once.
+        cursor = pos
+        for offset, end in sorted((offset, offset + plen)
+                                  for _, _, offset, plen, _, _, _ in entries):
+            if offset != cursor:
+                raise PoolError("payloads do not partition payload region")
+            cursor = end
+        if cursor != index_offset:
+            raise PoolError("unindexed payload bytes")
         # Whole-archive hash over header+shared+index.
         expect = hashlib.sha256(
             data[:HEADER_LEN + shared_len] +
-            data[index_offset:index_offset + index_len]).digest()
+            data[index_offset:index_end]).digest()
         if expect != footer[24:56]:
             raise PoolError("archive SHA-256 mismatch")
+        self.tracks = []
+        for name, profile, offset, plen, standalone_len, sha, crc in entries:
+            payload = data[offset:offset + plen]
+            if hashlib.sha256(payload).digest() != sha:
+                raise PoolError(f"{name}: payload SHA-256 mismatch")
+            if crc32c_final(payload) != crc:
+                raise PoolError(f"{name}: payload CRC-32C mismatch")
+            track = Track(name, payload, profile, standalone_len,
+                          self.shared.sha256 if self.shared else b"\0" * 32)
+            self.tracks.append(track)
 
     def export_standalone(self, name):
         for t in self.tracks:
@@ -391,7 +416,10 @@ def selftest(fls_dir=None):
         expect = container_overhead_bytes(names, len(table)) + \
             sum(len(t.payload) for t in tracks)
         assert len(data) == expect, (len(data), expect)
-        arc = Archive(open(path, "rb").read())
+        with open(path, "rb") as stream:
+            observed = stream.read(len(data) + 1)
+        assert observed == data
+        arc = Archive(observed)
         assert [t.name for t in arc.tracks] == names
         assert arc.shared.sha256 == shared.sha256
         for t in tracks:  # standalone export byte-identical
@@ -421,7 +449,10 @@ def selftest(fls_dir=None):
         table2 = bytes((i * 11) % 255 - 127 & 0xFF for i in range(12288))
         shared2 = SharedState(table2, 2, 100, remaining)
         data2 = remove_tracks(path, names[:2], shared2)
-        arc2 = Archive(open(path, "rb").read())
+        with open(path, "rb") as stream:
+            observed = stream.read(len(data2) + 1)
+        assert observed == data2
+        arc2 = Archive(observed)
         assert [t.name for t in arc2.tracks] == remaining
         assert arc2.counter == 2
         assert arc2.shared.manifest_sha256 == manifest_hash(remaining)

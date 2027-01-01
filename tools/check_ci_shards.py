@@ -27,6 +27,14 @@ LANES = {
     "core-windows": (11, False, r".\build\Release\flitzsound_tests.exe"),
 }
 GROUP = re.compile(r"[a-z][a-z0-9_]*(?::[1-9][0-9]*)?")
+FFMPEG_SIGNER_STEP = (
+    "      - name: Independent FFmpeg signer metadata controls (core shard only)",
+    "        if: matrix.shard.name == 'core'",
+    "        timeout-minutes: 2",
+    '        run: python3 -I -S -B -c "import sys,runpy; '
+    "sys.path.insert(0,'tools'); "
+    "runpy.run_path('tools/test_flitz_ffmpeg_pgp_gate.py',run_name='__main__')\"",
+)
 DECODER_METADATA_STEP = (
     "      - name: Independent Python decoder metadata (core shard only)",
     "        if: matrix.shard.name == 'core'",
@@ -36,6 +44,24 @@ DECODER_METADATA_STEP = (
     "runpy.run_path('tools/test_pydecoder_metadata.py',run_name='__main__')\"",
 )
 
+
+SYNTHETIC_METADATA_STEP = (
+    '      - name: Synthetic metadata and archive integrity (core shard only)',
+    "        if: matrix.shard.name == 'core'",
+    '        timeout-minutes: 2',
+    '        run: |',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_synthetic_metadata_selftests.py\',run_name=\'__main__\')"',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_pool_container.py\',run_name=\'__main__\')"',
+)
+
+VERSION_SURFACE_STEP = (
+    '      - name: Version surfaces consistent (core shard only)',
+    "        if: matrix.shard.name == 'core'",
+    '        timeout-minutes: 5',
+    '        run: |',
+    '          python3 tools/release/check_version.py --root .',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools/release\'); runpy.run_path(\'tools/release/test_check_version.py\',run_name=\'__main__\')"',
+)
 
 def registry(raw):
     names = raw.splitlines()
@@ -123,10 +149,30 @@ def verify(raw, group_text):
         need(steps[k + 1:k + 2] == extras[1:] and steps[k - 3] == "        if: matrix.shard.name == 'core'"
              and steps[k - 1] == "        run: |", f"{name}: core extras gate")
         if full:
+            versions = list(VERSION_SURFACE_STEP)
+            need(all(lines.count(line) == 1 for line in versions[4:])
+                 and steps.count(versions[0]) == 1,
+                 "core-linux: version surface command drift")
+            v = steps.index(versions[0])
+            need(steps[v:v+len(versions)+1] == versions + ["      - name: Configure"],
+                 "core-linux: version surface step drift")
             decoder = "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"
             need(steps.count(decoder) == 1 and
                  steps[steps.index(decoder) - 2] == "        if: matrix.shard.name == 'core'",
                  "core-linux: independent decoder conformance drift")
+            signer = list(FFMPEG_SIGNER_STEP)
+            need(lines.count(signer[-1]) == 1 and steps.count(signer[0]) == 1,
+                 "core-linux: independent FFmpeg signer command drift")
+            p = steps.index(signer[0])
+            need(steps[p:p+len(signer)+1] == signer + [SYNTHETIC_METADATA_STEP[0]],
+                 "core-linux: independent FFmpeg signer step drift")
+            synthetic = list(SYNTHETIC_METADATA_STEP)
+            need(all(lines.count(line) == 1 for line in synthetic[4:])
+                 and steps.count(synthetic[0]) == 1,
+                 "core-linux: synthetic metadata/archive command drift")
+            q = steps.index(synthetic[0])
+            need(steps[q:q+len(synthetic)+1] == synthetic + [DECODER_METADATA_STEP[0]],
+                 "core-linux: synthetic metadata/archive step drift")
             metadata = list(DECODER_METADATA_STEP)
             need(lines.count(metadata[-1]) == 1 and steps.count(metadata[0]) == 1,
                  "core-linux: independent decoder metadata command drift")
@@ -176,7 +222,11 @@ class Controls(unittest.TestCase):
             for i, row in enumerate(shards):
                 lines += [f"          - name: {'core' if i == 0 else f'shard-{i}'}",
                           '            groups: "' + " ".join(row) + '"']
-            lines += ["    steps:", "      - name: Test shard"]
+            lines += ["    steps:"]
+            if full:
+                lines += VERSION_SURFACE_STEP
+                lines += ["      - name: Configure", "        run: cmake -S . -B build"]
+            lines += ["      - name: Test shard"]
             if not full:
                 lines += ["        env:", '          FLITZSOUND_TEST_QUICK: "1"']
             lines += [f"        run: {'time ' if full else ''}{exe} ${{{{ matrix.shard.groups }}}}",
@@ -187,6 +237,8 @@ class Controls(unittest.TestCase):
             lines += [f"          {prefix}flitzsound_c_tests{suffix}",
                       f"          {'time ' if full else ''}{prefix}flitzsound_fuzz_smoke{suffix} {2000 if full else 200}"]
             if full:
+                lines += FFMPEG_SIGNER_STEP
+                lines += SYNTHETIC_METADATA_STEP
                 lines += DECODER_METADATA_STEP
                 lines += ["      - name: Independent Python decoder conformance (core shard only)",
                           "        if: matrix.shard.name == 'core'", "        timeout-minutes: 10",
@@ -246,6 +298,57 @@ class Controls(unittest.TestCase):
                         step.replace("tools/test_pydecoder_metadata.py", "tools/test_unrelated.py")):
             with self.subTest(changed=changed), self.assertRaises(CensusError):
                 verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_version_surface_tests_cannot_be_skipped_or_softened(self):
+        start = self.workflow.index(VERSION_SURFACE_STEP[0] + "\n")
+        end = self.workflow.index("      - name: Configure\n", start)
+        step = self.workflow[start:end]
+        for changed in ("", step + step,
+                        step.replace("'core'", "'other'"),
+                        step.replace("timeout-minutes: 5", "timeout-minutes: 6"),
+                        step.replace("        timeout-minutes: 5\n",
+                                     "        timeout-minutes: 5\n        continue-on-error: true\n"),
+                        step.replace("tools/release/test_check_version.py", "tools/release/test_other.py"),
+                        step.replace(VERSION_SURFACE_STEP[-1] + "\n", ""),
+                        step.replace(VERSION_SURFACE_STEP[-1], VERSION_SURFACE_STEP[-1] + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_ffmpeg_signer_metadata_cannot_be_skipped_or_softened(self):
+        start = self.workflow.index(FFMPEG_SIGNER_STEP[0] + "\n")
+        end = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n", start)
+        step = self.workflow[start:end]
+        for changed in ("", step + step,
+                        step.replace("'core'", "'other'"),
+                        step.replace("timeout-minutes: 2", "timeout-minutes: 3"),
+                        step.replace("        timeout-minutes: 2\n", "        timeout-minutes: 2\n        continue-on-error: true\n"),
+                        step.replace("tools/test_flitz_ffmpeg_pgp_gate.py", "tools/test_unrelated.py"),
+                        step.replace(FFMPEG_SIGNER_STEP[-1], FFMPEG_SIGNER_STEP[-1] + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_synthetic_metadata_archive_step_cannot_be_skipped_or_softened(self):
+        start = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n")
+        end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", start)
+        step = self.workflow[start:end]
+        for changed in ("", step + step,
+                        step.replace("'core'", "'other'"),
+                        step.replace("timeout-minutes: 2", "timeout-minutes: 3"),
+                        step.replace("        timeout-minutes: 2\n",
+                                     "        timeout-minutes: 2\n        continue-on-error: true\n"),
+                        step.replace("tools/test_pool_container.py", "tools/test_unrelated.py"),
+                        step.replace(SYNTHETIC_METADATA_STEP[-1] + "\n", ""),
+                        step.replace(SYNTHETIC_METADATA_STEP[-1], SYNTHETIC_METADATA_STEP[-1] + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_successive_metadata_controls_have_fixed_order(self):
+        start = self.workflow.index(FFMPEG_SIGNER_STEP[0] + "\n")
+        mid = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n", start)
+        end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", mid)
+        with self.assertRaises(CensusError):
+            verify(self.workflow[:start] + self.workflow[mid:end] + self.workflow[start:mid]
+                   + self.workflow[end:], self.groups)
 
     def test_test_command_refusal(self):
         with self.assertRaises(CensusError):

@@ -30,8 +30,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Resolve pinned FFmpeg source from tool-pins draft
         run: |
-          python3 - <<'EOF'
-          import json, os
+          python3 -I -S - <<'EOF'
+          import json, os, re
           tp = json.load(open("bench/tool-pins.draft.json"))
           rows = [tp[n] for n in ("ffmpeg", "ffprobe")]
           assert len({(r["source_url"], r["source_sha256"], r["version"])
@@ -40,6 +40,8 @@ jobs:
           assert r["source_url"] == \
               "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", r["source_url"]
           assert r["version"] == "9.1"
+          assert isinstance(r["source_sha256"], str)
+          assert re.fullmatch(r"[0-9a-f]{64}", r["source_sha256"])
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"FFMPEG_URL={r['source_url']}\n"
                       f"FFMPEG_SHA256={r['source_sha256']}\n")
@@ -49,19 +51,58 @@ jobs:
       # separate steps.
       - name: Fetch pinned FFmpeg source, verify hash and PGP signature
         run: |
-          curl -fsSL -o ffmpeg-9.1.tar.xz "$FFMPEG_URL"
-          echo "$FFMPEG_SHA256  ffmpeg-9.1.tar.xz" | sha256sum -c -
-          curl -fsSL -o ffmpeg-9.1.tar.xz.asc "$FFMPEG_URL.asc"
-          curl -fsSL -o ffmpeg-devel.asc https://ffmpeg.org/ffmpeg-devel.asc
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
-          gpg --batch --import ffmpeg-devel.asc
-          # Release signing key fingerprint from ffmpeg.org/download.html
-          # (checked 2026-12-31); refuse any other key.
-          gpg --batch --with-colons --list-keys | \
-            grep -q '^fpr:::::::::FCF986EA15E6E293A5644F10B4322F04D67658D8:'
-          gpg --batch --verify ffmpeg-9.1.tar.xz.asc ffmpeg-9.1.tar.xz
-          tar -xf ffmpeg-9.1.tar.xz
+          set -euo pipefail
+          umask 077
+          [[ "$FFMPEG_URL" == https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ]]
+          [[ "$FFMPEG_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          # Fresh private home: never import into a shared/existing keyring.
+          pgp_dir="$(mktemp -d -- "$RUNNER_TEMP/flitz-ffmpeg-pgp.XXXXXXXX")"
+          [[ "$(stat -c '%a:%u' "$pgp_dir")" == "700:$(id -u)" ]]
+          export GNUPGHOME="$pgp_dir/home"
+          mkdir -m 700 -- "$GNUPGHOME"
+          fetch=(-q --fail --silent --show-error --location --max-redirs 3
+                 --proto '=https' --proto-redir '=https'
+                 --connect-timeout 15 --max-time 120)
+          curl "${fetch[@]}" --max-filesize 67108864 \
+            -o "$pgp_dir/source.tar.xz" "$FFMPEG_URL"
+          [[ "$(wc -c < "$pgp_dir/source.tar.xz")" -le 67108864 ]]
+          printf '%s  %s\n' "$FFMPEG_SHA256" "$pgp_dir/source.tar.xz" | sha256sum -c -
+          curl "${fetch[@]}" --max-filesize 65536 \
+            -o "$pgp_dir/source.asc" "$FFMPEG_URL.asc"
+          curl "${fetch[@]}" --max-filesize 1048576 \
+            -o "$pgp_dir/key.asc" https://ffmpeg.org/ffmpeg-devel.asc
+          [[ "$(wc -c < "$pgp_dir/source.asc")" -le 65536 ]]
+          [[ "$(wc -c < "$pgp_dir/key.asc")" -le 1048576 ]]
+          gpg_cmd=(/usr/bin/gpg --no-options --homedir "$GNUPGHOME" --batch --no-tty
+                   --no-auto-key-import --no-auto-key-retrieve --no-autostart)
+          limited() (
+            ulimit -f 128
+            timeout --signal=TERM --kill-after=5s 45s "$@"
+          )
+          # Parse the offered public-key inventory before import, then exact
+          # imported inventory. The current documented primary is the sole
+          # approved signer until a signing subkey is separately qualified.
+          limited "${gpg_cmd[@]}" --with-colons --with-fingerprint \
+            --with-subkey-fingerprint --import-options show-only --dry-run \
+            --import "$pgp_dir/key.asc" > "$pgp_dir/offered.txt" 2> "$pgp_dir/show.err"
+          python3 -I -S tools/flitz_ffmpeg_pgp_gate.py keys "$pgp_dir/offered.txt"
+          limited "${gpg_cmd[@]}" --import "$pgp_dir/key.asc" \
+            > "$pgp_dir/import.out" 2> "$pgp_dir/import.err"
+          limited "${gpg_cmd[@]}" --with-colons --with-fingerprint \
+            --with-subkey-fingerprint --list-keys > "$pgp_dir/before.txt" 2> "$pgp_dir/list.err"
+          python3 -I -S tools/flitz_ffmpeg_pgp_gate.py keys "$pgp_dir/before.txt"
+          python3 -I -S tools/flitz_ffmpeg_pgp_gate.py join "$pgp_dir/offered.txt" "$pgp_dir/before.txt"
+          # Natural GnuPG success alone is not the signer pin. Require the
+          # complete bounded status transcript and one exact VALIDSIG.
+          limited "${gpg_cmd[@]}" --status-fd 1 \
+            --verify "$pgp_dir/source.asc" "$pgp_dir/source.tar.xz" \
+            > "$pgp_dir/status.txt" 2> "$pgp_dir/verify.err"
+          limited "${gpg_cmd[@]}" --with-colons --with-fingerprint \
+            --with-subkey-fingerprint --list-keys > "$pgp_dir/after.txt" 2> "$pgp_dir/after.err"
+          python3 -I -S tools/flitz_ffmpeg_pgp_gate.py verify \
+            "$pgp_dir/offered.txt" "$pgp_dir/before.txt" "$pgp_dir/after.txt" "$pgp_dir/status.txt"
+          printf '%s  %s\n' "$FFMPEG_SHA256" "$pgp_dir/source.tar.xz" | sha256sum -c -
+          tar -xf "$pgp_dir/source.tar.xz"
           test -d ffmpeg-9.1
       - name: Build minimal static ffmpeg+ffprobe (confirmation surface only)
         run: |

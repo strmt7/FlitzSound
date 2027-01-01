@@ -26,6 +26,10 @@ the .fls format version (docs/FORMAT.md, 0.1) and the C ABI version
 them to equal the software version.
 
 Usage: check_version.py [--root DIR] [--write] [--print-derived]
+                        [--require-store-version]
+Major zero remains available for development. Store preparation must use
+--require-store-version, because the Store requires a nonzero first MSIX
+component. This checks version numbering only, not Store certification.
 Exit 0 = consistent, 1 = drift found (each problem on its own line).
 """
 from __future__ import annotations
@@ -36,16 +40,25 @@ import re
 import sys
 from pathlib import Path
 
-SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 PLAY_MAX_VERSION_CODE = 2_100_000_000
+MSIX_MAX_COMPONENT = 65_535
 
 
 def parse_version(text: str) -> tuple[int, int, int]:
-    m = SEMVER.match(text.strip())
+    # A repository VERSION may have exactly one LF or CRLF terminator.
+    # Do not silently normalize spaces or Unicode decimal digits.
+    value = (text.removesuffix("\r\n") if text.endswith("\r\n")
+             else text.removesuffix("\n"))
+    if len(value) > len("65535.99.99"):
+        raise SystemExit("VERSION exceeds the supported platform component widths")
+    m = SEMVER.fullmatch(value)
     if not m:
         raise SystemExit(
             f"VERSION must be one line MAJOR.MINOR.PATCH, got {text!r}")
     major, minor, patch = (int(g) for g in m.groups())
+    if major > MSIX_MAX_COMPONENT:
+        raise SystemExit(f"major version {major} exceeds MSIX maximum {MSIX_MAX_COMPONENT}")
     if minor >= 100 or patch >= 100:
         raise SystemExit(
             "minor and patch must be < 100 or the versionCode formula "
@@ -85,13 +98,27 @@ def main(argv: list[str]) -> int:
                          "VERSION themselves (MSIX manifest)")
     ap.add_argument("--print-derived", action="store_true",
                     help="print derived values as JSON and exit")
+    ap.add_argument("--require-store-version", action="store_true",
+                    help="require a valid nonzero first MSIX component for Store preparation")
     args = ap.parse_args(argv)
     root = args.root
 
-    version_text = (root / "VERSION").read_text(encoding="utf-8")
+    # Longest permitted value is 65535.99.99 plus CRLF. Read one byte
+    # beyond that bound; a malformed huge file must not cause a huge read.
+    with (root / "VERSION").open("rb") as stream:
+        version_bytes = stream.read(len(b"65535.99.99\r\n") + 1)
+    if len(version_bytes) > len(b"65535.99.99\r\n"):
+        raise SystemExit("VERSION exceeds the supported platform component widths")
+    try:
+        version_text = version_bytes.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise SystemExit("VERSION must use ASCII decimal digits") from exc
     if version_text.count("\n") > 1 or not version_text.endswith("\n"):
         raise SystemExit("VERSION must be exactly one line ending in \\n")
-    d = derived(*parse_version(version_text))
+    major, minor, patch = parse_version(version_text)
+    if args.require_store_version and major == 0:
+        raise SystemExit("Microsoft Store requires a nonzero first MSIX version component")
+    d = derived(major, minor, patch)
     if args.print_derived:
         print(json.dumps(d, indent=2, sort_keys=True))
         return 0
