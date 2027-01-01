@@ -127,6 +127,123 @@ def lane(lines, name):
     return rows, section[d + 1:]
 
 
+PLATFORM_METADATA = {
+    "app-windows": ("windows-2025", 35,
+                    "      - name: Build unsigned MSIX package (sideload/Store-ready, not signed)",
+                    (
+        "      - name: Native metadata P/Invoke parity (x64 host only)",
+        "        timeout-minutes: 5",
+        "        shell: pwsh",
+        "        run: |",
+        "          $ErrorActionPreference = 'Stop'",
+        "          Set-StrictMode -Version Latest",
+        "          $native = Get-Item -LiteralPath (Join-Path $PWD 'build\\Release\\flitzsound_core.dll')",
+        "          if ($native.PSIsContainer -or ($native.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $native.Length -lt 1 -or $native.Length -gt 67108864) { throw 'native DLL shape' }",
+        "          $nativePath = $native.FullName",
+        "          $nativeHash = (Get-FileHash -LiteralPath $nativePath -Algorithm SHA256).Hash",
+        "          $qa = Join-Path $env:RUNNER_TEMP ('flitz-native-metadata-' + [Guid]::NewGuid().ToString('N'))",
+        "          $testDir = Join-Path $qa 'apps\\windows\\FlitzSound.NativeMetadata.Tests'",
+        "          $appDir = Join-Path $qa 'apps\\windows\\FlitzSound.App'",
+        "          $packages = Join-Path $qa 'packages'",
+        "          $cliHome = Join-Path $qa 'cli-home'",
+        "          $httpCache = Join-Path $qa 'http-cache'",
+        "          foreach ($dir in @($testDir,$appDir,$packages,$cliHome,$httpCache)) { [void][IO.Directory]::CreateDirectory($dir) }",
+        "          foreach ($role in @('apps\\windows\\FlitzSound.NativeMetadata.Tests\\Program.cs','apps\\windows\\FlitzSound.NativeMetadata.Tests\\FlitzSound.NativeMetadata.Tests.csproj','apps\\windows\\FlitzSound.App\\FlitzSoundNative.cs')) {",
+        "              $from = Join-Path $PWD $role; $to = Join-Path $qa $role",
+        "              if (Test-Path -LiteralPath $to) { throw 'private source exists' }",
+        "              Copy-Item -LiteralPath $from -Destination $to",
+        "              if ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash) { throw 'private source identity' }",
+        "          }",
+        "          $config = Join-Path $qa 'NuGet.Config'",
+        "          [IO.File]::WriteAllText($config,'<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>',[Text.UTF8Encoding]::new($false))",
+        "          foreach ($name in @('DOTNET_STARTUP_HOOKS','DOTNET_ADDITIONAL_DEPS','DOTNET_SHARED_STORE','DOTNET_ROLL_FORWARD','DOTNET_ROLL_FORWARD_TO_PRERELEASE','NUGET_PLUGIN_PATHS','NUGET_CREDENTIALPROVIDERS_PATH','MSBuildSDKsPath','MSBUILD_EXE_PATH','DirectoryBuildPropsPath','DirectoryBuildTargetsPath','DirectoryPackagesPropsPath','RestoreSources','RestoreAdditionalProjectSources','RestoreFallbackFolders','RestoreAdditionalProjectFallbackFolders')) {",
+        "              if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name,'Process'))) { throw 'ambient metadata tool override' }",
+        "          }",
+        "          $env:DOTNET_CLI_HOME = $cliHome",
+        "          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'",
+        "          $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'",
+        "          $env:DOTNET_NOLOGO = '1'",
+        "          $env:NUGET_PACKAGES = $packages",
+        "          $env:NUGET_HTTP_CACHE_PATH = $httpCache",
+        "          $dotnet = (Get-Command dotnet -CommandType Application).Source",
+        "          $project = Join-Path $testDir 'FlitzSound.NativeMetadata.Tests.csproj'",
+        "          $common = @('-p:ImportDirectoryBuildProps=false','-p:ImportDirectoryBuildTargets=false','-p:ImportDirectoryPackagesProps=false','-p:RestoreAdditionalProjectSources=','-p:RestoreAdditionalProjectFallbackFolders=','-p:NuGetAudit=false','-p:UseAppHost=false')",
+        "          & $dotnet restore $project --configfile $config --packages $packages --disable-parallel --disable-build-servers --no-http-cache @common",
+        "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "          $assetPath = Join-Path $testDir 'obj\\project.assets.json'",
+        "          $asset = Get-Item -LiteralPath $assetPath",
+        "          if ($asset.PSIsContainer -or ($asset.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $asset.Length -lt 1 -or $asset.Length -gt 1048576) { throw 'package assets shape' }",
+        "          $assets = Get-Content -LiteralPath $assetPath -Raw | ConvertFrom-Json -AsHashtable",
+        "          if ($assets.libraries.Count -ne 0 -or $assets.targets.Count -ne 1 -or -not $assets.targets.Contains('net8.0') -or $assets.targets['net8.0'].Count -ne 0 -or @(Get-ChildItem -LiteralPath $packages -Force).Count -ne 0) { throw 'package-free metadata project' }",
+        "          & $dotnet build $project -c Release --no-restore --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false @common",
+        "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "          $testDll = Join-Path $testDir 'bin\\Release\\net8.0\\FlitzSound.NativeMetadata.Tests.dll'",
+        "          & $dotnet exec --roll-forward LatestPatch $testDll $nativePath selected",
+        "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "          if ((Get-FileHash -LiteralPath $nativePath -Algorithm SHA256).Hash -cne $nativeHash -or @(Get-ChildItem -LiteralPath $packages -Force).Count -ne 0) { throw 'native DLL or package rejoin' }",
+    )),
+    "app-android": ("ubuntu-24.04", 30,
+                    "      - name: 16 KB page-size alignment of native library",
+                    (
+        "      - name: Host JVM native metadata parity (not Android ART)",
+        "        timeout-minutes: 8",
+        "        shell: bash",
+        "        run: |",
+        "          set -euo pipefail",
+        "          test -d \"$RUNNER_TEMP\"",
+        "          qa=\"$(mktemp -d \"$RUNNER_TEMP/flitz-host-jni.XXXXXXXX\")\"",
+        "          test -x \"$JAVA_HOME/bin/javac\"",
+        "          test -x \"$JAVA_HOME/bin/java\"",
+        "          cmake -S . -B \"$qa/build\" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DFLITZSOUND_BUILD_CLI=OFF -DFLITZSOUND_BUILD_TESTS=OFF -DFLITZSOUND_BUILD_GPU=OFF -DFLITZSOUND_WARNINGS_AS_ERRORS=ON",
+        "          cmake --build \"$qa/build\" --parallel 2 --target flitzsound_core",
+        "          test -f \"$qa/build/libflitzsound_core.a\"",
+        "          test ! -L \"$qa/build/libflitzsound_core.a\"",
+        "          /usr/bin/c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wshadow -Werror -fPIC -shared -pthread -Icore/include -I\"$qa/build/generated\" -isystem \"$JAVA_HOME/include\" -isystem \"$JAVA_HOME/include/linux\" apps/android/app/src/main/cpp/jni_bridge.cpp \"$qa/build/libflitzsound_core.a\" -o \"$qa/libflitzsound_jni_metadata.so\"",
+        "          mkdir \"$qa/classes\"",
+        "          \"$JAVA_HOME/bin/javac\" -J-Xmx128m -encoding UTF-8 -Xlint:all -Werror -d \"$qa/classes\" tests/host-jni/com/flitzsound/app/FlitzSoundNative.java",
+        "          (ulimit -c 0; ulimit -f 16; timeout --signal=TERM --kill-after=5s 30s \"$JAVA_HOME/bin/java\" -Xcheck:jni -Xmx128m -XX:-UsePerfData \"-XX:ErrorFile=$qa/hs_err_pid%p.log\" \"-Djava.io.tmpdir=$qa\" -cp \"$qa/classes\" com.flitzsound.app.FlitzSoundNative \"$qa/libflitzsound_jni_metadata.so\" selected) >\"$qa/stdout\" 2>\"$qa/stderr\"",
+        "          printf '%s\\n' 'SOUND_HOST_JNI_SIZED_UTF8_METADATA 4 tags 5 invalid 1024 ordered PASS' >\"$qa/expected\"",
+        "          cmp \"$qa/stdout\" \"$qa/expected\"",
+        "          test ! -s \"$qa/stderr\"",
+        "          cat \"$qa/stdout\"",
+    )),
+}
+
+
+PLATFORM_JOB_PREDICATE = (
+    '    if: >-',
+    "      ${{ !cancelled() && github.repository == 'strmt7/FlitzSound' &&",
+    "      github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&",
+    "      github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&",
+    "      (needs['ci-select'].result != 'success' || needs['ci-select'].outputs.full != 'false') }}",
+)
+
+
+def verify_platform_metadata(lines):
+    for name, (runner, timeout, prior, expected) in PLATFORM_METADATA.items():
+        anchor = f"  {name}:"
+        need(lines.count(anchor) == 1, f"{name}: platform metadata job")
+        start = lines.index(anchor) + 1
+        end = next((i for i in range(start, len(lines))
+                    if re.fullmatch(r"  [^ ].*:", lines[i])), len(lines))
+        section = lines[start:end]
+        need(section[:6] == ["    needs: ci-select", *PLATFORM_JOB_PREDICATE] and
+             sum(line.startswith("    if:") for line in section) == 1,
+             f"{name}: platform metadata exact job predicate")
+        need(section.count("    steps:") == 1 and
+             section.count(f"    runs-on: {runner}") == 1 and
+             section.count(f"    timeout-minutes: {timeout}") == 1 and
+             section.count("    needs: ci-select") == 1,
+             f"{name}: platform metadata job geometry")
+        need(section.count(expected[0]) == 1 and section.count(prior) == 1 and
+             not any(line.lstrip().startswith("continue-on-error:") for line in section),
+             f"{name}: platform metadata step roster")
+        i = section.index(expected[0])
+        earlier = [line for line in section[:i] if line.startswith("      - name:")]
+        need(earlier and earlier[-1] == prior and section[i:] == list(expected),
+             f"{name}: platform metadata exact terminal step")
+
+
 def verify(raw, group_text):
     whole, parts = registry(group_text)
     lines = code_lines(raw)
@@ -196,6 +313,7 @@ def verify(raw, group_text):
             expected_next = "      - name: Independent Python decoder conformance (core shard only)"
             need(steps[q:q+len(metadata)+1] == metadata + [expected_next],
                  "core-linux: independent decoder metadata step drift")
+    verify_platform_metadata(lines)
     return len(whole), len(parts)
 
 
@@ -260,7 +378,36 @@ class Controls(unittest.TestCase):
                 lines += ["      - name: Independent Python decoder conformance (core shard only)",
                           "        if: matrix.shard.name == 'core'", "        timeout-minutes: 10",
                           "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"]
+        for name, (runner, timeout, prior, step) in PLATFORM_METADATA.items():
+            lines += [f"  {name}:", "    needs: ci-select", *PLATFORM_JOB_PREDICATE,
+                      f"    timeout-minutes: {timeout}",
+                      f"    runs-on: {runner}", "    steps:", prior, "        run: true"]
+            lines += step
         return "\n".join(lines) + "\n"
+
+    def test_platform_metadata_cannot_be_omitted_softened_or_reordered(self):
+        for name, (_, _, prior, step) in PLATFORM_METADATA.items():
+            anchor = f"  {name}:\n    needs: ci-select\n"
+            predicate = "\n".join(PLATFORM_JOB_PREDICATE) + "\n"
+            job = anchor + predicate
+            for replacement in ("", "    if: false\n",
+                                predicate.replace("strmt7/FlitzSound", "foreign/FlitzSound", 1),
+                                predicate.replace("28989754", "28989755", 1),
+                                predicate + "    if: false\n"):
+                with self.subTest(name=name, job_predicate=replacement), self.assertRaises(CensusError):
+                    self.assertEqual(self.workflow.count(job), 1)
+                    verify(self.workflow.replace(job, anchor + replacement, 1), self.groups)
+            body = "\n".join(step) + "\n"
+            head = step[0] + "\n"
+            for replacement in ("", body + body,
+                                body.replace(head, head + "        if: false\n", 1),
+                                body.replace(head, head + "        continue-on-error: true\n", 1),
+                                body.replace(step[-1], "          unexpected-command", 1)):
+                with self.subTest(name=name, replacement=replacement), self.assertRaises(CensusError):
+                    verify(self.workflow.replace(body, replacement, 1), self.groups)
+            with self.subTest(name=name, changed="order"), self.assertRaises(CensusError):
+                verify(self.workflow.replace(body, body + prior + "\n        run: true\n", 1),
+                       self.groups)
 
     def test_partitioned_full_and_quick_whole(self):
         self.assertEqual(verify(self.workflow, self.groups), (28, 10))

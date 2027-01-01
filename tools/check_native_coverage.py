@@ -16,7 +16,7 @@ import sys
 
 MANIFEST = "tools/coverage_inventory.json"
 SUFFIXES = frozenset((".cpp", ".hpp", ".c", ".h", ".comp", ".cs", ".xaml",
-                      ".kt", ".kts", ".csproj", ".xml", ".appxmanifest", ".manifest",
+                      ".kt", ".kts", ".java", ".csproj", ".xml", ".appxmanifest", ".manifest",
                       ".bat", ".properties", ".py", ".ps1", ".yml", ".yaml", ".in"))
 METRICS = ("lines", "functions", "instantiations", "regions", "branches", "mcdc")
 HOST_CLASSES = frozenset(("native-core", "native-core-data", "native-cli", "native-test"))
@@ -83,7 +83,10 @@ def classify(p):
     if p.startswith("tools/") and PurePosixPath(p).suffix in (".cpp", ".hpp", ".c", ".h"):
         return "native-research"
     if p.startswith("apps/windows/") and name.endswith(".cs"):
-        return "windows-test" if "/FlitzSound.App.Tests/" in p else "windows-managed"
+        return "windows-test" if any(part in p for part in
+            ("/FlitzSound.App.Tests/", "/FlitzSound.NativeMetadata.Tests/")) else "windows-managed"
+    if p == "tests/host-jni/com/flitzsound/app/FlitzSoundNative.java":
+        return "host-jvm-jni-test"
     if p.startswith("apps/windows/") and name.endswith(".xaml"):
         return "windows-xaml"
     if p.startswith("apps/android/") and name.endswith(".kt"):

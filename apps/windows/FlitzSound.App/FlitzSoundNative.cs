@@ -61,6 +61,20 @@ internal static partial class FlitzSoundNative
     [LibraryImport(Library, EntryPoint = "fs_free_tags")]
     internal static partial void FreeTags(IntPtr tags, nuint count);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SizedTag
+    {
+        public IntPtr Bytes;
+        public nuint Length;
+    }
+
+    [LibraryImport(Library, EntryPoint = "fs_read_tags_sized")]
+    private static partial int ReadSizedTags(
+        ReadOnlySpan<byte> data, nuint size, out IntPtr tags, out nuint count);
+
+    [LibraryImport(Library, EntryPoint = "fs_free_sized_tags")]
+    private static partial void FreeSizedTags(IntPtr tags, nuint count);
+
     [LibraryImport(Library, EntryPoint = "fs_read_picture")]
     internal static partial int ReadPicture(
         ReadOnlySpan<byte> data, nuint size,
@@ -97,21 +111,33 @@ internal static partial class FlitzSoundNative
     /// <summary>Reads "NAME=value" tags; empty array on any error.</summary>
     internal static string[] ReadAllTags(byte[] data)
     {
-        if (ReadTags(data, (nuint)data.Length, out IntPtr tags, out nuint count) != 0)
+        if (ReadSizedTags(data, (nuint)data.Length, out IntPtr tags, out nuint count) != 0)
             return Array.Empty<string>();
         try
         {
+            int stride = Marshal.SizeOf<SizedTag>();
+            if (count == 0)
+                return Array.Empty<string>();
+            if (tags == IntPtr.Zero || count > (nuint)(int.MaxValue / stride))
+                return Array.Empty<string>();
             var result = new string[(int)count];
             for (int i = 0; i < result.Length; i++)
             {
-                IntPtr ptr = Marshal.ReadIntPtr(tags, i * IntPtr.Size);
-                result[i] = Marshal.PtrToStringUTF8(ptr) ?? "";
+                SizedTag tag = Marshal.PtrToStructure<SizedTag>(IntPtr.Add(tags, i * stride));
+                if (tag.Bytes == IntPtr.Zero || tag.Length == 0 || tag.Length > int.MaxValue)
+                    return Array.Empty<string>();
+                // Explicit BYTE length, not a C-string scan or UTF-16 length.
+                // Core has already validated standard UTF-8.
+                string? value = Marshal.PtrToStringUTF8(tag.Bytes, (int)tag.Length);
+                if (value is null)
+                    return Array.Empty<string>();
+                result[i] = value;
             }
             return result;
         }
         finally
         {
-            FreeTags(tags, count);
+            FreeSizedTags(tags, count);
         }
     }
 }

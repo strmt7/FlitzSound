@@ -100,6 +100,22 @@ fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
                        size_t* out_count);
 void fs_free_tags(char** tags, size_t count);
 
+/* Length-bearing tags for managed/foreign-language bridges. Unlike the
+ * legacy NUL-terminated fs_read_tags interface, this preserves every
+ * byte of a standard UTF-8 "NAME=value" tag, including embedded U+0000.
+ * A tag's bytes are not NUL-terminated; use length, never strlen.
+ * On success free the array and all tag bytes together with
+ * fs_free_sized_tags. Zero tags yields NULL and zero. With both output
+ * arguments valid, errors also leave NULL and zero. This is additive:
+ * the legacy symbols, FS_ABI_VERSION and the .fls format are unchanged. */
+typedef struct fs_sized_tag {
+    uint8_t* bytes;
+    size_t length;
+} fs_sized_tag;
+fs_status fs_read_tags_sized(const uint8_t* data, size_t size, fs_sized_tag** out_tags,
+                             size_t* out_count);
+void fs_free_sized_tags(fs_sized_tag* tags, size_t count);
+
 /* Reads the embedded picture (JPEG/PNG/WebP, max 2 MiB, magic-sniffed
  * and mime-checked on read; malformed blocks are FS_ERR_CORRUPT).
  * No picture is not an error: FS_OK with *out_data = NULL,

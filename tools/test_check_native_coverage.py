@@ -78,6 +78,31 @@ class CoverageControls(unittest.TestCase):
         with self.assertRaises(Hold):
             classify("apps/windows/unclassified.ps1")
 
+    def test_platform_metadata_parity_roles_are_explicit_unmeasured(self):
+        extra = {
+            "apps/windows/FlitzSound.NativeMetadata.Tests/Program.cs": "windows-test",
+            "apps/windows/FlitzSound.NativeMetadata.Tests/FlitzSound.NativeMetadata.Tests.csproj": "build-config",
+            "tests/host-jni/com/flitzsound/app/FlitzSoundNative.java": "host-jvm-jni-test",
+        }
+        r = dict(sorted({**roles(), **extra}.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(tracked_roles(tracked), r)
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path, kind in extra.items():
+            self.assertEqual(classify(path), kind)
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+            bad = deepcopy(manifest)
+            bad["roles"] = [row for row in bad["roles"] if row["path"] != path]
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+        with self.assertRaises(Hold):
+            classify("tests/host-jni/unreviewed.java")
+
     def test_inventory_omission_extra_class_and_case_alias(self):
         r = roles()
         t = b"\0".join(p.encode() for p in r) + b"\0"

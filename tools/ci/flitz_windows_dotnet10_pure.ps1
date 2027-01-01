@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '64c1eb7a14559ad550d2bedcb03f83d7ac86f33f'
+$ExpectedParent = 'b923477541bac92f58f0896b610076b8359613de'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -11,6 +11,14 @@ $script:ProcessActive = $false
 $script:CustodyUnknown = $false
 $script:ChildEnv = $null
 $script:UnknownOwners = $null
+# Finite scalar diagnosis only; no exception text, executable path or capture.
+$script:OwnerPhase = 'not-started'
+$script:OwnerFault = 'none'
+$script:OwnerBorn = 0
+$script:OwnerEofMask = 0
+$script:OwnerNatural = 'none'
+$script:OwnerCaptured = 0
+$script:OwnerRetired = 0
 $utf8 = [System.Text.UTF8Encoding]::new($false,$true)
 $Roles = @(
     @{path='apps/windows/FlitzSound.App.Tests/CandidateTests.cs'; lfLength=10805; lf='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'; crlfLength=11084; crlf='b039aee1c688a0c92b24e297755cda0913d869acc4b39e74daf54c0d4b251647'; selectedLength=10805; selected='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'}
@@ -188,10 +196,45 @@ function WriteNew([string]$p,[byte[]]$buf) {
     try { $f.Write($buf,0,$buf.Length); $f.Flush($true) } finally { $f.Dispose() }
     Need ((Sha (ReadBounded $p $buf.Length)) -ceq (Sha $buf))
 }
+function OwnerFaultKind([Exception]$exception) {
+    # Use only type categories, never Message, StackTrace or ErrorRecord text.
+    for ($i=0; $null -ne $exception -and $i -lt 4; $i++) {
+        if ($exception -is [ObjectDisposedException]) { return 'disposed' }
+        if ($exception -is [ComponentModel.Win32Exception]) { return 'win32' }
+        if ($exception -is [IO.IOException]) { return 'io' }
+        if ($exception -is [OperationCanceledException]) { return 'canceled' }
+        if ($exception -is [TimeoutException]) { return 'timeout' }
+        if ($exception -is [InvalidOperationException]) { return 'invalid-operation' }
+        if ($exception -is [ArgumentException]) { return 'argument' }
+        if ($exception -is [Management.Automation.RuntimeException] -and $null -eq $exception.InnerException) {
+            return 'powershell-runtime'
+        }
+        $exception=$exception.InnerException
+    }
+    return 'other'
+}
+function OwnerDiagnosticControls {
+    # Pure invented exceptions, including dissimilar messages of the same kind.
+    Need ((OwnerFaultKind ([IO.IOException]::new('invented-a'))) -ceq 'io')
+    Need ((OwnerFaultKind ([Exception]::new('outer-invented',[IO.IOException]::new('invented-b')))) -ceq 'io')
+    Need ((OwnerFaultKind ([ObjectDisposedException]::new('invented-owner'))) -ceq 'disposed')
+    Need ((OwnerFaultKind ([InvalidOperationException]::new('invented'))) -ceq 'invalid-operation')
+    Need ((OwnerFaultKind ([ArgumentException]::new('invented'))) -ceq 'argument')
+    Need ((OwnerFaultKind ([Exception]::new('invented'))) -ceq 'other')
+}
+
 function RunOwned([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$limit) {
     Need (-not $script:ProcessActive -and -not $script:CustodyUnknown -and $null -eq $script:UnknownOwners)
+    $script:OwnerPhase='preflight'
+    $script:OwnerFault='none'
+    $script:OwnerBorn=0
+    $script:OwnerEofMask=0
+    $script:OwnerNatural='none'
+    $script:OwnerCaptured=0
+    $script:OwnerRetired=0
     NoReparse $exe $true
     NoReparse $cwd $false
+    $script:OwnerPhase='reserve'
     $p=[Diagnostics.Process]::new()
     $start=[Diagnostics.ProcessStartInfo]::new()
     $start.FileName=$exe
@@ -215,39 +258,59 @@ function RunOwned([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$
     $script:ProcessActive=$true
     try {
         $script:CustodyUnknown=$true
+        $script:OwnerPhase='start'
         Need ($p.Start())
         $born=$true
+        $script:OwnerBorn=1
+        $script:OwnerPhase='stdout-reader'
         $script:UnknownOwners.stdoutReader=$p.StandardOutput
+        $script:OwnerPhase='stderr-reader'
         $script:UnknownOwners.stderrReader=$p.StandardError
+        $script:OwnerPhase='borrow-streams'
         $streams=@($script:UnknownOwners.stdoutReader.BaseStream,$script:UnknownOwners.stderrReader.BaseStream)
         $script:UnknownOwners.streams=$streams
+        $script:OwnerPhase='stdout-first-read'
         $pending[0]=$streams[0].ReadAsync($buffers[0],0,8192)
+        $script:OwnerPhase='stderr-first-read'
         $pending[1]=$streams[1].ReadAsync($buffers[1],0,8192)
         $eof=@($false,$false)
         $timer=[Diagnostics.Stopwatch]::StartNew()
         while (-not ($eof[0] -and $eof[1])) {
+            $script:OwnerPhase='capture-timer'
             Need ($timer.ElapsedMilliseconds -lt 1000*$seconds)
             for($i=0;$i -lt 2;$i++){
+                $script:OwnerPhase=if($i -eq 0){'stdout-poll'}else{'stderr-poll'}
                 if (-not $eof[$i] -and $pending[$i].IsCompleted){
+                    $script:OwnerPhase=if($i -eq 0){'stdout-result'}else{'stderr-result'}
                     $n=$pending[$i].GetAwaiter().GetResult()
                     Need ($n -ge 0 -and $n -le 8192)
-                    if ($n -eq 0) { $eof[$i]=$true }
+                    if ($n -eq 0) { $eof[$i]=$true; $script:OwnerEofMask=$script:OwnerEofMask -bor (1 -shl $i) }
                     else {
+                        $script:OwnerPhase=if($i -eq 0){'stdout-bound'}else{'stderr-bound'}
                         Need ($memory[$i].Length -le $limit-$n)
                         $memory[$i].Write($buffers[$i],0,$n)
+                        $script:OwnerPhase=if($i -eq 0){'stdout-next-read'}else{'stderr-next-read'}
                         $pending[$i]=$streams[$i].ReadAsync($buffers[$i],0,8192)
                     }
                 }
             }
+            $script:OwnerPhase='poll-delay'
             Start-Sleep -Milliseconds 10
         }
+        $script:OwnerPhase='direct-wait'
         $remaining=[int][Math]::Max(0,1000*$seconds-$timer.ElapsedMilliseconds)
         Need ($remaining -gt 0 -and $p.WaitForExit($remaining) -and $p.HasExited)
+        $script:OwnerPhase='direct-exit-code'
         $rc=$p.ExitCode
+        $script:OwnerNatural=$rc
+        $script:OwnerPhase='stdout-copy'
         $out=$memory[0].ToArray()
+        $script:OwnerPhase='stderr-copy'
         $err=$memory[1].ToArray()
+        $script:OwnerCaptured=1
         $known=$true
     } catch {
+        $script:OwnerFault=OwnerFaultKind $_.Exception
         if ($born -and -not $known) {
             try { if (-not $p.HasExited) { $p.Kill() } } catch {}
         }
@@ -258,17 +321,25 @@ function RunOwned([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$
         # BaseStream is borrowed; never close it a second time.
         # An unknown read/child or a close exception retains all original references.
         if ($known) {
+            $script:OwnerPhase='close-stdout'
             $script:UnknownOwners.stdoutReader.Dispose()
+            $script:OwnerPhase='close-stderr'
             $script:UnknownOwners.stderrReader.Dispose()
+            $script:OwnerPhase='close-process'
             $p.Dispose()
+            $script:OwnerPhase='close-stdout-memory'
             $memory[0].Dispose()
+            $script:OwnerPhase='close-stderr-memory'
             $memory[1].Dispose()
             $script:UnknownOwners=$null
             $script:ProcessActive=$false
+            $script:OwnerRetired=1
         }
     }
+    $script:OwnerPhase='retirement-join'
     Need ($known -and $null -eq $script:UnknownOwners -and -not $script:ProcessActive)
     $script:CustodyUnknown=$false
+    $script:OwnerPhase='closed'
     return @{rc=$rc; stdout=$out; stderr=$err}
 }
 function Text([byte[]]$bytes){return $utf8.GetString($bytes)}
@@ -278,9 +349,11 @@ function RunZero([string]$exe,[string[]]$argv,[string]$cwd,[int]$seconds,[int]$l
     Write-Host "SOUND_DOTNET10_STAGE $script:Stage natural=0 stdout=$($r.stdout.Length) stderr=$($r.stderr.Length)"
     return $r
 }
-function JoinCheckout {
+function JoinCheckout([bool]$postjoin) {
+    $script:Stage=if($postjoin){'postjoin-checkout-head'}else{'checkout-head'}
     $r=RunZero $git @('-c','core.fsmonitor=false','rev-parse','HEAD') $repo 30 8192
     Need ((Text $r.stdout).TrimEnd([char]13,[char]10) -ceq $env:GITHUB_SHA -and $r.stderr.Length -eq 0)
+    $script:Stage=if($postjoin){'postjoin-checkout-status'}else{'checkout-status'}
     $r=RunZero $git @('-c','core.fsmonitor=false','status','--porcelain','--untracked-files=no') $repo 30 8192
     Need ($r.stdout.Length -eq 0 -and $r.stderr.Length -eq 0)
 }
@@ -324,6 +397,9 @@ try {
     Need ($env:SOUND_PUBLIC -ceq 'public' -and $env:SOUND_PUSH_BEFORE -ceq $ExpectedParent -and $env:SOUND_PUSH_FORCED -ceq 'false' -and $env:SOUND_PUSH_AFTER -ceq $env:GITHUB_SHA)
     Need ($env:GITHUB_SHA -cmatch '^[0-9a-f]{40}$' -and $env:ImageOS -ceq 'win25-vs2026' -and $env:ImageVersion -ceq $ExpectedImage)
     Need ($env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -ceq 'Core')
+    $script:Stage='diagnostic-controls'
+    OwnerDiagnosticControls
+    Write-Host 'SOUND_DOTNET10_DIAGNOSTIC_CONTROLS 6 PASS'
     $script:Stage='preflight'
     $repo=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
     $tempRoot=[IO.Path]::GetFullPath($env:RUNNER_TEMP)
@@ -385,8 +461,7 @@ try {
         TEMP=(Join-Path $private 'tmp');TMP=(Join-Path $private 'tmp')
         GIT_CONFIG_GLOBAL=$gitConfig;GIT_CONFIG_NOSYSTEM='1';GIT_OPTIONAL_LOCKS='0';GIT_TERMINAL_PROMPT='0'
     }
-    $script:Stage='checkout'
-    JoinCheckout
+    JoinCheckout $false
     $script:Stage='stock'
     NoReparse (Join-Path $dotnetRoot "sdk\$Sdk") $false
     NoReparse (Join-Path $dotnetRoot "shared\Microsoft.NETCore.App\$Runtime") $false
@@ -461,7 +536,8 @@ try {
     $script:Stage='postjoin'
     JoinRoles $false
     Need ((Sha (ReadBounded $globalJson $globalBytes.Length)) -ceq (Sha $globalBytes) -and (Sha (ReadBounded $config $configBytes.Length)) -ceq (Sha $configBytes))
-    JoinCheckout
+    JoinCheckout $true
+    $script:Stage='postjoin'
     Need ((Mark $dll) -ceq $dllMark -and (Sha (ReadBounded $assetsPath 1048576)) -ceq $assetSha)
     foreach($role in $stockFiles){
         $p=Join-Path $dotnetRoot $role
@@ -472,6 +548,8 @@ try {
     Write-Host "SOUND_DOTNET10_PURE112_PASS sdk=$Sdk runtime=$Runtime image=$ExpectedImage sourceRoles=12 packages=0 app_migration=NO player=NO native_device=NO stock_roles=9 stock_host_only=YES"
     return 0
 } catch {
+    if ($script:OwnerFault -ceq 'none') { $script:OwnerFault=OwnerFaultKind $_.Exception }
+    Write-Host "SOUND_DOTNET10_OWNER_DIAGNOSTIC stage=$script:Stage phase=$script:OwnerPhase fault=$script:OwnerFault born=$script:OwnerBorn eof_mask=$script:OwnerEofMask natural=$script:OwnerNatural captured=$script:OwnerCaptured retired=$script:OwnerRetired"
     if ($script:CustodyUnknown -or $script:ProcessActive) {
         Write-Host "SOUND_DOTNET10_PURE112_UNKNOWN stage=$script:Stage no_successor=YES"
         return 79

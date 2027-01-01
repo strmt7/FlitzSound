@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -25,8 +26,13 @@
 namespace {
 thread_local std::string g_last_error;
 
-fs_status fail(fs_status status, const char* message) {
-    g_last_error = message ? message : "unknown error";
+fs_status fail(fs_status status, const char* message) noexcept {
+    // Even reporting an allocation failure must not throw across the C ABI.
+    try {
+        g_last_error = message ? message : "unknown error";
+    } catch (...) {
+        g_last_error.clear();
+    }
     return status;
 }
 
@@ -194,6 +200,68 @@ fs_status fs_read_tags(const uint8_t* data, size_t size, char*** out_tags,
 void fs_free_tags(char** tags, size_t count) {
     if (!tags) return;
     for (size_t i = 0; i < count; ++i) std::free(tags[i]);
+    std::free(tags);
+}
+
+fs_status fs_read_tags_sized(const uint8_t* data, size_t size, fs_sized_tag** out_tags,
+                             size_t* out_count) {
+    if (!out_tags || !out_count)
+        return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    *out_tags = nullptr;
+    *out_count = 0;
+    if (!data) return fail(FS_ERR_INVALID_ARGUMENT, "null argument");
+    return guard([&]() -> fs_status {
+        // probe() parses the complete metadata header, not audio frames.
+        // Copy only that bounded header, using the existing .fls length
+        // geometry (fixed 24-byte prefix, little-endian extent at byte 20).
+        constexpr size_t prefix_size = 24;
+        constexpr uint32_t max_header_size = 64u << 20;
+        if (size < prefix_size) return fail(FS_ERR_CORRUPT, "truncated header");
+        const uint32_t header_size =
+            static_cast<uint32_t>(data[20]) |
+            (static_cast<uint32_t>(data[21]) << 8) |
+            (static_cast<uint32_t>(data[22]) << 16) |
+            (static_cast<uint32_t>(data[23]) << 24);
+        if (header_size < prefix_size || header_size > max_header_size ||
+            header_size > size)
+            return fail(FS_ERR_CORRUPT, "invalid header length");
+        const flitzsound::StreamInfo info =
+            flitzsound::probe(std::vector<uint8_t>(data, data + header_size));
+        if (info.tags.empty()) return FS_OK;
+        constexpr size_t max_size = std::numeric_limits<size_t>::max();
+        if (info.tags.size() > max_size / sizeof(fs_sized_tag))
+            return fail(FS_ERR_INTERNAL, "tag array too large");
+        fs_sized_tag* tags = static_cast<fs_sized_tag*>(
+            std::malloc(info.tags.size() * sizeof(fs_sized_tag)));
+        if (!tags) return fail(FS_ERR_INTERNAL, "out of memory");
+        size_t done = 0;
+        // No throwing operations after the array allocation; each acquired
+        // element is retired exactly once on a known allocation failure.
+        for (const auto& [name, value] : info.tags) {
+            if (name.size() == max_size || value.size() > max_size - name.size() - 1) {
+                fs_free_sized_tags(tags, done);
+                return fail(FS_ERR_INTERNAL, "tag too large");
+            }
+            const size_t length = name.size() + 1 + value.size();
+            uint8_t* bytes = static_cast<uint8_t*>(std::malloc(length));
+            if (!bytes) {
+                fs_free_sized_tags(tags, done);
+                return fail(FS_ERR_INTERNAL, "out of memory");
+            }
+            std::memcpy(bytes, name.data(), name.size());
+            bytes[name.size()] = '=';
+            std::memcpy(bytes + name.size() + 1, value.data(), value.size());
+            tags[done++] = {bytes, length};
+        }
+        *out_tags = tags;
+        *out_count = done;
+        return FS_OK;
+    });
+}
+
+void fs_free_sized_tags(fs_sized_tag* tags, size_t count) {
+    if (!tags) return;
+    for (size_t i = 0; i < count; ++i) std::free(tags[i].bytes);
     std::free(tags);
 }
 

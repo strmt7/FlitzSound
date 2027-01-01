@@ -254,10 +254,39 @@ class LcovControls(unittest.TestCase):
         self.assertNotIn("actions/cache@", wf)
         self.assertNotIn(" && test ", wf)
         cfg = (Path(__file__).resolve().parents[1] / ".github/codecov.yml").read_text(encoding="utf-8")
-        self.assertEqual(cfg.count("informational: true"), 2)
-        self.assertIn("carryforward: false", cfg)
-        self.assertIn("sound-linux-clang18-native-core:", cfg)
-        self.assertIn("comment: false", cfg)
+        # Status policy is shared across the suite and no longer defines a
+        # project status per coverage flag. The upload still uses its exact flag.
+        policy = ("coverage:\n  status:\n    project:\n      default:\n"
+                  "        target: auto\n        threshold: 0%\n"
+                  "        informational: true\n        if_ci_failed: error\n"
+                  "    patch:\n      default:\n        target: 90%\n"
+                  "        threshold: 0%\n        informational: true\n"
+                  "        if_ci_failed: error\n")
+        default_rules = "flag_management:\n  default_rules:\n    carryforward: false\n"
+        flag = "          flags: sound-linux-clang18-native-core\n"
+        name = "          name: sound-linux-clang18-native-core\n"
+
+        def check_policy(policy_cfg, uploader):
+            self.assertTrue(policy_cfg.startswith(policy + "\n"))
+            self.assertEqual(policy_cfg.count("        informational: true\n"), 2)
+            self.assertEqual(policy_cfg.count("      default:\n"), 2)
+            self.assertEqual(policy_cfg.count(default_rules), 1)
+            self.assertEqual(policy_cfg.count("carryforward:"), 1)
+            self.assertIn("\ncomment: false\n", policy_cfg)
+            self.assertEqual(uploader.count(flag), 1)
+            self.assertEqual(uploader.count(name), 1)
+
+        check_policy(cfg, upload)
+        for bad_cfg, bad_upload in (
+            (cfg.replace("carryforward: false", "carryforward: true"), upload),
+            (cfg.replace("target: 90%", "target: 91%"), upload),
+            (cfg.replace("informational: true", "informational: false", 1), upload),
+            (cfg, upload.replace(flag, "          flags: stale-native\n")),
+            (cfg, upload.replace(name, "          name: stale-native\n")),
+            (cfg, upload.replace(flag, flag + flag)),
+        ):
+            with self.assertRaises(AssertionError):
+                check_policy(bad_cfg, bad_upload)
 
 
 if __name__ == "__main__":
