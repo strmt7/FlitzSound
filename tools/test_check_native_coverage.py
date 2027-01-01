@@ -103,6 +103,41 @@ class CoverageControls(unittest.TestCase):
         with self.assertRaises(Hold):
             classify("tests/host-jni/unreviewed.java")
 
+    def test_static_python_denominator_roles_keep_noncode_authority_explicit(self):
+        extra = {
+            ".gitattributes": "build-config",
+            "tools/ci/flitz_python_static_analyzer.py": "python-maintained",
+            "tools/ci/flitz_python_static_wheel.py": "python-maintained",
+            "tools/ci/flitz_python_static_coverage.py": "python-maintained",
+            "tools/ci/flitz_python_static_roles.json": "build-config",
+            ".github/workflows/flitz-python-static-denominator.yml": "workflow-config",
+        }
+        r = dict(sorted({**roles(), **extra}.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(tracked_roles(tracked), r)
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path, kind in extra.items():
+            self.assertEqual(classify(path), kind)
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+            bad = deepcopy(manifest)
+            bad["roles"] = [row for row in bad["roles"] if row["path"] != path]
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+            bad = deepcopy(manifest)
+            for row in bad["roles"]:
+                if row["path"] == path:
+                    row["class"] = "native-core"
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+        self.assertIsNone(classify(".GITATTRIBUTES"))
+        self.assertIsNone(classify("tools/ci/unreviewed-static-roles.json"))
+        self.assertEqual(r["handoff/scratch/wave210/track5/g3_arith.py"], "handoff-excluded")
+
     def test_inventory_omission_extra_class_and_case_alias(self):
         r = roles()
         t = b"\0".join(p.encode() for p in r) + b"\0"

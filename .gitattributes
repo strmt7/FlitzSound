@@ -1,0 +1,7 @@
+# Exact common static authority bytes only; no global EOL policy.
+/.gitattributes text eol=lf
+/.github/workflows/flitz-python-static-denominator.yml text eol=lf
+/tools/ci/flitz_python_static_analyzer.py text eol=lf
+/tools/ci/flitz_python_static_coverage.py text eol=lf
+/tools/ci/flitz_python_static_roles.json text eol=lf
+/tools/ci/flitz_python_static_wheel.py text eol=lf

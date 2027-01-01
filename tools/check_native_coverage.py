@@ -49,7 +49,7 @@ def absolute(p):
 def classify(p):
     relpath(p)
     name = p.rsplit("/", 1)[-1]
-    if p in (MANIFEST, ".github/codecov.yml"):
+    if p in (MANIFEST, ".github/codecov.yml", ".gitattributes", "tools/ci/flitz_python_static_roles.json"):
         return "build-config"
     if PurePosixPath(p).suffix not in SUFFIXES and name not in ("CMakeLists.txt", "gradlew"):
         return None

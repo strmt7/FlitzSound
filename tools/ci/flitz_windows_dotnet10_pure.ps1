@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '932f05e227c17f774f4750aa542f584fe07f3b34'
+$ExpectedParent = '8e5724d643c97c695944c321bc11fa0e241a269c'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -22,10 +22,10 @@ $script:OwnerRetired = 0
 $script:OwnerBytes = [long[]]@(0,0)
 $script:OwnerLastRead = [int[]]@(0,0)
 $script:OwnerReads = [int[]]@(0,0)
-$TrackedCount = 880
-$TrackedBytes = 33458
-$TrackedSHA = '6889d31d79285b4caa3e4c82b433ff67ab04fe2f18c8cd6597c772e75fb13bb0'
-$StatusBytes = 36098
+$TrackedCount = 886
+$TrackedBytes = 33687
+$TrackedSHA = 'dd48fb1f81026fad26cd0969b88b3739c4881c05bb292a4de0fa6013c48cd707'
+$StatusBytes = 36345
 $utf8 = [System.Text.UTF8Encoding]::new($false,$true)
 $Roles = @(
     @{path='apps/windows/FlitzSound.App.Tests/CandidateTests.cs'; lfLength=10805; lf='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'; crlfLength=11084; crlf='b039aee1c688a0c92b24e297755cda0913d869acc4b39e74daf54c0d4b251647'; selectedLength=10805; selected='8071ce111fdf569610dd28e9d62b51ce01142d40daa40b52e0f5852f76e1dc37'}
@@ -418,6 +418,120 @@ function CheckoutStatusControls {
     }
     Write-Host 'SOUND_DOTNET10_CHECKOUT_CONTROLS 6 PASS'
 }
+function AssetMap([object]$value) {
+    Need ($value -is [System.Collections.IDictionary])
+    return ,$value
+}
+function AssetHas([System.Collections.IDictionary]$map,[string]$key) {
+    $keys=@($map.PSBase.Keys)
+    foreach($name in $keys) {
+        if ($name -ieq $key) { Need ($name -ceq $key) }
+    }
+    return ($keys -ccontains $key)
+}
+function AssetField([System.Collections.IDictionary]$map,[string]$key) {
+    Need (AssetHas $map $key)
+    return ,($map[$key])
+}
+function AssertAssets([object]$value,[string]$project,[string]$packages) {
+    # Explicit JSON collection types, ordinal keys and indexed field access.
+    # This gate never emits the generated JSON, paths or an exception message.
+    $script:Stage='assets-shape'
+    $assets=AssetMap $value
+    $version=AssetField $assets 'version'
+    Need (($version -is [int] -or $version -is [long]) -and $version -eq 3)
+    $script:Stage='assets-graph'
+    $libraries=AssetMap (AssetField $assets 'libraries')
+    $targets=AssetMap (AssetField $assets 'targets')
+    Need ($libraries.PSBase.Count -eq 0 -and $targets.PSBase.Count -eq 1)
+    $target=AssetMap (AssetField $targets 'net10.0')
+    Need ($target.PSBase.Count -eq 0)
+    $script:Stage='assets-folders'
+    $folders=AssetMap (AssetField $assets 'packageFolders')
+    Need ($folders.PSBase.Count -eq 1)
+    $folder=@($folders.PSBase.Keys)[0]
+    Need ($folder -is [string] -and $folder.TrimEnd([char]92) -ceq $packages)
+    $script:Stage='assets-restore'
+    $p=AssetMap (AssetField $assets 'project')
+    $restore=AssetMap (AssetField $p 'restore')
+    $style=AssetField $restore 'projectStyle'
+    $path=AssetField $restore 'projectPath'
+    Need ($style -is [string] -and $style -ceq 'PackageReference' -and
+          $path -is [string] -and $path -ceq $project)
+    $script:Stage='assets-sources'
+    if (AssetHas $restore 'sources') {
+        $sources=AssetMap (AssetField $restore 'sources')
+        Need ($sources.PSBase.Count -eq 0)
+    }
+    $script:Stage='assets-fallback'
+    if (AssetHas $restore 'fallbackFolders') {
+        $fallback=AssetField $restore 'fallbackFolders'
+        # NuGet may omit this field or emit an empty list. Retain the prior
+        # empty-map allowance, not a null, string or nonempty collection.
+        Need ($fallback -is [System.Collections.IDictionary] -or
+              $fallback -is [System.Collections.IList])
+        if ($fallback -is [System.Collections.IDictionary]) { Need ($fallback.PSBase.Count -eq 0) }
+        else { Need ($fallback.Count -eq 0) }
+    }
+    $script:Stage='assets-framework'
+    $frameworks=AssetMap (AssetField $p 'frameworks')
+    Need ($frameworks.PSBase.Count -eq 1)
+    $framework=AssetMap (AssetField $frameworks 'net10.0')
+    $script:Stage='assets-dependencies'
+    if (AssetHas $framework 'dependencies') {
+        $dependencies=AssetMap (AssetField $framework 'dependencies')
+        Need ($dependencies.PSBase.Count -eq 0)
+    }
+    $script:Stage='assets-reference'
+    $references=AssetMap (AssetField $framework 'frameworkReferences')
+    Need ($references.PSBase.Count -eq 1 -and (AssetHas $references 'Microsoft.NETCore.App'))
+}
+function AssetsControls {
+    # Only invented package-free JSON, with three explicit accepted shapes.
+    $project='C:\invented\check.csproj'
+    $packages='C:\invented\packages'
+    $fixture='{"version":3,"libraries":{},"targets":{"net10.0":{}},"packageFolders":{"C:\\invented\\packages\\":{}},"project":{"restore":{"sources":{},"fallbackFolders":[],"projectStyle":"PackageReference","projectPath":"C:\\invented\\check.csproj"},"frameworks":{"net10.0":{"dependencies":{},"frameworkReferences":{"Microsoft.NETCore.App":{}}}}}}'
+    AssertAssets (ConvertFrom-Json -InputObject $fixture -AsHashtable -NoEnumerate) $project $packages
+    $minimal=$fixture.Replace('"sources":{},"fallbackFolders":[],','').Replace('"dependencies":{},','')
+    Need ($minimal -cne $fixture)
+    AssertAssets (ConvertFrom-Json -InputObject $minimal -AsHashtable -NoEnumerate) $project $packages
+    $emptyMap=$fixture.Replace('"fallbackFolders":[]','"fallbackFolders":{}')
+    Need ($emptyMap -cne $fixture)
+    AssertAssets (ConvertFrom-Json -InputObject $emptyMap -AsHashtable -NoEnumerate) $project $packages
+    $script:Stage='assets-controls'
+    $variants=@(
+        @{old='"version":3';new='"version":"3"';stage='assets-shape'}
+        @{old='"version":3';new='"Version":3';stage='assets-shape'}
+        @{old='"libraries":{}';new='"libraries":[]';stage='assets-graph'}
+        @{old='"libraries":{}';new='"libraries":{"Invented/1.0":{}}';stage='assets-graph'}
+        @{old='"targets":{"net10.0":{}}';new='"targets":{"net11.0":{}}';stage='assets-graph'}
+        @{old='"targets":{"net10.0":{}}';new='"targets":{"net10.0":{"Invented/1.0":{}}}';stage='assets-graph'}
+        @{old='"C:\\invented\\packages\\":{}';new='"C:\\invented\\other\\":{}';stage='assets-folders'}
+        @{old='"C:\\invented\\packages\\":{}';new='"C:\\invented\\packages\\":{},"C:\\invented\\other\\":{}';stage='assets-folders'}
+        @{old='"PackageReference"';new='"ProjectJson"';stage='assets-restore'}
+        @{old='"C:\\invented\\check.csproj"';new='"C:\\invented\\other.csproj"';stage='assets-restore'}
+        @{old='"sources":{}';new='"sources":{"invented":{}}';stage='assets-sources'}
+        @{old='"sources":{}';new='"Sources":{"invented":{}}';stage='assets-sources'}
+        @{old='"fallbackFolders":[]';new='"fallbackFolders":["invented"]';stage='assets-fallback'}
+        @{old='"fallbackFolders":[]';new='"fallbackFolders":null';stage='assets-fallback'}
+        @{old='"frameworks":{"net10.0":';new='"frameworks":{"net11.0":';stage='assets-framework'}
+        @{old='"dependencies":{}';new='"dependencies":{"Invented":"1.0"}';stage='assets-dependencies'}
+        @{old='"Microsoft.NETCore.App":{}';new='"Invented.Framework":{}';stage='assets-reference'}
+    )
+    Need ($variants.Count -eq 17)
+    foreach($v in $variants) {
+        Need ($fixture.IndexOf($v.old,[StringComparison]::Ordinal) -ge 0 -and
+              $fixture.IndexOf($v.old,[StringComparison]::Ordinal) -eq $fixture.LastIndexOf($v.old,[StringComparison]::Ordinal))
+        $bad=$fixture.Replace($v.old,$v.new)
+        Need ($bad -cne $fixture)
+        $data=ConvertFrom-Json -InputObject $bad -AsHashtable -NoEnumerate
+        $refused=$false
+        try { AssertAssets $data $project $packages } catch { $refused=($script:Stage -ceq $v.stage) }
+        $script:Stage='assets-controls'
+        Need $refused
+    }
+    Write-Host 'SOUND_DOTNET10_ASSETS_CONTROLS 20 PASS'
+}
 function JoinCheckout([bool]$postjoin) {
     $script:Stage=if($postjoin){'postjoin-checkout-head'}else{'checkout-head'}
     $r=RunZero $git @('-c','core.fsmonitor=false','-c','core.autocrlf=false','-c','core.eol=lf','rev-parse','HEAD') $repo 30 8192
@@ -481,6 +595,8 @@ try {
     OwnerDiagnosticControls
     Write-Host 'SOUND_DOTNET10_DIAGNOSTIC_CONTROLS 6 PASS'
     CheckoutStatusControls
+    $script:Stage='assets-controls'
+    AssetsControls
     $script:Stage='preflight'
     $repo=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
     $tempRoot=[IO.Path]::GetFullPath($env:RUNNER_TEMP)
@@ -581,25 +697,16 @@ try {
     $common=@('-p:ImportDirectoryBuildProps=false','-p:ImportDirectoryBuildTargets=false','-p:ImportDirectoryPackagesProps=false','-p:RestoreAdditionalProjectSources=','-p:RestoreAdditionalProjectFallbackFolders=','-p:NuGetAudit=false','-p:UseAppHost=false')
     $r=RunZero $dotnet (@('restore',$project,'--configfile',$config,'--packages',$packages,'--disable-parallel','--disable-build-servers','--no-http-cache')+$common) $private 120 262144
     Need ($r.stderr.Length -eq 0)
-    $script:Stage='assets'
+    $script:Stage='assets-read'
     $testDir=[IO.Path]::GetDirectoryName($project)
     $assetsPath=Join-Path $testDir 'obj\project.assets.json'
     $assetBytes=ReadBounded $assetsPath 1048576
     $assetSha=Sha $assetBytes
-    $assets=ConvertFrom-Json -AsHashtable -InputObject (Text $assetBytes)
-    Need ($assets.version -eq 3 -and $assets.libraries.Count -eq 0 -and $assets.targets.Count -eq 1 -and $assets.targets.Contains('net10.0') -and $assets.targets['net10.0'].Count -eq 0)
-    Need ($assets.packageFolders.Count -eq 1)
-    $folder=@($assets.packageFolders.Keys)[0]
-    Need ($folder.TrimEnd('\') -ceq $packages -and @(Get-ChildItem -LiteralPath $packages -Force).Count -eq 0)
-    $restore=$assets.project.restore
-    Need ($restore.projectStyle -ceq 'PackageReference' -and $restore.projectPath -ceq $project)
-    Need (-not $restore.Contains('sources') -or $restore.sources.Count -eq 0)
-    Need (-not $restore.Contains('fallbackFolders') -or $restore.fallbackFolders.Count -eq 0)
-    $frameworks=$assets.project.frameworks
-    Need ($frameworks.Count -eq 1 -and $frameworks.Contains('net10.0'))
-    $framework=$frameworks['net10.0']
-    Need (-not $framework.Contains('dependencies') -or $framework.dependencies.Count -eq 0)
-    Need ($framework.frameworkReferences.Count -eq 1 -and $framework.frameworkReferences.Contains('Microsoft.NETCore.App'))
+    $script:Stage='assets-parse'
+    $assets=ConvertFrom-Json -AsHashtable -NoEnumerate -InputObject (Text $assetBytes)
+    AssertAssets $assets $project $packages
+    $script:Stage='assets-package-directory'
+    Need (@(Get-ChildItem -LiteralPath $packages -Force).Count -eq 0)
     $script:Stage='build'
     $r=RunZero $dotnet (@('build',$project,'-c','Release','--no-restore','--no-incremental','--disable-build-servers','-m:1','-p:UseSharedCompilation=false')+$common) $private 120 262144
     Need ($r.stderr.Length -eq 0 -and @(Get-ChildItem -LiteralPath $packages -Force).Count -eq 0)
