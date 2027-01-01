@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.flitzsound.app
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -518,6 +520,114 @@ class LibraryLogicTest {
         )
     }
 
+
+    @Test
+    fun movePlaylistSwapsAndRejectsOutOfRangeMoves() {
+        val playlists = listOf(
+            Playlist("A", listOf("a")),
+            Playlist("B", listOf("b", "c")),
+            Playlist("C", listOf("d")),
+        )
+        val (down, didMove) =
+            LibraryLogic.movePlaylist(playlists, 0, 1)!!
+        assertTrue(didMove)
+        assertEquals(listOf("B", "A", "C"), down.map { it.name })
+        assertEquals(listOf("a"), down[1].trackIds)
+        // Input list is not mutated.
+        assertEquals(listOf("A", "B", "C"), playlists.map { it.name })
+        val (up, didMoveUp) =
+            LibraryLogic.movePlaylist(playlists, 2, -1)!!
+        assertTrue(didMoveUp)
+        assertEquals(listOf("A", "C", "B"), up.map { it.name })
+        // Edge and zero moves are no-ops, never wrap/clamp.
+        assertEquals(
+            playlists to false,
+            LibraryLogic.movePlaylist(playlists, 0, -1),
+        )
+        assertEquals(
+            playlists to false,
+            LibraryLogic.movePlaylist(playlists, 2, 1),
+        )
+        assertEquals(
+            playlists to false,
+            LibraryLogic.movePlaylist(playlists, 1, 0),
+        )
+        // Bad index and overflowing delta fail closed.
+        assertNull(LibraryLogic.movePlaylist(playlists, -1, 1))
+        assertNull(LibraryLogic.movePlaylist(playlists, 3, -1))
+        assertEquals(
+            playlists to false,
+            LibraryLogic.movePlaylist(playlists, 1, Int.MAX_VALUE),
+        )
+    }
+
+    @Test
+    fun movePlaylistUsesReferenceIdentityAndKeepsPersistedOrder() {
+        val first = Playlist("Same", listOf("a", "b"))
+        val second = first.copy()
+        val third = Playlist("Other", listOf("c"))
+        val playlists = listOf(first, second, third)
+        assertTrue(first == second && first !== second)
+        assertEquals(1, LibraryLogic.uniquePlaylistIndex(playlists, second))
+        val (moved, didMove) =
+            LibraryLogic.movePlaylistByIdentity(playlists, second, 1)!!
+        assertTrue(didMove)
+        assertTrue(moved[0] === first && moved[1] === third && moved[2] === second)
+        assertEquals(listOf("a", "b"), moved[2].trackIds)
+        assertTrue(playlists[0] === first && playlists[1] === second && playlists[2] === third)
+        assertEquals(moved, LibraryLogic.decodePlaylists(LibraryLogic.encodePlaylists(moved)))
+    }
+
+    @Test
+    fun movePlaylistRejectsStaleAndAliasedRowsWithoutMutation() {
+        val first = Playlist("Same", listOf("a"))
+        val second = first.copy()
+        val playlists = listOf(first, second)
+        assertNull(LibraryLogic.movePlaylistByIdentity(playlists, first.copy(), 1))
+        assertNull(LibraryLogic.movePlaylistByIdentity(listOf(first, first), first, 1))
+        assertNull(LibraryLogic.uniquePlaylistIndex(emptyList(), first))
+        assertNull(LibraryLogic.uniquePlaylistIndex(listOf(first, first), first))
+        val (edge, moved) = LibraryLogic.movePlaylistByIdentity(playlists, first, -1)!!
+        assertTrue(edge === playlists && !moved)
+        val (zero, didMove) = LibraryLogic.movePlaylistByIdentity(playlists, second, 0)!!
+        assertTrue(zero === playlists && !didMove)
+        assertTrue(playlists[0] === first && playlists[1] === second)
+    }
+
+    @Test
+    fun moveEqualAdjacentPlaylistRowsUpdatesComposeStateAndNoOpPersistence() {
+        val first = Playlist("Same", listOf("a", "b"))
+        val second = first.copy()
+        val original = listOf(first, second)
+        val state = mutableStateOf(original, referentialEqualityPolicy())
+        val encoded = LibraryLogic.encodePlaylists(original)
+
+        val (moved, didMove) =
+            LibraryLogic.movePlaylistByIdentity(state.value, second, -1)!!
+        assertTrue(didMove)
+        assertTrue(moved == original && moved !== original)
+        assertTrue(moved[0] === second && moved[1] === first)
+        // The default structural state silently discards this exact row move.
+        val defaultState = mutableStateOf(original)
+        defaultState.value = moved
+        assertTrue(defaultState.value === original)
+        // The screen uses referential state: even equal-valued rows re-order.
+        state.value = moved
+        assertTrue(state.value === moved)
+        assertEquals(0, LibraryLogic.uniquePlaylistIndex(state.value, second))
+        assertEquals(1, LibraryLogic.uniquePlaylistIndex(state.value, first))
+        // Equal rows have identical persisted values, not persistent identities.
+        assertEquals(encoded, LibraryLogic.encodePlaylists(state.value))
+        val (edge, edgeMoved) =
+            LibraryLogic.movePlaylistByIdentity(state.value, second, -1)!!
+        val (zero, zeroMoved) =
+            LibraryLogic.movePlaylistByIdentity(state.value, first, 0)!!
+        assertTrue(!edgeMoved && edge === state.value)
+        assertTrue(!zeroMoved && zero === state.value)
+        assertEquals(encoded, LibraryLogic.encodePlaylists(edge))
+        assertEquals(encoded, LibraryLogic.encodePlaylists(zero))
+        assertTrue(original[0] === first && original[1] === second)
+    }
 
     @Test
     fun playlistModalSnapshotUsesReferenceIdentity() {

@@ -12,7 +12,8 @@ held-out claims; record corpus version with every claim.
 Fail-closed input contract: at least one manifest, each a JSON
 object with a non-empty "tracks" list; every track an object with
 a non-empty string "file" and a non-empty string "performer" (or
-"artist"); no duplicate file (exact or path/case alias), no
+"artist"); no absolute, traversal, or non-portable file names, no duplicate file
+(exact or Unicode/path/case alias), no file/directory conflicts, no
 duplicate JSON keys, and no two performer spellings that differ
 only in Unicode normalisation, case-folding or whitespace. Any
 violation refuses with exit 2 and empty stdout, rather than
@@ -21,7 +22,6 @@ bucket rule and valid-input output are unchanged.
 """
 import hashlib
 import json
-import posixpath
 import sys
 import unicodedata
 
@@ -60,6 +60,49 @@ def _clean_string(value, what, path):
     return value
 
 
+# Corpus names are logical relative paths, not Win32 device/stream names.
+# Microsoft: https://learn.microsoft.com/windows/win32/fileio/naming-a-file
+# Unicode canonical equivalence: https://www.unicode.org/faq/normalization.html
+_WINDOWS_DEVICES = frozenset({
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    *(f"COM{i}" for i in "123456789¹²³"),
+    *(f"LPT{i}" for i in "123456789¹²³"),
+})
+
+
+def _portable_file_key(file, path):
+    parts = file.replace("\\", "/").split("/")
+    for component in parts:
+        if (not component or component in {".", ".."}
+                or component != component.strip() or component.endswith(".")
+                or any(ord(char) < 32 or char in '<>:"|?*' for char in component)):
+            raise Refuse(f"{path}: file is not a portable relative path: {file!r}")
+        # Device names are reserved even when followed by an extension.
+        if component.split(".", 1)[0].rstrip().upper() in _WINDOWS_DEVICES:
+            raise Refuse(f"{path}: reserved Windows device name in {file!r}")
+    # The key is deliberately more conservative than any one filesystem's
+    # case/Unicode equality. Keep the original file spelling in the output.
+    return tuple(
+        unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).casefold())
+        for part in parts
+    )
+
+
+def _register_path(root, key, file, path):
+    # Iterative trie: each component is visited once, even on deep paths.
+    # None is reserved for a file marker; all component keys are strings.
+    node = root
+    for part in key:
+        if None in node:
+            raise Refuse(f"{path}: file/directory path conflict for {file!r}")
+        node = node.setdefault(part, {})
+    if None in node:
+        raise Refuse(f"file {file!r} in {path} aliases {node[None]!r}")
+    if node:
+        raise Refuse(f"{path}: file/directory path conflict for {file!r}")
+    node[None] = file
+
+
 def _performer(track, path):
     present = [k for k in ("performer", "artist") if k in track]
     if not present:
@@ -79,7 +122,7 @@ def main() -> int:
         return 2
     out = {}
     seen_file = {}       # exact file -> manifest path
-    seen_alias = {}      # normalised/casefolded file -> exact file
+    seen_paths = {}      # canonical components in a file/directory trie
     seen_performer = {}  # strong-normalised performer -> strip/lower form
     try:
         for path in paths:
@@ -111,10 +154,8 @@ def main() -> int:
                 if file in seen_file:
                     raise Refuse(f"duplicate file {file!r} in {path} "
                                  f"(already in {seen_file[file]})")
-                alias = posixpath.normpath(file.replace("\\", "/")).casefold()
-                if alias in seen_alias:
-                    raise Refuse(f"file {file!r} in {path} aliases "
-                                 f"{seen_alias[alias]!r}")
+                alias = _portable_file_key(file, path)
+                _register_path(seen_paths, alias, file, path)
                 strong = " ".join(
                     unicodedata.normalize("NFC", performer).casefold().split())
                 form = performer.strip().lower()
@@ -125,7 +166,6 @@ def main() -> int:
                         "(same after Unicode/case/whitespace normalisation, "
                         "different frozen bucket input)")
                 seen_file[file] = path
-                seen_alias[alias] = file
                 out[file] = {"performer": performer, "split": split_for(performer)}
     except Refuse as e:
         print(f"corpus_splits: REFUSED: {e}", file=sys.stderr)

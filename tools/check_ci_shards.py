@@ -52,6 +52,7 @@ SYNTHETIC_METADATA_STEP = (
     '        run: |',
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_synthetic_metadata_selftests.py\',run_name=\'__main__\')"',
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_pool_container.py\',run_name=\'__main__\')"',
+    '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools\'); runpy.run_path(\'tools/test_corpus_splits.py\',run_name=\'__main__\')"',
 )
 
 VERSION_SURFACE_STEP = (
@@ -337,8 +338,19 @@ class Controls(unittest.TestCase):
                         step.replace("        timeout-minutes: 2\n",
                                      "        timeout-minutes: 2\n        continue-on-error: true\n"),
                         step.replace("tools/test_pool_container.py", "tools/test_unrelated.py"),
-                        step.replace(SYNTHETIC_METADATA_STEP[-1] + "\n", ""),
-                        step.replace(SYNTHETIC_METADATA_STEP[-1], SYNTHETIC_METADATA_STEP[-1] + " || true")):
+                        step.replace(SYNTHETIC_METADATA_STEP[-2] + "\n", ""),
+                        step.replace(SYNTHETIC_METADATA_STEP[-2], SYNTHETIC_METADATA_STEP[-2] + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_corpus_split_regression_cannot_be_omitted_or_softened(self):
+        start = self.workflow.index(SYNTHETIC_METADATA_STEP[0] + "\n")
+        end = self.workflow.index(DECODER_METADATA_STEP[0] + "\n", start)
+        step = self.workflow[start:end]
+        corpus = SYNTHETIC_METADATA_STEP[-1]
+        for changed in (step.replace(corpus + "\n", ""),
+                        step.replace("tools/test_corpus_splits.py", "tools/test_unrelated.py"),
+                        step.replace(corpus, corpus + " || true")):
             with self.subTest(changed=changed), self.assertRaises(CensusError):
                 verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
 

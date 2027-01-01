@@ -17,7 +17,7 @@ import sys
 MANIFEST = "tools/coverage_inventory.json"
 SUFFIXES = frozenset((".cpp", ".hpp", ".c", ".h", ".comp", ".cs", ".xaml",
                       ".kt", ".kts", ".csproj", ".xml", ".appxmanifest", ".manifest",
-                      ".bat", ".properties", ".py", ".yml", ".yaml", ".in"))
+                      ".bat", ".properties", ".py", ".ps1", ".yml", ".yaml", ".in"))
 METRICS = ("lines", "functions", "instantiations", "regions", "branches", "mcdc")
 HOST_CLASSES = frozenset(("native-core", "native-core-data", "native-cli", "native-test"))
 PATH_RE = re.compile(r"[ -~]{1,1024}\Z")
@@ -78,6 +78,8 @@ def classify(p):
         if name.startswith("test_") or name.endswith("_test.py"):
             return "python-test"
         return "python-maintained"
+    if p.startswith("tools/") and name.endswith(".ps1"):
+        return "powershell-maintained"
     if p.startswith("tools/") and PurePosixPath(p).suffix in (".cpp", ".hpp", ".c", ".h"):
         return "native-research"
     if p.startswith("apps/windows/") and name.endswith(".cs"):

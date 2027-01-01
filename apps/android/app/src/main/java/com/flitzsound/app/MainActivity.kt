@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -448,7 +449,10 @@ fun NowPlayingScreen(
     var renameTarget by remember { mutableStateOf<Int?>(null) }
     var renameSnapshot by remember { mutableStateOf<List<Playlist>?>(null) }
     var renameDraft by remember { mutableStateOf("") }
-    var playlists by remember { mutableStateOf(loadPlaylists(context)) }
+    // Distinct value-equal rows must still keep their exact in-session order.
+    var playlists by remember {
+        mutableStateOf(loadPlaylists(context), referentialEqualityPolicy())
+    }
     // Playlist whose tracks are expanded in the Playlists tab
     // (null = none). Value equality: identical duplicate
     // playlists expand together and are interchangeable.
@@ -536,6 +540,23 @@ fun NowPlayingScreen(
     fun updatePlaylists(updated: List<Playlist>) {
         playlists = updated
         savePlaylists(context, updated)
+    }
+
+    fun movePlaylistBy(playlist: Playlist, delta: Int) {
+        val result = LibraryLogic.movePlaylistByIdentity(playlists, playlist, delta)
+        when {
+            result == null -> folderStatus = "Playlist row is no longer unique."
+            !result.second -> folderStatus = "Playlist order unchanged."
+            else -> {
+                val direction = if (delta < 0) "up" else "down"
+                folderStatus = try {
+                    updatePlaylists(result.first)
+                    "Moved \"${playlist.name}\" $direction (save queued)."
+                } catch (_: RuntimeException) {
+                    "Playlist moved in this session; saving failed."
+                }
+            }
+        }
     }
 
     // Rename dialog. Fully qualified material3 names: the clean
@@ -1993,6 +2014,32 @@ fun NowPlayingScreen(
                                 },
                             ) {
                                 Text(text = "Delete")
+                            }
+                        }
+                        // Separate compact controls keep the primary row usable
+                        // on narrow screens, without replacing existing actions.
+                        val moveIndex = LibraryLogic.uniquePlaylistIndex(playlists, playlist)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = { movePlaylistBy(playlist, -1) },
+                                enabled = moveIndex != null && moveIndex > 0,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move playlist ${playlist.name} up"
+                                },
+                            ) {
+                                Text(text = "Up")
+                            }
+                            TextButton(
+                                onClick = { movePlaylistBy(playlist, 1) },
+                                enabled = moveIndex != null && moveIndex < playlists.lastIndex,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move playlist ${playlist.name} down"
+                                },
+                            ) {
+                                Text(text = "Down")
                             }
                         }
                         if (expandedPlaylist == playlist) {

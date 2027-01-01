@@ -280,6 +280,7 @@ jobs:
         run: |
           python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_synthetic_metadata_selftests.py',run_name='__main__')"
           python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_pool_container.py',run_name='__main__')"
+          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools'); runpy.run_path('tools/test_corpus_splits.py',run_name='__main__')"
       - name: Independent Python decoder metadata (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 2

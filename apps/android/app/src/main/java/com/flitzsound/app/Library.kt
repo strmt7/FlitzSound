@@ -596,6 +596,59 @@ object LibraryLogic {
         }
         return updated to true
     }
+    /**
+     * Moves the playlist at [index] by [delta] positions (the UI
+     * passes -1/+1), returning the updated list and whether it
+     * moved, or null when [index] names no playlist. A move that
+     * would leave the list (first playlist up, last down) and a
+     * zero delta are honest no-ops (moved = false, list
+     * unchanged) rather than wrapping or clamping onto a
+     * neighbour the user did not choose. Playlist contents are
+     * untouched and the input list is not mutated; the persisted
+     * order is simply the list order, so no format change.
+     */
+    fun movePlaylist(
+        playlists: List<Playlist>,
+        index: Int,
+        delta: Int,
+    ): Pair<List<Playlist>, Boolean>? {
+        if (index !in playlists.indices) return null
+        // Long arithmetic: a hostile delta must not overflow
+        // into a valid-looking target.
+        val target = index.toLong() + delta.toLong()
+        if (delta == 0 || target < 0 || target >= playlists.size) {
+            return playlists to false
+        }
+        val updated = playlists.toMutableList()
+        val moved = updated.removeAt(index)
+        updated.add(target.toInt(), moved)
+        return updated to true
+    }
+
+    /**
+     * Resolve the exact rendered row, never the first value-equal playlist.
+     * A stale object or a reference appearing more than once is ambiguous.
+     */
+    fun uniquePlaylistIndex(playlists: List<Playlist>, row: Playlist): Int? {
+        var index = -1
+        for (i in playlists.indices) {
+            if (playlists[i] === row) {
+                if (index >= 0) return null
+                index = i
+            }
+        }
+        return index.takeIf { it >= 0 }
+    }
+
+    fun movePlaylistByIdentity(
+        playlists: List<Playlist>,
+        row: Playlist,
+        delta: Int,
+    ): Pair<List<Playlist>, Boolean>? {
+        val index = uniquePlaylistIndex(playlists, row) ?: return null
+        return movePlaylist(playlists, index, delta)
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

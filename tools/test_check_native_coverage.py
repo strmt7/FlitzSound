@@ -52,6 +52,32 @@ class CoverageControls(unittest.TestCase):
         self.assertEqual(r["tests/test_gpu.cpp"], "native-gpu-test")
         self.assertEqual(r["handoff/scratch/wave210/track5/g3_arith.py"], "handoff-excluded")
 
+    def test_windows_pure_qa_roles_are_explicit_unmeasured(self):
+        r = roles()
+        script = "tools/ci/flitz_windows_dotnet10_pure.ps1"
+        workflow = ".github/workflows/windows-dotnet10-pure.yml"
+        self.assertEqual(classify(script), "powershell-maintained")
+        self.assertEqual(classify(workflow), "workflow-config")
+        r[script] = classify(script)
+        r[workflow] = classify(workflow)
+        r = dict(sorted(r.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        for missing in (script, workflow):
+            bad = deepcopy(manifest)
+            bad["roles"] = [x for x in bad["roles"] if x["path"] != missing]
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path in (script, workflow):
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+        with self.assertRaises(Hold):
+            classify("apps/windows/unclassified.ps1")
+
     def test_inventory_omission_extra_class_and_case_alias(self):
         r = roles()
         t = b"\0".join(p.encode() for p in r) + b"\0"
