@@ -20,6 +20,11 @@ jobs:
       toJSON(github.event.forced) == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      prior_artifact_state: ${{ steps.prior-artifact-closure.outputs.state }}
+      prior_artifact_id: ${{ steps.prior-artifact-closure.outputs.artifact_id }}
+      prior_artifact_digest: ${{ steps.prior-artifact-closure.outputs.artifact_digest }}
+      prior_artifact_event: ${{ steps.prior-artifact-closure.outputs.event }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -73,7 +78,7 @@ jobs:
           root="$SOUND_COVERAGE_ROOT"
           test -d "$root"
           test ! -e "$root/build"
-          cmake -S . -B "$root/build" -DCMAKE_BUILD_TYPE=Debug \
+          cmake -S . -B "$root/build" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_C_COMPILER=/usr/bin/clang-18 -DCMAKE_CXX_COMPILER=/usr/bin/clang++-18 \
             "-DCMAKE_C_FLAGS=-fprofile-instr-generate -fcoverage-mapping" \
             "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping" \
@@ -206,6 +211,7 @@ jobs:
           cmp -- "$root/tracked" "$root/tracked-final"
           (cd "$root/build" && sha256sum --check "$root/binaries.sha256")
       - name: Retain only validated coverage and scoped scalar evidence (public, one day)
+        id: prior-native-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sound-native-coverage-${{ github.run_id }}-${{ github.run_attempt }}
@@ -216,6 +222,73 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 1
+      - name: Seal prior validated line artifact independently of new qualification
+        id: prior-artifact-closure
+        env:
+          SOUND_PRIOR_ARTIFACT_ID: ${{ steps.prior-native-artifact.outputs.artifact-id }}
+          SOUND_PRIOR_ARTIFACT_DIGEST: ${{ steps.prior-native-artifact.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Exactly one safely representable decimal ID and raw SHA-256.
+          [[ "$SOUND_PRIOR_ARTIFACT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$SOUND_PRIOR_ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          printf 'artifact_id=%s\nartifact_digest=%s\nevent=%s:%s:%s\nstate=validated\n' \
+            "$SOUND_PRIOR_ARTIFACT_ID" "$SOUND_PRIOR_ARTIFACT_DIGEST" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Qualify exact same-event CPU object line union (no target rerun)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$SOUND_COVERAGE_ROOT"
+          test "$(realpath -- "$root")" = "$root"
+          union_commit="$(/usr/bin/git rev-parse --verify HEAD)"
+          union_kind="$(/usr/bin/git rev-parse --show-object-format)"
+          union_dirty="$(/usr/bin/git status --porcelain --untracked-files=no)"
+          test "$union_commit" = "$GITHUB_SHA"
+          test "$union_kind" = sha1
+          test -z "$union_dirty"
+          /usr/bin/git ls-files --stage -z > "$root/tracked-index"
+          /usr/bin/git ls-files --stage -z > "$root/tracked-index-before-zero"
+          cmp -- "$root/tracked-index" "$root/tracked-index-before-zero"
+          /usr/bin/sha256sum --check <<'HASHES'
+          6c265ced6a597b95a1b1916185802293272d30d6f9645829dc0a57e7b228ceed  tools/check_llvm18_zero_baseline.py
+          805b41890693227422a0a4389d7cd67546d6b0a07512c325db2f5d43002e5bee  tools/test_check_llvm18_zero_baseline.py
+          HASHES
+          /usr/bin/python3 -I -S -B -c "import sys,runpy;sys.path.insert(0,'tools');runpy.run_path('tools/test_check_llvm18_zero_baseline.py',run_name='__main__')"
+          (cd "$root/build" && sha256sum --check "$root/binaries.sha256")
+          expected_actor_sha='6c265ced6a597b95a1b1916185802293272d30d6f9645829dc0a57e7b228ceed'
+          printf '%s  %s\n' "$expected_actor_sha" tools/check_llvm18_zero_baseline.py | /usr/bin/sha256sum --check --strict
+          /usr/bin/python3 -I -S -B tools/check_llvm18_zero_baseline.py --cpu-prelink "$root" "$GITHUB_SHA" "$expected_actor_sha"
+          printf '%s  %s\n' "$expected_actor_sha" tools/check_llvm18_zero_baseline.py | /usr/bin/sha256sum --check --strict
+          /usr/bin/git ls-files --stage -z > "$root/tracked-index-after-zero"
+          cmp -- "$root/tracked-index" "$root/tracked-index-after-zero"
+          union_commit="$(/usr/bin/git rev-parse --verify HEAD)"
+          union_kind="$(/usr/bin/git rev-parse --show-object-format)"
+          union_dirty="$(/usr/bin/git status --porcelain --untracked-files=no)"
+          test "$union_commit" = "$GITHUB_SHA"
+          test "$union_kind" = sha1
+          test -z "$union_dirty"
+          (cd "$root/build" && sha256sum --check "$root/binaries.sha256")
+          directory="$RUNNER_TEMP/flitzsound-native-cpu-prelink-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for name in observation.json coverage.lcov; do
+            test -f "$directory/$name"
+            test ! -L "$directory/$name"
+            length="$(stat -c %s "$directory/$name")"
+            test "$length" -gt 0
+            test "$length" -le 1048576
+          done
+      - name: Retain measured and zero-map CPU line union qualification (public, one day)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sound-native-cpu-prelink-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/flitzsound-native-cpu-prelink-${{ github.run_id }}-${{ github.run_attempt }}/observation.json
+            ${{ runner.temp }}/flitzsound-native-cpu-prelink-${{ github.run_id }}-${{ github.run_attempt }}/coverage.lcov
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 1
+
 
   llvm18-zero-baseline:
     if: >-
@@ -275,8 +348,8 @@ jobs:
           /usr/bin/git ls-files -z > "$root/tracked"
           verify_source() {
             /usr/bin/sha256sum --check <<'SHA256'
-          381c47d3e88060dececc34a92bbf682fbac4f3ca88e56d90c8c47f53cd8514f5  tools/check_llvm18_zero_baseline.py
-          a23f3a6a175d1b40d6f15a65c56e69e3f5e1d2a4501a65bd83dfa3cb307a7aa5  tools/test_check_llvm18_zero_baseline.py
+          6c265ced6a597b95a1b1916185802293272d30d6f9645829dc0a57e7b228ceed  tools/check_llvm18_zero_baseline.py
+          805b41890693227422a0a4389d7cd67546d6b0a07512c325db2f5d43002e5bee  tools/test_check_llvm18_zero_baseline.py
           SHA256
           }
           verify_source
@@ -297,7 +370,10 @@ jobs:
   native-upload:
     needs: [native-cpu]
     if: >-
-      ${{ !cancelled() && needs.native-cpu.result == 'success' &&
+      ${{ !cancelled() && (needs.native-cpu.result == 'success' || needs.native-cpu.result == 'failure') &&
+      needs.native-cpu.outputs.prior_artifact_state == 'validated' &&
+      needs.native-cpu.outputs.prior_artifact_event == format('{0}:{1}:{2}', github.sha, github.run_id, github.run_attempt) &&
+      needs.native-cpu.outputs.prior_artifact_id != '' && needs.native-cpu.outputs.prior_artifact_digest != '' &&
       github.repository == 'strmt7/FlitzSound' &&
       github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
       github.event.repository.id == 1496313846 && toJSON(github.event.repository.private) == 'false' &&
@@ -318,12 +394,20 @@ jobs:
           lfs: false
           submodules: false
       - name: Fresh current private artifact directory and tracked roster
+        env:
+          SOUND_PRIOR_ARTIFACT_ID: ${{ needs.native-cpu.outputs.prior_artifact_id }}
+          SOUND_PRIOR_ARTIFACT_DIGEST: ${{ needs.native-cpu.outputs.prior_artifact_digest }}
+          SOUND_PRIOR_ARTIFACT_EVENT: ${{ needs.native-cpu.outputs.prior_artifact_event }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY:$GITHUB_REPOSITORY_ID" = strmt7/FlitzSound:1496313846
+          # Exact original completed artifact only; no new union result joins.
+          [[ "$SOUND_PRIOR_ARTIFACT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$SOUND_PRIOR_ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$SOUND_PRIOR_ARTIFACT_EVENT" = "$GITHUB_SHA:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
           # Separate fail-closed upload event joins.
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
@@ -346,10 +430,10 @@ jobs:
           tracked="$(mktemp -- "$RUNNER_TEMP/flitzsound-upload-tracked.XXXXXXXX")"
           /usr/bin/git ls-files -z > "$tracked"
           printf 'SOUND_UPLOAD_TRACKED=%s\n' "$tracked" >> "$GITHUB_ENV"
-      - name: Exact validated artifact from this run only
+      - name: Exact validated original artifact ID from this run only
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sound-native-coverage-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.native-cpu.outputs.prior_artifact_id }}
           path: ${{ runner.temp }}/flitzsound-native-coverage-download-${{ github.run_id }}-${{ github.run_attempt }}
           digest-mismatch: error
       - name: Independently revalidate artifact, native summary and current source line identities
