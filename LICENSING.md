@@ -12,11 +12,46 @@ its own notice governs that version choice. Keep the existing copyright,
 attribution and license notices, including in material without an individual
 SPDX header; an absent header is not a public-domain declaration.
 
-The project's existing public grants remain in effect. Any later owner-specific
-licensing arrangement must identify the original expression and the actual
-rights holder, preserve third-party terms and prior grants, and avoid treating
-repository control, commit authorship or a signature as proof of exclusive
-copyright ownership. No alternative owner license is granted by this index.
+The project's existing public grants remain in effect. A parallel licensing
+arrangement must identify the original expression and actual rights holder,
+preserve third-party terms and prior grants, and avoid treating repository
+control, commit authorship or a signature as proof of exclusive copyright
+ownership. See the [provenance and release rights gate](docs/LICENSING_PROVENANCE.md).
+
+### Original portable-PDB development study (parallel grant)
+
+Under the [Flitz Noncommercial Source License 1.0](LICENSES/Flitz-Noncommercial-1.0.txt),
+Efstratios Mitridis additionally makes available only the copyrightable,
+newly authored original expression that he owns in the following exact
+development-study source files:
+
+- [`tools/ci/managed_pdb_neutral/alpha/Alpha.cs`](tools/ci/managed_pdb_neutral/alpha/Alpha.cs)
+  (reviewed blob `f7239cfa978b43b7248a3103d6326b170d9e76bc`).
+- [`tools/ci/managed_pdb_neutral/beta/Beta.cs`](tools/ci/managed_pdb_neutral/beta/Beta.cs)
+  (reviewed blob `ee19fd8d78b311e0c9ed56e46a0ed52d668326cb`).
+- [`tools/ci/managed_pdb_neutral/analyzer/PortablePdbBaseline.cs`](tools/ci/managed_pdb_neutral/analyzer/PortablePdbBaseline.cs)
+  (reviewed blob `7397001061c1e34457fe5010fce357447be41cd2`).
+- [`tools/ci/managed_pdb_neutral/analyzer/FixtureMain.cs`](tools/ci/managed_pdb_neutral/analyzer/FixtureMain.cs)
+  (reviewed blob `a65dd861ae6b080f47ddac5797d4184e98a2f231`).
+
+These development files were introduced at
+`6a7cd0b5f4bfb74872a7a91eb25b405e170a9967`; the last file's subsequent
+original additions at `edea5844f713f44e64c8912533474d3449ba1639` are within
+this same limited scope only insofar as the licensor owns them. This is
+a parallel, nonexclusive grant, not a withdrawal, replacement, or further
+restriction of the existing AGPL grant, other independent permissions, or
+applicable rights. Recipients exercising independent AGPL permissions may
+continue to do so under their own existing terms. Section 3 of the parallel
+license describes commercial permission **under that license**, not a fee
+payable by the owner for exercising the copyright he actually holds and not
+a fee imposed on an independent AGPL permission.
+
+The scope does not include third-party or derived expression, the .NET
+SDK/BCL, format or protocol facts, generated PE/PDB artifacts, data, external
+tool or service terms, other study files, the application, combined works, or
+any package. No exclusive title, patent clearance, commercial distribution
+eligibility, or platform rights are established by the grant. The existing
+root AGPL license text and all prior grants and notices remain in effect.
 
 ## Third-party source and build material
 
