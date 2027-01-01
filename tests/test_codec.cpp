@@ -34,7 +34,10 @@ int g_checks = 0;
 // admission assertions) so sanitizer shards finish in minutes.
 // The Release core-linux job always runs the full-size suite.
 bool quick() {
-    static const bool q = std::getenv("FLITZSOUND_TEST_QUICK") != nullptr;
+    static const bool q = [] {
+        const char* e = std::getenv("FLITZSOUND_TEST_QUICK");
+        return e != nullptr && std::strcmp(e, "1") == 0;
+    }();
     return q;
 }
 
@@ -2693,6 +2696,22 @@ int main(int argc, char** argv) {
         {"epoch:3", [] { test_epoch_trial(3); }},
         {"epoch:4", [] { test_epoch_trial(4); }},
     };
+    if (argc == 2 && std::strcmp(argv[1], "--list-groups") == 0) {
+        for (const auto& g : groups) std::puts(g.name);
+        return 0;
+    }
+    // Validate the entire requested shard before executing any test.
+    for (int i = 1; i < argc; ++i) {
+        bool known = false;
+        for (const auto& g : groups)
+            if (std::strcmp(argv[i], g.name) == 0) known = true;
+        for (int j = 1; j < i; ++j)
+            if (std::strcmp(argv[i], argv[j]) == 0) known = false;
+        if (!known) {
+            std::fprintf(stderr, "unknown/duplicate test group: %s\n", argv[i]);
+            return 2;
+        }
+    }
     int ran = 0;
     for (const auto& g : groups) {
         bool wanted = argc < 2 && std::strchr(g.name, ':') == nullptr;

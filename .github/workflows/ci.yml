@@ -107,6 +107,13 @@ jobs:
       - name: Build
         timeout-minutes: 15
         run: cmake --build build -j
+      - name: Verify compiled test registry and complete CI shard census (core shard only)
+        if: matrix.shard.name == 'core'
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          python3 tools/check_ci_shards.py --self-test
+          ./build/flitzsound_tests --list-groups | python3 tools/check_ci_shards.py --check
       - name: Test shard ${{ matrix.shard.name }} (full-size)
         timeout-minutes: 50
         run: time ./build/flitzsound_tests ${{ matrix.shard.groups }}

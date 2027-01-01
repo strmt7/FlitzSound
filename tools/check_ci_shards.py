@@ -1,0 +1,238 @@
+"""Verify the codec CI shard matrix against the compiled test registry.
+
+This parser deliberately accepts only the maintained literal shard layout,
+not arbitrary YAML. If its shape changes, update and review this guard too.
+It measures scheduled group names, not line/branch coverage or test outcomes.
+"""
+from collections import Counter
+import re
+import sys
+import unittest
+from pathlib import Path
+
+
+class CensusError(ValueError):
+    """The literal CI/registry contract is not satisfied."""
+
+
+def need(ok, message):
+    if not ok:
+        raise CensusError(message)
+
+
+PARTS = {"round_trips": 6, "epoch": 4}
+LANES = {
+    "core-linux": (23, True, "./build/flitzsound_tests"),
+    "core-linux-sanitizers": (12, False, "./build/flitzsound_tests"),
+    "core-windows": (11, False, r".\build\Release\flitzsound_tests.exe"),
+}
+GROUP = re.compile(r"[a-z][a-z0-9_]*(?::[1-9][0-9]*)?")
+
+
+def registry(raw):
+    names = raw.splitlines()
+    need(bool(names) and all(GROUP.fullmatch(n) for n in names),
+         "malformed compiled registry")
+    need(len(names) == len(set(names)), "duplicate registry group")
+    whole = {n for n in names if ":" not in n}
+    parts = {n for n in names if ":" in n}
+    need(set(PARTS) <= whole, "missing partition parent")
+    need(parts == {f"{parent}:{i}" for parent, count in PARTS.items()
+                   for i in range(1, count + 1)}, "partition registry drift")
+    return whole, parts
+
+
+def code_lines(raw):
+    # The maintained matrix has comments on their own lines; deliberately
+    # retain every other line, including unsupported inline syntax.
+    need("\t" not in raw and "\r" not in raw.replace("\r\n", ""),
+         "noncanonical indentation/newline")
+    return [line for line in raw.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
+def lane(lines, name):
+    header = f"  {name}:"
+    need(lines.count(header) == 1, f"{name}: missing/duplicate job")
+    start = lines.index(header) + 1
+    end = next((i for i in range(start, len(lines))
+                if re.fullmatch(r"  [^ ].*:", lines[i])), len(lines))
+    section = lines[start:end]
+    anchors = ["    strategy:", "      matrix:", "        shard:", "    steps:"]
+    need(all(section.count(a) == 1 for a in anchors), f"{name}: matrix anchors")
+    a, b, c, d = (section.index(x) for x in anchors)
+    need(a < b < c < d and section[a:b] == ["    strategy:", "      fail-fast: false"]
+         and c == b + 1, f"{name}: unsupported matrix shape")
+    rows = []
+    i = c + 1
+    while i < d:
+        m = re.fullmatch(r"          - name: ([a-z][a-z0-9-]*)", section[i])
+        need(m is not None and i + 1 < d, f"{name}: shard name")
+        g = re.fullmatch(r'            groups: "([a-z0-9_: ]+)"', section[i + 1])
+        need(g is not None, f"{name}: group list")
+        groups = g[1].split(" ")
+        need(all(GROUP.fullmatch(x) for x in groups), f"{name}: malformed group")
+        rows.append((m[1], groups))
+        i += 2
+        if i < d and re.fullmatch(r"            timeout: [1-9][0-9]*", section[i]):
+            i += 1
+    need(len({row[0] for row in rows}) == len(rows), f"{name}: duplicate shard")
+    need(sum(row[0] == "core" for row in rows) == 1, f"{name}: missing core shard")
+    need(not any("FLITZSOUND_TEST_QUICK" in line for line in section[:d]),
+         f"{name}: job-wide quick mode forbidden")
+    return rows, section[d + 1:]
+
+
+def verify(raw, group_text):
+    whole, parts = registry(group_text)
+    lines = code_lines(raw)
+    need(lines.count("jobs:") == 1, "workflow jobs anchor")
+    for name, (count, full, executable) in LANES.items():
+        rows, steps = lane(lines, name)
+        expected = whole - set(PARTS) | parts if full else whole
+        observed = Counter(g for _, groups in rows for g in groups)
+        need(len(rows) == count, f"{name}: unexpected shard count")
+        need(observed == Counter(expected), f"{name}: missing/duplicate/unknown group")
+        # A step other than the actual test step may not set quick mode.
+        command = f"        run: {'time ' if full else ''}{executable} ${{{{ matrix.shard.groups }}}}"
+        need(steps.count(command) == 1, f"{name}: test command drift")
+        j = steps.index(command)
+        quick = '          FLITZSOUND_TEST_QUICK: "1"'
+        hits = [i for i, line in enumerate(steps) if "FLITZSOUND_TEST_QUICK" in line]
+        need(not any("FLITZSOUND_TEST_QUICK" in line for line in lines[:lines.index("jobs:")]),
+             "workflow-wide quick mode forbidden")
+        need(not hits if full else hits == [j - 1] and steps[j - 1] == quick
+             and steps[j - 2] == "        env:", f"{name}: quick mode drift")
+        suffix = ".exe" if name == "core-windows" else ""
+        if name == "core-windows":
+            prefix = r".\build\Release" + "\\"
+        else:
+            prefix = "./build/"
+        extras = [f"          {prefix}flitzsound_c_tests{suffix}",
+                  f"          {'time ' if full else ''}{prefix}flitzsound_fuzz_smoke{suffix} {2000 if full else 200}"]
+        need(all(steps.count(x) == 1 for x in extras), f"{name}: core extras drift")
+        k = steps.index(extras[0])
+        need(steps[k + 1:k + 2] == extras[1:] and steps[k - 3] == "        if: matrix.shard.name == 'core'"
+             and steps[k - 1] == "        run: |", f"{name}: core extras gate")
+        if full:
+            decoder = "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"
+            need(steps.count(decoder) == 1 and
+                 steps[steps.index(decoder) - 2] == "        if: matrix.shard.name == 'core'",
+                 "core-linux: independent decoder conformance drift")
+    return len(whole), len(parts)
+
+
+def main(argv):
+    if argv == ["--self-test"]:
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Controls)
+        return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+    need(argv == ["--check"], "usage: check_ci_shards.py --check or --self-test")
+    group_text = sys.stdin.read(65537)
+    need(len(group_text) <= 65536, "registry extent")
+    with Path(".github/workflows/ci.yml").open("rb") as f:
+        raw = f.read(262145)
+    need(len(raw) <= 262144, "workflow extent")
+    whole, parts = verify(raw.decode("utf-8"), group_text)
+    print(f"CI_SHARD_CENSUS PASS whole={whole} partition_parts={parts} "
+          "normative_shards=23 quick_sanitizer_shards=12 quick_windows_shards=11 "
+          "coverage_claim=NONE")
+    return 0
+
+
+# Independent small registry grammar and maintained current-matrix tests.
+# No compiler, codec, audio, dependency, network or filesystem mutation.
+class Controls(unittest.TestCase):
+    def setUp(self):
+        self.names = ["round_trips", "epoch"] + [f"group_{i}" for i in range(26)]
+        parts = [f"{p}:{i}" for p, count in PARTS.items() for i in range(1, count + 1)]
+        self.groups = "\n".join(self.names + parts) + "\n"
+        self.workflow = self.fixture(self.names, parts)
+
+    @staticmethod
+    def fixture(whole, parts):
+        lines = ["jobs:"]
+        for name, (count, full, exe) in LANES.items():
+            groups = sorted(set(whole) - set(PARTS) | set(parts)) if full else whole
+            shards = [[] for _ in range(count)]
+            for i, g in enumerate(groups):
+                shards[i % count].append(g)
+            lines += [f"  {name}:", "    strategy:", "      fail-fast: false",
+                      "      matrix:", "        shard:"]
+            for i, row in enumerate(shards):
+                lines += [f"          - name: {'core' if i == 0 else f'shard-{i}'}",
+                          '            groups: "' + " ".join(row) + '"']
+            lines += ["    steps:", "      - name: Test shard"]
+            if not full:
+                lines += ["        env:", '          FLITZSOUND_TEST_QUICK: "1"']
+            lines += [f"        run: {'time ' if full else ''}{exe} ${{{{ matrix.shard.groups }}}}",
+                      "      - name: Core extras", "        if: matrix.shard.name == 'core'",
+                      "        timeout-minutes: 10", "        run: |"]
+            prefix = r".\build\Release" + "\\" if name == "core-windows" else "./build/"
+            suffix = ".exe" if name == "core-windows" else ""
+            lines += [f"          {prefix}flitzsound_c_tests{suffix}",
+                      f"          {'time ' if full else ''}{prefix}flitzsound_fuzz_smoke{suffix} {2000 if full else 200}"]
+            if full:
+                lines += ["      - name: Independent decoder",
+                          "        if: matrix.shard.name == 'core'", "        timeout-minutes: 10",
+                          "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"]
+        return "\n".join(lines) + "\n"
+
+    def test_partitioned_full_and_quick_whole(self):
+        self.assertEqual(verify(self.workflow, self.groups), (28, 10))
+
+    def test_duplicate_registry(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow, self.groups + "epoch\n")
+
+    def test_missing_partition(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow, self.groups.replace("epoch:4\n", ""))
+
+    def test_unrecognized_partition(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow, self.groups + "epoch:5\n")
+
+    def test_missing_duplicate_or_unknown_shard_group(self):
+        for replacement in ("epoch:1 epoch:1", "unknown", "epoch"):
+            with self.subTest(replacement=replacement), self.assertRaises(CensusError):
+                verify(self.workflow.replace("epoch:1", replacement, 1), self.groups)
+
+    def test_quick_mode_drift(self):
+        for replacement in ('          FLITZSOUND_TEST_QUICK: "0"', '          OTHER: "1"'):
+            with self.subTest(replacement=replacement), self.assertRaises(CensusError):
+                verify(self.workflow.replace('          FLITZSOUND_TEST_QUICK: "1"', replacement, 1), self.groups)
+
+    def test_full_size_quick_forbidden(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow.replace("      - name: Test shard\n", "      - name: Test shard\n        env:\n          FLITZSOUND_TEST_QUICK: \"1\"\n", 1), self.groups)
+
+    def test_duplicate_shard_name(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow.replace("name: shard-1\n", "name: core\n", 1), self.groups)
+
+    def test_unsupported_matrix_shape(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow.replace("        shard:\n", "        other: [1]\n        shard:\n", 1), self.groups)
+
+    def test_core_extras_and_decoder_refusal(self):
+        for target in ("flitzsound_fuzz_smoke 2000", "tools/pydecoder.py --check-conformance"):
+            with self.subTest(target=target), self.assertRaises(CensusError):
+                verify(self.workflow.replace(target, "unexpected", 1), self.groups)
+
+    def test_test_command_refusal(self):
+        with self.assertRaises(CensusError):
+            verify(self.workflow.replace("run: time ./build/flitzsound_tests", "run: true #", 1), self.groups)
+
+    def test_duplicate_job_and_global_quick(self):
+        for prefix in ("  core-linux:\n", 'env:\n  FLITZSOUND_TEST_QUICK: "1"\n'):
+            raw = self.workflow + prefix if prefix.startswith("  ") else prefix + self.workflow
+            with self.subTest(prefix=prefix), self.assertRaises(CensusError):
+                verify(raw, self.groups)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (CensusError, OSError, UnicodeError) as exc:
+        print(f"CI_SHARD_CENSUS HOLD: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
