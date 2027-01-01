@@ -21,11 +21,13 @@ struct Row { int8_t feat[64]; uint16_t p; uint8_t bit, pad; int32_t leaf; };
 static_assert(sizeof(Row) == 72);
 static float gelu_lut[20481], sp_lut[40961];
 static inline float gelu_fast(float x){
-    if (x<=-10.f) return 0.f; if (x>=10.f) return x;
+    if (x<=-10.f) { return 0.f; }
+    if (x>=10.f) { return x; }
     float t=(x+10.f)*1024.f; int i=(int)t; float fr=t-i;
     return gelu_lut[i]+fr*(gelu_lut[i+1]-gelu_lut[i]); }
 static inline float softplus_fast(float v){
-    if (v<=-40.f) return 0.f; if (v>=40.f) return v;
+    if (v<=-40.f) { return 0.f; }
+    if (v>=40.f) { return v; }
     float t=(v+40.f)*512.f; int i=(int)t; float fr=t-i;
     return sp_lut[i]+fr*(sp_lut[i+1]-sp_lut[i]); }
 struct Head { float u[64]; float c; double raw, ent; };
@@ -33,6 +35,10 @@ struct Kind { std::string name; std::unordered_map<std::string,Head> per;
               bool has_pool=false; Head pool; };
 struct Leaf { std::string track, split; double current; long n; };
 int main(int argc, char** argv){
+    if (argc != 6) {
+        fputs("usage: ai_pertrack_eval <eval.bin> <leaves.csv> <split> <base_model.bin> <adapters.txt>\n", stderr);
+        return 1;
+    }
     for(int i=0;i<=20480;++i){ double x=-10.0+i/1024.0;
         gelu_lut[i]=(float)(0.5*x*(1.0+erf(x*0.7071067811865476))); }
     for(int i=0;i<=40960;++i){ double v=-40.0+i/512.0;
@@ -67,7 +73,9 @@ int main(int argc, char** argv){
     fclose(af);
     // leaves
     std::unordered_map<int32_t,Leaf> leaves;
-    FILE* lf=fopen(argv[2],"r"); char line[1024];
+    FILE* lf=fopen(argv[2],"r");
+    if (!lf) { perror(argv[2]); return 1; }
+    char line[1024];
     if(!fgets(line,sizeof line,lf)) return 1;
     while(fgets(line,sizeof line,lf)){ char* save=nullptr;
         char* t=strtok_r(line,",",&save); if(!t) continue;
@@ -94,10 +102,12 @@ int main(int argc, char** argv){
             for(int k=0;k<64;++k) x[k]=r.feat[k]/32.0f;
             for(int o=0;o<64;++o){ const float* w=&layers[0].w[o*64];
                 float s=layers[0].b[o];
-                for(int k=0;k<64;++k) s+=w[k]*x[k]; h1[o]=gelu_fast(s); }
+                for (int k=0;k<64;++k) { s+=w[k]*x[k]; }
+                h1[o]=gelu_fast(s); }
             for(int o=0;o<64;++o){ const float* w=&layers[1].w[o*64];
                 float s=layers[1].b[o];
-                for(int k=0;k<64;++k) s+=w[k]*h1[k]; h2[o]=gelu_fast(s); }
+                for (int k=0;k<64;++k) { s+=w[k]*h1[k]; }
+                h2[o]=gelu_fast(s); }
             double p=r.p/32768.0; double base=log(p/(1.0-p));
             const std::string& track=leaves[r.leaf].track;
             float bd=layers[2].b[0];

@@ -33,14 +33,16 @@ Model load_model(const char* path) {
 // GELU LUT on [-10,10], step 1/1024
 static float gelu_lut[20481];
 static inline float gelu_fast(float x){
-    if (x<=-10.f) return 0.f; if (x>=10.f) return x;
+    if (x<=-10.f) { return 0.f; }
+    if (x>=10.f) { return x; }
     float t=(x+10.f)*1024.f; int i=(int)t; float fr=t-i;
     return gelu_lut[i]+fr*(gelu_lut[i+1]-gelu_lut[i]);
 }
 // softplus(-|logit|)+max(logit,0) pieces: CE numerator LUT on logit [-40,40] step 1/512, bit=1: sp(-l), bit=0: sp(l)
 static float sp_lut[40961]; // softplus(v) for v in [-40,40]
 static inline float softplus_fast(float v){
-    if (v<=-40.f) return 0.f; if (v>=40.f) return v;
+    if (v<=-40.f) { return 0.f; }
+    if (v>=40.f) { return v; }
     float t=(v+40.f)*512.f; int i=(int)t; float fr=t-i;
     return sp_lut[i]+fr*(sp_lut[i+1]-sp_lut[i]);
 }
@@ -59,6 +61,10 @@ float delta(const Model& m, const float* x, float* b1, float* b2){
 }
 struct Leaf{ std::string track,split; double current,enh; long n; };
 int main(int argc,char**argv){
+    if (argc < 5) {
+        fputs("usage: ai_eval_fast <eval.bin> <leaves.csv> <split> name:model.bin[,...] ...\n", stderr);
+        return 1;
+    }
     for(int i=0;i<=20480;++i){ double x=-10.0+i/1024.0;
         gelu_lut[i]=(float)(0.5*x*(1.0+erf(x*0.7071067811865476))); }
     for(int i=0;i<=40960;++i){ double v=-40.0+i/512.0;
@@ -71,10 +77,13 @@ int main(int argc,char**argv){
         Spec sp; sp.name=a.substr(0,c); std::string rest=a.substr(c+1);
         size_t pos=0; while(true){ auto cm=rest.find(',',pos);
             sp.models.push_back(load_model(rest.substr(pos,cm-pos).c_str()));
-            if(cm==std::string::npos) break; pos=cm+1; }
+            if (cm==std::string::npos) { break; }
+            pos=cm+1; }
         specs.push_back(std::move(sp)); }
     std::unordered_map<int32_t,Leaf> leaves;
-    FILE* lf=fopen(leaves_path,"r"); char line[1024];
+    FILE* lf=fopen(leaves_path,"r");
+    if (!lf) { perror(leaves_path); return 1; }
+    char line[1024];
     if(!fgets(line,sizeof line,lf)) return 1;
     while(fgets(line,sizeof line,lf)){ char* save=nullptr;
         char* tok=strtok_r(line,",",&save); if(!tok) continue;

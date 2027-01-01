@@ -68,18 +68,14 @@
 // loudly rather than silently ignored.
 //
 // Build (when RAM recovers; from repo root):
-//   g++ -O3 -fopenmp -std=c++20 -I core/include \
-//     tools/inherit_extended_probe.cpp \
-//     -o /tmp/inherit_extended_probe
+//   g++ -O3 -fopenmp -std=c++20 -I core/include tools/inherit_extended_probe.cpp -o /tmp/inherit_extended_probe
 // (The include below resolves to ../core/src/codec.cpp.)
 // Usage:
 //   inherit_extended_probe <splits.json> <dumpdir> [split]
 //       [stride] [out.jsonl] [--inherit-only] [--max-tracks N]
 //       [--topk K]
 // Gate run (dumps_all held-out, stride 1; see REPORT.md):
-//   OMP_NUM_THREADS=2 /tmp/inherit_extended_probe \
-//     wave6-ai/data/splits_tv.json wave6-ai/data/dumps_all \
-//     heldout 1 wave11-inherit/per_leaf.jsonl --inherit-only
+//   OMP_NUM_THREADS=2 /tmp/inherit_extended_probe wave6-ai/data/splits_tv.json wave6-ai/data/dumps_all heldout 1 wave11-inherit/per_leaf.jsonl --inherit-only
 
 #if __has_include("../FlitzSound/core/src/codec.cpp")
 #include "../FlitzSound/core/src/codec.cpp"

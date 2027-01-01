@@ -16,8 +16,7 @@
 // method3 = 25 bits both sides; Rice/partitioned exact; method1
 // ideal + 19. Ideal bits = -log2(p_q15/32768).
 //
-// Build: g++ -O3 -std=c++20 -I core/include \
-//          tools/icm_isse_probe.cpp -o /tmp/icm_isse_probe
+// Build: g++ -O3 -std=c++20 -I core/include tools/icm_isse_probe.cpp -o /tmp/icm_isse_probe
 // Usage: icm_isse_probe <splits.json> <dumpdir> <train|heldout|all>
 //        [variant...]   (splits.json from tools/corpus_splits.py)
 #include <algorithm>

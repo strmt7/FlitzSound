@@ -9,8 +9,7 @@
 // Every feature is computable by a decoder at that row: higher
 // planes are fully known, current plane prefix is known, and for
 // stream 1 the retained stream-0 residuals are fully known.
-// Build: g++ -O3 -std=c++20 -I core/include \
-//   tools/ai_diverse_extract.cpp -o /tmp/ai_diverse_extract
+// Build: g++ -O3 -std=c++20 -I core/include tools/ai_diverse_extract.cpp -o /tmp/ai_diverse_extract
 // Usage: ai_diverse_extract <splits.json> <dumpdir> <outdir>
 //        [--cap-rows N] [--eval-cap-res N] [--only-split S]
 // Tracks are loaded one at a time (streaming), so full-track

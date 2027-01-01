@@ -1547,14 +1547,14 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track,
                         num = rate_num(num, c.isse_num_pbext);
                     if (lm >= 4) num = rate_num(num, c.isse_num_lmhi);
                     if (self_sig) num = rate_num(num, c.isse_num_sig1);
-                    int n = apply_mults(num, bit ? a1 : a0,
-                                        isse_prob->visits, c);
+                    const int isse_rate = apply_mults(num, bit ? a1 : a0,
+                                                      isse_prob->visits, c);
                     if (isse_prob2) {
-                        isse_prob->update_frac(bit, n,
+                        isse_prob->update_frac(bit, isse_rate,
                                                256 - soft_pb_frac, c);
-                        isse_prob2->update_frac(bit, n, soft_pb_frac, c);
+                        isse_prob2->update_frac(bit, isse_rate, soft_pb_frac, c);
                     } else {
-                        isse_prob->update_frac(bit, n, 256, c);
+                        isse_prob->update_frac(bit, isse_rate, 256, c);
                     }
                 } else {
                     isse_prob->update_shift(bit, 5);
@@ -1576,18 +1576,18 @@ int64_t bitplane_bits(const Leaf& lf, const Track* track,
                             num = rate_num(num, c.cross_num_bit1);
                         if (self_sig)
                             num = rate_num(num, c.cross_num_sig1);
-                        int n = apply_mults(num, bit ? ca1 : ca0,
-                                            cross_prob->visits, c);
+                        const int cross_rate = apply_mults(num, bit ? ca1 : ca0,
+                                                           cross_prob->visits, c);
                         if (cross_prob2) {
                             cross_prob->update_frac(
-                                bit, n, 256 - soft_cross_frac, c);
+                                bit, cross_rate, 256 - soft_cross_frac, c);
                             cross_prob2->update_frac(
-                                bit, n, soft_cross_frac, c);
+                                bit, cross_rate, soft_cross_frac, c);
                         } else {
-                            cross_prob->update_frac(bit, n, 256, c);
+                            cross_prob->update_frac(bit, cross_rate, 256, c);
                         }
-                        if (lagm_prob) lagm_prob->update_frac(bit, n, 256, c);
-                        if (lagp_prob) lagp_prob->update_frac(bit, n, 256, c);
+                        if (lagm_prob) lagm_prob->update_frac(bit, cross_rate, 256, c);
+                        if (lagp_prob) lagp_prob->update_frac(bit, cross_rate, 256, c);
                     } else {
                         cross_prob->update_shift(bit, 5);
                         if (lagm_prob) lagm_prob->update_shift(bit, 5);
