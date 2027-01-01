@@ -64,6 +64,13 @@ VERSION_SURFACE_STEP = (
     '          python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools/release\'); runpy.run_path(\'tools/release/test_check_version.py\',run_name=\'__main__\')"',
 )
 
+RELEASE_PATH_STEP = (
+    '      - name: Portable release paths and package metadata (core shard only)',
+    "        if: matrix.shard.name == 'core'",
+    '        timeout-minutes: 2',
+    '        run: python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,\'tools/release\'); runpy.run_path(\'tools/release/test_release_paths.py\',run_name=\'__main__\')"',
+)
+
 def registry(raw):
     names = raw.splitlines()
     need(bool(names) and all(GROUP.fullmatch(n) for n in names),
@@ -155,8 +162,14 @@ def verify(raw, group_text):
                  and steps.count(versions[0]) == 1,
                  "core-linux: version surface command drift")
             v = steps.index(versions[0])
-            need(steps[v:v+len(versions)+1] == versions + ["      - name: Configure"],
+            need(steps[v:v+len(versions)+1] == versions + [RELEASE_PATH_STEP[0]],
                  "core-linux: version surface step drift")
+            release_paths = list(RELEASE_PATH_STEP)
+            need(lines.count(release_paths[-1]) == 1 and steps.count(release_paths[0]) == 1,
+                 "core-linux: portable release path command drift")
+            r = steps.index(release_paths[0])
+            need(steps[r:r+len(release_paths)+1] == release_paths + ["      - name: Configure"],
+                 "core-linux: portable release path step drift")
             decoder = "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"
             need(steps.count(decoder) == 1 and
                  steps[steps.index(decoder) - 2] == "        if: matrix.shard.name == 'core'",
@@ -226,6 +239,7 @@ class Controls(unittest.TestCase):
             lines += ["    steps:"]
             if full:
                 lines += VERSION_SURFACE_STEP
+                lines += RELEASE_PATH_STEP
                 lines += ["      - name: Configure", "        run: cmake -S . -B build"]
             lines += ["      - name: Test shard"]
             if not full:
@@ -302,7 +316,7 @@ class Controls(unittest.TestCase):
 
     def test_version_surface_tests_cannot_be_skipped_or_softened(self):
         start = self.workflow.index(VERSION_SURFACE_STEP[0] + "\n")
-        end = self.workflow.index("      - name: Configure\n", start)
+        end = self.workflow.index(RELEASE_PATH_STEP[0] + "\n", start)
         step = self.workflow[start:end]
         for changed in ("", step + step,
                         step.replace("'core'", "'other'"),
@@ -312,6 +326,21 @@ class Controls(unittest.TestCase):
                         step.replace("tools/release/test_check_version.py", "tools/release/test_other.py"),
                         step.replace(VERSION_SURFACE_STEP[-1] + "\n", ""),
                         step.replace(VERSION_SURFACE_STEP[-1], VERSION_SURFACE_STEP[-1] + " || true")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
+
+    def test_release_paths_cannot_be_skipped_or_softened(self):
+        start = self.workflow.index(RELEASE_PATH_STEP[0] + "\n")
+        end = self.workflow.index("      - name: Configure\n", start)
+        step = self.workflow[start:end]
+        for changed in ("", step + step,
+                        step.replace("'core'", "'other'"),
+                        step.replace("timeout-minutes: 2", "timeout-minutes: 3"),
+                        step.replace("        timeout-minutes: 2\n",
+                                     "        timeout-minutes: 2\n        continue-on-error: true\n"),
+                        step.replace("tools/release/test_release_paths.py", "tools/release/test_other.py"),
+                        step.replace(RELEASE_PATH_STEP[-1] + "\n", ""),
+                        step.replace(RELEASE_PATH_STEP[-1], RELEASE_PATH_STEP[-1] + " || true")):
             with self.subTest(changed=changed), self.assertRaises(CensusError):
                 verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
 

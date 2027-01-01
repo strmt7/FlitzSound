@@ -1,123 +1,109 @@
 #!/usr/bin/env python3
 """Deterministic release packaging for FlitzSound (Tier A).
 
-Scratch draft (wave385 track5), intended landing path:
-tools/release/package_release.py. Stdlib only, no network.
-
-Determinism rules (reproducible-builds.org SOURCE_DATE_EPOCH spec):
-- entry order sorted by archive name (byte order);
-- mtime of every entry and of the gzip header = SOURCE_DATE_EPOCH
-  (the tagged commit time, supplied by the workflow);
-- uid/gid 0, uname/gname empty (tar); zip external_attr normalised,
-  create_system fixed, no extra fields, no archive comment;
-- file modes normalised to 0o644, or 0o755 if any execute bit is set
-  in the staged file (so the CLI stays executable, nothing else does);
-- gzip compression level fixed, no original filename in the header.
-
-This makes the *packaging* byte-deterministic for identical staged
-inputs. It does not by itself make the *binaries* reproducible; that
-is what the workflow double-build check measures.
+Byte deterministic for identical admitted staged files, not proof of binary
+reproducibility. Works only over an ordinary, fresh, trusted release workspace.
+No network, overwrite, symlink/reparse traversal, or partial archive publication.
 """
 from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
-import io
-import os
 import sys
 import tarfile
 import time
 import zipfile
 from pathlib import Path
 
-ZIP_EPOCH_FLOOR = 315532800  # 1980-01-01T00:00:00Z, earliest zip date
+from release_paths import (
+    ReleasePathError, checked_epoch, describe_input, exclusive_output, strong_hash,
+    need, output_path, portable_name, rejoin_stage, snapshot_stage, stream_copy,
+    verified_input,
+)
+
+ZIP_EPOCH_FLOOR = 315532800
 
 
 def staged_files(stage: Path) -> list[tuple[str, Path]]:
-    """(arcname, path) for every regular file under stage, sorted."""
-    out: list[tuple[str, Path]] = []
-    for root, dirs, files in os.walk(stage):
-        dirs.sort()
-        for name in files:
-            path = Path(root) / name
-            if path.is_symlink() or not path.is_file():
-                raise SystemExit(f"refusing non-regular staged file: {path}")
-            out.append((path.relative_to(stage).as_posix(), path))
-    out.sort(key=lambda item: item[0].encode())
-    if not out:
-        raise SystemExit(f"stage directory is empty: {stage}")
-    return out
+    """Compatibility view of the complete admitted stage roster."""
+    return [(entry.name, entry.path) for entry in snapshot_stage(stage).files]
 
 
 def normalised_mode(path: Path) -> int:
-    return 0o755 if (path.stat().st_mode & 0o111) else 0o644
+    return describe_input(path, portable_name(path.name)).mode
+
+
+def archive_budget(snapshot) -> int:
+    extent = sum(entry.size for entry in snapshot.files)
+    # Conservative local workspace reserve for metadata, padding and compression.
+    return extent + extent // 8 + len(snapshot.files) * 8192 + 1024**2
+
+
+def package(stage: Path, prefix: str, epoch: int, out: Path, fmt: str) -> None:
+    prefix = portable_name(prefix)
+    epoch = checked_epoch(epoch)
+    need(fmt in ("tar.gz", "zip"), "unsupported release archive format")
+    snapshot = snapshot_stage(stage)
+    destination, chain = output_path(out, stage=snapshot)
+    def write_tar(stream):
+        with gzip.GzipFile(filename="", mode="wb", fileobj=stream,
+                           compresslevel=9, mtime=epoch) as gz:
+            with tarfile.open(fileobj=gz, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+                for entry in snapshot.files:
+                    info = tarfile.TarInfo(f"{prefix}/{entry.name}")
+                    info.size = entry.size
+                    info.mtime = epoch
+                    info.mode = entry.mode
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.type = tarfile.REGTYPE
+                    with verified_input(entry) as incoming:
+                        tar.addfile(info, incoming)
+    def write_zip_to(stream):
+        stamp = time.gmtime(max(epoch, ZIP_EPOCH_FLOOR))[:6]
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=9) as zf:
+            zf.comment = b""
+            for entry in snapshot.files:
+                info = zipfile.ZipInfo(f"{prefix}/{entry.name}", date_time=stamp)
+                info.create_system = 3
+                info.external_attr = entry.mode << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.extra = b""
+                info.file_size = entry.size
+                with verified_input(entry) as incoming, zf.open(info, "w") as outgoing:
+                    stream_copy(incoming, outgoing, entry.size)
+    exclusive_output(destination, chain, write_tar if fmt == "tar.gz" else write_zip_to,
+                     lambda: rejoin_stage(snapshot), archive_budget(snapshot))
 
 
 def write_tar_gz(stage: Path, prefix: str, epoch: int, out: Path) -> None:
-    raw = io.BytesIO()
-    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for arcname, path in staged_files(stage):
-            data = path.read_bytes()
-            info = tarfile.TarInfo(f"{prefix}/{arcname}")
-            info.size = len(data)
-            info.mtime = epoch
-            info.mode = normalised_mode(path)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            info.type = tarfile.REGTYPE
-            tar.addfile(info, io.BytesIO(data))
-    with open(out, "wb") as fh:
-        # filename="" keeps the original name out of the gzip header.
-        with gzip.GzipFile(filename="", mode="wb", fileobj=fh,
-                           compresslevel=9, mtime=epoch) as gz:
-            gz.write(raw.getvalue())
+    package(stage, prefix, epoch, out, "tar.gz")
 
 
 def write_zip(stage: Path, prefix: str, epoch: int, out: Path) -> None:
-    stamp = time.gmtime(max(epoch, ZIP_EPOCH_FLOOR))[:6]
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED,
-                         compresslevel=9) as zf:
-        zf.comment = b""
-        for arcname, path in staged_files(stage):
-            info = zipfile.ZipInfo(f"{prefix}/{arcname}", date_time=stamp)
-            info.create_system = 3  # Unix, regardless of build host
-            info.external_attr = normalised_mode(path) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.extra = b""
-            zf.writestr(info, path.read_bytes())
+    package(stage, prefix, epoch, out, "zip")
 
 
 def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return strong_hash(describe_input(path, portable_name(path.name)))
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--stage", required=True, type=Path,
-                    help="directory whose contents form the archive root")
-    ap.add_argument("--prefix", required=True,
-                    help="top-level directory inside the archive, "
-                         "e.g. flitzsound-0.1.0-linux-x86_64")
+    ap.add_argument("--stage", required=True, type=Path)
+    ap.add_argument("--prefix", required=True)
     ap.add_argument("--format", required=True, choices=("tar.gz", "zip"))
-    ap.add_argument("--epoch", required=True, type=int,
-                    help="SOURCE_DATE_EPOCH (tagged commit time)")
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--epoch", required=True, type=int)
+    ap.add_argument("--out", required=True, type=Path,
+                    help="fresh filename in an existing ordinary directory outside stage")
     args = ap.parse_args(argv)
-    if args.epoch <= 0:
-        raise SystemExit("--epoch must be a positive Unix timestamp")
-    if "/" in args.prefix or args.prefix in ("", ".", ".."):
-        raise SystemExit("--prefix must be a single directory name")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    if args.format == "tar.gz":
-        write_tar_gz(args.stage, args.prefix, args.epoch, args.out)
-    else:
-        write_zip(args.stage, args.prefix, args.epoch, args.out)
-    print(f"{sha256(args.out)}  {args.out.name}")
+    try:
+        package(args.stage, args.prefix, args.epoch, args.out, args.format)
+        print(f"{sha256(args.out)}  {args.out.name}")
+    except (OSError, ReleasePathError) as exc:
+        print(f"release packaging HOLD: {type(exc).__name__}", file=sys.stderr)
+        return 1
     return 0
 
 

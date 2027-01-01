@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
-"""Minimal deterministic SPDX 2.3 JSON SBOM for FlitzSound Tier A.
+"""Deterministic SPDX 2.3 JSON release-asset inventory for FlitzSound Tier A.
 
-Scratch draft (wave385 track5), intended landing path:
-tools/release/make_sbom.py. Stdlib only, no network.
-
-Scope honesty: Tier A ships only the dependency-free C++20 core and
-CLI (no third-party runtime dependencies), so a hand-generated SBOM
-naming the primary package and every shipped file with its SHA-256
-is complete *for Tier A*. It is NOT a dependency scanner. Tier B
-(player) releases bundle WinAppSDK/.NET and Compose/Media3 and must
-use a real scanner (e.g. Syft via anchore/sbom-action, Gradle/NuGet
-lockfiles) instead of, or in addition to, this generator.
-
-Determinism: document namespace and creation time derive from the
-version, commit and SOURCE_DATE_EPOCH, never from wall-clock time,
-so identical inputs give byte-identical SBOMs.
+Lists the supplied complete archive assets and their checksums. It does not
+inspect archive members, linked runtime dependencies, or third-party rights.
+The repository's AGPL grant and all existing third-party terms remain intact.
 """
 from __future__ import annotations
 
@@ -22,78 +11,92 @@ import argparse
 import datetime
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
+from release_paths import (
+    ReleasePathError, artifact_inputs, checked_epoch, describe_input,
+    exclusive_output, hashes, need, output_path, portable_name, rejoin_input, strong_hash,
+)
+
+_VERSION = re.compile(r"(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def release_identity(version: str, commit: str) -> None:
+    match = _VERSION.fullmatch(version)
+    need(match is not None, "noncanonical release version")
+    major, minor, patch = (int(value) for value in match.groups())
+    need(major <= 65535 and (major, minor, patch) != (0, 0, 0),
+         "unsupported release version")
+    need(_COMMIT.fullmatch(commit) is not None and commit != "0" * 40,
+         "noncanonical release commit")
+
 
 def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return strong_hash(describe_input(path, portable_name(path.name)))
 
 
-def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--version", required=True, help="software version, e.g. 0.1.0")
-    ap.add_argument("--commit", required=True, help="full tagged commit SHA")
-    ap.add_argument("--epoch", required=True, type=int,
-                    help="SOURCE_DATE_EPOCH (tagged commit time)")
-    ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("artifacts", nargs="+", type=Path,
-                    help="release asset files the SBOM describes")
-    args = ap.parse_args(argv)
-
+def make_document(version: str, commit: str, epoch: int, entries: tuple) -> dict:
+    release_identity(version, commit)
+    epoch = checked_epoch(epoch)
     created = datetime.datetime.fromtimestamp(
-        args.epoch, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        epoch, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     files = []
-    for path in sorted(args.artifacts, key=lambda p: p.name):
+    asset_sha1 = []
+    for index, entry in enumerate(entries, 1):
+        legacy, strong = hashes(entry)
+        asset_sha1.append(legacy)
         files.append({
-            "SPDXID": f"SPDXRef-File-{path.name}",
-            "fileName": f"./{path.name}",
-            "checksums": [{
-                "algorithm": "SHA256",
-                "checksumValue": sha256(path),
-            }],
-            "licenseConcluded": "AGPL-3.0-or-later",
-            "copyrightText": "Copyright (C) 2026 Stratos (strmt7)",
+            "SPDXID": f"SPDXRef-File-{index:06d}",
+            "fileName": f"./{entry.name}",
+            "checksums": [
+                {"algorithm": "SHA1", "checksumValue": legacy},
+                {"algorithm": "SHA256", "checksumValue": strong},
+            ],
+            "licenseConcluded": "NOASSERTION",
+            "licenseInfoInFiles": ["NOASSERTION"],
+            "copyrightText": "NOASSERTION",
+            "comment": "Aggregate release asset; internal files and rights not analyzed.",
         })
+    # SPDX 2.3 section 7.9: one lowercase file SHA1 per modeled asset,
+    # sorted lexically and concatenated without separators. This is format
+    # metadata only; strong per-asset SHA256 remains authoritative.
+    verification = hashlib.sha1("".join(sorted(asset_sha1)).encode("ascii"),
+                                usedforsecurity=False).hexdigest()
     doc = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
-        "name": f"flitzsound-{args.version}",
-        "documentNamespace":
-            f"https://github.com/strmt7/FlitzSound/releases/v{args.version}"
-            f"/sbom/{args.commit}",
-        "creationInfo": {
-            "created": created,
-            "creators": ["Tool: flitzsound-make_sbom-1"],
-        },
+        "name": f"flitzsound-{version}",
+        "creationInfo": {"created": created, "creators": ["Tool: flitzsound-make_sbom-2"]},
         "packages": [{
             "SPDXID": "SPDXRef-Package-FlitzSound",
-            "name": "FlitzSound",
-            "versionInfo": args.version,
+            "name": "FlitzSound release asset set",
+            "versionInfo": version,
             "downloadLocation":
-                f"https://github.com/strmt7/FlitzSound/releases/tag/v{args.version}",
+                f"https://github.com/strmt7/FlitzSound/releases/tag/v{version}",
+            # The package modeled here is the set of archive files, not their contents.
             "filesAnalyzed": True,
-            "licenseConcluded": "AGPL-3.0-or-later",
-            "licenseDeclared": "AGPL-3.0-or-later",
-            "copyrightText": "Copyright (C) 2026 Stratos (strmt7)",
-            "supplier": "Person: Stratos (strmt7)",
+            "packageVerificationCode": {"packageVerificationCodeValue": verification},
+            "licenseConcluded": "NOASSERTION",
+            "licenseInfoFromFiles": ["NOASSERTION"],
+            "licenseDeclared": "NOASSERTION",
+            "copyrightText": "NOASSERTION",
+            "supplier": "NOASSERTION",
             "externalRefs": [{
                 "referenceCategory": "PACKAGE-MANAGER",
                 "referenceType": "purl",
-                "referenceLocator":
-                    f"pkg:github/strmt7/FlitzSound@v{args.version}",
+                "referenceLocator": f"pkg:github/strmt7/flitzsound@v{version}",
             }],
             "comment":
-                "Tier A codec/CLI/library. The core is dependency-free "
-                "C++20; no third-party runtime components are shipped "
-                "in these artifacts. Corresponding source: "
-                f"flitzsound-{args.version}-source.tar.gz on the same "
-                "release (AGPL-3.0-or-later).",
+                "Inventory of the supplied complete release archives; "
+                "not a dependency, member-content, or rights scan. "
+                "The repository root declares AGPL-3.0-or-later; "
+                "existing third-party grants and notices are unchanged. "
+                f"Corresponding source asset: flitzsound-{version}-source.tar.gz. "
+                "SHA1 is SPDX-required file metadata, not a security trust decision; SHA256 is retained.",
         }],
         "files": files,
         "hasExtractedLicensingInfos": [],
@@ -104,13 +107,54 @@ def main(argv: list[str]) -> int:
         }] + [{
             "spdxElementId": "SPDXRef-Package-FlitzSound",
             "relationshipType": "CONTAINS",
-            "relatedSpdxElement": f["SPDXID"],
-        } for f in files],
+            "relatedSpdxElement": item["SPDXID"],
+        } for item in files],
     }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n",
-                        encoding="utf-8")
-    print(f"{sha256(args.out)}  {args.out.name}")
+    # SPDX document-specific identity binds every stable field, including assets
+    # and epoch. Identical inputs reproduce it; altered inventories do not.
+    namespace_key = hashlib.sha256(json.dumps(
+        doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        allow_nan=False).encode("utf-8")).hexdigest()
+    doc["documentNamespace"] = (
+        f"https://github.com/strmt7/FlitzSound/releases/v{version}/sbom/"
+        f"{commit}/{namespace_key}"
+    )
+    return doc
+
+
+def write_document(version: str, commit: str, epoch: int, out: Path,
+                   artifacts: list[Path]) -> None:
+    release_identity(version, commit)
+    checked_epoch(epoch)
+    entries = artifact_inputs(artifacts)
+    destination, chain = output_path(out, inputs=entries)
+    doc = make_document(version, commit, epoch, entries)
+    wire = (json.dumps(doc, indent=2, ensure_ascii=True, allow_nan=False) + "\n").encode("utf-8")
+    budget = 1024**2 + len(entries) * 4096
+    need(len(wire) <= budget, "release SBOM extent")
+    def write(stream):
+        need(stream.write(wire) == len(wire), "short release SBOM")
+    def rejoin():
+        for entry in entries:
+            rejoin_input(entry)
+    exclusive_output(destination, chain, write, rejoin, budget)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--version", required=True)
+    ap.add_argument("--commit", required=True)
+    ap.add_argument("--epoch", required=True, type=int)
+    ap.add_argument("--out", required=True, type=Path,
+                    help="fresh filename in an existing ordinary output directory")
+    ap.add_argument("artifacts", nargs="+", type=Path)
+    args = ap.parse_args(argv)
+    try:
+        write_document(args.version, args.commit, args.epoch, args.out, args.artifacts)
+        print(f"{sha256(args.out)}  {args.out.name}")
+    except (OSError, ReleasePathError) as exc:
+        print(f"release SBOM HOLD: {type(exc).__name__}", file=sys.stderr)
+        return 1
     return 0
 
 
