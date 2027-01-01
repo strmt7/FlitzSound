@@ -4732,6 +4732,26 @@ def _is_sha256_hex(value):
             and all(c in "0123456789abcdef" for c in value))
 
 
+# The conformance corpus must use names portable to Windows as well as
+# POSIX. A colon can select an NTFS alternate stream or drive-relative
+# path, and the DOS device names remain reserved even with extensions.
+# Keep this lexical check platform-independent and before path resolution.
+_CONFORMANCE_DOS_DEVICES = frozenset((
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    *(prefix + digit for prefix in ("COM", "LPT")
+      for digit in "123456789\u00b9\u00b2\u00b3"),
+))
+
+
+def _is_plain_conformance_name(name):
+    if (not isinstance(name, str) or not name or not name.endswith(".fls")
+            or name.startswith(" ") or name.endswith((" ", "."))
+            or any(c in '<>:"/\\|?*' or ord(c) < 0x20 or ord(c) == 0x7f
+                   for c in name)):
+        return False
+    return name.split(".", 1)[0].rstrip(" ").upper() not in _CONFORMANCE_DOS_DEVICES
+
+
 def _validate_conformance_manifest(base, manifest):
     """Closed-schema validation of a conformance manifest.
 
@@ -4774,11 +4794,7 @@ def _validate_conformance_manifest(base, manifest):
                 f"{sorted(set(case) - want)} missing="
                 f"{sorted(want - set(case))}")
         name = case["file"]
-        if (not isinstance(name, str) or not name
-                or name in (".", "..") or "/" in name
-                or "\\" in name or "\x00" in name
-                or any(ord(c) < 0x20 for c in name)
-                or not name.endswith(".fls")):
+        if not _is_plain_conformance_name(name):
             raise ValueError(
                 f"conformance case file must be a plain .fls "
                 f"filename: {name!r}")

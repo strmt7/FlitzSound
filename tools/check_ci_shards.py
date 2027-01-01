@@ -27,6 +27,14 @@ LANES = {
     "core-windows": (11, False, r".\build\Release\flitzsound_tests.exe"),
 }
 GROUP = re.compile(r"[a-z][a-z0-9_]*(?::[1-9][0-9]*)?")
+DECODER_METADATA_STEP = (
+    "      - name: Independent Python decoder metadata (core shard only)",
+    "        if: matrix.shard.name == 'core'",
+    "        timeout-minutes: 2",
+    '        run: python3 -I -S -B -c "import sys,runpy; '
+    "sys.path.insert(0,'tools'); "
+    "runpy.run_path('tools/test_pydecoder_metadata.py',run_name='__main__')\"",
+)
 
 
 def registry(raw):
@@ -119,6 +127,13 @@ def verify(raw, group_text):
             need(steps.count(decoder) == 1 and
                  steps[steps.index(decoder) - 2] == "        if: matrix.shard.name == 'core'",
                  "core-linux: independent decoder conformance drift")
+            metadata = list(DECODER_METADATA_STEP)
+            need(lines.count(metadata[-1]) == 1 and steps.count(metadata[0]) == 1,
+                 "core-linux: independent decoder metadata command drift")
+            q = steps.index(metadata[0])
+            expected_next = "      - name: Independent Python decoder conformance (core shard only)"
+            need(steps[q:q+len(metadata)+1] == metadata + [expected_next],
+                 "core-linux: independent decoder metadata step drift")
     return len(whole), len(parts)
 
 
@@ -172,7 +187,8 @@ class Controls(unittest.TestCase):
             lines += [f"          {prefix}flitzsound_c_tests{suffix}",
                       f"          {'time ' if full else ''}{prefix}flitzsound_fuzz_smoke{suffix} {2000 if full else 200}"]
             if full:
-                lines += ["      - name: Independent decoder",
+                lines += DECODER_METADATA_STEP
+                lines += ["      - name: Independent Python decoder conformance (core shard only)",
                           "        if: matrix.shard.name == 'core'", "        timeout-minutes: 10",
                           "        run: python3 tools/pydecoder.py --check-conformance tests/conformance"]
         return "\n".join(lines) + "\n"
@@ -218,6 +234,18 @@ class Controls(unittest.TestCase):
         for target in ("flitzsound_fuzz_smoke 2000", "tools/pydecoder.py --check-conformance"):
             with self.subTest(target=target), self.assertRaises(CensusError):
                 verify(self.workflow.replace(target, "unexpected", 1), self.groups)
+
+    def test_independent_decoder_metadata_cannot_be_skipped_or_softened(self):
+        start = self.workflow.index("      - name: Independent Python decoder metadata (core shard only)\n")
+        end = self.workflow.index("      - name: Independent Python decoder conformance (core shard only)\n", start)
+        step = self.workflow[start:end]
+        for changed in ("", step + step,
+                        step.replace("'core'", "'other'"),
+                        step.replace("timeout-minutes: 2", "timeout-minutes: 3"),
+                        step.replace("        timeout-minutes: 2\n", "        timeout-minutes: 2\n        continue-on-error: true\n"),
+                        step.replace("tools/test_pydecoder_metadata.py", "tools/test_unrelated.py")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow[:start] + changed + self.workflow[end:], self.groups)
 
     def test_test_command_refusal(self):
         with self.assertRaises(CensusError):
