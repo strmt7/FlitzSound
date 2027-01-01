@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '8e5724d643c97c695944c321bc11fa0e241a269c'
+$ExpectedParent = 'f1f6e899abc23708116837d141e1bbd2262d736f'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -433,19 +433,42 @@ function AssetField([System.Collections.IDictionary]$map,[string]$key) {
     Need (AssetHas $map $key)
     return ,($map[$key])
 }
+function AssetVersionLabel([object]$value) {
+    if ($value -isnot [System.Collections.IDictionary]) { return 'nonmap' }
+    if (-not (@($value.PSBase.Keys) -ccontains 'version')) { return 'missing' }
+    $v=$value['version']
+    if ($v -isnot [int] -and $v -isnot [long]) { return 'noninteger' }
+    if ($v -eq 3) { return 'v3' }
+    if ($v -eq 4) { return 'v4' }
+    return 'other-integer'
+}
+function AssetFrameworkIdentity([System.Collections.IDictionary]$framework) {
+    $name=AssetField $framework 'framework'
+    $alias=AssetField $framework 'targetAlias'
+    Need ($name -is [string] -and $name -ceq 'net10.0' -and
+          $alias -is [string] -and $alias -ceq 'net10.0')
+}
 function AssertAssets([object]$value,[string]$project,[string]$packages) {
     # Explicit JSON collection types, ordinal keys and indexed field access.
     # This gate never emits the generated JSON, paths or an exception message.
     $script:Stage='assets-shape'
     $assets=AssetMap $value
+    $script:Stage='assets-version'
     $version=AssetField $assets 'version'
-    Need (($version -is [int] -or $version -is [long]) -and $version -eq 3)
+    # .NET SDK 10.0.405 uses the aliased NuGet assets schema (version4).
+    # Exact current SDK only; no legacy resolver downgrade.
+    Need (($version -is [int] -or $version -is [long]) -and $version -eq 4)
     $script:Stage='assets-graph'
     $libraries=AssetMap (AssetField $assets 'libraries')
     $targets=AssetMap (AssetField $assets 'targets')
     Need ($libraries.PSBase.Count -eq 0 -and $targets.PSBase.Count -eq 1)
     $target=AssetMap (AssetField $targets 'net10.0')
     Need ($target.PSBase.Count -eq 0)
+    $script:Stage='assets-dependency-groups'
+    $groups=AssetMap (AssetField $assets 'projectFileDependencyGroups')
+    Need ($groups.PSBase.Count -eq 1)
+    $group=AssetField $groups 'net10.0'
+    Need ($group -is [System.Collections.IList] -and $group.Count -eq 0)
     $script:Stage='assets-folders'
     $folders=AssetMap (AssetField $assets 'packageFolders')
     Need ($folders.PSBase.Count -eq 1)
@@ -458,6 +481,13 @@ function AssertAssets([object]$value,[string]$project,[string]$packages) {
     $path=AssetField $restore 'projectPath'
     Need ($style -is [string] -and $style -ceq 'PackageReference' -and
           $path -is [string] -and $path -ceq $project)
+    $script:Stage='assets-restore-framework'
+    $restoreFrameworks=AssetMap (AssetField $restore 'frameworks')
+    Need ($restoreFrameworks.PSBase.Count -eq 1)
+    $restoreFramework=AssetMap (AssetField $restoreFrameworks 'net10.0')
+    AssetFrameworkIdentity $restoreFramework
+    $projectReferences=AssetMap (AssetField $restoreFramework 'projectReferences')
+    Need ($projectReferences.PSBase.Count -eq 0)
     $script:Stage='assets-sources'
     if (AssetHas $restore 'sources') {
         $sources=AssetMap (AssetField $restore 'sources')
@@ -477,10 +507,19 @@ function AssertAssets([object]$value,[string]$project,[string]$packages) {
     $frameworks=AssetMap (AssetField $p 'frameworks')
     Need ($frameworks.PSBase.Count -eq 1)
     $framework=AssetMap (AssetField $frameworks 'net10.0')
+    AssetFrameworkIdentity $framework
     $script:Stage='assets-dependencies'
     if (AssetHas $framework 'dependencies') {
         $dependencies=AssetMap (AssetField $framework 'dependencies')
         Need ($dependencies.PSBase.Count -eq 0)
+    }
+    if (AssetHas $framework 'frameworkAssemblies') {
+        $assemblies=AssetMap (AssetField $framework 'frameworkAssemblies')
+        Need ($assemblies.PSBase.Count -eq 0)
+    }
+    if (AssetHas $framework 'downloadDependencies') {
+        $downloads=AssetField $framework 'downloadDependencies'
+        Need ($downloads -is [System.Collections.IList] -and $downloads.Count -eq 0)
     }
     $script:Stage='assets-reference'
     $references=AssetMap (AssetField $framework 'frameworkReferences')
@@ -490,8 +529,10 @@ function AssetsControls {
     # Only invented package-free JSON, with three explicit accepted shapes.
     $project='C:\invented\check.csproj'
     $packages='C:\invented\packages'
-    $fixture='{"version":3,"libraries":{},"targets":{"net10.0":{}},"packageFolders":{"C:\\invented\\packages\\":{}},"project":{"restore":{"sources":{},"fallbackFolders":[],"projectStyle":"PackageReference","projectPath":"C:\\invented\\check.csproj"},"frameworks":{"net10.0":{"dependencies":{},"frameworkReferences":{"Microsoft.NETCore.App":{}}}}}}'
-    AssertAssets (ConvertFrom-Json -InputObject $fixture -AsHashtable -NoEnumerate) $project $packages
+    $fixture='{"version":4,"libraries":{},"targets":{"net10.0":{}},"projectFileDependencyGroups":{"net10.0":[]},"packageFolders":{"C:\\invented\\packages\\":{}},"project":{"restore":{"sources":{},"fallbackFolders":[],"projectStyle":"PackageReference","projectPath":"C:\\invented\\check.csproj","frameworks":{"net10.0":{"framework":"net10.0","targetAlias":"net10.0","projectReferences":{}}}},"frameworks":{"net10.0":{"framework":"net10.0","targetAlias":"net10.0","dependencies":{},"frameworkReferences":{"Microsoft.NETCore.App":{}}}}}}'
+    $good=ConvertFrom-Json -InputObject $fixture -AsHashtable -NoEnumerate
+    AssertAssets $good $project $packages
+    Need ((AssetVersionLabel $good) -ceq 'v4')
     $minimal=$fixture.Replace('"sources":{},"fallbackFolders":[],','').Replace('"dependencies":{},','')
     Need ($minimal -cne $fixture)
     AssertAssets (ConvertFrom-Json -InputObject $minimal -AsHashtable -NoEnumerate) $project $packages
@@ -500,37 +541,48 @@ function AssetsControls {
     AssertAssets (ConvertFrom-Json -InputObject $emptyMap -AsHashtable -NoEnumerate) $project $packages
     $script:Stage='assets-controls'
     $variants=@(
-        @{old='"version":3';new='"version":"3"';stage='assets-shape'}
-        @{old='"version":3';new='"Version":3';stage='assets-shape'}
+        @{old='"version":4';new='"version":"4"';stage='assets-version';label='noninteger'}
+        @{old='"version":4';new='"Version":4';stage='assets-version';label='missing'}
+        @{old='"version":4';new='"version":3';stage='assets-version';label='v3'}
+        @{old='"version":4';new='"version":5';stage='assets-version';label='other-integer'}
         @{old='"libraries":{}';new='"libraries":[]';stage='assets-graph'}
         @{old='"libraries":{}';new='"libraries":{"Invented/1.0":{}}';stage='assets-graph'}
         @{old='"targets":{"net10.0":{}}';new='"targets":{"net11.0":{}}';stage='assets-graph'}
         @{old='"targets":{"net10.0":{}}';new='"targets":{"net10.0":{"Invented/1.0":{}}}';stage='assets-graph'}
+        @{old='"projectFileDependencyGroups":{"net10.0":[]}';new='"projectFileDependencyGroups":{"net10.0":["Invented >= 1.0"]}';stage='assets-dependency-groups'}
+        @{old='"projectFileDependencyGroups":{"net10.0":[]}';new='"projectFileDependencyGroups":{"net11.0":[]}';stage='assets-dependency-groups'}
         @{old='"C:\\invented\\packages\\":{}';new='"C:\\invented\\other\\":{}';stage='assets-folders'}
         @{old='"C:\\invented\\packages\\":{}';new='"C:\\invented\\packages\\":{},"C:\\invented\\other\\":{}';stage='assets-folders'}
         @{old='"PackageReference"';new='"ProjectJson"';stage='assets-restore'}
+        @{old='"targetAlias":"net10.0","projectReferences":{}';new='"targetAlias":"other","projectReferences":{}';stage='assets-restore-framework'}
+        @{old='"projectReferences":{}';new='"projectReferences":{"invented":{}}';stage='assets-restore-framework'}
         @{old='"C:\\invented\\check.csproj"';new='"C:\\invented\\other.csproj"';stage='assets-restore'}
         @{old='"sources":{}';new='"sources":{"invented":{}}';stage='assets-sources'}
         @{old='"sources":{}';new='"Sources":{"invented":{}}';stage='assets-sources'}
         @{old='"fallbackFolders":[]';new='"fallbackFolders":["invented"]';stage='assets-fallback'}
         @{old='"fallbackFolders":[]';new='"fallbackFolders":null';stage='assets-fallback'}
-        @{old='"frameworks":{"net10.0":';new='"frameworks":{"net11.0":';stage='assets-framework'}
+        @{old='"frameworks":{"net10.0":{"framework":"net10.0","targetAlias":"net10.0","dependencies":{}';new='"frameworks":{"net11.0":{"framework":"net10.0","targetAlias":"net10.0","dependencies":{}';stage='assets-framework'}
+        @{old='"framework":"net10.0","targetAlias":"net10.0","dependencies":{}';new='"framework":"net11.0","targetAlias":"net10.0","dependencies":{}';stage='assets-framework'}
+        @{old='"targetAlias":"net10.0","dependencies":{}';new='"targetAlias":"other","dependencies":{}';stage='assets-framework'}
         @{old='"dependencies":{}';new='"dependencies":{"Invented":"1.0"}';stage='assets-dependencies'}
+        @{old='"dependencies":{}';new='"dependencies":{},"frameworkAssemblies":{"Invented":{}}';stage='assets-dependencies'}
+        @{old='"dependencies":{}';new='"dependencies":{},"downloadDependencies":[{"name":"Invented","version":"[1.0]"}]';stage='assets-dependencies'}
         @{old='"Microsoft.NETCore.App":{}';new='"Invented.Framework":{}';stage='assets-reference'}
     )
-    Need ($variants.Count -eq 17)
+    Need ($variants.Count -eq 27)
     foreach($v in $variants) {
         Need ($fixture.IndexOf($v.old,[StringComparison]::Ordinal) -ge 0 -and
               $fixture.IndexOf($v.old,[StringComparison]::Ordinal) -eq $fixture.LastIndexOf($v.old,[StringComparison]::Ordinal))
         $bad=$fixture.Replace($v.old,$v.new)
         Need ($bad -cne $fixture)
         $data=ConvertFrom-Json -InputObject $bad -AsHashtable -NoEnumerate
+        if ($v.ContainsKey('label')) { Need ((AssetVersionLabel $data) -ceq $v['label']) }
         $refused=$false
         try { AssertAssets $data $project $packages } catch { $refused=($script:Stage -ceq $v.stage) }
         $script:Stage='assets-controls'
         Need $refused
     }
-    Write-Host 'SOUND_DOTNET10_ASSETS_CONTROLS 20 PASS'
+    Write-Host 'SOUND_DOTNET10_ASSETS_CONTROLS 30 PASS'
 }
 function JoinCheckout([bool]$postjoin) {
     $script:Stage=if($postjoin){'postjoin-checkout-head'}else{'checkout-head'}
@@ -704,6 +756,7 @@ try {
     $assetSha=Sha $assetBytes
     $script:Stage='assets-parse'
     $assets=ConvertFrom-Json -AsHashtable -NoEnumerate -InputObject (Text $assetBytes)
+    Write-Host "SOUND_DOTNET10_ASSETS_VERSION category=$(AssetVersionLabel $assets)"
     AssertAssets $assets $project $packages
     $script:Stage='assets-package-directory'
     Need (@(Get-ChildItem -LiteralPath $packages -Force).Count -eq 0)

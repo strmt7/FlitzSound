@@ -12,7 +12,8 @@ from check_llvm18_zero_baseline import (EMPTY_SHOW, Hold, Unknown, parse_lcov, u
 
 
 def lcov(p, rows):
-    return (f"SF:{p}\n" + "".join(f"DA:{n},{v}\n" for n, v in rows) +
+    return (f"SF:{p}\nFNF:1\nFNH:{int(any(v > 0 for _, v in rows))}\n" +
+            "".join(f"DA:{n},{v}\n" for n, v in rows) +
             f"LF:{len(rows)}\nLH:{sum(v > 0 for _, v in rows)}\nend_of_record\n").encode()
 
 
@@ -29,6 +30,32 @@ class BaselineControls(unittest.TestCase):
     def test_actual_nonzero_in_zero_map_refused(self):
         with self.assertRaises(Hold):
             parse_lcov(lcov("entry.c", [(3, 1)]), {"entry.c": 4}, True)
+
+    def test_function_summary_exact_even_when_functions_are_skipped(self):
+        zeros = lcov("entry.c", [(2, 0), (3, 0), (4, 0)])
+        hits = lcov("entry.c", [(2, 1), (3, 1), (4, 1)])
+        self.assertEqual(parse_lcov(zeros, {"entry.c": 4}, True),
+                         {"entry.c": {2: 0, 3: 0, 4: 0}})
+        self.assertEqual(parse_lcov(hits, {"entry.c": 4}),
+                         {"entry.c": {2: 1, 3: 1, 4: 1}})
+        # Every mutation retains valid DA rows and line summary, so the
+        # refusal proves exact function-summary framing and count joins.
+        for bad in (zeros.replace(b"FNF:1\n", b""),
+                    zeros.replace(b"FNH:0\n", b""),
+                    zeros.replace(b"FNF:1", b"FNF:0"),
+                    zeros.replace(b"FNF:1", b"FNF:2"),
+                    zeros.replace(b"FNF:1", b"FNF:01"),
+                    zeros.replace(b"FNH:0", b"FNH:2"),
+                    zeros.replace(b"FNH:0", b"FNH:1"),
+                    zeros.replace(b"FNH:0", b"FNH:-1"),
+                    zeros.replace(b"FNF:1\nFNH:0", b"FNH:0\nFNF:1"),
+                    zeros.replace(b"FNF:1\n", b"FNF:1\nFNF:1\n")):
+            with self.subTest(bad=bad), self.assertRaises(Hold):
+                parse_lcov(bad, {"entry.c": 4}, True)
+        with self.assertRaises(Hold):
+            parse_lcov(zeros.replace(b"FNH:0", b"FNH:1"), {"entry.c": 4})
+        with self.assertRaises(Hold):
+            parse_lcov(hits.replace(b"FNH:1", b"FNH:0"), {"entry.c": 4})
 
     def test_unmapped_duplicate_out_of_bounds_and_bad_counts_refused(self):
         for rows in ([(3, 0), (3, 0)], [(5, 0)], [(0, 0)], [(4, -1)], [(4, 0), (3, 0)]):

@@ -152,6 +152,14 @@ def parse_lcov(raw, sources, zero=False):
         name = line[3:]
         need(name in sources and name not in result)
         i += 1
+        # LLVM18 renders the function summary even with -skip-functions.
+        # Each admitted invented C translation unit has exactly one function.
+        # No function summary is inferred from source text or physical lines.
+        need(i + 1 < len(lines) and lines[i] == "FNF:1" and
+             lines[i + 1] in ("FNH:0", "FNH:1"))
+        function_hit = int(lines[i + 1][-1])
+        need(not zero or function_hit == 0)
+        i += 2
         counts = {}
         last = 0
         while i < len(lines) and lines[i].startswith("DA:"):
@@ -163,6 +171,9 @@ def parse_lcov(raw, sources, zero=False):
             counts[n] = count
             i += 1
         need(bool(counts) and i + 2 < len(lines))
+        # One function per fixture file: a nonzero mapped line requires an
+        # executed function, and an executed function maps at least one hit.
+        need(function_hit == int(any(v > 0 for v in counts.values())))
         need(lines[i:i+3] == [f"LF:{len(counts)}", f"LH:{sum(v > 0 for v in counts.values())}",
                               "end_of_record"])
         result[name] = counts

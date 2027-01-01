@@ -275,8 +275,8 @@ jobs:
           /usr/bin/git ls-files -z > "$root/tracked"
           verify_source() {
             /usr/bin/sha256sum --check <<'SHA256'
-          fb52d9436569f99b1cacd03bf64ec16563c552708aa2674a723fdcf70ee435be  tools/check_llvm18_zero_baseline.py
-          27754b078efc7ca820d76e8915b20a243023e6ea550f89773161b31d8277afd2  tools/test_check_llvm18_zero_baseline.py
+          381c47d3e88060dececc34a92bbf682fbac4f3ca88e56d90c8c47f53cd8514f5  tools/check_llvm18_zero_baseline.py
+          a23f3a6a175d1b40d6f15a65c56e69e3f5e1d2a4501a65bd83dfa3cb307a7aa5  tools/test_check_llvm18_zero_baseline.py
           SHA256
           }
           verify_source
