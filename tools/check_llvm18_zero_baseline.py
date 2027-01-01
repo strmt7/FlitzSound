@@ -20,7 +20,7 @@ COV = "/usr/bin/llvm-cov-18"
 LD = "/usr/bin/ld"
 EMPTY_SHOW = (b"Instrumentation level: Front-end\nFunctions shown: 0\n"
               b"Total functions: 0\nMaximum function count: 0\n"
-              b"Maximum internal block count: 0\n")
+              b"Maximum internal block count: 0\nBinary IDs: \n")
 SOURCES = {
     "entry.c": b"extern int linked(int);\nint main(void) {\n    return linked(1) == 7 ? 0 : 1;\n}\n",
     "linked.c": b"int linked(int x) {\n    if (x == 1)\n        return 7;\n    return 3;\n}\n",

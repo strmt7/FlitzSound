@@ -131,7 +131,10 @@ class BaselineControls(unittest.TestCase):
     def test_version_specific_empty_profile_contract(self):
         verify_empty_show(EMPTY_SHOW)
         for raw in (EMPTY_SHOW.replace(b"Total functions: 0", b"Total functions: 1"),
-                    EMPTY_SHOW + b"Binary IDs: \n1234\n", EMPTY_SHOW.replace(b"Front-end", b"IR")):
+                    EMPTY_SHOW + b"1234\n", EMPTY_SHOW.replace(b"Front-end", b"IR"),
+                    EMPTY_SHOW.removesuffix(b"Binary IDs: \n"),
+                    EMPTY_SHOW.replace(b"Binary IDs: \n", b"Binary IDs:\n"),
+                    EMPTY_SHOW + b"Binary IDs: \n", EMPTY_SHOW + b"\n"):
             with self.assertRaises(Hold):
                 verify_empty_show(raw)
 

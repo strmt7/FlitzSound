@@ -285,6 +285,51 @@ class CoverageControls(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 verify(bad)
 
+    def test_windows_pure_checkout_and_readonly_join_share_raw_eol_policy(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        wf = (root / ".github/workflows/windows-dotnet10-pure.yml").read_text(
+            encoding="utf-8")
+        actor = (root / "tools/ci/flitz_windows_dotnet10_pure.ps1").read_text(
+            encoding="utf-8")
+        checkout = ("        env:\n"
+                    "          GIT_CONFIG_COUNT: '2'\n"
+                    "          GIT_CONFIG_KEY_0: core.autocrlf\n"
+                    "          GIT_CONFIG_VALUE_0: 'false'\n"
+                    "          GIT_CONFIG_KEY_1: core.eol\n"
+                    "          GIT_CONFIG_VALUE_1: lf\n"
+                    "        with:")
+        prefix = "@('-c','core.fsmonitor=false','-c','core.autocrlf=false','-c','core.eol=lf',"
+        clean = "Need ($status.count -eq 0 -and $r.stdout.Length -eq 0)"
+
+        def verify(w, a):
+            action = "      - name: Checkout exact commit without persisted credentials\n"
+            follow = "      - name: Preinstalled .NET 10 pure console only\n"
+            self.assertEqual(w.count(action), 1)
+            self.assertEqual(w.count(follow), 1)
+            _, section = w.split(action)
+            check, _ = section.split(follow)
+            self.assertEqual(check.count(checkout), 1)
+            self.assertEqual(w.count("GIT_CONFIG_COUNT:"), 1)
+            self.assertLess(check.index("uses: actions/checkout@"), check.index(checkout))
+            self.assertEqual(a.count(prefix), 3)
+            for cmd in ("rev-parse", "ls-files", "status"):
+                self.assertEqual(a.count(prefix + "'" + cmd + "'"), 1)
+            self.assertEqual(a.count("JoinCheckout $false"), 1)
+            self.assertEqual(a.count("JoinCheckout $true"), 1)
+            self.assertEqual(a.count(clean), 1)
+
+        verify(wf, actor)
+        for w, a in (
+            (wf.replace("GIT_CONFIG_VALUE_0: 'false'", "GIT_CONFIG_VALUE_0: 'true'"), actor),
+            (wf.replace("          GIT_CONFIG_VALUE_1: lf\n", ""), actor),
+            (wf.replace(checkout, "        with:") + "\n" + checkout, actor),
+            (wf, actor.replace(prefix + "'status'", "@('-c','core.fsmonitor=false','status'")),
+            (wf, actor.replace(clean, "Need ($status.count -le $TrackedCount)")),
+        ):
+            with self.assertRaises((AssertionError, ValueError)):
+                verify(w, a)
+
     def test_explicit_codecov_configuration_role_only(self):
         self.assertEqual(classify(".github/codecov.yml"), "build-config")
         with self.assertRaises(Hold):

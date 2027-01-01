@@ -2,7 +2,7 @@
 # No app migration, package install, player, media, Store or redistribution claim.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ExpectedParent = '468da5051df7fddf8ef3a2e218d0cccde71ba499'
+$ExpectedParent = '932f05e227c17f774f4750aa542f584fe07f3b34'
 $Sdk = '10.0.405'
 $Runtime = '10.0.16'
 $ExpectedImage = '20261213.340.1'
@@ -420,10 +420,10 @@ function CheckoutStatusControls {
 }
 function JoinCheckout([bool]$postjoin) {
     $script:Stage=if($postjoin){'postjoin-checkout-head'}else{'checkout-head'}
-    $r=RunZero $git @('-c','core.fsmonitor=false','rev-parse','HEAD') $repo 30 8192
+    $r=RunZero $git @('-c','core.fsmonitor=false','-c','core.autocrlf=false','-c','core.eol=lf','rev-parse','HEAD') $repo 30 8192
     Need ((Text $r.stdout).TrimEnd([char]13,[char]10) -ceq $env:GITHUB_SHA -and $r.stderr.Length -eq 0)
     $script:Stage=if($postjoin){'postjoin-checkout-roster'}else{'checkout-roster'}
-    $r=RunZero $git @('-c','core.fsmonitor=false','ls-files','-z') $repo 30 $TrackedBytes
+    $r=RunZero $git @('-c','core.fsmonitor=false','-c','core.autocrlf=false','-c','core.eol=lf','ls-files','-z') $repo 30 $TrackedBytes
     Need ($r.stderr.Length -eq 0 -and $r.stdout.Length -eq $TrackedBytes -and (Sha $r.stdout) -ceq $TrackedSHA)
     $txt=Text $r.stdout
     Need ($txt.EndsWith([string][char]0,[StringComparison]::Ordinal))
@@ -431,7 +431,7 @@ function JoinCheckout([bool]$postjoin) {
     $paths=@($all[0..($TrackedCount-1)])
     Need ($TrackedBytes+3*$paths.Count -eq $StatusBytes)
     $script:Stage=if($postjoin){'postjoin-checkout-status'}else{'checkout-status'}
-    $r=RunZero $git @('-c','core.fsmonitor=false','status','--porcelain=v1','-z','--untracked-files=no','--no-renames') $repo 30 $StatusBytes
+    $r=RunZero $git @('-c','core.fsmonitor=false','-c','core.autocrlf=false','-c','core.eol=lf','status','--porcelain=v1','-z','--untracked-files=no','--no-renames') $repo 30 $StatusBytes
     Need ($r.stderr.Length -eq 0)
     $status=StatusRows $r.stdout $paths
     Write-Host "SOUND_DOTNET10_CHECKOUT_STATUS count=$($status.count) mask=$($status.mask) max_bytes=$StatusBytes"
