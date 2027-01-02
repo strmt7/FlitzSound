@@ -1515,6 +1515,11 @@ if __name__ == "__main__":
         print("FLITZ_PRIVATE_STUB_METADATA_HOLD role=" + error.role + " closed_roles="
               + str(error.closed_roles) + " ca_resolver_body=NO provider=NO successor=NO", flush=True)
         raise SystemExit(78) from None
+    except tool.PrivateTufOutputHold as error:
+        print("FLITZ_HOSTED_PYTHON_STATIC STOP phase=" + PHASE
+              + " wheel_phase=" + tool.QUALIFY_PHASE + " output_reason=" + error.reason
+              + " known_child_terminal=YES cache_tls_closed=YES provider=NO successor=NO", flush=True)
+        raise SystemExit(78) from None
     except tool.ChildTerminalHold as error:
         print(
             "FLITZ_HOSTED_PYTHON_STATIC STOP phase="

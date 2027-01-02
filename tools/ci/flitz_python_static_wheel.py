@@ -514,6 +514,7 @@ def qualify(work, *, private_ca_pin=None, private_profile_sha=None):
         )
         controls = service_stub_controls()
         need(controls == STUB_CONTROL_COUNT, "private-stub-controls")
+        need(private_tuf_controls() == 38, "private-tuf-controls")
         tls = RootTLS(work, private_ca_pin)
         context = tls.start(controls)
         QUALIFY_PHASE = "PRIVATE_GH_INERT"
@@ -1342,6 +1343,7 @@ class RootTLS:
         self.service_controls = None
         self.retirement_started = False
         self.retired_roles = 0
+        self.tuf_scratch = None
 
     def _metadata_need(self, ok, label):
         if not ok:
@@ -1559,6 +1561,10 @@ class RootTLS:
                 "private-tls-stage-rejoin",
             )
             exact_file(self.stage / "ca.pem", *self.expected)
+        if self.tuf_scratch is not None:
+            need(type(self.tuf_scratch) is PrivateTufScratch, "private-tuf-scratch-type")
+            if self.tuf_scratch.state != "RETIRED":
+                self.tuf_scratch.rejoin()
         if self.trust_pin is not None:
             path = self.work / "trusted_root.jsonl"
             need(identity(path.lstat()) == self.trust_mark, "private-tuf-rejoin-mark")
@@ -1681,9 +1687,641 @@ class RootTLS:
         self._rejoin()
         need(tuple(self.held) == STUB_HELD_ROLES and self.service_extent is not None
              and self.service_controls == STUB_CONTROL_COUNT, "private-tls-retire-expected-roster")
+        if self.tuf_scratch is not None:
+            self.tuf_scratch.retire()
+            need(self.tuf_scratch.state == "RETIRED", "private-tuf-retired")
         closed = self._retire_original(True)
         self.service_receipt = service_stub_receipt(self.service_extent, self.service_controls, closed)
         self.phase = "RETIRED"
+
+
+TUF_MIRRORS = ("tuf-repo-cdn.sigstore.dev", "tuf-repo.github.com")
+TUF_METADATA = frozenset(("root.json", "timestamp.json", "snapshot.json", "targets.json"))
+TUF_MAX_LEAF = 16 * 1024 * 1024
+TUF_MAX_TOTAL = 64 * 1024 * 1024
+TUF_ROLE_CAP = 24
+TUF_CHAIN_CAP = 32
+TUF_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+
+
+def tuf_cache_roles():
+    # Fixed gh2.108.0 / go-gh2.17.1 / sigstore-go1.4.2 / go-tuf2.6.0
+    # source-derived cache geometry. No cache payload is trusted or read here.
+    dirs = {(), ("gh",), ("gh", ".sigstore"), ("gh", ".sigstore", "root")}
+    files, optional = set(), set()
+    for mirror in TUF_MIRRORS:
+        base = ("gh", ".sigstore", "root", mirror)
+        dirs.update((base, base + ("targets",)))
+        files.update(base + (name,) for name in TUF_METADATA)
+        files.add(base + ("targets", "trusted_root.json"))
+        optional.add(base[:-1] + (mirror + ".json",))
+    return frozenset(dirs), frozenset(files), frozenset(optional)
+
+
+def tuf_leaf_mode(role):
+    _, files, optional = tuf_cache_roles()
+    need(type(role) is tuple and role in files | optional, "private-tuf-leaf-role")
+    # go-tuf persists metadata with explicit chmod(0644); target/timestamp
+    # creation modes are filtered by the fixed child-only umask 077.
+    return 0o644 if len(role) == 5 and role[-1] in TUF_METADATA else 0o600
+
+
+def tuf_known_rc(rc):
+    return type(rc) is int and 0 <= rc <= 255 and rc != 79
+
+
+def tuf_cache_geometry(rows, rc, uid, gid):
+    dirs, files, optional = tuf_cache_roles()
+    need(tuf_known_rc(rc) and type(rows) is dict and 1 <= len(rows) <= TUF_ROLE_CAP
+         and set(rows) <= dirs | files | optional and () in rows, "private-tuf-geometry")
+    if rc == 0:
+        need(dirs | files <= set(rows), "private-tuf-success-roster")
+    seen, extent = set(), 0
+    for role, mark in rows.items():
+        need(type(role) is tuple and type(mark) is tuple and len(mark) == 9
+             and all(type(n) is int for n in mark) and mark[0] >= 0 and mark[1] > 0
+             and mark[4:6] == (uid, gid) and mark[:2] not in seen
+             and (not role or role[:-1] in rows), "private-tuf-role-mark")
+        seen.add(mark[:2])
+        if role in dirs:
+            child_dirs = sum(p != role and p[:-1] == role and p in dirs for p in rows)
+            need(stat.S_ISDIR(mark[2]) and stat.S_IMODE(mark[2]) == 0o700
+                 and mark[3] == 2 + child_dirs, "private-tuf-directory-mark")
+        else:
+            need(stat.S_ISREG(mark[2]) and stat.S_IMODE(mark[2]) == tuf_leaf_mode(role)
+                 and mark[3] == 1 and 0 < mark[6] <= TUF_MAX_LEAF
+                 and mark[6] <= TUF_MAX_TOTAL - extent, "private-tuf-file-mark")
+            extent += mark[6]
+    return len(rows), extent
+
+
+class PrivateTufOutputHold(Hold):
+    # Only reached after known rc0, closed direct group/captures, binary,
+    # scratch and TLS original-role retirement; no output body disclosure.
+    def __init__(self, reason):
+        need(type(reason) is str and reason in ("STDERR", "GRAMMAR"), "private-tuf-output-hold")
+        super().__init__("known-private-tuf-output-refusal")
+        self.reason = reason
+
+
+def private_tuf_phase(label, part):
+    global QUALIFY_PHASE
+    need(label in ("gh-version", "trusted-root", "attestation")
+         and part in ("BIRTH", "ENV", "CAPTURE_BIRTH", "PRELAUNCH", "POPEN", "WAIT",
+                      "GROUP", "GROUP_CLOSED", "SCRATCH_FINAL", "CAPTURE_FINAL", "INVOKE_POST",
+                      "OUTPUT", "OUTPUT_RETIRE", "OUTPUT_PUBLISH"), "private-tuf-phase-roster")
+    if label == "trusted-root":
+        QUALIFY_PHASE = "PRIVATE_GH_TUF_" + part
+
+
+class PrivateTufScratch:
+    """Single exact private TUF child; metadata-only cache custody.
+
+    Work/outer and every lexical ancestor are held root-first. Shared ancestor
+    identities are stable, outer full, work stable across this owner's known
+    writes. Exact original named+held cache and tmp marks before/after each
+    role; no cache-body opening, no hostile atomic or descendant-global proof.
+    Any ambiguous mark or close is terminal; no generic cleanup/retry.
+    """
+    def __init__(self, tls):
+        need(type(tls) is RootTLS and tls.phase == "READY" and tls.tuf_scratch is None,
+             "private-tuf-single-use")
+        self.work = tls.work
+        self.outer_mark = tls.parent_mark
+        self.work_mark = tls.work_mark
+        self.chain = []
+        self.roots = {}
+        self.final = None
+        self.rc = None
+        self.state = "UNKNOWN"
+        need(self.work.is_absolute() and self.work.parts[0] == "/"
+             and 2 <= len(self.work.parts) <= TUF_CHAIN_CAP and len(os.fsencode(self.work)) <= 4096
+             and all(name not in ("", ".", "..") and "/" not in name and "\0" not in name
+                     and 1 <= len(os.fsencode(name)) <= 255
+                     for name in self.work.parts[1:]), "private-tuf-chain-shape")
+        self._admit_chain(None)
+        for name in self.work.parts[1:]:
+            self._admit_chain(name)
+        self._join_chain()
+        need(len(self.chain) == len(self.work.parts) and self.chain[-2][2] == self.outer_mark
+             and work_identity(self.chain[-1][2]) == self.work_mark, "private-tuf-chain-count")
+        for name in ("gh-cache", "gh-tmp"):
+            self._birth(name)
+        self.state = "FRESH"
+        self.rejoin()
+
+    def _chain_named(self, name, parents):
+        return identity(os.lstat("/")) if name is None else identity(
+            os.stat(name, dir_fd=parents[-1][1], follow_symlinks=False))
+
+    def _chain_held(self, fd):
+        return identity(os.fstat(fd))
+
+    def _chain_expected(self, index, mark, original):
+        need(stat.S_ISDIR(mark[2]) and work_identity(mark) == work_identity(original),
+             "private-tuf-chain-original")
+        if index == len(self.work.parts) - 2:
+            need(mark == self.outer_mark and stat.S_IMODE(mark[2]) == 0o700
+                 and mark[4:6] == (os.geteuid(), os.getegid()), "private-tuf-outer-original")
+        if index == len(self.work.parts) - 1:
+            need(work_identity(mark) == self.work_mark and stat.S_IMODE(mark[2]) == 0o700
+                 and mark[4:6] == (os.geteuid(), os.getegid()), "private-tuf-work-original")
+
+    def _join_chain(self):
+        for i, (name, fd, original) in enumerate(self.chain):
+            # Previous shallower names/FDs have already been checked.
+            named = self._chain_named(name, self.chain[:i])
+            held = self._chain_held(fd)
+            need(named == held, "private-tuf-chain-name-held")
+            self._chain_expected(i, held, original)
+
+    def _admit_chain(self, name):
+        self._join_chain()
+        named = self._chain_named(name, self.chain)
+        need(stat.S_ISDIR(named[2]), "private-tuf-chain-directory")
+        index = len(self.chain)
+        self._chain_expected(index, named, named)
+        need(named[:2] not in {m[:2] for _, _, m in self.chain}, "private-tuf-chain-distinct")
+        self._join_chain()
+        fd = os.open("/", TUF_DIR_FLAGS) if name is None else os.open(
+            name, TUF_DIR_FLAGS, dir_fd=self.chain[-1][1])
+        need(fd not in {f for _, f, _ in self.chain} and self._chain_held(fd) == named,
+             "private-tuf-chain-held")
+        self.chain.append((name, fd, named))
+        self._join_chain()
+
+    def _work_fd(self):
+        need(len(self.chain) == len(self.work.parts), "private-tuf-work-held")
+        self._join_chain()
+        return self.chain[-1][1]
+
+    def _anchor(self, name, changed=False):
+        need(name in self.roots and type(changed) is bool, "private-tuf-anchor-role")
+        workfd = self._work_fd()
+        fd, original = self.roots[name]
+        named = identity(os.stat(name, dir_fd=workfd, follow_symlinks=False))
+        need(named == identity(os.fstat(fd)) and work_identity(named) == work_identity(original)
+             and named[4:6] == (os.geteuid(), os.getegid()) and stat.S_ISDIR(named[2])
+             and stat.S_IMODE(named[2]) == 0o700 and (changed or named == original),
+             "private-tuf-anchor-original")
+        self._join_chain()
+        return named
+
+    def _empty(self, name, mark):
+        need(self._anchor(name, True) == mark and mark[3] == 2, "private-tuf-empty-mark")
+        fd, _ = self.roots[name]
+        with os.scandir(fd) as entries:
+            need(next(entries, None) is None, "private-tuf-nonempty")
+        need(self._anchor(name, True) == mark, "private-tuf-empty-post")
+
+    def _birth(self, name):
+        need(name in ("gh-cache", "gh-tmp") and name not in self.roots, "private-tuf-birth-role")
+        workfd = self._work_fd()
+        before = identity(os.fstat(workfd))
+        try:
+            os.stat(name, dir_fd=workfd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise Hold("private-tuf-birth-existing")
+        self._join_chain()
+        need(identity(os.fstat(workfd)) == before, "private-tuf-birth-parent-before")
+        os.mkdir(name, 0o700, dir_fd=workfd)
+        self._join_chain()
+        after = identity(os.fstat(workfd))
+        need(work_identity(after) == work_identity(before) and after[3] == before[3] + 1,
+             "private-tuf-birth-parent-after")
+        original = identity(os.stat(name, dir_fd=workfd, follow_symlinks=False))
+        need(stat.S_ISDIR(original[2]) and stat.S_IMODE(original[2]) == 0o700
+             and original[3] == 2 and original[4:6] == (os.geteuid(), os.getegid())
+             and original[:2] not in {m[:2] for _, _, m in self.chain} |
+                                     {m[:2] for _, m in self.roots.values()},
+             "private-tuf-birth-original")
+        self._join_chain()
+        need(identity(os.fstat(workfd)) == after, "private-tuf-birth-parent-rejoin")
+        fd = os.open(name, TUF_DIR_FLAGS, dir_fd=workfd)
+        need(fd not in {f for _, f, _ in self.chain} | {f for f, _ in self.roots.values()},
+             "private-tuf-birth-fd")
+        self.roots[name] = (fd, original)
+        need(self._anchor(name) == original, "private-tuf-birth-held")
+        self._empty(name, original)
+
+    def _snapshot(self, rc, changed):
+        dirs, files, optional = tuf_cache_roles()
+        allowed = dirs | files | optional
+        rows = {}
+        cache = self._anchor("gh-cache", changed)
+        tmp = self._anchor("gh-tmp", changed)
+        self._empty("gh-tmp", tmp)
+        uid, gid = os.geteuid(), os.getegid()
+
+        def walk(fd, role, mark, parent_check):
+            def check():
+                parent_check()
+                need(identity(os.fstat(fd)) == mark, "private-tuf-dir-held")
+            check()
+            need(role not in rows and len(rows) < TUF_ROLE_CAP, "private-tuf-roster-cap")
+            rows[role] = mark
+            permitted = {p[-1] for p in allowed if p and p[:-1] == role}
+            names = set()
+            with os.scandir(fd) as entries:
+                for entry in entries:
+                    name = entry.name
+                    # Bounded by exact admitted names plus first rejected entry,
+                    # before any deeper metadata or child open.
+                    need(name in permitted and name not in names and len(names) < len(permitted)
+                         and len(rows) < TUF_ROLE_CAP, "private-tuf-dir-entry")
+                    names.add(name)
+                    check()
+                    child = role + (name,)
+                    original = identity(os.stat(name, dir_fd=fd, follow_symlinks=False))
+                    def child_check():
+                        check()
+                        need(identity(os.stat(name, dir_fd=fd, follow_symlinks=False)) == original,
+                             "private-tuf-child-original")
+                    child_check()
+                    need(original[4:6] == (uid, gid)
+                         and original[:2] not in {m[:2] for m in rows.values()}, "private-tuf-child-owner")
+                    if child in dirs:
+                        need(stat.S_ISDIR(original[2]) and stat.S_IMODE(original[2]) == 0o700,
+                             "private-tuf-child-directory")
+                        opened = os.open(name, TUF_DIR_FLAGS, dir_fd=fd)
+                        need(identity(os.fstat(opened)) == original, "private-tuf-child-held")
+                        walk(opened, child, original, child_check)
+                        child_check()
+                        need(identity(os.fstat(opened)) == original, "private-tuf-child-preclose")
+                        os.close(opened)
+                        child_check()
+                    else:
+                        need(child in files | optional and stat.S_ISREG(original[2])
+                             and stat.S_IMODE(original[2]) == tuf_leaf_mode(child)
+                             and original[3] == 1 and 0 < original[6] <= TUF_MAX_LEAF,
+                             "private-tuf-child-file")
+                        # Explicit metadata only: no open/read/hash of cache leaves.
+                        rows[child] = original
+                        child_check()
+            check()
+
+        def cache_check():
+            need(self._anchor("gh-cache", changed) == cache, "private-tuf-cache-original")
+        walk(self.roots["gh-cache"][0], (), cache, cache_check)
+        need(self._anchor("gh-tmp", changed) == tmp, "private-tuf-tmp-original")
+        self._empty("gh-tmp", tmp)
+        tuf_cache_geometry(rows, rc, uid, gid)
+        return rows, tmp
+
+    def rejoin(self):
+        need(self.state in ("FRESH", "FINAL"), "private-tuf-rejoin-state")
+        if self.state == "FRESH":
+            first = self._snapshot(1, False)
+            need(first[0] == {(): self.roots["gh-cache"][1]}, "private-tuf-fresh-empty")
+        else:
+            need(self._snapshot(self.rc, True) == self.final, "private-tuf-final-drift")
+
+    def begin(self):
+        need(self.state == "FRESH", "private-tuf-begin-state")
+        # Caller immediately rejoined FRESH roots before direct spawn.
+        self.state = "ACTIVE"
+
+    def finish(self, rc):
+        need(self.state == "ACTIVE" and tuf_known_rc(rc), "private-tuf-terminal-state")
+        self.state = "UNKNOWN"
+        first = self._snapshot(rc, True)
+        need(self._snapshot(rc, True) == first, "private-tuf-terminal-repeat")
+        self.final, self.rc, self.state = first, rc, "FINAL"
+        self.rejoin()
+
+    def _published_mark(self, fd):
+        workfd = self._work_fd()
+        mark = identity(os.stat("trusted_root.jsonl", dir_fd=workfd, follow_symlinks=False))
+        need(mark == identity(os.fstat(fd)) and stat.S_ISREG(mark[2])
+             and stat.S_IMODE(mark[2]) == 0o400 and mark[3] == 1
+             and mark[4:6] == (os.geteuid(), os.getegid()) and 0 <= mark[6] <= ROOT_CAP,
+             "private-tuf-publication-original")
+        self._join_chain()
+        return mark
+
+    def publish(self, raw):
+        need(self.state == "FINAL" and self.rc == 0 and type(raw) is bytes
+             and 0 < len(raw) <= ROOT_CAP, "private-tuf-publication-authority")
+        self.rejoin()
+        workfd = self._work_fd()
+        try:
+            os.stat("trusted_root.jsonl", dir_fd=workfd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise Hold("private-tuf-publication-existing")
+        self._join_chain()
+        fd = os.open("trusted_root.jsonl", os.O_RDWR | os.O_CREAT | os.O_EXCL |
+                     os.O_NOFOLLOW | os.O_CLOEXEC, 0o400, dir_fd=workfd)
+        first = self._published_mark(fd)
+        need(first[6] == 0 and self._published_mark(fd) == first, "private-tuf-publication-birth")
+        at, steps, mark = 0, 0, first
+        while at < len(raw):
+            need(steps < 32 and self._published_mark(fd) == mark, "private-tuf-publication-prewrite")
+            chunk = raw[at:at + 65536]
+            count = os.write(fd, chunk)
+            need(type(count) is int and 0 < count <= len(chunk), "private-tuf-publication-write")
+            at += count
+            steps += 1
+            mark = self._published_mark(fd)
+            need(mark[:6] == first[:6] and mark[6] == at, "private-tuf-publication-written")
+        os.fsync(fd)
+        finish = self._published_mark(fd)
+        need(finish[:6] == first[:6] and finish[6] == len(raw), "private-tuf-publication-flushed")
+        for _ in range(2):
+            need(self._published_mark(fd) == finish, "private-tuf-publication-preread")
+            need(os.pread(fd, len(raw) + 1, 0) == raw and os.pread(fd, 1, len(raw)) == b""
+                 and self._published_mark(fd) == finish, "private-tuf-publication-readback")
+        need(self._published_mark(fd) == finish, "private-tuf-publication-preclose")
+        os.close(fd)
+        workfd = self._work_fd()
+        need(identity(os.stat("trusted_root.jsonl", dir_fd=workfd, follow_symlinks=False)) == finish,
+             "private-tuf-publication-close")
+        self.rejoin()
+        return finish
+
+    def receipt(self):
+        need(self.state == "FINAL" and self.rc == 0, "private-tuf-receipt-state")
+        self.rejoin()
+        return tuf_cache_geometry(self.final[0], self.rc, os.geteuid(), os.getegid())
+
+    def retire(self):
+        need(self.state == "FINAL" and tuf_known_rc(self.rc), "private-tuf-retire-state")
+        self.rejoin()
+        self.state = "UNKNOWN"
+        # Full final root marks retained from exact terminal snapshot.
+        final = {"gh-cache": self.final[0][()], "gh-tmp": self.final[1]}
+        closed_names = {}
+        def join_closed():
+            workfd = self._work_fd()
+            for name, mark in closed_names.items():
+                self._join_chain()
+                need(identity(os.stat(name, dir_fd=workfd, follow_symlinks=False)) == mark,
+                     "private-tuf-retired-name")
+        for name in reversed(tuple(self.roots)):
+            join_closed()
+            need(self._anchor(name, True) == final[name], "private-tuf-retire-anchor")
+            fd, _ = self.roots.pop(name)
+            os.close(fd)
+            closed_names[name] = final[name]
+            join_closed()
+        join_closed()
+        # Each retained original ancestor rejoined before closing the deepest.
+        while self.chain:
+            self._join_chain()
+            name, fd, original = self.chain[-1]
+            mark = self._chain_held(fd)
+            need(self._chain_named(name, self.chain[:-1]) == mark, "private-tuf-retire-chain-mark")
+            self._chain_expected(len(self.chain) - 1, mark, original)
+            self.chain.pop()
+            os.close(fd)
+            self._join_chain()
+            need(self._chain_named(name, self.chain) == mark, "private-tuf-retire-chain-name")
+        self.state = "RETIRED"
+
+
+def private_tuf_output_reason(out, err):
+    need(type(out) is bytes and type(err) is bytes, "private-tuf-output-type")
+    if err:
+        return "STDERR", None
+    try:
+        return None, trusted_root_inventory(out)
+    except (Hold, UnicodeError, json.JSONDecodeError):
+        return "GRAMMAR", None
+
+
+def retire_private_tuf_output(tls, reason):
+    need(type(tls) is RootTLS and tls.phase == "READY"
+         and type(tls.tuf_scratch) is PrivateTufScratch and tls.tuf_scratch.state == "FINAL"
+         and tls.tuf_scratch.rc == 0 and reason in ("STDERR", "GRAMMAR"),
+         "private-tuf-output-retire-authority")
+    private_tuf_phase("trusted-root", "OUTPUT_RETIRE")
+    tls.retire()
+    need(tls.phase == "RETIRED" and tls.tuf_scratch.state == "RETIRED", "private-tuf-output-retire")
+
+
+def tuf_final_prelaunch(scratch, work, binary_fd, binding, fds, paths, marks):
+    # After the complete TLS/scratch rejoin, immediately before scratch.begin
+    # and direct Popen: original metadata only, no binary or capture body.
+    need(type(scratch) is PrivateTufScratch and scratch.state == "FRESH"
+         and scratch.work == work and type(binary_fd) is int and binary_fd >= 3
+         and type(binding) is tuple and len(binding) == 3 and binding[2] == GH_BINARY_SHA
+         and type(binding[1]) is tuple and len(binding[1]) == 2
+         and tuple(fds) == tuple(paths) == tuple(marks) == ("stdout", "stderr"),
+         "private-tuf-final-launch-authority")
+    workfd = scratch._work_fd()
+    work_original, gh_parent_original = binding[1]
+    need(identity(os.fstat(workfd))[:6] == work_original, "private-tuf-final-work")
+    for side in ("stdout", "stderr"):
+        scratch._join_chain()
+        leaf = "trusted-root-" + side
+        need(paths[side] == work / leaf and identity(os.fstat(fds[side])) == marks[side]
+             and identity(os.stat(leaf, dir_fd=workfd, follow_symlinks=False)) == marks[side],
+             "private-tuf-final-capture")
+    scratch._join_chain()
+    parent = identity(os.stat(PRIVATE_NAME, dir_fd=workfd, follow_symlinks=False))
+    need(parent[:6] == gh_parent_original and stat.S_ISDIR(parent[2]),
+         "private-tuf-final-binary-parent")
+    scratch._join_chain()
+    need(identity(os.stat(PRIVATE_NAME, dir_fd=workfd, follow_symlinks=False)) == parent
+         and identity(os.fstat(binary_fd)) == binding[0], "private-tuf-final-binary-held")
+    # Fixed lexical child under the just-rejoined original named parent.
+    # Trusted local metadata check, not a hostile same-UID atomic guarantee.
+    need(identity(os.stat(PRIVATE_NAME + "/gh", dir_fd=workfd, follow_symlinks=False)) == binding[0],
+         "private-tuf-final-binary-name")
+    scratch._join_chain()
+    need(identity(os.stat(PRIVATE_NAME, dir_fd=workfd, follow_symlinks=False)) == parent
+         and identity(os.fstat(binary_fd)) == binding[0]
+         and identity(os.fstat(workfd))[:6] == work_original, "private-tuf-final-binary-post")
+
+
+def private_tuf_controls():
+    global QUALIFY_PHASE
+    # Invented role marks and fake state/chain calls. No filesystem, cache
+    # body, supplier network, child process, or real scratch birth.
+    from unittest import mock
+    dirs, files, optional = tuf_cache_roles()
+    uid, gid = os.geteuid(), os.getegid()
+    all_roles = sorted(dirs | files | optional)
+    rows = {}
+    for i, role in enumerate(all_roles):
+        child_dirs = sum(p != role and p[:-1] == role and p in dirs for p in all_roles)
+        rows[role] = (1, i + 100, stat.S_IFDIR | 0o700, 2 + child_dirs, uid, gid, 0, 1, 1) if role in dirs else (
+            1, i + 100, stat.S_IFREG | tuf_leaf_mode(role), 1, uid, gid, 10, 1, 1)
+    minimal = {(): (1, 100, stat.S_IFDIR | 0o700, 2, uid, gid, 0, 1, 1)}
+    need(tuf_cache_geometry(rows, 0, uid, gid) == (len(rows), 10 * (len(files) + len(optional))),
+         "private-tuf-control-full")
+    need(tuf_cache_geometry(minimal, 9, uid, gid) == (1, 0), "private-tuf-control-partial")
+    count = 2
+    leaf = sorted(files)[0]
+    def refused(call):
+        try:
+            call()
+        except Hold:
+            return 1
+        raise Hold("private-tuf-control-false-accept")
+    for bad, rc in ((minimal, 0), (rows, True), (rows, 79), (rows, -1),
+                    ({**rows, ("unknown",): rows[leaf]}, 0),
+                    ({p: m for p, m in rows.items() if p != leaf}, 0)):
+        count += refused(lambda: tuf_cache_geometry(bad, rc, uid, gid))
+    for pos, value in ((0, -1), (1, 0), (1, rows[()][1]), (2, stat.S_IFLNK | 0o700), (3, 2),
+                       (4, uid + 1), (6, TUF_MAX_LEAF + 1), (6, 0)):
+        changed = rows[leaf][:pos] + (value,) + rows[leaf][pos+1:]
+        count += refused(lambda: tuf_cache_geometry({**rows, leaf: changed}, 0, uid, gid))
+    mirror = ("gh", ".sigstore", "root", TUF_MIRRORS[0])
+    for role, wrong in ((mirror + ("root.json",), 0o600),
+                        (mirror + ("targets", "trusted_root.json"), 0o644),
+                        (mirror[:-1] + (TUF_MIRRORS[0] + ".json",), 0o644)):
+        changed = rows[role][:2] + (stat.S_IFREG | wrong,) + rows[role][3:]
+        count += refused(lambda: tuf_cache_geometry({**rows, role: changed}, 0, uid, gid))
+    large = {p: m[:6] + (TUF_MAX_LEAF,) + m[7:] if p in files else m for p,m in rows.items()}
+    count += refused(lambda: tuf_cache_geometry(large, 0, uid, gid))
+    scratch = object.__new__(PrivateTufScratch)
+    scratch.state = "FRESH"
+    scratch.rejoin = mock.Mock(side_effect=AssertionError("unexpected path contact"))
+    scratch.begin()
+    need(scratch.state == "ACTIVE", "private-tuf-control-begin")
+    scratch.rejoin.assert_not_called(); count += 1
+    count += refused(scratch.begin)
+    scratch._snapshot = mock.Mock(side_effect=AssertionError("unexpected snapshot"))
+    count += refused(lambda: scratch.finish(79))
+    scratch._snapshot.assert_not_called()
+    actual = (rows, minimal[()])
+    scratch._snapshot = mock.Mock(return_value=actual)
+    scratch.rejoin = mock.Mock()
+    scratch.finish(0)
+    need(scratch.state == "FINAL" and scratch.final == actual and scratch.rc == 0
+         and scratch._snapshot.call_args_list == [mock.call(0, True)] * 2,
+         "private-tuf-control-finish")
+    scratch.rejoin.assert_called_once_with(); count += 1
+    scratch.state = "ACTIVE"
+    scratch._snapshot = mock.Mock(side_effect=(actual, (minimal, minimal[()])))
+    scratch.rejoin.reset_mock()
+    count += refused(lambda: scratch.finish(0))
+    need(scratch.state == "UNKNOWN", "private-tuf-control-sticky")
+    scratch.rejoin.assert_not_called()
+    count += refused(scratch.retire)
+    # First original ancestor drift forbids deeper named/FD contact.
+    scratch = object.__new__(PrivateTufScratch)
+    scratch.work = Path("/invented/outer/wheel")
+    scratch.chain = [(None, 10, minimal[()]), ("invented", 11, rows[("gh",)])]
+    scratch._chain_named = mock.Mock(return_value=minimal[()])
+    scratch._chain_held = mock.Mock(return_value=rows[("gh",)])
+    count += refused(scratch._join_chain)
+    scratch._chain_named.assert_called_once_with(None, [])
+    scratch._chain_held.assert_called_once_with(10)
+    # Exact output grammar/stderr are classified only in memory. Retirement
+    # authority rejects a nonterminal or failed closure before any new result.
+    need(private_tuf_output_reason(b"not-json", b"nonempty") == ("STDERR", None)
+         and private_tuf_output_reason(b"not-json\nother\n", b"") == ("GRAMMAR", None),
+         "private-tuf-control-output-refusal")
+    media = "application/vnd.dev.sigstore.trustedroot+json;version=0.1"
+    invented = b"".join((json.dumps({"mediaType": media, "tlogs": [{"invented": n}],
+         "certificateAuthorities": [{"invented": n}]}, separators=(",", ":")) + "\n").encode()
+         for n in (1, 2))
+    need(private_tuf_output_reason(invented, b"") == (None, [[1, 1, 0, 0], [1, 1, 0, 0]]),
+         "private-tuf-control-output-positive")
+    count += 3
+    owner = object.__new__(RootTLS)
+    owner.phase = "READY"
+    owner.tuf_scratch = object.__new__(PrivateTufScratch)
+    owner.tuf_scratch.state, owner.tuf_scratch.rc = "ACTIVE", 0
+    owner.retire = mock.Mock(side_effect=AssertionError("unexpected retirement"))
+    count += refused(lambda: retire_private_tuf_output(owner, "GRAMMAR"))
+    owner.retire.assert_not_called()
+    owner.tuf_scratch.state = "FINAL"
+    def retire():
+        owner.phase = "RETIRED"
+        owner.tuf_scratch.state = "RETIRED"
+    owner.retire = mock.Mock(side_effect=retire)
+    prior_phase = QUALIFY_PHASE
+    retire_private_tuf_output(owner, "GRAMMAR")
+    need(owner.phase == "RETIRED" and owner.tuf_scratch.state == "RETIRED",
+         "private-tuf-control-output-retired")
+    owner.retire.assert_called_once_with(); count += 1
+    owner.phase, owner.tuf_scratch.state = "READY", "FINAL"
+    owner.retire = mock.Mock(side_effect=Hold("invented-unknown-close"))
+    count += refused(lambda: retire_private_tuf_output(owner, "STDERR"))
+    owner.retire.assert_called_once_with()
+    # Pure controls leave the surrounding real qualification phase unchanged.
+    QUALIFY_PHASE = prior_phase
+    # The real bounded publication routine must inspect its exclusive original
+    # empty mark before the first byte. A nonempty mock birth is sticky and
+    # does not contact write, fsync, read or close.
+    scratch = object.__new__(PrivateTufScratch)
+    scratch.state, scratch.rc = "FINAL", 0
+    scratch.rejoin = mock.Mock()
+    scratch._work_fd = mock.Mock(return_value=11)
+    scratch._join_chain = mock.Mock()
+    fake = (1, 80, stat.S_IFREG | 0o400, 1, uid, gid, 1, 1, 1)
+    scratch._published_mark = mock.Mock(return_value=fake)
+    with mock.patch.object(os, "stat", side_effect=FileNotFoundError), \
+         mock.patch.object(os, "open", return_value=21), \
+         mock.patch.object(os, "write") as put, mock.patch.object(os, "fsync") as sync, \
+         mock.patch.object(os, "pread") as get, mock.patch.object(os, "close") as close:
+        count += refused(lambda: scratch.publish(b"abc"))
+        put.assert_not_called(); sync.assert_not_called(); get.assert_not_called(); close.assert_not_called()
+    # The actual final metadata-only launch routine: positive exact original
+    # chain/captures/binary, then changed capture/parent/binary-held before
+    # any deeper named successor. No supplier body or child contact.
+    from types import SimpleNamespace
+    scratch = object.__new__(PrivateTufScratch)
+    scratch.state, scratch.work = "FRESH", Path("/invented/outer/wheel")
+    scratch._work_fd = mock.Mock(return_value=11)
+    scratch._join_chain = mock.Mock()
+    def meta(ino, mode, size=0, links=1):
+        return (1, ino, mode, links, uid, gid, size, 1, 1)
+    workmark = meta(11, stat.S_IFDIR | 0o700, links=5)
+    parentmark = meta(12, stat.S_IFDIR | 0o700, links=2)
+    binarymark = meta(13, stat.S_IFREG | 0o500, GH_BINARY_EXTENT)
+    outputs = {"stdout": meta(21, stat.S_IFREG | 0o600),
+               "stderr": meta(22, stat.S_IFREG | 0o600)}
+    fds = {"stdout": 21, "stderr": 22}
+    paths = {side: scratch.work / ("trusted-root-" + side) for side in fds}
+    binding = (binarymark, (workmark[:6], parentmark[:6]), GH_BINARY_SHA)
+    def as_stat(mark):
+        return SimpleNamespace(**dict(zip(("st_dev", "st_ino", "st_mode", "st_nlink", "st_uid",
+            "st_gid", "st_size", "st_ctime_ns", "st_mtime_ns"), mark, strict=True)))
+    def prelaunch(drift):
+        trace = []
+        def held(fd):
+            trace.append(("held", fd))
+            marks = {11: workmark, 13: binarymark, 21: outputs["stdout"], 22: outputs["stderr"]}
+            mark = marks[fd]
+            if drift == "binary" and fd == 13:
+                mark = mark[:1] + (99,) + mark[2:]
+            return as_stat(mark)
+        def named(leaf, *, dir_fd, follow_symlinks):
+            need(dir_fd == 11 and follow_symlinks is False, "private-tuf-control-relative")
+            trace.append(("named", leaf))
+            mapping = {"trusted-root-stdout": outputs["stdout"], "trusted-root-stderr": outputs["stderr"],
+                       PRIVATE_NAME: parentmark, PRIVATE_NAME + "/gh": binarymark}
+            mark = mapping[leaf]
+            if (drift == "capture" and leaf == "trusted-root-stdout") or (drift == "parent" and leaf == PRIVATE_NAME):
+                mark = mark[:1] + (98,) + mark[2:]
+            return as_stat(mark)
+        with mock.patch.object(os, "stat", side_effect=named), mock.patch.object(os, "fstat", side_effect=held), \
+             mock.patch.object(os, "pread") as get, mock.patch.object(subprocess, "Popen") as spawn:
+            call = lambda: tuf_final_prelaunch(scratch, scratch.work, 13, binding, fds, paths, outputs)
+            if drift is None:
+                call()
+            else:
+                refused(call)
+            get.assert_not_called(); spawn.assert_not_called()
+        return trace
+    exact = prelaunch(None)
+    need(exact == [("held", 11), ("held", 21), ("named", "trusted-root-stdout"),
+                   ("held", 22), ("named", "trusted-root-stderr"), ("named", PRIVATE_NAME),
+                   ("named", PRIVATE_NAME), ("held", 13), ("named", PRIVATE_NAME + "/gh"),
+                   ("named", PRIVATE_NAME), ("held", 13), ("held", 11)], "private-tuf-control-final-launch")
+    count += 1
+    need(prelaunch("capture") == exact[:3], "private-tuf-control-no-capture-successor"); count += 1
+    need(prelaunch("parent") == exact[:6], "private-tuf-control-no-parent-successor"); count += 1
+    need(prelaunch("binary") == exact[:8], "private-tuf-control-no-binary-successor"); count += 1
+    need(count == 38, "private-tuf-control-count")
+    return count
 
 
 def expected_private_args(work: Path, label: str) -> list:
@@ -1769,6 +2407,7 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
         and argv == [str(work / PRIVATE_NAME / "gh"), *expected_private_args(work, label)],
         "private-child-authority",
     )
+    private_tuf_phase(label, "ENV")
     env = tls.environment()
     need(
         env == tls.environment()
@@ -1793,11 +2432,18 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
         ),
         "private-child-environment",
     )
+    scratch = tls.tuf_scratch if label == "trusted-root" else None
+    if label == "trusted-root":
+        need(type(scratch) is PrivateTufScratch and scratch.state == "FRESH"
+             and "XDG_CACHE_HOME" not in env and env["TMPDIR"] == str(work),
+             "private-tuf-child-scratch-authority")
+        env = env | {"XDG_CACHE_HOME": str(work / "gh-cache"), "TMPDIR": str(work / "gh-tmp")}
     fds = {}
     paths = {}
     marks = {}
     known_terminal_hold = False
     try:
+        private_tuf_phase(label, "CAPTURE_BIRTH")
         # Capture birth is single-use; an uncertain birth or mark never retires another FD.
         for name in ("stdout", "stderr"):
             p = work / (label + "-" + name)
@@ -1814,7 +2460,23 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
             identity(os.fstat(fd)) == binding[0] and private_fd_digest(fd, binding[0]) == GH_BINARY_SHA,
             "private-child-immediate-binding",
         )
+        private_tuf_phase(label, "PRELAUNCH")
+        if scratch is not None:
+            owned_fds = [fd, *fds.values(), *(f for _, f, _ in scratch.chain),
+                         *(f for f, _ in scratch.roots.values())]
+            need(len(owned_fds) == len(set(owned_fds))
+                 and len(set([binding[0][:2], *(m[:2] for m in marks.values()),
+                              *(m[:2] for _, _, m in scratch.chain),
+                              *(m[:2] for _, m in scratch.roots.values())])) == len(owned_fds),
+                 "private-tuf-distinct-fd-roles")
+            for name, capture in fds.items():
+                need(identity(os.fstat(capture)) == marks[name] == identity(paths[name].lstat()),
+                     "private-tuf-original-capture-prelaunch")
         tls.rejoin()
+        if scratch is not None:
+            tuf_final_prelaunch(scratch, work, fd, binding, fds, paths, marks)
+            scratch.begin()
+        private_tuf_phase(label, "POPEN")
         proc = subprocess.Popen(
             argv,
             executable=f"/proc/self/fd/{fd}",
@@ -1826,9 +2488,11 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
             stderr=fds["stderr"],
             start_new_session=True,
             preexec_fn=restricted_child,
+            umask=0o077 if label == "trusted-root" else -1,
         )
         pid = proc.pid
         need(type(pid) is int and pid > 0, "private-child-original-pid")
+        private_tuf_phase(label, "WAIT")
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -1843,12 +2507,18 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
         # poll, signal, capture or source contact. A group ambiguity is equally final.
         need(type(rc) is int and 0 <= rc <= 255 and rc != 79, "private-child-terminal-unadmitted")
         need(type(proc.pid) is int and proc.pid == pid, "private-child-original-pid-drift")
+        private_tuf_phase(label, "GROUP")
         try:
             os.killpg(pid, 0)
         except ProcessLookupError:
             pass
         else:
             raise Hold("private-child-group-open")
+        private_tuf_phase(label, "GROUP_CLOSED")
+        if scratch is not None:
+            private_tuf_phase(label, "SCRATCH_FINAL")
+            scratch.finish(rc)
+        private_tuf_phase(label, "CAPTURE_FINAL")
         tls.rejoin()
         final = {}
         for name, f in fds.items():
@@ -1931,17 +2601,41 @@ def verify_input_rejoin(path: Path, fd: int, mark: tuple, expected: tuple):
 
 
 def prepare_trusted_root(work: Path, path: Path, tls: RootTLS) -> dict:
-    need(type(tls) is RootTLS and tls.work == work and tls.trust_pin is None, "private-tuf-single-use")
+    need(type(tls) is RootTLS and tls.work == work and tls.trust_pin is None
+         and tls.tuf_scratch is None, "private-tuf-single-use")
+    known_output_retired = False
     try:
+        private_tuf_phase("trusted-root", "BIRTH")
+        tls.tuf_scratch = PrivateTufScratch(tls)
         out, err = invoke_private_gh(work, path, tls, "trusted-root", expected_private_args(work, "trusted-root"), 85)
-        need(not err, "private-tuf-stderr")
-        scopes = trusted_root_inventory(out)
-        target = work / "trusted_root.jsonl"
-        exclusive(target, out)
-        tls.trust_mark = identity(target.lstat())
+        private_tuf_phase("trusted-root", "OUTPUT")
+        # Only known rc0 + exact original direct group/captures/binary closure
+        # reaches this finite grammar check. No fallback on rejected material.
+        reason, scopes = private_tuf_output_reason(out, err)
+        if reason is not None:
+            retire_private_tuf_output(tls, reason)
+            known_output_retired = True
+            raise PrivateTufOutputHold(reason)
+        private_tuf_phase("trusted-root", "OUTPUT_PUBLISH")
+        tls.trust_mark = tls.tuf_scratch.publish(out)
         tls.trust_pin = (len(out), sha(out))
         tls.rejoin()
+        roles, extent = tls.tuf_scratch.receipt()
+        print("FLITZ_PRIVATE_TUF_SCRATCH PASS rc=0 cache_roles=" + str(roles)
+              + " cache_bytes=" + str(extent) + " tmp_empty=YES owner_metadata_only=YES owner_cache_body=NO",
+              flush=True)
         return {"sha256": tls.trust_pin[1], "extent": tls.trust_pin[0], "scopes": scopes}
+    except PrivateTufOutputHold:
+        if not known_output_retired:
+            tls.phase = "UNKNOWN"
+            raise Hold("private-tuf-output-unattributed") from None
+        raise
+    except ChildTerminalHold:
+        # invoke_private_gh has already positively retired TLS and scratch.
+        if tls.phase != "RETIRED" or tls.tuf_scratch.state != "RETIRED":
+            tls.phase = "UNKNOWN"
+            raise Hold("private-tuf-terminal-unattributed") from None
+        raise
     except BaseException:
         tls.phase = "UNKNOWN"
         raise
@@ -1992,6 +2686,7 @@ def invoke_private_gh(work: Path, path: Path, tls: RootTLS, label: str, args: li
             result = None
         # This branch is reachable only after typed natural terminal, original group absent,
         # and all exact child capture roles retired. Unknown never reaches source or FD contact.
+        private_tuf_phase(label, "INVOKE_POST")
         need(tls.phase == "READY" and (terminal is not None or
              (type(result) is tuple and len(result) == 2 and all(type(raw) is bytes for raw in result))),
              "gh-private-invoke-known-child")
