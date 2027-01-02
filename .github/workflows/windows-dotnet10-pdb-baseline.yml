@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout exact commit without persisted credentials
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         # Explicit byte-preserving checkout policy for this fresh QA job only.
         # The isolated read-only Git status checks use the same two settings.
         env:
