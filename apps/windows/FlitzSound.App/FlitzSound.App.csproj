@@ -34,7 +34,11 @@
           Condition="'$(FlitzSoundCollectNuGetEvidence)' == 'true'">
     <Error Condition="'$(GITHUB_ACTIONS)' != 'true' Or '$(GITHUB_EVENT_NAME)' != 'push' Or '$(GITHUB_REF)' != 'refs/heads/main' Or '$(GITHUB_REPOSITORY)' != 'strmt7/FlitzSound' Or '$(GITHUB_REPOSITORY_ID)' != '1496313846' Or '$(RUNNER_TEMP)' != 'D:\a\_temp'"
            Text="FLITZ_SOUND_NUGET_WITNESS_PROFILE HOLD" />
-    <Error Condition="'$([System.Text.RegularExpressions.Regex]::IsMatch('$(GITHUB_RUN_ID)', '^[1-9][0-9]{0,19}$'))' != 'True' Or '$([System.Text.RegularExpressions.Regex]::IsMatch('$(GITHUB_RUN_ATTEMPT)', '^[1-9][0-9]{0,5}$'))' != 'True'"
+    <Error Condition="'$(GITHUB_RUN_ID)' == '' Or '$(GITHUB_RUN_ATTEMPT)' == ''"
+           Text="FLITZ_SOUND_NUGET_WITNESS_EVENT HOLD" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch($(GITHUB_RUN_ID), '\A[1-9][0-9]{0,19}\z'))"
+           Text="FLITZ_SOUND_NUGET_WITNESS_EVENT HOLD" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch($(GITHUB_RUN_ATTEMPT), '\A[1-9][0-9]{0,5}\z'))"
            Text="FLITZ_SOUND_NUGET_WITNESS_EVENT HOLD" />
     <Error Condition="'$(FlitzSoundNuGetWitness)' != 'D:\a\_temp\flitz-sound-nuget-evidence-$(GITHUB_RUN_ID)-$(GITHUB_RUN_ATTEMPT)\resolve-package-assets.txt'"
            Text="FLITZ_SOUND_NUGET_WITNESS_PATH HOLD" />
