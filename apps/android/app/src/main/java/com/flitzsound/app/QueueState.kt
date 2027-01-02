@@ -123,3 +123,218 @@ object QueueStateCodec {
         return QueueState(items, index, positionMs, repeatMode, shuffle)
     }
 }
+
+// First-party authorization policy for the exported Media3 session. The
+// framework's package string and notification/car hints are not authority on
+// their own. Full app commands require exact own UID + exact package join;
+// trusted external controllers get bounded transport/current metadata only.
+internal enum class MediaUidBinding { MATCH, MISMATCH, UNKNOWN }
+internal enum class MediaControllerAccess { APP, NOTIFICATION, TRANSPORT, DENIED }
+internal enum class MediaSessionOperation { TRANSPORT, CURRENT_METADATA, QUEUE, TIMELINE, SLEEP, LIBRARY }
+
+internal data class MediaControllerIdentity(
+    val packageName: String,
+    val uid: Int,
+    val trusted: Boolean,
+    val binding: MediaUidBinding,
+    val notificationHint: Boolean,
+)
+
+// Only for the framework-internal playback-resumption callback. Never
+// used to accept a session connection or grant any exposed command.
+internal data class MediaResumeFallback(
+    val packageName: String,
+    val uid: Int,
+    val trusted: Boolean,
+    val exactModernVersion: Boolean,
+    val exactInterfaceVersion: Boolean,
+    val emptyHints: Boolean,
+    val notificationHint: Boolean,
+    val maxCommandsForMediaItems: Int,
+)
+
+internal data class OwnMediaDescriptor(
+    val uri: String?,
+    val requestUri: String? = null,
+    val artworkUri: String? = null,
+    val unsupportedAuxiliary: Boolean = false,
+)
+
+internal object MediaSessionAccessPolicy {
+    const val MAX_URI_CHARS = 32_768
+    const val MAX_TOTAL_URI_CHARS = 2_000_000L
+    const val MAX_STORED_CHARS = 4 * 1024 * 1024
+
+    fun access(ownPackage: String, ownUid: Int, caller: MediaControllerIdentity): MediaControllerAccess {
+        if (ownUid < 0 || ownPackage.isBlank() ||
+            caller.uid < 0 && caller.binding != MediaUidBinding.UNKNOWN ||
+            caller.binding == MediaUidBinding.MATCH && caller.packageName.isBlank()
+        ) return MediaControllerAccess.DENIED
+        if (caller.uid == ownUid) {
+            if (caller.packageName != ownPackage || caller.binding == MediaUidBinding.MISMATCH) {
+                return MediaControllerAccess.DENIED
+            }
+            if (caller.binding == MediaUidBinding.MATCH) {
+                return if (caller.notificationHint) MediaControllerAccess.NOTIFICATION
+                    else MediaControllerAccess.APP
+            }
+            // Package visibility/legacy uncertainty never grants app authority.
+            return if (caller.trusted) MediaControllerAccess.TRANSPORT else MediaControllerAccess.DENIED
+        }
+        // A positive different UID claiming our exact package is not the app;
+        // a legacy unknown UID may only use the OS-trusted transport role.
+        if (caller.uid >= 0 && caller.packageName == ownPackage ||
+            caller.binding == MediaUidBinding.MISMATCH || !caller.trusted
+        ) return MediaControllerAccess.DENIED
+        return MediaControllerAccess.TRANSPORT
+    }
+
+    fun allows(access: MediaControllerAccess, operation: MediaSessionOperation): Boolean = when (access) {
+        MediaControllerAccess.APP -> operation != MediaSessionOperation.LIBRARY
+        MediaControllerAccess.NOTIFICATION, MediaControllerAccess.TRANSPORT ->
+            operation == MediaSessionOperation.TRANSPORT || operation == MediaSessionOperation.CURRENT_METADATA
+        MediaControllerAccess.DENIED -> false
+    }
+
+    fun mayResume(access: MediaControllerAccess, ownPackage: String, fallback: MediaResumeFallback): Boolean {
+        if (allows(access, MediaSessionOperation.TRANSPORT)) return true
+        // Media3 1.5.1 creates this callback-only media-button caller when
+        // its notification controller is absent: negative UID, untrusted,
+        // modern framework version, no hints/commands. Modern external
+        // Binder connects have real UID; legacy controllers are not this
+        // version. Never use this exception in access()/onConnect().
+        return access == MediaControllerAccess.DENIED && ownPackage.isNotBlank() &&
+            (fallback.packageName == ownPackage ||
+                fallback.packageName == "androidx.media3.session.MediaSessionService") &&
+            fallback.uid == -1 && !fallback.trusted && fallback.exactModernVersion &&
+            fallback.exactInterfaceVersion && fallback.emptyHints && !fallback.notificationHint &&
+            fallback.maxCommandsForMediaItems == 0
+    }
+
+    fun sleepMinutes(access: MediaControllerAccess, value: Any?): Int? {
+        if (!allows(access, MediaSessionOperation.SLEEP) || value !is Int) return null
+        // Exact current UI cycle; no arbitrary Bundle-supplied duration.
+        return value.takeIf { it == -1 || it == 0 || it == 15 || it == 30 || it == 45 || it == 60 }
+    }
+
+    private fun validUtf16(value: String): Boolean {
+        var i = 0
+        while (i < value.length) {
+            val c = value[i++]
+            if (Character.isHighSurrogate(c)) {
+                if (i == value.length || !Character.isLowSurrogate(value[i++])) return false
+            } else if (Character.isLowSurrogate(c)) return false
+        }
+        return true
+    }
+
+    // Syntactic local URI admission, not a file existence, grant, provider
+    // identity or no-network guarantee for OS-backed content providers.
+    fun localUri(value: String?): Boolean {
+        if (value.isNullOrEmpty() || value.length > MAX_URI_CHARS || !validUtf16(value) ||
+            value.any { it.code < 32 || it.code == 127 } ||
+            value.contains("%00", ignoreCase = true)
+        ) return false
+        return try {
+            val uri = java.net.URI(value)
+            if (!uri.isAbsolute || uri.isOpaque) return false
+            when (uri.scheme) {
+                "content" -> !uri.rawAuthority.isNullOrEmpty()
+                "file" -> {
+                    val path = uri.rawPath
+                    uri.rawAuthority.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null &&
+                        path != null && path.length > 1 && path.startsWith("/") && !path.startsWith("//")
+                }
+                else -> false
+            }
+        } catch (_: java.net.URISyntaxException) { false }
+    }
+
+    fun ownMediaUri(descriptor: OwnMediaDescriptor): String? {
+        val uri = descriptor.uri?.takeIf(::localUri) ?: return null
+        if (descriptor.unsupportedAuxiliary ||
+            descriptor.requestUri != null && descriptor.requestUri != uri ||
+            descriptor.artworkUri != null && !localUri(descriptor.artworkUri)
+        ) return null
+        return uri
+    }
+
+    private fun <T : Any> boundedLocalItems(rows: List<T?>, uriOf: (T) -> String?): List<T>? {
+        try {
+            val count = rows.size
+            if (count < 0 || count > QueueStateCodec.MAX_ITEMS) return null
+            // Bounded references and lexical URI strings only. No file/provider
+            // query and no partial candidate returned on any refusal.
+            val refs = ArrayList<T>(count)
+            val uris = ArrayList<String>(count)
+            var remaining = MAX_TOTAL_URI_CHARS
+            for (i in 0 until count) {
+                if (rows.size != count) return null
+                val item = rows[i] ?: return null
+                val uri = uriOf(item) ?: return null
+                if (uri.length.toLong() > remaining || !localUri(uri)) return null
+                remaining -= uri.length.toLong()
+                refs.add(item)
+                uris.add(uri)
+            }
+            if (rows.size != count) return null
+            for (i in 0 until count) {
+                if (rows.size != count || rows[i] !== refs[i] || uriOf(refs[i]) != uris[i]) return null
+            }
+            if (rows.size != count) return null
+            return java.util.Collections.unmodifiableList(refs)
+        } catch (_: IllegalArgumentException) { return null }
+        catch (_: IndexOutOfBoundsException) { return null }
+        catch (_: IllegalStateException) { return null }
+        catch (_: SecurityException) { return null }
+    }
+
+    fun <T : Any> ownItems(access: MediaControllerAccess, rows: List<T?>,
+        descriptorOf: (T) -> OwnMediaDescriptor): List<T>? {
+        // Deny before touching any caller item or URI metadata.
+        if (!allows(access, MediaSessionOperation.QUEUE)) return null
+        return boundedLocalItems(rows) { ownMediaUri(descriptorOf(it)) }
+    }
+
+    private data class SavedAdmission(val state: QueueState, val wireChars: Int)
+
+    private fun admitSaved(state: QueueState): SavedAdmission? {
+        val items = boundedLocalItems(state.items) { it.id } ?: return null
+        if (state.positionMs < 0 || state.repeatMode !in 0..2 ||
+            (if (items.isEmpty()) state.index != 0 else state.index !in items.indices)
+        ) return null
+        var total = 0L
+        fun field(value: String): Boolean {
+            if (value.length > MAX_URI_CHARS || !validUtf16(value)) return false
+            val cost = value.length.toLong() + value.length.toString().length + 1L
+            if (cost > MAX_STORED_CHARS - total) return false
+            total += cost
+            return true
+        }
+        if (!field("1") || !field(items.size.toString())) return null
+        for (item in items) {
+            if (!field(item.id) || !field(item.title) || !field(item.artist) ||
+                !field(item.album) || !field(item.albumArtist) ||
+                !field(item.trackNumber.toString()) || !field(item.discNumber.toString())
+            ) return null
+        }
+        if (!field(state.index.toString()) || !field(state.positionMs.toString()) ||
+            !field(state.repeatMode.toString()) || !field(if (state.shuffle) "1" else "0")
+        ) return null
+        return SavedAdmission(state.copy(items = items), total.toInt())
+    }
+
+    // Existing v1 encoding is unchanged. Oversized, malformed or nonlocal
+    // saved URI state is refused as a whole; caller retains the stored string.
+    // The preference API has already materialized the platform String.
+    fun decodeSaved(encoded: String?): QueueState? {
+        if (encoded.isNullOrEmpty() || encoded.length > MAX_STORED_CHARS) return null
+        return QueueStateCodec.decode(encoded)?.let(::admitSaved)?.state
+    }
+
+    fun encodeSaved(state: QueueState): String? {
+        val admitted = admitSaved(state) ?: return null
+        val encoded = QueueStateCodec.encode(admitted.state)
+        return encoded.takeIf { it.length == admitted.wireChars }
+    }
+}

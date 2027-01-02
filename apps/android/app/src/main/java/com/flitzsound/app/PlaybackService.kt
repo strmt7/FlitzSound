@@ -29,6 +29,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -49,6 +50,7 @@ class PlaybackService : MediaLibraryService() {
     private var usbOutput: UsbOutputMonitor? = null
     private var playerRef: ExoPlayer? = null
     private var restoringQueue = false
+    private var refusedSavedQueue = false
     private val mainHandler = Handler(Looper.getMainLooper())
     // Sleep timer, owned by the service (not the activity) so it
     // still fires with the screen off or the activity finished:
@@ -276,32 +278,35 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    // Queue persistence: ids + metadata + index/position/repeat/
-    // shuffle, restored paused (never auto-play). A queue that
-    // cannot be encoded decodably (item without URI, empty URI,
-    // over the codec cap) clears the saved queue instead of
-    // leaving a stale one to resurrect. Final saves commit()
-    // synchronously: apply() can lose the last state to the
-    // process kill that onDestroy/onTaskRemoved precede.
+    // Queue persistence: existing v1 ids + metadata and paused restore.
+    // Refused/malformed/unqualified prior or new state remains untouched
+    // rather than being prepared or silently erased at teardown. A valid
+    // new queue can replace it; no application-level crash guarantee.
     private fun saveQueue(player: ExoPlayer, commit: Boolean = false) {
         if (restoringQueue) return
-        val prefs = getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE)
+        val prefs = try { getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE) }
+        catch (_: RuntimeException) { refusedSavedQueue = true; return }
         fun clearSaved() {
-            val edit = prefs.edit().remove(QUEUE_KEY)
-            if (commit) edit.commit() else edit.apply()
+            if (refusedSavedQueue) return // no automatic erase of a refused prior state
+            try {
+                val edit = prefs.edit().remove(QUEUE_KEY)
+                if (commit) edit.commit() else edit.apply()
+            } catch (_: RuntimeException) { refusedSavedQueue = true }
         }
-        if (player.mediaItemCount == 0 ||
-            player.mediaItemCount > QueueStateCodec.MAX_ITEMS
-        ) {
+        if (player.mediaItemCount == 0) {
             clearSaved()
+            return
+        }
+        if (player.mediaItemCount > QueueStateCodec.MAX_ITEMS) {
+            refusedSavedQueue = true
             return
         }
         val items = mutableListOf<QueueItem>()
         for (i in 0 until player.mediaItemCount) {
             val item = player.getMediaItemAt(i)
             val uri = item.localConfiguration?.uri?.toString()
-            if (uri.isNullOrEmpty()) {
-                clearSaved()
+            if (uri == null || !MediaSessionAccessPolicy.localUri(uri)) {
+                refusedSavedQueue = true
                 return
             }
             val meta = item.mediaMetadata
@@ -323,16 +328,38 @@ class PlaybackService : MediaLibraryService() {
             repeatMode = player.repeatMode,
             shuffle = player.shuffleModeEnabled,
         )
-        val edit = prefs.edit()
-            .putString(QUEUE_KEY, QueueStateCodec.encode(state))
-        if (commit) edit.commit() else edit.apply()
+        val encoded = MediaSessionAccessPolicy.encodeSaved(state) ?: run {
+            refusedSavedQueue = true
+            return
+        }
+        try {
+            val edit = prefs.edit().putString(QUEUE_KEY, encoded)
+            if (commit) {
+                if (edit.commit()) refusedSavedQueue = false else refusedSavedQueue = true
+            } else {
+                edit.apply() // platform asynchronous write, not a durability guarantee
+                refusedSavedQueue = false
+            }
+        } catch (_: RuntimeException) { refusedSavedQueue = true }
     }
 
     private fun savedQueue(): QueueState? {
-        val encoded = getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE)
-            .getString(QUEUE_KEY, null)
-        return QueueStateCodec.decode(encoded)
-            ?.takeIf { it.items.isNotEmpty() }
+        val encoded = try {
+            getSharedPreferences(QUEUE_PREFS, MODE_PRIVATE).getString(QUEUE_KEY, null)
+        } catch (_: RuntimeException) {
+            refusedSavedQueue = true
+            return null
+        }
+        if (encoded == null) return null
+        val state = MediaSessionAccessPolicy.decodeSaved(encoded)
+        if (state == null) {
+            // Previous arbitrary URI or malformed/over-limit state may be
+            // present from an earlier version. Do not prepare it or erase it
+            // at automatic service teardown. A later valid queue can save.
+            refusedSavedQueue = true
+            return null
+        }
+        return state.takeIf { it.items.isNotEmpty() }
     }
 
     private fun mediaItems(state: QueueState): List<MediaItem> =
@@ -352,108 +379,166 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         }
 
-    // Playback resumption: without the MediaButtonReceiver in
-    // the manifest plus this callback, resumption is off by
-    // default (Media3 docs) -- after the service is terminated
-    // or the device reboots, a Bluetooth/headset Play press or
-    // the System UI resume card cannot restart playback, even
-    // though the queue is already persisted. The 2-arg
-    // signature is the media3-session 1.5.1 one (the
-    // isForPlayback parameter arrived in 1.9). No saved queue
-    // fails the future instead of preparing an empty playlist.
+    private fun controllerAccess(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): MediaControllerAccess {
+        val uid = controller.uid
+        val binding = if (uid < 0) MediaUidBinding.UNKNOWN else try {
+            val packages = packageManager.getPackagesForUid(uid)
+            when {
+                packages == null -> MediaUidBinding.UNKNOWN
+                packages.any { it == controller.packageName } -> MediaUidBinding.MATCH
+                else -> MediaUidBinding.MISMATCH
+            }
+        } catch (_: RuntimeException) { MediaUidBinding.UNKNOWN }
+        return MediaSessionAccessPolicy.access(
+            packageName, android.os.Process.myUid(),
+            MediaControllerIdentity(
+                controller.packageName, uid, controller.isTrusted, binding,
+                session.isMediaNotificationController(controller),
+            ),
+        )
+    }
+
+    // Exact Media3 1.5.1 notification/headset/media control operations; no
+    // timeline enumeration, set/change media items, arbitrary seek index,
+    // settings, sleep or library commands for external/notification roles.
+    private val transportCommands = Player.Commands.Builder()
+        .add(Player.COMMAND_PLAY_PAUSE)
+        .add(Player.COMMAND_PREPARE)
+        .add(Player.COMMAND_STOP)
+        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        .add(Player.COMMAND_SEEK_BACK)
+        .add(Player.COMMAND_SEEK_FORWARD)
+        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        .add(Player.COMMAND_SEEK_TO_NEXT)
+        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+        .add(Player.COMMAND_GET_METADATA)
+        .build()
+
+    private fun mediaDescriptor(item: MediaItem): OwnMediaDescriptor {
+        val local = item.localConfiguration
+        return OwnMediaDescriptor(
+            uri = local?.uri?.toString(),
+            requestUri = item.requestMetadata.mediaUri?.toString(),
+            artworkUri = item.mediaMetadata.artworkUri?.toString(),
+            unsupportedAuxiliary = local != null &&
+                (local.drmConfiguration != null || local.adsConfiguration != null ||
+                    local.subtitleConfigurations.isNotEmpty() || local.streamKeys.isNotEmpty()),
+        )
+    }
+
     private inner class LibraryCallback :
         MediaLibraryService.MediaLibrarySession.Callback {
-        // Sleep timer arrives as a custom session command from
-        // the in-app controller (minutes > 0, -1 = end of
-        // track, 0 = off); it must be advertised on connect or
-        // Media3 rejects sendCustomCommand for it.
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult
-                .AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult
-                        .DEFAULT_SESSION_COMMANDS.buildUpon()
-                        .add(
-                            SessionCommand(
-                                SLEEP_TIMER_COMMAND,
-                                Bundle.EMPTY,
-                            ),
-                        )
+        ): MediaSession.ConnectionResult {
+            val access = controllerAccess(session, controller)
+            if (!MediaSessionAccessPolicy.allows(access, MediaSessionOperation.TRANSPORT)) {
+                return MediaSession.ConnectionResult.reject()
+            }
+            val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            return if (access == MediaControllerAccess.APP) {
+                // App-only sleep and full player commands remain available.
+                // Preserve the currently granted non-library session scope.
+                builder.setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(SessionCommand(SLEEP_TIMER_COMMAND, Bundle.EMPTY))
                         .build(),
-                )
-                .build()
+                ).build()
+            } else {
+                // The framework maps System UI to the notification controller;
+                // that own-UID hinted controller is deliberately transport only.
+                builder.setAvailableSessionCommands(SessionCommands.EMPTY)
+                    .setAvailablePlayerCommands(transportCommands)
+                    .build()
+            }
+        }
 
+        // Media3 1.5.1 checks grants before dispatch. Rejoin caller role at
+        // command time including legacy callbacks; do not extend stale grants.
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onPlayerCommandRequest(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            playerCommand: Int,
+        ): Int {
+            val access = controllerAccess(session, controller)
+            return if (access == MediaControllerAccess.APP ||
+                MediaSessionAccessPolicy.allows(access, MediaSessionOperation.TRANSPORT) &&
+                    transportCommands.contains(playerCommand)
+            ) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_PERMISSION_DENIED
+        }
+
+        @Suppress("DEPRECATION")
         override fun onCustomCommand(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction ==
-                SLEEP_TIMER_COMMAND
-            ) {
-                setSleepTimer(
-                    args.getInt(SLEEP_TIMER_MINUTES, 0),
-                )
-                return Futures.immediateFuture(
-                    SessionResult(SessionResult.RESULT_SUCCESS),
-                )
+            val access = controllerAccess(session, controller)
+            if (!MediaSessionAccessPolicy.allows(access, MediaSessionOperation.SLEEP)) {
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
             }
-            return super.onCustomCommand(
-                session, controller, customCommand, args,
-            )
+            if (customCommand.customAction != SLEEP_TIMER_COMMAND) {
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+            val minutes = try {
+                if (args.keySet() != setOf(SLEEP_TIMER_MINUTES)) null
+                else MediaSessionAccessPolicy.sleepMinutes(access, args.get(SLEEP_TIMER_MINUTES))
+            } catch (_: RuntimeException) { null }
+            if (minutes == null) {
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+            }
+            setSleepTimer(minutes)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val access = controllerAccess(mediaSession, controller)
+            val fallback = MediaResumeFallback(
+                controller.packageName, controller.uid, controller.isTrusted,
+                controller.controllerVersion == androidx.media3.common.MediaLibraryInfo.VERSION_INT &&
+                    controller.controllerVersion != MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION,
+                // Exact MediaControllerStub.VERSION_INT in pinned Media3 1.5.1.
+                controller.interfaceVersion == 7, controller.connectionHints.isEmpty,
+                mediaSession.isMediaNotificationController(controller), controller.maxCommandsForMediaItems,
+            )
+            if (!MediaSessionAccessPolicy.mayResume(access, packageName, fallback)) {
+                return Futures.immediateFailedFuture(SecurityException("Media transport not authorized"))
+            }
             val state = savedQueue()
                 ?: return Futures.immediateFailedFuture(
-                    UnsupportedOperationException(
-                        "No saved queue to resume",
-                    ),
+                    UnsupportedOperationException("No admitted saved queue to resume"),
                 )
+            // Underlying player resumption is an internal Media3 path; external
+            // controllers still receive no SET/CHANGE_MEDIA_ITEMS permission.
             return Futures.immediateFuture(
                 MediaSession.MediaItemsWithStartPosition(
-                    mediaItems(state),
-                    state.index,
-                    state.positionMs,
+                    mediaItems(state), state.index, state.positionMs,
                 ),
             )
         }
 
-        // Android Auto / media-browser browsing: a plain
-        // MediaSessionService serves no content tree, so the car
-        // (and any MediaBrowser) cannot discover or start the
-        // library -- only an already-playing session is visible.
-        // Serve the MediaStore library as one flat playable list
-        // under a browsable root, mirroring the in-app library
-        // query (same columns, title order, 5000 cap).
+        // The current explicit DEFAULT_SESSION_COMMANDS grant has never
+        // included library commands in Media3 1.5.1. Do not silently broaden
+        // disclosure to a car/browser. A future user-visible opt-in needs
+        // verified host identity and an exact issued-ID roster. Transport and
+        // saved queue resumption remain available to trusted roles meanwhile.
         override fun onGetLibraryRoot(
             session: MediaLibraryService.MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: MediaLibraryService.LibraryParams?,
-        ): ListenableFuture<
-            LibraryResult<MediaItem>> =
-            Futures.immediateFuture(
-                LibraryResult.ofItem(
-                    MediaItem.Builder()
-                        .setMediaId(ROOT_ID)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle("FlitzSound")
-                                .setIsBrowsable(true)
-                                .setIsPlayable(false)
-                                .build(),
-                        )
-                        .build(),
-                    params,
-                ),
-            )
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
 
         override fun onGetChildren(
             session: MediaLibraryService.MediaLibrarySession,
@@ -462,47 +547,29 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: MediaLibraryService.LibraryParams?,
-        ): ListenableFuture<LibraryResult<
-            ImmutableList<MediaItem>>> {
-            val all = if (parentId == ROOT_ID) browseItems()
-                else emptyList()
-            val from = (page.toLong() * pageSize)
-                .coerceIn(0L, all.size.toLong()).toInt()
-            val to = (from + pageSize).coerceAtMost(all.size)
-            return Futures.immediateFuture(
-                LibraryResult.ofItemList(
-                    ImmutableList.copyOf(all.subList(from, to)),
-                    params,
-                ),
-            )
-        }
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.immediateFuture(LibraryResult.ofError<ImmutableList<MediaItem>>(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
 
-        // Browsed items cross processes without their URI
-        // (LocalConfiguration is not parceled), so resolve the
-        // mediaId -- the content URI browseItems() issued --
-        // back to a playable item. Items that already carry a
-        // URI (the in-app controller) pass through unchanged.
+        // Media3 1.5.1 default onSetMediaItems calls this same callback. The
+        // in-app modern controller supplies LocalConfiguration with its URI.
+        // Never derive a URI from arbitrary mediaId or browser metadata.
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(
-                mediaItems.map { item ->
-                    if (item.localConfiguration?.uri != null ||
-                        item.mediaId.isBlank() ||
-                        item.mediaId == ROOT_ID
-                    ) {
-                        item
-                    } else {
-                        item.buildUpon()
-                            .setUri(Uri.parse(item.mediaId))
-                            .build()
-                    }
-                }.toMutableList(),
-            )
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val access = controllerAccess(mediaSession, controller)
+            if (!MediaSessionAccessPolicy.allows(access, MediaSessionOperation.QUEUE)) {
+                return Futures.immediateFailedFuture(SecurityException("Media queue change not authorized"))
+            }
+            val selected = MediaSessionAccessPolicy.ownItems(access, mediaItems, ::mediaDescriptor)
+                ?: return Futures.immediateFailedFuture(IllegalArgumentException("Unadmitted local media items"))
+            return Futures.immediateFuture(selected.toMutableList())
+        }
     }
 
+    // Historical intended car-browse roster is retained as dormant source;
+    // no callback uses it until explicit opt-in and issued-ID authority.
     private fun browseItems(): List<MediaItem> {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         // ALBUM_ARTIST exists only on API 30+ (P11 guard);
