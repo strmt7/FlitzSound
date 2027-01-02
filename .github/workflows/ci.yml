@@ -620,12 +620,122 @@ jobs:
         timeout-minutes: 20
         shell: pwsh
         run: |
-          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
-          if (-not $msbuild) { throw "MSBuild not found" }
           $proof = $null
           $extra = @()
+          $phase = 'SETUP'
+          $failure = $null
+          $failureStage = 'NONE'
+          $compilerCodes = 'NONE'
+          $cleanup = 'NOT_BEGUN'
+          $packageState = 'NOT_STARTED'
+          $packageRc = 'NONE'
+          $exitCode = [int]0
+          $receiptSha = $null
+          $filesystem = 'UNOBSERVED'
+          $evidence = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main'
+          function Get-FlitzFailureReason([Exception]$initial, [string]$stage) {
+            # Only exact finite first-party codes may leave exception handling.
+            # No exception message, path, source excerpt, stack or raw diagnostic.
+            $knownOwner = @(
+              'ASSETS_EXTENT','ASSETS_VERSION','CHAIN_COMPONENT','CHAIN_PATH','CONTROL','CONTROL_FALSE_ACCEPT','DECLARED_ID',
+              'DECLARED_MISSING','DECLARED_VERSION','DIR_HELD','DIR_NAMED','EVENT_PROFILE','FILE_ID','FILE_INFO',
+              'FILE_KIND','FILE_LINK','FRAMEWORK_ROSTER','HANDLE','HOST_PROFILE','JSON_BOUND','JSON_DUPLICATE',
+              'JSON_FIELD','JSON_OBJECT','JSON_STRING','LIBRARY_KEY','LIBRARY_ROSTER','LOCAL_NTFS','OPEN',
+              'PACKAGE_DIGEST','READ_COUNT','READ_EOF','READ_EXTENT','READ_HELD','READ_NAMED','READ_POSTCLOSE',
+              'RECEIPT_CAP','REPEAT','RESTORE_DIAGNOSTICS','RESTORE_DIAGNOSTIC_SHAPE','RESTORE_ROLE','RESTORE_TFM','STAGE_FRESH',
+              'STAGE_ROSTER','TARGET_COMPLETE','TARGET_CONSTRAINT','TARGET_DEPENDENCIES','TARGET_DIRECT','TARGET_EDGE','TARGET_KIND',
+              'TARGET_LIBRARY','TARGET_LIBRARY_KIND','TARGET_ROSTER','TARGET_TYPE','TFM_ALIAS','TFM_FRAMEWORK','UNEXPECTED_LIBRARY_KIND',
+              'UNEXPECTED_PROJECT_REFERENCE','V4_ALIAS','WITNESS_EOL','WITNESS_EXTENT','WITNESS_ROLE','WRITE_BIRTH','WRITE_BIRTH_NAME',
+              'WRITE_FINAL','WRITE_HELD','WRITE_NAME','WRITE_NAMED','WRITE_POSTCLOSE','WRITE_READBACK','WRITE_READBACK_COUNT',
+              'WRITE_SEEK'
+            )
+            $ex = $initial
+            for ($k = 0; $k -lt 6 -and $null -ne $ex; $k++) {
+              $message = $ex.Message
+              if ($message -is [string] -and $message.Length -le 96) {
+                if ($stage -cin @('SOURCE_OWNER', 'SOURCE_CONTROLS')) {
+                  switch -CaseSensitive ($message) {
+                    'source root HOLD' { return 'SOURCE_ROOT' }
+                    'source ancestor HOLD' { return 'SOURCE_ANCESTOR' }
+                    'source extent HOLD' { return 'SOURCE_EXTENT' }
+                    'source held extent HOLD' { return 'SOURCE_HELD_EXTENT' }
+                    'source read HOLD' { return 'SOURCE_READ' }
+                    'source EOF HOLD' { return 'SOURCE_EOF' }
+                    'source name HOLD' { return 'SOURCE_NAME' }
+                    'source digest HOLD' { return 'SOURCE_DIGEST' }
+                  }
+                }
+                if ($stage -cin @('CONTROLS','WITNESS_BEGIN','WITNESS_FINISH') -and
+                    $message.StartsWith('FLITZ_NUGET_', [StringComparison]::Ordinal)) {
+                  $code = $message.Substring('FLITZ_NUGET_'.Length)
+                  if ($code -cin $knownOwner) { return $code }
+                }
+                if ($stage -ceq 'CONTROLS' -and $message -ceq 'NuGet evidence controls HOLD') { return 'CONTROL_COUNT' }
+                if ($stage -ceq 'MSBUILD_DISCOVERY' -and $message -ceq 'MSBuild not found') { return 'MSBUILD_NOT_FOUND' }
+                if ($stage -ceq 'PACKAGE_OUTPUT' -and $message -ceq 'MSIX package was not produced') { return 'PACKAGE_OUTPUT_MISSING' }
+              }
+              $ex = $ex.InnerException
+            }
+            switch -CaseSensitive ($stage) {
+              'TELEMETRY_CONTROLS' { return 'TELEMETRY_CONTROL_REFUSED' }
+              'MSBUILD_DISCOVERY' { return 'MSBUILD_DISCOVERY_REFUSED' }
+              'SOURCE_OWNER' { return 'SOURCE_OWNER_REFUSED' }
+              'SOURCE_CONTROLS' { return 'SOURCE_CONTROLS_REFUSED' }
+              'HELPER_COMPILE' { return 'HELPER_COMPILE_REFUSED' }
+              'CONTROLS' { return 'CONTROL_REFUSED' }
+              'FILESYSTEM_METADATA' { return 'FILESYSTEM_METADATA_REFUSED' }
+              'WITNESS_BEGIN' { return 'WITNESS_BEGIN_REFUSED' }
+              'WITNESS_PATH' { return 'WITNESS_PATH_REFUSED' }
+              'PACKAGE_INVOKE' { return 'PACKAGE_TERMINAL_UNKNOWN' }
+              'PACKAGE_OUTPUT' { return 'PACKAGE_OUTPUT_REFUSED' }
+              'WITNESS_FINISH' { return 'WITNESS_FINISH_REFUSED' }
+              'RECEIPT_SHAPE' { return 'RECEIPT_SHAPE_REFUSED' }
+              'WITNESS_CLOSE' { return 'WITNESS_CLOSE_UNKNOWN' }
+              default { return 'UNCLASSIFIED' }
+            }
+          }
+          function Get-FlitzCompilerCodes([Exception]$initial) {
+            # Optional observed compiler-code tokens only, bounded before match.
+            $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $ex = $initial
+            for ($k = 0; $k -lt 6 -and $null -ne $ex; $k++) {
+              $message = $ex.Message
+              if ($message -is [string] -and $message.Length -le 4096) {
+                foreach ($match in [regex]::Matches($message, '(?<![A-Z0-9])CS[0-9]{4}(?![0-9])')) {
+                  [void]$codes.Add($match.Value)
+                  if ($codes.Count -gt 8) { return 'UNAVAILABLE' }
+                }
+              }
+              $ex = $ex.InnerException
+            }
+            if ($codes.Count -eq 0) { return 'NONE' }
+            $sorted = [string[]]@($codes)
+            [Array]::Sort($sorted, [StringComparer]::Ordinal)
+            return ($sorted -join ',')
+          }
           try {
-            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            if ($evidence) {
+              $phase = 'TELEMETRY_CONTROLS'
+              $fake = [IO.InvalidDataException]::new('FLITZ_NUGET_LOCAL_NTFS')
+              $wrapped = [Reflection.TargetInvocationException]::new($fake)
+              $deep = $fake
+              for ($j = 0; $j -lt 6; $j++) { $deep = [Reflection.TargetInvocationException]::new($deep) }
+              if ((Get-FlitzFailureReason $wrapped 'WITNESS_BEGIN') -cne 'LOCAL_NTFS' -or
+                  (Get-FlitzFailureReason $deep 'WITNESS_BEGIN') -cne 'WITNESS_BEGIN_REFUSED' -or
+                  (Get-FlitzFailureReason $fake 'PACKAGE_INVOKE') -cne 'PACKAGE_TERMINAL_UNKNOWN' -or
+                  (Get-FlitzFailureReason ([IO.InvalidDataException]::new('source digest HOLD')) 'SOURCE_OWNER') -cne 'SOURCE_DIGEST' -or
+                  (Get-FlitzFailureReason ([Exception]::new('FLITZ_NUGET_LOCAL_NTFS extra')) 'WITNESS_BEGIN') -cne 'WITNESS_BEGIN_REFUSED' -or
+                  (Get-FlitzFailureReason ([Exception]::new('source digest HOLD invented detail')) 'SOURCE_OWNER') -cne 'SOURCE_OWNER_REFUSED' -or
+                  (Get-FlitzCompilerCodes ([Exception]::new('CS0001 CS0002 CS0003 CS0004 CS0005 CS0006 CS0007 CS0008 CS0009'))) -cne 'UNAVAILABLE' -or
+                  (Get-FlitzCompilerCodes ([Exception]::new('CS1001 CS0123 CS1001'))) -cne 'CS0123,CS1001' -or
+                  (Get-FlitzCompilerCodes ([Exception]::new('path-not-a-code'))) -cne 'NONE') {
+                throw 'telemetry control HOLD'
+              }
+            }
+            $phase = 'MSBUILD_DISCOVERY'
+            $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+            if (-not $msbuild) { throw "MSBuild not found" }
+            if ($evidence) {
               function Read-FlitzEvidenceSource([string]$relative, [int]$extent, [string]$digest) {
                 if ($env:GITHUB_WORKSPACE -cne 'D:\a\FlitzSound\FlitzSound' -or $PWD.Path -cne $env:GITHUB_WORKSPACE) { throw 'source root HOLD' }
                 foreach ($role in @('D:\', 'D:\a', 'D:\a\FlitzSound', 'D:\a\FlitzSound\FlitzSound', 'D:\a\FlitzSound\FlitzSound\tools', 'D:\a\FlitzSound\FlitzSound\tools\ci', 'D:\a\FlitzSound\FlitzSound\tools\ci\nuget_assets_evidence')) {
@@ -652,26 +762,99 @@ jobs:
                   return [Text.UTF8Encoding]::new($false, $true).GetString($raw)
                 } finally { $stream.Dispose() }
               }
+              $phase = 'SOURCE_OWNER'
               $owner = Read-FlitzEvidenceSource 'tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssets.cs' 30809 '3a413f867d402672dc71e48e4271cb894905e00b464fdebd001ac84241109c02'
+              $phase = 'SOURCE_CONTROLS'
               $controls = Read-FlitzEvidenceSource 'tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssetsControls.cs' 13451 '1e8d24ab79748d462749c1e2de5da8e13d19574c17abd6dc08b1c10f1f82b453'
+              $phase = 'HELPER_COMPILE'
+              Write-Host "FLITZ_SOUND_NUGET_ASSETS_PHASE stage=$phase"
               Add-Type -TypeDefinition ($owner + "`n" + $controls) -ErrorAction Stop
+              $phase = 'CONTROLS'
+              Write-Host "FLITZ_SOUND_NUGET_ASSETS_PHASE stage=$phase"
               if ([FlitzSoundNuGetCapture.FlitzSoundNuGetAssetsControls]::Run() -ne 17) { throw 'NuGet evidence controls HOLD' }
+              $phase = 'FILESYSTEM_METADATA'
+              $drive = [IO.DriveInfo]::new('D:\')
+              $ready = if ($drive.IsReady) { 'YES' } else { 'NO' }
+              $fixed = if ($drive.DriveType -eq [IO.DriveType]::Fixed) { 'YES' } else { 'NO' }
+              $observedFilesystem = 'OTHER'
+              if ($ready -ceq 'YES' -and $fixed -ceq 'YES') {
+                $format = $drive.DriveFormat
+                if ($format -ieq 'NTFS') { $observedFilesystem = 'NTFS' }
+                elseif ($format -ieq 'ReFS') { $observedFilesystem = 'REFS' }
+              }
+              $filesystem = $observedFilesystem
+              Write-Host "FLITZ_SOUND_NUGET_FILESYSTEM profile=$filesystem ready=$ready fixed=$fixed"
+              $phase = 'WITNESS_BEGIN'
+              $cleanup = 'BEGIN_INVOKED_NO_OWNER'
+              Write-Host "FLITZ_SOUND_NUGET_ASSETS_PHASE stage=$phase"
               $proof = [FlitzSoundNuGetCapture.FlitzSoundNuGetAssets]::Begin($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:GITHUB_SHA, $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT)
+              if ($null -eq $proof) { throw 'owner return HOLD' }
+              $cleanup = 'OWNER_RETURNED'
+              $phase = 'WITNESS_PATH'
               $extra = @('/p:FlitzSoundCollectNuGetEvidence=true', "/p:FlitzSoundNuGetWitness=$($proof.WitnessPath)")
             }
+            $phase = 'PACKAGE_INVOKE'
+            $packageState = 'INVOKED'
+            Write-Host "FLITZ_SOUND_NUGET_ASSETS_PHASE stage=$phase"
             & $msbuild apps/windows/FlitzSound.App/FlitzSound.App.csproj /restore /p:Configuration=Release /p:Platform=x64 /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true /p:AppxPackageDir="$PWD\AppPackages\" @extra
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $msix = Get-ChildItem -Recurse AppPackages -Filter *.msix | Select-Object -First 1
-            if (-not $msix) { throw "MSIX package was not produced" }
-            Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
-            if ($null -ne $proof) {
-              $receiptSha = $proof.Finish()
-              Write-Host "FLITZ_SOUND_NUGET_ASSETS PASS controls=17 receipt=$receiptSha provider=NO whole=NO"
+            $code = $LASTEXITCODE
+            if ($code -isnot [int] -or $code -lt 0) { throw 'package terminal HOLD' }
+            $packageState = 'KNOWN_TERMINAL'
+            $packageRc = [string]$code
+            if ($code -ne 0) {
+              $failure = 'PACKAGE_NONZERO'
+              $failureStage = 'PACKAGE_TERMINAL'
+              $exitCode = $code
+            } else {
+              $phase = 'PACKAGE_OUTPUT'
+              $msix = Get-ChildItem -Recurse AppPackages -Filter *.msix | Select-Object -First 1
+              if (-not $msix) { throw "MSIX package was not produced" }
+              Write-Host "MSIX: $($msix.FullName) ($($msix.Length) bytes)"
+              if ($null -ne $proof) {
+                $phase = 'WITNESS_FINISH'
+                Write-Host "FLITZ_SOUND_NUGET_ASSETS_PHASE stage=$phase"
+                $receiptSha = $proof.Finish()
+                $phase = 'RECEIPT_SHAPE'
+                if ($receiptSha -isnot [string] -or $receiptSha -cnotmatch '^[0-9a-f]{64}$') { throw 'receipt shape HOLD' }
+              }
             }
           } catch {
-            throw 'FLITZ_SOUND_NUGET_ASSETS_OR_PACKAGE HOLD'
+            $failureStage = $phase
+            $failure = Get-FlitzFailureReason $_.Exception $phase
+            if ($phase -ceq 'HELPER_COMPILE') { $compilerCodes = Get-FlitzCompilerCodes $_.Exception }
+            if ($packageState -ceq 'INVOKED') { $packageState = 'UNKNOWN' }
+            $exitCode = [int]1
           } finally {
-            if ($null -ne $proof) { $proof.Dispose() }
+            if ($null -ne $proof) {
+              # Clear the returned owner before a single disposal attempt; never
+              # retry an uncertain release or emit a receipt marker before return.
+              $owned = $proof
+              $proof = $null
+              $cleanup = 'DISPOSE_INVOKED'
+              try {
+                $owned.Dispose()
+                $cleanup = 'DISPOSE_RETURNED'
+              } catch {
+                $cleanup = 'DISPOSE_UNKNOWN'
+                if ($null -eq $failure) {
+                  $failureStage = 'WITNESS_CLOSE'
+                  $failure = 'WITNESS_CLOSE_UNKNOWN'
+                }
+                $exitCode = [int]1
+              }
+            }
+          }
+          if ($null -ne $failure) {
+            Write-Host "FLITZ_SOUND_NUGET_ASSETS_OR_PACKAGE HOLD stage=$failureStage reason=$failure filesystem=$filesystem package_terminal=$packageState package_rc=$packageRc cleanup=$cleanup compiler_codes=$compilerCodes no_successor=YES"
+            exit $exitCode
+          }
+          if ($evidence) {
+            if ($cleanup -cne 'DISPOSE_RETURNED' -or $packageState -cne 'KNOWN_TERMINAL' -or $packageRc -cne '0' -or
+                $receiptSha -isnot [string] -or $receiptSha -cnotmatch '^[0-9a-f]{64}$') {
+              Write-Host "FLITZ_SOUND_NUGET_ASSETS_OR_PACKAGE HOLD stage=FINAL reason=FINAL_STATE filesystem=$filesystem package_terminal=$packageState package_rc=$packageRc cleanup=$cleanup compiler_codes=NONE no_successor=YES"
+              exit 1
+            }
+            Write-Host "FLITZ_SOUND_NUGET_ASSETS PASS controls=17 receipt=$receiptSha provider=NO whole=NO"
           }
       - name: Native metadata P/Invoke parity (x64 host only)
         timeout-minutes: 5

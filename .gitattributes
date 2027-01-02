@@ -10,3 +10,5 @@
 /LICENSES/AGPL-3.0.txt text eol=lf
 /LICENSES/Apache-2.0.txt text eol=lf
 /LICENSES/Flitz-Noncommercial-1.0.txt text eol=lf
+/tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssets.cs text eol=lf
+/tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssetsControls.cs text eol=lf
