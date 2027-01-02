@@ -39,6 +39,14 @@ internal static class PlaylistCodecTests
                    MovePlaylistChooserIsBoundedAndExact));
         tests.Add(("playlists/move-chooser-stale-counts",
                    MovePlaylistChooserRejectsStaleAndChangedCounts));
+        tests.Add(("playlists/track-reorder-occurrences",
+                   PlaylistTrackReorderOccurrences));
+        tests.Add(("playlists/track-reorder-stale-identity",
+                   PlaylistTrackReorderStaleIdentity));
+        tests.Add(("playlists/track-reorder-complete-bounds",
+                   PlaylistTrackReorderCompleteBounds));
+        tests.Add(("playlists/track-reorder-owner-terminal",
+                   PlaylistTrackReorderOwnerTerminal));
         tests.Add(("playlists/wire-format-pinned", WireFormat));
         tests.Add(("playlists/rename-trims-and-rejects",
                    RenamePlaylist));
@@ -513,6 +521,160 @@ internal static class PlaylistCodecTests
         Check.True(PlaylistCodec.MovePlaylistFromChooser(current,
             fresh.Snapshot, new[] { 2 }, 0, 1) == null,
             "incomplete displayed count authority refused");
+    }
+
+    private static void PlaylistTrackReorderOccurrences()
+    {
+        var row = new Playlist("Mix", new[] { @"C:\A\same", @"C:\B\same", @"C:\A\same", "" });
+        var other = new Playlist("Mix", new[] { "other" });
+        var rows = new[] { row, other };
+        var menu = PlaylistTrackReorderChooser.Prepare(rows);
+        Check.True(menu != null && menu.PlaylistChoices.Count == 2 &&
+            menu.PlaylistChoices[0] == "1. Mix (4 tracks)" &&
+            menu.PlaylistChoices[1] == "2. Mix (1 tracks)", "complete same-name ordinal roster");
+        Check.True(menu!.Move(rows, 0, 1) == null &&
+            menu.ChoosePlaylist(rows, 1) == null &&
+            menu.ChoosePlaylist(rows, -1) == null, "must positively choose a movable row");
+        var selected = menu.ChoosePlaylist(rows, 0)!;
+        Check.True(selected.TrackChoices?.Count == 4 &&
+            selected.TrackChoices[0] == @"1. C:\A\same" &&
+            selected.TrackChoices[1] == @"2. C:\B\same" &&
+            selected.TrackChoices[2] == @"3. C:\A\same" &&
+            selected.TrackChoices[3] == "4. (no path)", "exact full paths and occurrence ordinals");
+        Check.True(selected.ChoosePlaylist(rows, 0) == null, "second stage cannot be rebound");
+        var up = selected.Move(rows, 2, -1)!;
+        Check.True(up.Moved && ReferenceEquals(up.Old, row) &&
+            ReferenceEquals(up.Rows[0], up.Replacement) && ReferenceEquals(up.Rows[1], other) &&
+            up.Replacement.Name == row.Name && up.Replacement.Paths.Count == 4,
+            "only one exact row replacement");
+        Check.Equal(@"C:\A\same,C:\A\same,C:\B\same,", string.Join(",", up.Replacement.Paths), "move selected duplicate up");
+        var down = selected.Move(rows, 0, 1)!;
+        Check.Equal(@"C:\B\same,C:\A\same,C:\A\same,", string.Join(",", down.Replacement.Paths), "move selected duplicate down");
+        Check.Equal(@"C:\A\same,C:\B\same,C:\A\same,", string.Join(",", row.Paths), "original untouched");
+        foreach (var request in new[] { (0, -1), (3, 1), (2, 0), (1, int.MaxValue), (1, int.MinValue) })
+            Check.True(selected.Move(rows, request.Item1, request.Item2) is { Moved: false }, "no wrap, clamp or overflow");
+        Check.True(selected.Move(rows, 4, -1) == null, "invalid occurrence refused");
+
+        var one = new[] { new Playlist("Solo", new[] { "a", "a", "b" }) };
+        var solo = PlaylistTrackReorderChooser.Prepare(one)!.ChoosePlaylist(one, 0)!;
+        Check.True(solo.Move(one, 0, 1) is { Moved: false }, "equal adjacent occurrence order is wire no-op");
+        Check.True(solo.Move(one, 0, 2) is { Moved: true }, "nonadjacent equal values retain intervening order semantics");
+    }
+
+    private static void PlaylistTrackReorderStaleIdentity()
+    {
+        var paths = new List<string> { "a", "b", "a" };
+        var otherPaths = new List<string> { "c" };
+        var row = new Playlist("Same", paths);
+        var other = new Playlist("Same", otherPaths);
+        var rows = new List<Playlist> { row, other };
+        var menu = PlaylistTrackReorderChooser.Prepare(rows)!;
+        var selected = menu.ChoosePlaylist(rows, 0)!;
+        rows[1] = new Playlist(other.Name, other.Paths);
+        Check.True(menu.ChoosePlaylist(rows, 0) == null && selected.Move(rows, 1, -1) == null,
+            "equal replacement elsewhere invalidates both menus");
+        rows[1] = other;
+        otherPaths[0] = "d";
+        Check.True(menu.ChoosePlaylist(rows, 0) == null && selected.Move(rows, 1, -1) == null,
+            "same count changed unselected path invalidates all authority");
+        otherPaths[0] = "c";
+        paths[1] = "z";
+        Check.True(selected.Move(rows, 1, -1) == null, "same count changed selected path refused");
+        paths[1] = "b";
+        rows.Reverse();
+        Check.True(selected.Move(rows, 1, -1) == null, "stale row order refused");
+        rows.Reverse();
+        var ambiguous = new[] { row, row };
+        Check.True(PlaylistTrackReorderChooser.Prepare(ambiguous)!.ChoosePlaylist(ambiguous, 0) == null,
+            "same selected reference appearing twice is ambiguous");
+        Check.True(ReferenceEquals(rows[0], row) && paths[1] == "b", "no stale mutation");
+    }
+
+    private sealed class NeverReadTrackChooserPaths : IReadOnlyList<string>
+    {
+        internal int Contacts;
+        public int Count => BoundedPlaylistSnapshot.MaxRowTracks + 1;
+        public string this[int i] { get { Contacts++; throw new InvalidOperationException("oversize accessed"); } }
+        public IEnumerator<string> GetEnumerator() { Contacts++; throw new InvalidOperationException("oversize enumerated"); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static void PlaylistTrackReorderCompleteBounds()
+    {
+        var overRows = new NeverReadPlaylistRows();
+        Check.True(PlaylistTrackReorderChooser.Prepare(overRows) == null &&
+            overRows.Contacts == 0, "row cap before row contact");
+        var overTracks = new NeverReadTrackChooserPaths();
+        Check.True(PlaylistTrackReorderChooser.Prepare(new[] { new Playlist("x", overTracks) }) == null &&
+            overTracks.Contacts == 0, "occurrence cap before track contact");
+
+        // All 10,000 occurrences remain in the original bounded v1 wire.
+        // 38,894 ordinal digits + 20,000 prefix chars + 4,135,410 path chars.
+        string normal = new string('p', 413), longer = new string('p', 414);
+        var paths = new string[10_000];
+        Array.Fill(paths, normal);
+        for (int i = 0; i < 5_410; i++) paths[i] = longer;
+        var rows = new[] { new Playlist("Bounded", paths) };
+        var exact = PlaylistTrackReorderChooser.Prepare(rows)!.ChoosePlaylist(rows, 0);
+        Check.True(exact != null && exact.TrackChoices?.Count == paths.Length, "complete exact track label boundary");
+        long count = 0;
+        foreach (string value in exact!.TrackChoices!) count += value.Length;
+        Check.Equal((long)PlaylistTrackReorderChooser.MaxLabelChars, count, "exact accepted display extent");
+        paths[^1] = longer;
+        var newMenu = PlaylistTrackReorderChooser.Prepare(rows);
+        Check.True(newMenu != null && newMenu.ChoosePlaylist(rows, 0) == null &&
+            exact.Move(rows, 0, 1) == null && paths.Length == 10_000,
+            "one extra label char refuses entire track menu and stale old choice");
+    }
+
+    private static void PlaylistTrackReorderOwnerTerminal()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        var initial = ReadFixture(new Playlist("A", new[] { "x", "y", "x" }));
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        int calls = 0;
+        var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, raw) =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            var expected = ReadFixture(new Playlist("A", new[] { "x", "x", "y" }));
+            if (PlaylistPrimaryStamp.FromBytes(raw.Span) != expected.Stamp) return PlaylistPrimaryWrite.Unknown();
+            if (call == 1)
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Retained, prior);
+            }
+            return call == 2
+                ? new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, expected.Stamp)
+                : PlaylistPrimaryWrite.Unknown();
+        });
+        var live = owner.Rows;
+        var choice = PlaylistTrackReorderChooser.Prepare(live)!.ChoosePlaylist(live, 0)!;
+        var moved = choice.Move(live, 2, -1)!;
+        Check.True(moved.Moved, "candidate ready without live mutation");
+        var pending = owner.Submit(live, moved.Rows, 0);
+        try
+        {
+            Check.True(started.Wait(TimeSpan.FromSeconds(5)) && owner.Busy &&
+                ReferenceEquals(owner.Rows, live) && !pending.IsCompleted &&
+                owner.Generation == 0 && live[0].Paths[1] == "y",
+                "actual fake worker holds prior live snapshot until terminal");
+            Check.True(owner.Submit(live, moved.Rows, 0).GetAwaiter().GetResult().Kind ==
+                PlaylistCommitKind.Busy && calls == 1, "no competing writer");
+        }
+        finally { release.Set(); }
+        var retained = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(retained.Kind == PlaylistCommitKind.Retained && owner.Generation == 0 &&
+            ReferenceEquals(owner.Rows, live) && owner.Writable, "known retained result preserves all old occurrences");
+        var committed = owner.Submit(live, moved.Rows, 0).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(committed.Kind == PlaylistCommitKind.Committed && owner.Generation == 1 &&
+            ReferenceEquals(owner.Rows, committed.Rows) && owner.Rows[0].Paths[0] == "x" &&
+            owner.Rows[0].Paths[1] == "x" && owner.Rows[0].Paths[2] == "y" &&
+            owner.Rows[0].Paths.Count == 3 && live[0].Paths[1] == "y", "only known commit publishes exact occurrence order");
+        Check.True(choice.Move(owner.Rows, 2, -1) == null &&
+            owner.Submit(live, moved.Rows, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Stale &&
+            calls == 2, "stale menu cannot submit successor after committed generation");
     }
 
     private sealed class MoveChooserRows : IReadOnlyList<Playlist>

@@ -809,7 +809,8 @@ public sealed partial class MainWindow : Window
             SearchBox == null || SearchCountText == null ||
             RenamePlaylistButton == null || AddToPlaylistButton == null ||
             AddToPlaylistLabel == null || NewPlaylistButton == null ||
-            MovePlaylistButton == null || DeletePlaylistButton == null ||
+            MovePlaylistButton == null || ReorderTracksButton == null ||
+            DeletePlaylistButton == null ||
             ClearSearchButton == null ||
             ViewTitleText == null)
             return;
@@ -837,6 +838,7 @@ public sealed partial class MainWindow : Window
             QueueRemoveButton.Visibility = queueButtons;
         }
         MovePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+        ReorderTracksButton.Visibility = NewPlaylistButton.Visibility;
         UpdatePlaylistMutationControls();
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         List<LibraryEntry> filtered =
@@ -1572,6 +1574,139 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Two explicit modal choices: a playlist, then a track occurrence within
+    // it. Both choices are tied to the same process owner's exact live snapshot.
+    private async void OnReorderTracksClicked(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
+            _view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex >= 0 || !CanStartPlaylistMutation() ||
+            _playlistStore is not PlaylistPersistenceOwner owner)
+            return;
+        var live = _playlists;
+        long generation = _playlistGeneration;
+        _playlistMutationDialogActive = true;
+        UpdatePlaylistMutationControls();
+        try
+        {
+            var menu = PlaylistTrackReorderChooser.Prepare(live);
+            if (menu is null)
+            {
+                StatusText.Text = "No complete playlist chooser is available; nothing was moved.";
+                return;
+            }
+            bool StillOwnsChoice() =>
+                !_playlistWindowClosed && !_playlistCloseAwaiting &&
+                _playlistMutationDialogActive && ReferenceEquals(owner, _playlistStore) &&
+                ReferenceEquals(live, _playlists) && ReferenceEquals(live, owner.Rows) &&
+                _playlistGeneration == generation && owner.Generation == generation &&
+                owner.Writable && !owner.Busy && !owner.GracefulClosePending &&
+                _view == LibraryView.Playlists && _openGroup == null &&
+                _openPlaylistIndex < 0 && menu.Matches(live);
+
+            if (!StillOwnsChoice()) return;
+            var playlists = new ListView
+            {
+                ItemsSource = menu.PlaylistChoices,
+                SelectedIndex = -1,
+                MaxHeight = 240,
+            };
+            var playlistDialog = new ContentDialog
+            {
+                Title = "Choose a playlist",
+                Content = playlists,
+                PrimaryButtonText = "Choose",
+                CloseButtonText = "Cancel",
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult choice;
+            try { choice = await playlistDialog.ShowAsync(); }
+            catch (Exception)
+            {
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the playlist chooser.";
+                return;
+            }
+            if (_playlistWindowClosed || choice != ContentDialogResult.Primary) return;
+            if (!StillOwnsChoice())
+            {
+                StatusText.Text = "Playlists changed; nothing was moved.";
+                return;
+            }
+            var selected = menu.ChoosePlaylist(live, playlists.SelectedIndex);
+            if (selected is null || selected.TrackChoices is null)
+            {
+                StatusText.Text = "Choose an unchanged playlist with at least two tracks and a complete track list.";
+                return;
+            }
+            if (!StillOwnsChoice())
+            {
+                StatusText.Text = "Playlists changed; nothing was moved.";
+                return;
+            }
+            // Do not open a second ContentDialog until the first has returned
+            // and its synchronous close stack had a chance to unwind.
+            await Task.Yield();
+            if (!StillOwnsChoice())
+            {
+                if (!_playlistWindowClosed) StatusText.Text = "Playlists changed; nothing was moved.";
+                return;
+            }
+            var tracks = new ListView
+            {
+                ItemsSource = selected.TrackChoices,
+                SelectedIndex = -1,
+                MaxHeight = 240,
+            };
+            var trackDialog = new ContentDialog
+            {
+                Title = "Move one track",
+                Content = tracks,
+                PrimaryButtonText = "Move up",
+                SecondaryButtonText = "Move down",
+                CloseButtonText = "Cancel",
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult direction;
+            try { direction = await trackDialog.ShowAsync(); }
+            catch (Exception)
+            {
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the track chooser.";
+                return;
+            }
+            if (_playlistWindowClosed ||
+                (direction != ContentDialogResult.Primary && direction != ContentDialogResult.Secondary))
+                return;
+            if (!StillOwnsChoice())
+            {
+                StatusText.Text = "Playlists changed; nothing was moved.";
+                return;
+            }
+            int delta = direction == ContentDialogResult.Primary ? -1 : 1;
+            var result = selected.Move(live, tracks.SelectedIndex, delta);
+            if (result is null || !StillOwnsChoice())
+            {
+                if (!_playlistWindowClosed) StatusText.Text = "Playlist choice is stale or ambiguous; nothing was moved.";
+                return;
+            }
+            if (!result.Moved)
+            {
+                StatusText.Text = "Track order unchanged.";
+                return;
+            }
+            if (!await CommitPlaylistCandidateAsync(result.Rows, result.Old, result.Replacement)) return;
+            StatusText.Text = $"Moved one track in \"{result.Old.Name}\" " + (delta < 0 ? "up." : "down.");
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Track reordering could not be completed.";
+        }
+        finally
+        {
+            _playlistMutationDialogActive = false;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
+        }
+    }
+
     private async void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
     {
         if (_playlistWindowClosed) return;
@@ -1891,6 +2026,7 @@ public sealed partial class MainWindow : Window
             if (RenamePlaylistButton != null) RenamePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
             if (NewPlaylistButton != null) NewPlaylistButton.IsEnabled = ready;
             if (MovePlaylistButton != null) MovePlaylistButton.IsEnabled = ready && _playlists.Count > 1;
+            if (ReorderTracksButton != null) ReorderTracksButton.IsEnabled = ready && _playlists.Count > 0;
             if (DeletePlaylistButton != null) DeletePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
             if (PlaylistRemoveTrackButton != null) PlaylistRemoveTrackButton.IsEnabled = ready;
             if (PlaylistDeleteButton != null) PlaylistDeleteButton.IsEnabled = ready;

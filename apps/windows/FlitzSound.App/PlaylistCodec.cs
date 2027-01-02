@@ -664,6 +664,131 @@ internal static class PlaylistCodec
     }
 }
 
+// A two-stage chooser owns one complete, bounded snapshot of the live rows.
+// The second menu binds the selected row reference and each track occurrence
+// by ordinal, not path or basename. Nothing here opens a track or changes live
+// rows; the process persistence owner alone may publish a changed candidate.
+internal sealed class PlaylistTrackReorderChooser
+{
+    internal const int MaxLabelChars = 4 * 1024 * 1024;
+    private readonly BoundedPlaylistSnapshot _snapshot;
+    private readonly int _selectedRow;
+    internal IReadOnlyList<string> PlaylistChoices { get; }
+    internal IReadOnlyList<string>? TrackChoices { get; }
+
+    private PlaylistTrackReorderChooser(BoundedPlaylistSnapshot snapshot,
+        IReadOnlyList<string> playlists, int selectedRow, IReadOnlyList<string>? tracks)
+    {
+        _snapshot = snapshot;
+        PlaylistChoices = playlists;
+        _selectedRow = selectedRow;
+        TrackChoices = tracks;
+    }
+
+    private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+
+    private static bool AddLabelCost(ref long total, long length)
+    {
+        if (length < 0 || length > MaxLabelChars - total) return false;
+        total += length;
+        return true;
+    }
+
+    internal bool Matches(IReadOnlyList<Playlist> current) => _snapshot.Matches(current);
+
+    internal static PlaylistTrackReorderChooser? Prepare(IReadOnlyList<Playlist> current)
+    {
+        var snapshot = BoundedPlaylistSnapshot.Capture(current);
+        if (snapshot is null || snapshot.Rows.Count == 0) return null;
+        long total = 0;
+        for (int i = 0; i < snapshot.Rows.Count; i++)
+            if (!AddLabelCost(ref total, (long)Number(i + 1).Length +
+                snapshot.Rows[i].Name.Length + Number(snapshot.TrackCountAt(i)).Length + 12))
+                return null;
+        // Only allocate labels after the complete roster and label extent.
+        if (!snapshot.Matches(current)) return null;
+        var labels = new string[snapshot.Rows.Count];
+        long actual = 0;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            labels[i] = Number(i + 1) + ". " + snapshot.Rows[i].Name +
+                " (" + Number(snapshot.TrackCountAt(i)) + " tracks)";
+            if (!AddLabelCost(ref actual, labels[i].Length)) return null;
+        }
+        return actual == total && snapshot.Matches(current)
+            ? new(snapshot, Array.AsReadOnly(labels), -1, null) : null;
+    }
+
+    private bool UniqueRow(int index)
+    {
+        if (index < 0 || index >= _snapshot.Rows.Count) return false;
+        Playlist selected = _snapshot.Rows[index];
+        int occurrences = 0;
+        foreach (Playlist row in _snapshot.Rows)
+            if (ReferenceEquals(row, selected)) occurrences++;
+        return occurrences == 1;
+    }
+
+    private static string PathLabel(string path) => path.Length == 0 ? "(no path)" : path;
+
+    // The full path (not just its basename) and its ordinal identify each
+    // displayed occurrence. Equal paths remain separate selectable rows.
+    internal PlaylistTrackReorderChooser? ChoosePlaylist(
+        IReadOnlyList<Playlist> current, int index)
+    {
+        if (_selectedRow != -1 || !Matches(current) || !UniqueRow(index)) return null;
+        var paths = _snapshot.TrackPathsAt(index);
+        if (paths.Count < 2) return null;
+        long total = 0;
+        for (int i = 0; i < paths.Count; i++)
+            if (!AddLabelCost(ref total, (long)Number(i + 1).Length + 2 +
+                PathLabel(paths[i]).Length))
+                return null;
+        if (!Matches(current)) return null;
+        var labels = new string[paths.Count];
+        long actual = 0;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            labels[i] = Number(i + 1) + ". " + PathLabel(paths[i]);
+            if (!AddLabelCost(ref actual, labels[i].Length)) return null;
+        }
+        return actual == total && Matches(current)
+            ? new(_snapshot, PlaylistChoices, index, Array.AsReadOnly(labels)) : null;
+    }
+
+    internal PlaylistTrackReorderResult? Move(
+        IReadOnlyList<Playlist> current, int index, int delta)
+    {
+        if (TrackChoices is null || !UniqueRow(_selectedRow) || !Matches(current)) return null;
+        var paths = _snapshot.TrackPathsAt(_selectedRow);
+        if (TrackChoices.Count != paths.Count || index < 0 || index >= paths.Count) return null;
+        Playlist old = _snapshot.Rows[_selectedRow];
+        var unchanged = new PlaylistTrackReorderResult(false, _snapshot.Rows, old, old);
+        long target = (long)index + delta;
+        if (delta == 0 || target < 0 || target >= paths.Count)
+            return Matches(current) ? unchanged : null;
+
+        var reordered = new List<string>(paths);
+        string moved = reordered[index];
+        reordered.RemoveAt(index);
+        reordered.Insert((int)target, moved);
+        var replacement = new Playlist(old.Name, reordered.AsReadOnly());
+        var candidate = new List<Playlist>(_snapshot.Rows);
+        candidate[_selectedRow] = replacement;
+        var selected = BoundedPlaylistSnapshot.Capture(candidate);
+        if (selected is null || selected.Encoded.Length != _snapshot.Encoded.Length ||
+            !Matches(current)) return null;
+        // Exchanging indistinguishable adjacent values leaves the persisted
+        // order identical. Do not start a writer for an unchanged v1 wire.
+        if (string.Equals(selected.Encoded, _snapshot.Encoded, StringComparison.Ordinal))
+            return unchanged;
+        return new(true, selected.Rows, old, replacement);
+    }
+}
+
+internal sealed record PlaylistTrackReorderResult(bool Moved,
+    IReadOnlyList<Playlist> Rows, Playlist Old, Playlist Replacement);
+
 // Bounded, complete v1 persistence for the app-owned playlist store only.
 // The old codec remains available for legacy tests/queue helpers; new mutation
 // integration must use this exact snapshot and the primary-first session below.
@@ -681,6 +806,8 @@ internal sealed class BoundedPlaylistSnapshot
     private readonly string[][] _paths;
     internal IReadOnlyList<Playlist> Rows { get; }
     internal string Encoded { get; }
+    internal int TrackCountAt(int index) => _paths[index].Length;
+    internal IReadOnlyList<string> TrackPathsAt(int index) => Array.AsReadOnly(_paths[index]);
 
     private BoundedPlaylistSnapshot(Playlist[] refs, IReadOnlyList<string>[] pathRefs,
         string[][] paths, string encoded)

@@ -142,6 +142,11 @@
                                 Content="Move playlist"
                                 Visibility="Collapsed"
                                 Click="OnMovePlaylistClicked" />
+                        <Button x:Name="ReorderTracksButton"
+                                Content="Reorder tracks"
+                                Visibility="Collapsed"
+                                ToolTipService.ToolTip="Move one selected track within a playlist"
+                                Click="OnReorderTracksClicked" />
                         <Button x:Name="DeletePlaylistButton"
                                 Content="Delete playlist"
                                 Visibility="Collapsed"
