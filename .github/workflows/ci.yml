@@ -186,6 +186,124 @@ jobs:
             groups: "bundled swap_inherit"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Exact current source-release metadata preflight (core shard only)
+        if: >-
+          ${{ matrix.shard.name == 'core' &&
+          github.repository == 'strmt7/FlitzSound' &&
+          github.repository_id == '1496313846' && github.repository_owner_id == '28989754' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.event.before == '957022f2162bff1d335fa85b360b97240226fdbc' &&
+          github.event.after == github.sha && github.workflow_sha == github.sha &&
+          github.run_attempt == '1' && toJSON(github.event.forced) == 'false' &&
+          toJSON(github.event.repository.private) == 'false' }}
+        timeout-minutes: 2
+        env:
+          SOUND_SOURCE_PARENT: ${{ github.event.before }}
+          SOUND_SOURCE_AFTER: ${{ github.event.after }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY:$GITHUB_REPOSITORY_ID:$GITHUB_REPOSITORY_OWNER_ID" = strmt7/FlitzSound:1496313846:28989754
+          test "$GITHUB_EVENT_NAME:$GITHUB_REF:$GITHUB_RUN_ATTEMPT" = push:refs/heads/main:1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$SOUND_SOURCE_AFTER" = "$GITHUB_SHA"
+          test "$SOUND_SOURCE_PARENT" = 957022f2162bff1d335fa85b360b97240226fdbc
+          test "$(/usr/bin/git rev-parse --show-object-format)" = sha1
+          test "$(/usr/bin/git rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          uid="$(id -u)"
+          dir_mark() {
+            test -d "$1" && test ! -L "$1" || return 1
+            test "$(stat -c '%u' -- "$1")" = "$uid" || return 1
+            stat -c '%d:%i:%f:%u:%g' -- "$1"
+          }
+          file_mark() {
+            test -f "$1" && test ! -L "$1" || return 1
+            test "$(stat -c '%h:%u' -- "$1")" = "1:$uid" || return 1
+            stat -c '%d:%i:%f:%h:%u:%g:%s:%y:%z' -- "$1"
+          }
+          temp_mark="$(dir_mark "$RUNNER_TEMP")"
+          test "$(realpath -- "$RUNNER_TEMP")" = "$RUNNER_TEMP"
+          workspace_mark="$(dir_mark "$GITHUB_WORKSPACE")"
+          tools_mark="$(dir_mark tools)"
+          release_mark="$(dir_mark tools/release)"
+          capture="$(mktemp -d -- "$RUNNER_TEMP/flitzsound-source-preflight.XXXXXXXX")"
+          test "$(stat -c '%a' -- "$capture")" = 700
+          capture_mark="$(dir_mark "$capture")"
+          set -o noclobber
+          (ulimit -f 2048; timeout --signal=TERM --kill-after=5s 10s /usr/bin/git -c core.fsmonitor=false status --porcelain=v1 --untracked-files=no -z -- .github/workflows/ci.yml tools/release/package_release.py tools/release/release_paths.py tools/release/source_release_policy.json) > "$capture/status-before.bin"
+          test ! -s "$capture/status-before.bin"
+          tree_id="$(/usr/bin/git rev-parse --verify "$GITHUB_SHA^{tree}")"
+          [[ "$tree_id" =~ ^[0-9a-f]{40}$ ]]
+          (ulimit -f 128; timeout --signal=TERM --kill-after=5s 10s /usr/bin/git cat-file commit "$GITHUB_SHA") > "$capture/commit.bin"
+          awk -v tree="$tree_id" -v parent="$SOUND_SOURCE_PARENT" '
+            NR == 1 && $0 != "tree " tree { exit 1 }
+            /^parent / { if ($0 != "parent " parent) exit 1; count++ }
+            /^$/ { complete = 1; exit }
+            END { if (!complete || count != 1) exit 1 }
+          ' "$capture/commit.bin"
+          policy=tools/release/source_release_policy.json
+          pack=tools/release/package_release.py
+          paths=tools/release/release_paths.py
+          policy_mark="$(file_mark "$policy")"
+          pack_mark="$(file_mark "$pack")"
+          paths_mark="$(file_mark "$paths")"
+          source_join() {
+            test "$(dir_mark "$GITHUB_WORKSPACE")" = "$workspace_mark"
+            test "$(dir_mark tools)" = "$tools_mark"
+            test "$(dir_mark tools/release)" = "$release_mark"
+            test "$(file_mark "$policy")" = "$policy_mark"
+            test "$(file_mark "$pack")" = "$pack_mark"
+            test "$(file_mark "$paths")" = "$paths_mark"
+            printf '%s\n' \
+              'b69658f8e85b37cf5671adcce82c10e22ed1a313c073f3ca5ea4e1297bba743c  tools/release/source_release_policy.json' \
+              '9f2e362afbbe72bf35d370c660e9b8a79c9a04c2f23c82bd0599430615e1ca80  tools/release/package_release.py' \
+              '5e6e9d773656c4a145da6f8d8b2200c25a7055f865de960d624f3f4d01899894  tools/release/release_paths.py' | sha256sum --check --status
+            test "$(/usr/bin/git hash-object --no-filters -- "$policy")" = ad7a33dbe8ba847437397901fa7b5f26d44a1859
+            test "$(/usr/bin/git hash-object --no-filters -- "$pack")" = 7f4feac9f30135e0dd7ffb8e7be4781ded63e5e6
+            test "$(/usr/bin/git hash-object --no-filters -- "$paths")" = 084ebf046d6fb38c429ef26f3497720c5cc55fcb
+            test "$(file_mark "$policy")" = "$policy_mark"
+            test "$(file_mark "$pack")" = "$pack_mark"
+            test "$(file_mark "$paths")" = "$paths_mark"
+          }
+          source_join
+          test "$(dir_mark "$RUNNER_TEMP")" = "$temp_mark"
+          test "$(dir_mark "$capture")" = "$capture_mark"
+          # Only Git tree path/mode/object-ID/extent metadata, no blob contents.
+          (ulimit -f 2048; timeout --signal=TERM --kill-after=5s 15s /usr/bin/git ls-tree -r -l -z --full-tree "$GITHUB_SHA") > "$capture/tree.bin"
+          tree_mark="$(file_mark "$capture/tree.bin")"
+          tree_bytes="$(stat -c '%s' -- "$capture/tree.bin")"
+          test "$tree_bytes" -gt 0
+          test "$tree_bytes" -le 2097152
+          entries="$(tr -cd '\000' < "$capture/tree.bin" | wc -c)"
+          test "$entries" -eq 908
+          tree_sha="$(sha256sum "$capture/tree.bin" | cut -d ' ' -f1)"
+          source_join
+          test "$(dir_mark "$RUNNER_TEMP")" = "$temp_mark"
+          test "$(dir_mark "$capture")" = "$capture_mark"
+          test "$(file_mark "$capture/tree.bin")" = "$tree_mark"
+          # The existing preflight must refuse rights, not malformed metadata.
+          rc=0
+          (ulimit -c 0; ulimit -f 16; timeout --signal=TERM --kill-after=5s 15s /usr/bin/python3 -I -S -B -c "import sys,runpy; sys.path.insert(0,'tools/release'); sys.argv=['tools/release/package_release.py','--source-preflight','--tree',sys.argv[1],'--policy','tools/release/source_release_policy.json']; runpy.run_path('tools/release/package_release.py',run_name='__main__')" "$capture/tree.bin") > "$capture/stdout" 2> "$capture/stderr" || rc=$?
+          test "$rc" -eq 78
+          test ! -s "$capture/stdout"
+          stdout_mark="$(file_mark "$capture/stdout")"
+          stderr_mark="$(file_mark "$capture/stderr")"
+          printf '%s\n' 'SOUND_SOURCE_RELEASE_HOLD rights_review_required' > "$capture/expected"
+          cmp -- "$capture/stderr" "$capture/expected"
+          test "$(file_mark "$capture/stdout")" = "$stdout_mark"
+          test "$(file_mark "$capture/stderr")" = "$stderr_mark"
+          test "$(dir_mark "$RUNNER_TEMP")" = "$temp_mark"
+          test "$(dir_mark "$capture")" = "$capture_mark"
+          test "$(file_mark "$capture/tree.bin")" = "$tree_mark"
+          test "$(sha256sum "$capture/tree.bin" | cut -d ' ' -f1)" = "$tree_sha"
+          source_join
+          test "$(/usr/bin/git rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          (ulimit -f 2048; timeout --signal=TERM --kill-after=5s 10s /usr/bin/git -c core.fsmonitor=false status --porcelain=v1 --untracked-files=no -z -- .github/workflows/ci.yml tools/release/package_release.py tools/release/release_paths.py tools/release/source_release_policy.json) > "$capture/status-after.bin"
+          test ! -s "$capture/status-after.bin"
+          printf 'SOUND_CURRENT_SOURCE_RELEASE_METADATA_PREFLIGHT PASS tree_entries=%s tree_bytes=%s tree_sha256=%s rights_review_required=YES source_preflight_rc=78 archive=NO asset_body=NO\n' "$entries" "$tree_bytes" "$tree_sha"
       - name: Version surfaces consistent (core shard only)
         if: matrix.shard.name == 'core'
         timeout-minutes: 5
