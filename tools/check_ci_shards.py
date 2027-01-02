@@ -127,6 +127,79 @@ def lane(lines, name):
     return rows, section[d + 1:]
 
 
+WIN_NUGET_PACKAGE_STEP = (
+    "      - name: Build unsigned MSIX package (sideload/Store-ready, not signed)",
+    "        timeout-minutes: 20",
+    "        shell: pwsh",
+    "        run: |",
+    "          $msbuild = & \"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\" -latest -requires Microsoft.Component.MSBuild -find MSBuild\\**\\Bin\\MSBuild.exe | Select-Object -First 1",
+    "          if (-not $msbuild) { throw \"MSBuild not found\" }",
+    "          $proof = $null",
+    "          $extra = @()",
+    "          try {",
+    "            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {",
+    "              function Read-FlitzEvidenceSource([string]$relative, [int]$extent, [string]$digest) {",
+    "                if ($env:GITHUB_WORKSPACE -cne 'D:\\a\\FlitzSound\\FlitzSound' -or $PWD.Path -cne $env:GITHUB_WORKSPACE) { throw 'source root HOLD' }",
+    "                foreach ($role in @('D:\\', 'D:\\a', 'D:\\a\\FlitzSound', 'D:\\a\\FlitzSound\\FlitzSound', 'D:\\a\\FlitzSound\\FlitzSound\\tools', 'D:\\a\\FlitzSound\\FlitzSound\\tools\\ci', 'D:\\a\\FlitzSound\\FlitzSound\\tools\\ci\\nuget_assets_evidence')) {",
+    "                  $dir = Get-Item -LiteralPath $role -Force -ErrorAction Stop",
+    "                  if (-not $dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'source ancestor HOLD' }",
+    "                }",
+    "                $path = Join-Path $env:GITHUB_WORKSPACE $relative",
+    "                $before = Get-Item -LiteralPath $path -Force -ErrorAction Stop",
+    "                if ($before.PSIsContainer -or ($before.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $before.Length -ne $extent -or $extent -lt 1 -or $extent -gt 65536) { throw 'source extent HOLD' }",
+    "                $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
+    "                try {",
+    "                  if ($stream.Length -ne $extent) { throw 'source held extent HOLD' }",
+    "                  $raw = [byte[]]::new($extent)",
+    "                  $at = 0",
+    "                  while ($at -lt $extent) {",
+    "                    $count = $stream.Read($raw, $at, $extent - $at)",
+    "                    if ($count -le 0 -or $count -gt ($extent - $at)) { throw 'source read HOLD' }",
+    "                    $at += $count",
+    "                  }",
+    "                  if ($stream.ReadByte() -ne -1 -or $stream.Length -ne $extent) { throw 'source EOF HOLD' }",
+    "                  $after = Get-Item -LiteralPath $path -Force -ErrorAction Stop",
+    "                  if ($after.PSIsContainer -or $after.Attributes -ne $before.Attributes -or $after.Length -ne $extent -or $after.LastWriteTimeUtc.Ticks -ne $before.LastWriteTimeUtc.Ticks -or $after.CreationTimeUtc.Ticks -ne $before.CreationTimeUtc.Ticks) { throw 'source name HOLD' }",
+    "                  if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -cne $digest) { throw 'source digest HOLD' }",
+    "                  return [Text.UTF8Encoding]::new($false, $true).GetString($raw)",
+    "                } finally { $stream.Dispose() }",
+    "              }",
+    "              $owner = Read-FlitzEvidenceSource 'tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssets.cs' 30809 '3a413f867d402672dc71e48e4271cb894905e00b464fdebd001ac84241109c02'",
+    "              $controls = Read-FlitzEvidenceSource 'tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssetsControls.cs' 13451 '1e8d24ab79748d462749c1e2de5da8e13d19574c17abd6dc08b1c10f1f82b453'",
+    "              Add-Type -TypeDefinition ($owner + \"`n\" + $controls) -ErrorAction Stop",
+    "              if ([FlitzSoundNuGetCapture.FlitzSoundNuGetAssetsControls]::Run() -ne 17) { throw 'NuGet evidence controls HOLD' }",
+    "              $proof = [FlitzSoundNuGetCapture.FlitzSoundNuGetAssets]::Begin($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:GITHUB_SHA, $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT)",
+    "              $extra = @('/p:FlitzSoundCollectNuGetEvidence=true', \"/p:FlitzSoundNuGetWitness=$($proof.WitnessPath)\")",
+    "            }",
+    "            & $msbuild apps/windows/FlitzSound.App/FlitzSound.App.csproj /restore /p:Configuration=Release /p:Platform=x64 /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true /p:AppxPackageDir=\"$PWD\\AppPackages\\\" @extra",
+    "            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "            $msix = Get-ChildItem -Recurse AppPackages -Filter *.msix | Select-Object -First 1",
+    "            if (-not $msix) { throw \"MSIX package was not produced\" }",
+    "            Write-Host \"MSIX: $($msix.FullName) ($($msix.Length) bytes)\"",
+    "            if ($null -ne $proof) {",
+    "              $receiptSha = $proof.Finish()",
+    "              Write-Host \"FLITZ_SOUND_NUGET_ASSETS PASS controls=17 receipt=$receiptSha provider=NO whole=NO\"",
+    "            }",
+    "          } catch {",
+    "            throw 'FLITZ_SOUND_NUGET_ASSETS_OR_PACKAGE HOLD'",
+    "          } finally {",
+    "            if ($null -ne $proof) { $proof.Dispose() }",
+    "          }",
+)
+
+
+WIN_NUGET_UPLOAD_STEP = (
+    "      - name: Upload resolved NuGet graph evidence (artifact only)",
+    "        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+    "        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+    "        with:",
+    "          name: sound-nuget-assets-${{ github.run_id }}-${{ github.run_attempt }}",
+    "          path: ${{ runner.temp }}/flitz-sound-nuget-evidence-${{ github.run_id }}-${{ github.run_attempt }}/receipt.json",
+    "          if-no-files-found: error",
+    "          retention-days: 1",
+)
+
+
 PLATFORM_METADATA = {
     "app-windows": ("windows-2025", 35,
                     "      - name: Build unsigned MSIX package (sideload/Store-ready, not signed)",
@@ -239,8 +312,15 @@ def verify_platform_metadata(lines):
              not any(line.lstrip().startswith("continue-on-error:") for line in section),
              f"{name}: platform metadata step roster")
         i = section.index(expected[0])
+        terminal = list(expected)
+        if name == "app-windows":
+            package = list(WIN_NUGET_PACKAGE_STEP)
+            need(section.count(WIN_NUGET_UPLOAD_STEP[0]) == 1 and
+                 i >= len(package) and section[i-len(package):i] == package,
+                 "app-windows: exact same-build NuGet artifact scope")
+            terminal += WIN_NUGET_UPLOAD_STEP
         earlier = [line for line in section[:i] if line.startswith("      - name:")]
-        need(earlier and earlier[-1] == prior and section[i:] == list(expected),
+        need(earlier and earlier[-1] == prior and section[i:] == terminal,
              f"{name}: platform metadata exact terminal step")
 
 
@@ -381,8 +461,12 @@ class Controls(unittest.TestCase):
         for name, (runner, timeout, prior, step) in PLATFORM_METADATA.items():
             lines += [f"  {name}:", "    needs: ci-select", *PLATFORM_JOB_PREDICATE,
                       f"    timeout-minutes: {timeout}",
-                      f"    runs-on: {runner}", "    steps:", prior, "        run: true"]
+                      f"    runs-on: {runner}", "    steps:"]
+            lines += (WIN_NUGET_PACKAGE_STEP if name == "app-windows"
+                      else (prior, "        run: true"))
             lines += step
+            if name == "app-windows":
+                lines += WIN_NUGET_UPLOAD_STEP
         return "\n".join(lines) + "\n"
 
     def test_platform_metadata_cannot_be_omitted_softened_or_reordered(self):
@@ -408,6 +492,22 @@ class Controls(unittest.TestCase):
             with self.subTest(name=name, changed="order"), self.assertRaises(CensusError):
                 verify(self.workflow.replace(body, body + prior + "\n        run: true\n", 1),
                        self.groups)
+
+    def test_windows_nuget_capture_cannot_be_omitted_retargeted_or_softened(self):
+        package = "\n".join(WIN_NUGET_PACKAGE_STEP) + "\n"
+        upload = "\n".join(WIN_NUGET_UPLOAD_STEP) + "\n"
+        native = "\n".join(PLATFORM_METADATA["app-windows"][3]) + "\n"
+        original = package + native + upload
+        self.assertIn(original, self.workflow)
+        for changed in (package + native, native + upload, package + upload + native,
+                        package.replace("::Run() -ne 17", "::Run() -ne 0") + native + upload,
+                        package.replace(" @extra\n", "\n") + native + upload,
+                        package.replace(" /restore ", " /restore /p:RestoreForceEvaluate=true ") + native + upload,
+                        package + native + upload.replace("/receipt.json", "/resolve-package-assets.txt"),
+                        package + native + upload.replace("if-no-files-found: error", "if-no-files-found: ignore"),
+                        package + native + upload.replace("success() &&", "false &&")):
+            with self.subTest(changed=changed), self.assertRaises(CensusError):
+                verify(self.workflow.replace(original, changed, 1), self.groups)
 
     def test_partitioned_full_and_quick_whole(self):
         self.assertEqual(verify(self.workflow, self.groups), (28, 10))

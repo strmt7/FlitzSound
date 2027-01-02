@@ -371,6 +371,39 @@ class CoverageControls(unittest.TestCase):
             classify(".github/unknown.yml")
 
 
+    def test_nuget_assets_evidence_source_roles_remain_unmeasured(self):
+        prefix = "tools/ci/nuget_assets_evidence/"
+        extra = {
+            prefix + "FlitzSoundNuGetAssets.cs": "managed-analysis-tool",
+            prefix + "FlitzSoundNuGetAssetsControls.cs": "windows-test",
+        }
+        r = dict(sorted({**roles(), **extra}.items()))
+        tracked = b"\0".join(p.encode() for p in r) + b"\0"
+        manifest = {"schema": "flitzsound-source-inventory-v1",
+                    "roles": [{"path": p, "class": k} for p, k in r.items()]}
+        self.assertEqual(tracked_roles(tracked), r)
+        self.assertEqual(manifest_roles(wire(manifest), tracked), r)
+        found = {row["path"]: row for row in coverage_report(
+            wire(export()), r, ROOT, GENERATED, HEAD)["rows"]}
+        for path, kind in extra.items():
+            self.assertEqual(classify(path), kind)
+            self.assertEqual(found[path]["state"], "UNMEASURED")
+            self.assertIsNone(found[path]["counts"])
+            bad = deepcopy(manifest)
+            bad["roles"] = [row for row in bad["roles"] if row["path"] != path]
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+            bad = deepcopy(manifest)
+            for row in bad["roles"]:
+                if row["path"] == path:
+                    row["class"] = "native-core"
+            with self.assertRaises(Hold):
+                manifest_roles(wire(bad), tracked)
+        for unknown in (prefix + "unreviewed.cs", prefix + "obj/generated.cs",
+                        prefix + "unknown.json", prefix.upper() + "FlitzSoundNuGetAssets.cs"):
+            with self.assertRaises(Hold):
+                classify(unknown)
+
     def test_managed_pdb_study_roles_and_unmeasured_scope(self):
         prefix = "tools/ci/managed_pdb_neutral/"
         extra = {

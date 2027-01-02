@@ -49,6 +49,13 @@ def absolute(p):
 def classify(p):
     relpath(p)
     name = p.rsplit("/", 1)[-1]
+    if p.casefold().startswith("tools/ci/nuget_assets_evidence/"):
+        nuget_assets = {
+            "tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssets.cs": "managed-analysis-tool",
+            "tools/ci/nuget_assets_evidence/FlitzSoundNuGetAssetsControls.cs": "windows-test",
+        }
+        need(p in nuget_assets, "unclassified-nuget-assets-evidence-role")
+        return nuget_assets[p]
     if p.casefold().startswith("tools/ci/managed_pdb_neutral/"):
         managed_pdb = {
             "tools/ci/managed_pdb_neutral/NuGet.Config": "build-config",

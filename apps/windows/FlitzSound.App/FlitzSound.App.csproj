@@ -28,4 +28,25 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+  <!-- The existing packaging invocation alone requests this evidence.
+       This evidence target is inert unless the explicit packaging flag is set. -->
+  <Target Name="FlitzSoundResolvedNuGetWitness" AfterTargets="ResolvePackageAssets"
+          Condition="'$(FlitzSoundCollectNuGetEvidence)' == 'true'">
+    <Error Condition="'$(GITHUB_ACTIONS)' != 'true' Or '$(GITHUB_EVENT_NAME)' != 'push' Or '$(GITHUB_REF)' != 'refs/heads/main' Or '$(GITHUB_REPOSITORY)' != 'strmt7/FlitzSound' Or '$(GITHUB_REPOSITORY_ID)' != '1496313846' Or '$(RUNNER_TEMP)' != 'D:\a\_temp'"
+           Text="FLITZ_SOUND_NUGET_WITNESS_PROFILE HOLD" />
+    <Error Condition="'$([System.Text.RegularExpressions.Regex]::IsMatch('$(GITHUB_RUN_ID)', '^[1-9][0-9]{0,19}$'))' != 'True' Or '$([System.Text.RegularExpressions.Regex]::IsMatch('$(GITHUB_RUN_ATTEMPT)', '^[1-9][0-9]{0,5}$'))' != 'True'"
+           Text="FLITZ_SOUND_NUGET_WITNESS_EVENT HOLD" />
+    <Error Condition="'$(FlitzSoundNuGetWitness)' != 'D:\a\_temp\flitz-sound-nuget-evidence-$(GITHUB_RUN_ID)-$(GITHUB_RUN_ATTEMPT)\resolve-package-assets.txt'"
+           Text="FLITZ_SOUND_NUGET_WITNESS_PATH HOLD" />
+    <ItemGroup>
+      <_FlitzSoundNuGetWitnessLine Include="FLITZ-NUGET-EVIDENCE-V1" />
+      <_FlitzSoundNuGetWitnessLine Include="$(MSBuildProjectFullPath)" />
+      <_FlitzSoundNuGetWitnessLine Include="$(ProjectAssetsFile)" />
+      <_FlitzSoundNuGetWitnessLine Include="$(MSBuildProjectExtensionsPath)" />
+      <_FlitzSoundNuGetWitnessLine Include="$(TargetFramework)" />
+      <_FlitzSoundNuGetWitnessLine Include="$(RuntimeIdentifier)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(FlitzSoundNuGetWitness)" Lines="@(_FlitzSoundNuGetWitnessLine)"
+                      Overwrite="false" Encoding="UTF-8" />
+  </Target>
 </Project>
