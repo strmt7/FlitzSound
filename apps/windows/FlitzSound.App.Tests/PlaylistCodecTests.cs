@@ -70,6 +70,12 @@ internal static class PlaylistCodecTests
                    BoundedPlaylistReadRefusals));
         tests.Add(("playlists/primary-recovery-authority",
                    PlaylistRecoveryAuthority));
+        tests.Add(("playlists/primary-recovery-marker-wire",
+                   PlaylistRecoveryMarkerWire));
+        tests.Add(("playlists/primary-recovery-restart",
+                   PlaylistRecoveryAcrossRestart));
+        tests.Add(("playlists/primary-retained-recovery-sticky",
+                   PlaylistRetainedRecoveryIsSticky));
         tests.Add(("playlists/primary-commit-ordered",
                    PlaylistCommitOrdered));
         tests.Add(("playlists/primary-commit-failure-recovery",
@@ -1040,29 +1046,29 @@ internal static class PlaylistCodecTests
     {
         string legacy = PlaylistCodec.Encode(new[] { new Playlist("Legacy", new[] { "p" }) });
         var empty = ReadFixture();
-        var primary = PlaylistPersistenceSession.Open(empty, true, legacy);
+        var primary = OpenCleanForFixture(empty, true, legacy);
         Check.True(primary.Writable && primary.OpenKind == PlaylistOpenKind.Primary &&
             primary.InitialRows.Count == 0, "valid empty primary wins");
         foreach (var bad in new[] { PlaylistPrimaryRead.Refused(), PlaylistPrimaryRead.Unknown() })
         {
-            var recovery = PlaylistPersistenceSession.Open(bad, true, legacy);
+            var recovery = OpenCleanForFixture(bad, true, legacy);
             Check.True(!recovery.Writable && recovery.OpenKind == PlaylistOpenKind.ReadOnlyPrimary &&
                 recovery.InitialRows.Count == 1, "legacy is read-only recovery, primary untouched");
         }
-        var migrate = PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, legacy);
+        var migrate = OpenCleanForFixture(PlaylistPrimaryRead.Absent(), true, legacy);
         Check.True(migrate.Writable && migrate.OpenKind == PlaylistOpenKind.LegacyMigration, "positive absence can migrate");
-        Check.True(PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, null).Writable,
+        Check.True(OpenCleanForFixture(PlaylistPrimaryRead.Absent(), true, null).Writable,
             "positive primary/legacy absence can create");
-        Check.True(!PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), false, null).Writable,
+        Check.True(!OpenCleanForFixture(PlaylistPrimaryRead.Absent(), false, null).Writable,
             "unknown legacy cannot be overwritten");
-        Check.True(!PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, "").Writable,
+        Check.True(!OpenCleanForFixture(PlaylistPrimaryRead.Absent(), true, "").Writable,
             "malformed legacy retained read-only");
     }
 
     private static void PlaylistCommitOrdered()
     {
         var initial = ReadFixture(new Playlist("A", new[] { "p" }));
-        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var store = OpenCleanForFixture(initial, true, null);
         var live = new List<Playlist>(store.InitialRows);
         var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q", "q" }) };
         int writes = 0;
@@ -1098,7 +1104,7 @@ internal static class PlaylistCodecTests
     private static void PlaylistCommitFailureAndRecovery()
     {
         var initial = ReadFixture(new Playlist("A", new[] { "p" }));
-        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var store = OpenCleanForFixture(initial, true, null);
         var live = new List<Playlist>(store.InitialRows);
         var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
         var retained = store.Commit(live, candidate, 0,
@@ -1111,12 +1117,12 @@ internal static class PlaylistCodecTests
             "wrong proof sticky no live apply");
         Check.True(store.Commit(live, candidate, 0, (_, _) => throw new Exception("unknown writer")).Kind ==
             PlaylistCommitKind.ReadOnly, "unknown no retry");
-        var other = PlaylistPersistenceSession.Open(initial, true, null);
+        var other = OpenCleanForFixture(initial, true, null);
         var otherLive = new List<Playlist>(other.InitialRows);
         var otherCandidate = new List<Playlist>(otherLive) { candidate[1] };
         Check.True(other.Commit(otherLive, otherCandidate, 0, (_, _) => throw new IOException("invented")).Kind ==
             PlaylistCommitKind.Unknown && !other.Writable, "ordinary ambiguous failure sticky");
-        var post = PlaylistPersistenceSession.Open(initial, true, null);
+        var post = OpenCleanForFixture(initial, true, null);
         var postLive = new PostWriterThrowRows(post.InitialRows);
         var postCandidate = new List<Playlist>(post.InitialRows) { candidate[1] };
         int attempted = 0;
@@ -1136,7 +1142,7 @@ internal static class PlaylistCodecTests
         Check.True(post.Commit(postLive, postCandidate, 0, (_, _) =>
             throw new Exception("postwriter successor")).Kind == PlaylistCommitKind.ReadOnly,
             "no second writer after postwriter uncertainty");
-        var readonlyStore = PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Refused(), true,
+        var readonlyStore = OpenCleanForFixture(PlaylistPrimaryRead.Refused(), true,
             PlaylistCodec.Encode(live));
         Check.True(readonlyStore.Commit(readonlyStore.InitialRows, candidate, 0,
             (_, _) => throw new Exception("read-only writer")).Kind == PlaylistCommitKind.ReadOnly,
@@ -1170,7 +1176,7 @@ internal static class PlaylistCodecTests
     private static void PlaylistCommitReentryAndStaleIdentity()
     {
         var initial = ReadFixture(new Playlist("A", new[] { "p" }));
-        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var store = OpenCleanForFixture(initial, true, null);
         var live = new List<Playlist>(store.InitialRows);
         var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
         var duringCapture = new CaptureReentrantRows(candidate, () =>
@@ -1189,14 +1195,163 @@ internal static class PlaylistCodecTests
             "stale live after callback cannot publish or overwrite");
     }
 
+    private const string RecoveryTemp = ".PlaylistsV1.0123456789abcdef0123456789abcdef.tmp";
+
+    private static PlaylistPersistenceSession OpenCleanForFixture(PlaylistPrimaryRead primary,
+        bool legacyReadKnown, string? legacy) =>
+        PlaylistPersistenceSession.Open(new PlaylistStartupRead(primary, PlaylistRecoveryRead.Absent(), true),
+            legacyReadKnown, legacy);
+
+    private static void PlaylistRecoveryMarkerWire()
+    {
+        byte[] canonical = BoundedPlaylistSnapshot.Capture(new[] { new Playlist("Old", new[] { "p" }) })!.Utf8Bytes();
+        byte[] legacyRaw = new byte[canonical.Length + 3];
+        legacyRaw[0] = 0xef; legacyRaw[1] = 0xbb; legacyRaw[2] = 0xbf;
+        canonical.CopyTo(legacyRaw, 3);
+        byte[] exact = (byte[])legacyRaw.Clone();
+        var prior = PlaylistPrimaryRead.FromBytes(legacyRaw);
+        legacyRaw[0] = 0; // the admitted raw prior is privately owned
+        Check.True(prior.CopyExactRaw()!.AsSpan().SequenceEqual(exact), "exact legacy BOM raw bytes own copy");
+        var wire = PlaylistRecoveryRead.Create(prior, RecoveryTemp)!;
+        var marker = PlaylistRecoveryRead.FromBytes(wire);
+        Check.True(marker.Kind == PlaylistRecoveryKind.Valid && marker.Prior is PlaylistPrimaryRead markerPrior &&
+            markerPrior.Stamp == prior.Stamp && marker.CandidateName == RecoveryTemp &&
+            markerPrior.CopyExactRaw()!.AsSpan().SequenceEqual(exact),
+            "marker preserves exact prior raw bytes and candidate role");
+        var empty = PlaylistRecoveryRead.Create(PlaylistPrimaryRead.Absent(), RecoveryTemp)!;
+        var absent = PlaylistRecoveryRead.FromBytes(empty);
+        Check.True(absent.Kind == PlaylistRecoveryKind.Valid && absent.Prior is PlaylistPrimaryRead absentPrior &&
+            absentPrior.Kind == PlaylistPrimaryReadKind.Absent &&
+            absentPrior.Stamp == PlaylistPrimaryStamp.Absent, "explicit prior-absence marker is not an empty playlist");
+        Check.True(!marker.SameMarker(absent), "different exact recovery evidence");
+        byte[] mutable = (byte[])wire.Clone();
+        var stable = PlaylistRecoveryRead.FromBytes(mutable);
+        mutable[^1] ^= 0x80;
+        Check.True(stable.SameMarker(marker) && stable.Prior is PlaylistPrimaryRead stablePrior &&
+            stablePrior.CopyExactRaw()!.AsSpan().SequenceEqual(exact) &&
+            PlaylistRecoveryRead.FromBytes(mutable).Kind == PlaylistRecoveryKind.Refused,
+            "marker admission privately preserves one exact prior/hash snapshot");
+        Check.True(PlaylistRecoveryRead.Create(prior, "../outside.tmp") is null &&
+            PlaylistRecoveryRead.Create(PlaylistPrimaryRead.Unknown(), RecoveryTemp) is null,
+            "refuse ambiguous prior and arbitrary candidate path");
+        foreach (int i in new[] { 0, 8, 40, 41, 45, wire.Length - 1 })
+        {
+            var changed = (byte[])wire.Clone();
+            changed[i] ^= 0x80;
+            Check.True(PlaylistRecoveryRead.FromBytes(changed).Kind == PlaylistRecoveryKind.Refused,
+                "changed magic, token, presence, extent, digest or prior bytes refused");
+        }
+        Check.True(PlaylistRecoveryRead.FromBytes(wire.AsSpan(0, wire.Length - 1)).Kind == PlaylistRecoveryKind.Refused &&
+            PlaylistRecoveryRead.FromBytes(new byte[PlaylistRecoveryRead.MaxBytes + 1]).Kind == PlaylistRecoveryKind.Refused &&
+            PlaylistRecoveryRead.FromBytes(Array.Empty<byte>()).Kind == PlaylistRecoveryKind.Refused,
+            "partial, oversized and empty marker refused");
+        var falseAbsence = (byte[])empty.Clone();
+        falseAbsence[45] = 1;
+        Check.True(PlaylistRecoveryRead.FromBytes(falseAbsence).Kind == PlaylistRecoveryKind.Refused,
+            "absence marker cannot carry data digest");
+        foreach (string name in new[] { "PlaylistsV1.txt.tmp", "PLAYLISTSV1.TXT.TMP", RecoveryTemp,
+            ".playlistsv1.unrecognized.tmp" })
+            Check.True(PlaylistPrimaryFile.IsUnresolvedTempName(name), "old and new uncertain temp names preserved");
+        foreach (string name in new[] { "QueueV1.txt.tmp", "PlaylistsV1.txt", "notes.tmp", ".PlaylistsV1.recovery" })
+            Check.True(!PlaylistPrimaryFile.IsUnresolvedTempName(name), "unrelated name not a playlist candidate");
+        Check.True(PlaylistPrimaryFile.TempNamespaceAdmission(new[] { "QueueV1.txt.tmp", RecoveryTemp }, RecoveryTemp),
+            "exact one current candidate admitted alongside unrelated names");
+        foreach (var names in new[] { Array.Empty<string>(), new[] { RecoveryTemp, RecoveryTemp },
+            new[] { RecoveryTemp.ToUpperInvariant() }, new[] { RecoveryTemp, ".PlaylistsV1.foreign.tmp" },
+            new[] { RecoveryTemp, "PlaylistsV1.txt.tmp" }, new[] { RecoveryTemp, "bad/name" } })
+            Check.True(!PlaylistPrimaryFile.TempNamespaceAdmission(names, RecoveryTemp),
+                "missing, duplicate, alias, foreign, legacy or non-leaf candidate namespace refuses");
+        Check.True(PlaylistPrimaryFile.TempNamespaceAdmission(new[] { "QueueV1.txt.tmp" }, null) &&
+            !PlaylistPrimaryFile.TempNamespaceAdmission(new[] { RecoveryTemp }, null),
+            "before/after commit require no unresolved candidate name");
+        int seen = 0;
+        IEnumerable<string> Excess()
+        {
+            for (int i = 0; i < 4098; i++) { seen++; yield return "unrelated" + i; }
+        }
+        IEnumerable<string> UnknownNames()
+        {
+            yield return RecoveryTemp;
+            throw new IOException("invented enumeration uncertainty");
+        }
+        Check.True(!PlaylistPrimaryFile.TempNamespaceAdmission(Excess(), null) && seen == 4097 &&
+            !PlaylistPrimaryFile.TempNamespaceAdmission(UnknownNames(), RecoveryTemp),
+            "bounded cap-plus-one and incomplete enumeration refuse");
+    }
+
+    private static void PlaylistRecoveryAcrossRestart()
+    {
+        var old = ReadFixture(new Playlist("Old", new[] { "p" }));
+        var current = ReadFixture(new Playlist("New", new[] { "q" }));
+        string legacy = PlaylistCodec.Encode(new[] { new Playlist("Stale legacy", new[] { "r" }) });
+        var marker = PlaylistRecoveryRead.FromBytes(PlaylistRecoveryRead.Create(old, RecoveryTemp)!);
+        var absentMarker = PlaylistRecoveryRead.FromBytes(PlaylistRecoveryRead.Create(PlaylistPrimaryRead.Absent(), RecoveryTemp)!);
+        var missing = PlaylistPrimaryRead.Absent();
+        var lost = PlaylistPersistenceSession.Open(new(missing, marker, false), true, legacy);
+        Check.True(!lost.Writable && lost.OpenKind == PlaylistOpenKind.ReadOnlyRecovery &&
+            lost.InitialRows.Count == 1 && lost.InitialRows[0].Name == "Old", "missing primary shows exact prior recovery, not stale legacy");
+        var present = PlaylistPersistenceSession.Open(new(current, marker, true), true, legacy);
+        Check.True(!present.Writable && present.OpenKind == PlaylistOpenKind.ReadOnlyRecovery &&
+            present.InitialRows[0].Name == "New", "valid current primary displayed read-only without automatic restore");
+        foreach (var recovery in new[] { absentMarker, PlaylistRecoveryRead.Refused(), PlaylistRecoveryRead.Unknown() })
+        {
+            var blocked = PlaylistPersistenceSession.Open(new(missing, recovery, true), true, legacy);
+            Check.True(!blocked.Writable && blocked.OpenKind == PlaylistOpenKind.ReadOnlyRecovery &&
+                blocked.InitialRows[0].Name == "Stale legacy", "legacy is recovery display only under unresolved marker");
+        }
+        var orphan = PlaylistPersistenceSession.Open(new(missing, PlaylistRecoveryRead.Absent(), false), true, legacy);
+        Check.True(!orphan.Writable && orphan.OpenKind == PlaylistOpenKind.ReadOnlyRecovery,
+            "unknown/unresolved temp blocks positive absence migration");
+        var clean = PlaylistPersistenceSession.Open(new(missing, PlaylistRecoveryRead.Absent(), true), true, legacy);
+        Check.True(clean.Writable && clean.OpenKind == PlaylistOpenKind.LegacyMigration,
+            "positive marker and temp absence permits original legacy migration");
+        int writes = 0;
+        var refused = lost.Commit(lost.InitialRows, current.Rows!, 0, (_, _) =>
+        {
+            writes++;
+            return PlaylistPrimaryWrite.Unknown();
+        });
+        Check.True(refused.Kind == PlaylistCommitKind.ReadOnly && writes == 0, "restart recovery cannot write or auto restore");
+    }
+
+    private static void PlaylistRetainedRecoveryIsSticky()
+    {
+        var old = ReadFixture(new Playlist("Old", new[] { "p" }));
+        var store = OpenCleanForFixture(old, true, null);
+        var live = store.InitialRows;
+        var candidate = new List<Playlist>(live) { new Playlist("New", new[] { "q" }) };
+        int writes = 0;
+        var first = store.Commit(live, candidate, 0, (prior, _) =>
+        {
+            writes++;
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.RetainedRecovery, prior);
+        });
+        Check.True(first.Kind == PlaylistCommitKind.RetainedRecovery && first.Rows is null &&
+            !store.Writable && store.Generation == 0 && live.Count == 1, "old exact bytes retained but unresolved recovery blocks writes");
+        var second = store.Commit(live, candidate, 0, (_, _) =>
+        {
+            writes++;
+            return PlaylistPrimaryWrite.Unknown();
+        });
+        Check.True(second.Kind == PlaylistCommitKind.ReadOnly && writes == 1, "no successor after recovery-required retention");
+    }
+
+    private enum ReplaceFailure { None, Prior, Missing, Other, Unknown, Desired }
+
     private sealed class PlaylistWriteFixture
     {
         internal readonly PlaylistPrimaryRead Expected;
         internal readonly PlaylistPrimaryRead Wanted;
         internal PlaylistPrimaryRead Primary;
         internal PlaylistPrimaryRead Temp = PlaylistPrimaryRead.Absent();
+        internal PlaylistRecoveryRead Recovery = PlaylistRecoveryRead.Absent();
         internal readonly List<string> Trace = new();
-        internal bool BirthFault, WrongTemp, ChangePrimary, ReplaceFault, ReplaceBeforeFault, TempRemains;
+        internal bool MarkerBirthFault, MalformedMarker, BirthFault, WrongTemp, ChangePrimary,
+            MarkerChangedBeforeReplace, TempRemains, MarkerChangedAfterReplace, DeleteFault,
+            DeleteReturnsMarkerRemains, PostDeletePrimaryChanged, OrphanTemp,
+            OrphanAfterCandidate, NamespaceUnknownAfterCandidate;
+        internal ReplaceFailure Fault;
+        private static PlaylistPrimaryRead Other() => ReadFixture(new Playlist("Other", new[] { "r" }));
 
         internal PlaylistWriteFixture(bool present)
         {
@@ -1207,25 +1362,76 @@ internal static class PlaylistCodecTests
 
         internal PlaylistPrimaryWrite Apply()
         {
-            return PlaylistPrimaryWriteProtocol.Apply(Expected.Stamp!, Wanted.Stamp!,
+            return PlaylistPrimaryWriteProtocol.Apply(Expected.Stamp!, Wanted.Stamp!, RecoveryTemp,
                 () => { Trace.Add("P"); return Primary; },
+                () => { Trace.Add("M"); return Recovery; },
+                () => { Trace.Add("C"); return !OrphanTemp && Temp.Kind == PlaylistPrimaryReadKind.Absent; },
+                () =>
+                {
+                    Trace.Add("A");
+                    if (NamespaceUnknownAfterCandidate) throw new IOException("invented candidate namespace uncertainty");
+                    return !OrphanAfterCandidate && Temp.Kind == PlaylistPrimaryReadKind.Valid;
+                },
+                marker =>
+                {
+                    Trace.Add("M+");
+                    if (MarkerBirthFault)
+                    {
+                        Recovery = PlaylistRecoveryRead.Unknown();
+                        throw new IOException("invented partial recovery birth");
+                    }
+                    Recovery = MalformedMarker ? PlaylistRecoveryRead.Refused() : PlaylistRecoveryRead.FromBytes(marker);
+                    if (!MalformedMarker)
+                        Check.True(Recovery.Prior?.Stamp == Expected.Stamp && Recovery.CandidateName == RecoveryTemp,
+                            "marker exact old raw or positive absence before candidate birth");
+                },
                 () =>
                 {
                     Trace.Add("B");
-                    if (BirthFault) throw new IOException("invented partial birth");
+                    if (BirthFault)
+                    {
+                        Temp = PlaylistPrimaryRead.Unknown();
+                        throw new IOException("invented partial candidate birth");
+                    }
                     Temp = WrongTemp ? PlaylistPrimaryRead.Unknown() : Wanted;
-                    if (ChangePrimary) Primary = ReadFixture(new Playlist("Other", new[] { "r" }));
+                    if (ChangePrimary) Primary = Other();
+                    if (MarkerChangedBeforeReplace) Recovery = PlaylistRecoveryRead.Unknown();
                 },
                 () => { Trace.Add("T"); return Temp; },
                 present =>
                 {
                     Trace.Add(present ? "R1" : "R0");
-                    if (ReplaceFault && !ReplaceBeforeFault) throw new IOException("invented replacement");
+                    if (Fault != ReplaceFailure.None)
+                    {
+                        Primary = Fault switch
+                        {
+                            ReplaceFailure.Prior => Expected,
+                            ReplaceFailure.Missing => PlaylistPrimaryRead.Absent(),
+                            ReplaceFailure.Other => Other(),
+                            ReplaceFailure.Unknown => PlaylistPrimaryRead.Unknown(),
+                            ReplaceFailure.Desired => Wanted,
+                            _ => throw new InvalidOperationException(),
+                        };
+                        Temp = PlaylistPrimaryRead.Unknown();
+                        throw new IOException("invented ambiguous replacement return");
+                    }
                     Primary = Wanted;
                     if (!TempRemains) Temp = PlaylistPrimaryRead.Absent();
-                    if (ReplaceFault) throw new IOException("invented ambiguous successful replacement");
+                    if (MarkerChangedAfterReplace) Recovery = PlaylistRecoveryRead.Unknown();
                 },
-                () => { Trace.Add("D"); Temp = PlaylistPrimaryRead.Absent(); });
+                stamp =>
+                {
+                    Trace.Add("D");
+                    Check.True(Recovery.Marker == stamp && Primary.Stamp == Wanted.Stamp &&
+                        Temp.Kind == PlaylistPrimaryReadKind.Absent, "only exact known commit cleanup");
+                    if (DeleteFault)
+                    {
+                        Recovery = PlaylistRecoveryRead.Unknown();
+                        throw new IOException("invented ambiguous recovery cleanup");
+                    }
+                    if (!DeleteReturnsMarkerRemains) Recovery = PlaylistRecoveryRead.Absent();
+                    if (PostDeletePrimaryChanged) Primary = Other();
+                });
         }
     }
 
@@ -1237,34 +1443,85 @@ internal static class PlaylistCodecTests
             var result = f.Apply();
             Check.True(result.Kind == PlaylistPrimaryWriteKind.Committed && result.Stamp == f.Wanted.Stamp,
                 "known exact primary success only");
-            Check.Equal(present ? "P,B,T,P,T,R1,P,T" : "P,B,T,P,T,R0,P,T",
-                string.Join(",", f.Trace), "exact order, replace only known present or no-overwrite absent move");
+            string replace = present ? "R1" : "R0";
+            Check.Equal("P,M,C,T,M+,M,P,C,T,B,T,P,M,A,T," + replace + ",P,T,M,C,D,M,P,T,C",
+                string.Join(",", f.Trace), "exact recovery-first ordered write and known marker retirement");
         }
         var stale = new PlaylistWriteFixture(true);
         stale.Primary = stale.Wanted;
         Check.True(stale.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "stale initial primary refuses");
         Check.Equal("P", string.Join(",", stale.Trace), "stale primary no birth");
+        var existing = new PlaylistWriteFixture(true) { Recovery = PlaylistRecoveryRead.Refused() };
+        Check.True(existing.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "existing malformed marker refuses before birth");
+        Check.Equal("P,M", string.Join(",", existing.Trace), "marker cannot be overwritten");
+        var orphan = new PlaylistWriteFixture(true) { OrphanTemp = true };
+        Check.True(orphan.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "unresolved temp refuses before marker");
+        Check.Equal("P,M,C", string.Join(",", orphan.Trace), "orphan no body, marker or replacement");
     }
 
     private static void PlaylistPrimaryProtocolFailure()
     {
+        const string pre = "P,M,C,T,M+,M,P,C,T,";
+        var partialMarker = new PlaylistWriteFixture(true) { MarkerBirthFault = true };
+        Check.True(partialMarker.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery &&
+            partialMarker.Recovery.Kind == PlaylistRecoveryKind.Unknown, "known old bytes, interrupted marker stays unresolved");
+        Check.Equal("P,M,C,T,M+,P", string.Join(",", partialMarker.Trace), "no candidate or cleanup after partial marker");
+        var malformed = new PlaylistWriteFixture(true) { MalformedMarker = true };
+        Check.True(malformed.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery, "malformed marker never permits birth");
+        Check.Equal("P,M,C,T,M+,M,P", string.Join(",", malformed.Trace), "no candidate or cleanup after marker refusal");
         var birth = new PlaylistWriteFixture(true) { BirthFault = true };
-        Check.True(birth.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "known old primary after partial birth");
-        Check.Equal("P,B,P", string.Join(",", birth.Trace), "no replace/delete after uncertain birth");
+        Check.True(birth.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery, "known old primary after partial candidate birth");
+        Check.Equal(pre + "B,P", string.Join(",", birth.Trace), "no replace/delete after uncertain birth");
         var temp = new PlaylistWriteFixture(true) { WrongTemp = true };
-        Check.True(temp.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "unknown temp cannot replace");
-        Check.Equal("P,B,T,P", string.Join(",", temp.Trace), "unknown temp no delete");
+        Check.True(temp.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery, "unknown temp cannot replace");
+        Check.Equal(pre + "B,T,P", string.Join(",", temp.Trace), "unknown temp no delete");
         var changed = new PlaylistWriteFixture(true) { ChangePrimary = true };
         Check.True(changed.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "changed primary no replace");
-        Check.Equal("P,B,T,P,P,T,D", string.Join(",", changed.Trace), "only exact completed own temp cleanup");
-        var replace = new PlaylistWriteFixture(true) { ReplaceFault = true };
-        Check.True(replace.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "known old bytes retained");
-        Check.Equal("P,B,T,P,T,R1,P", string.Join(",", replace.Trace), "no temp delete after replacement attempt");
-        var ambiguous = new PlaylistWriteFixture(true) { ReplaceFault = true, ReplaceBeforeFault = true };
-        Check.True(ambiguous.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "ambiguous return even exact new bytes");
-        Check.Equal("P,B,T,P,T,R1,P", string.Join(",", ambiguous.Trace), "ambiguous no retry or cleanup");
+        Check.Equal(pre + "B,T,P,P", string.Join(",", changed.Trace), "changed primary preserves both marker and temp");
+        var markerDrift = new PlaylistWriteFixture(true) { MarkerChangedBeforeReplace = true };
+        Check.True(markerDrift.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery, "marker not rejoined");
+        Check.Equal(pre + "B,T,P,M,P", string.Join(",", markerDrift.Trace), "marker drift no replacement");
+        foreach (var namespaceFault in new[] {
+            new PlaylistWriteFixture(true) { OrphanAfterCandidate = true },
+            new PlaylistWriteFixture(true) { NamespaceUnknownAfterCandidate = true } })
+        {
+            Check.True(namespaceFault.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery &&
+                namespaceFault.Recovery.Kind == PlaylistRecoveryKind.Valid,
+                "new orphan or unknown namespace after candidate birth blocks replacement");
+            Check.Equal(pre + "B,T,P,M,A,P", string.Join(",", namespaceFault.Trace),
+                "before destructive replace exact candidate-only namespace required, no cleanup");
+        }
+        foreach (var fault in new[] { ReplaceFailure.Prior, ReplaceFailure.Missing, ReplaceFailure.Other,
+            ReplaceFailure.Unknown, ReplaceFailure.Desired })
+        {
+            var f = new PlaylistWriteFixture(true) { Fault = fault };
+            var result = f.Apply();
+            Check.True(result.Kind == (fault == ReplaceFailure.Prior ? PlaylistPrimaryWriteKind.RetainedRecovery :
+                PlaylistPrimaryWriteKind.Unknown), "fresh exact old primary only; missing, changed, unknown or desired after error not success");
+            Check.Equal(pre + "B,T,P,M,A,T,R1,P", string.Join(",", f.Trace),
+                "one fresh primary observation after ambiguous replacement, no temp/marker contact, rollback or deletion");
+            Check.True(f.Recovery.Kind == PlaylistRecoveryKind.Valid && f.Temp.Kind == PlaylistPrimaryReadKind.Unknown,
+                "uncertain replacement retains marker and candidate");
+        }
+        var first = new PlaylistWriteFixture(false) { Fault = ReplaceFailure.Missing };
+        Check.True(first.Apply().Kind == PlaylistPrimaryWriteKind.RetainedRecovery,
+            "first-create failure exact original absence, not rollback or success");
+        Check.Equal(pre + "B,T,P,M,A,T,R0,P", string.Join(",", first.Trace), "first-create marker retained");
         var remaining = new PlaylistWriteFixture(true) { TempRemains = true };
-        Check.True(remaining.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "post temp absence required");
+        Check.True(remaining.Apply().Kind == PlaylistPrimaryWriteKind.Unknown && !remaining.Trace.Contains("D"),
+            "known replacement still requires positive temp absence");
+        var postMarker = new PlaylistWriteFixture(true) { MarkerChangedAfterReplace = true };
+        Check.True(postMarker.Apply().Kind == PlaylistPrimaryWriteKind.Unknown && !postMarker.Trace.Contains("D"),
+            "known replacement with marker drift has no cleanup");
+        var delete = new PlaylistWriteFixture(true) { DeleteFault = true };
+        Check.True(delete.Apply().Kind == PlaylistPrimaryWriteKind.Unknown &&
+            delete.Trace[^2] == "D" && delete.Trace[^1] == "P", "cleanup error is not commit success");
+        var retained = new PlaylistWriteFixture(true) { DeleteReturnsMarkerRemains = true };
+        Check.True(retained.Apply().Kind == PlaylistPrimaryWriteKind.Unknown && retained.Trace[^1] == "M",
+            "known cleanup return still requires positive marker absence");
+        var post = new PlaylistWriteFixture(true) { PostDeletePrimaryChanged = true };
+        Check.True(post.Apply().Kind == PlaylistPrimaryWriteKind.Unknown && post.Trace[^1] == "P",
+            "postcleanup changed primary not success");
     }
 
     private static void PlaylistPrimaryAdapterRejectsUnqualifiedPath()
@@ -1272,9 +1529,12 @@ internal static class PlaylistCodecTests
         // Relative role rejected by lexical/local platform gate before any named metadata or file body.
         Check.True(PlaylistPrimaryFile.Read("relative").Kind == PlaylistPrimaryReadKind.Unknown,
             "no relative primary");
+        var startup = PlaylistPrimaryFile.ReadStartup("relative");
+        Check.True(startup.Primary.Kind == PlaylistPrimaryReadKind.Unknown &&
+            startup.Recovery.Kind == PlaylistRecoveryKind.Unknown && !startup.NoUnresolvedTemp,
+            "no relative recovery or temp enumeration");
         byte[] raw = BoundedPlaylistSnapshot.Capture(Array.Empty<Playlist>())!.Utf8Bytes();
         Check.True(PlaylistPrimaryFile.Write("relative", PlaylistPrimaryStamp.Absent, raw).Kind == PlaylistPrimaryWriteKind.Unknown,
-            "no relative temporary birth");
+            "no relative marker/candidate birth");
     }
-
 }

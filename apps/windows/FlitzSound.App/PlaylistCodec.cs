@@ -920,11 +920,15 @@ internal sealed class PlaylistPrimaryRead
     internal PlaylistPrimaryReadKind Kind { get; }
     internal PlaylistPrimaryStamp? Stamp { get; }
     internal IReadOnlyList<Playlist>? Rows { get; }
-    private PlaylistPrimaryRead(PlaylistPrimaryReadKind kind, PlaylistPrimaryStamp? stamp, IReadOnlyList<Playlist>? rows)
+    private readonly byte[]? _raw;
+
+    private PlaylistPrimaryRead(PlaylistPrimaryReadKind kind, PlaylistPrimaryStamp? stamp,
+        IReadOnlyList<Playlist>? rows, byte[]? raw = null)
     {
         Kind = kind;
         Stamp = stamp;
         Rows = rows;
+        _raw = raw;
     }
 
     internal static PlaylistPrimaryRead Absent() =>
@@ -934,21 +938,143 @@ internal sealed class PlaylistPrimaryRead
 
     internal static PlaylistPrimaryRead FromBytes(ReadOnlySpan<byte> raw)
     {
-        var stamp = PlaylistPrimaryStamp.FromBytes(raw);
-        if (stamp is null) return Refused();
-        var rows = BoundedPlaylistSnapshot.DecodeUtf8(raw);
-        return rows is null ? Refused() : new(PlaylistPrimaryReadKind.Valid, stamp, rows.AsReadOnly());
+        if (raw.IsEmpty || raw.Length > BoundedPlaylistSnapshot.MaxWireBytes) return Refused();
+        // Own the exact original bytes, including an accepted legacy UTF-8 BOM.
+        // Never reconstruct recovery bytes from decoded rows or caller-owned storage.
+        byte[] owned = raw.ToArray();
+        var stamp = PlaylistPrimaryStamp.FromBytes(owned);
+        var rows = BoundedPlaylistSnapshot.DecodeUtf8(owned);
+        return stamp is null || rows is null ? Refused() :
+            new(PlaylistPrimaryReadKind.Valid, stamp, rows.AsReadOnly(), owned);
     }
+
+    internal byte[]? CopyExactRaw() =>
+        Kind == PlaylistPrimaryReadKind.Valid && _raw is not null &&
+        PlaylistPrimaryStamp.FromBytes(_raw) == Stamp ? (byte[])_raw.Clone() : null;
 }
 
-internal enum PlaylistPrimaryWriteKind { Committed, Retained, Unknown }
+internal enum PlaylistRecoveryKind { Absent, Valid, Refused, Unknown }
+
+internal sealed record PlaylistRecoveryStamp(int Extent, string Sha256);
+
+internal sealed class PlaylistRecoveryRead
+{
+    // Private app-owned recovery envelope, not a change to the PlaylistsV1 wire.
+    // 8 magic, 32 lowercase GUID chars, 1 prior-presence byte, 4 little-endian
+    // raw extent, 32 raw SHA-256, then exact bounded prior bytes (or no bytes).
+    private static ReadOnlySpan<byte> Magic => "FPLREC1\0"u8;
+    private const int TokenAt = 8, KindAt = 40, LengthAt = 41, DigestAt = 45;
+    private const int Header = 77;
+    internal const int MaxBytes = Header + BoundedPlaylistSnapshot.MaxWireBytes;
+    private const string Prefix = ".PlaylistsV1.";
+    private const string Suffix = ".tmp";
+
+    internal PlaylistRecoveryKind Kind { get; }
+    internal PlaylistRecoveryStamp? Marker { get; }
+    internal PlaylistPrimaryRead? Prior { get; }
+    internal string? CandidateName { get; }
+
+    private PlaylistRecoveryRead(PlaylistRecoveryKind kind, PlaylistRecoveryStamp? marker = null,
+        PlaylistPrimaryRead? prior = null, string? candidateName = null)
+    {
+        Kind = kind;
+        Marker = marker;
+        Prior = prior;
+        CandidateName = candidateName;
+    }
+
+    internal static PlaylistRecoveryRead Absent() => new(PlaylistRecoveryKind.Absent);
+    internal static PlaylistRecoveryRead Refused() => new(PlaylistRecoveryKind.Refused);
+    internal static PlaylistRecoveryRead Unknown() => new(PlaylistRecoveryKind.Unknown);
+
+    private static bool ValidToken(ReadOnlySpan<char> token)
+    {
+        if (token.Length != 32) return false;
+        foreach (char c in token)
+            if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
+        return true;
+    }
+
+    internal static bool IsCandidateName(string? name) =>
+        name is not null && name.Length == Prefix.Length + 32 + Suffix.Length &&
+        name.StartsWith(Prefix, StringComparison.Ordinal) &&
+        name.EndsWith(Suffix, StringComparison.Ordinal) &&
+        ValidToken(name.AsSpan(Prefix.Length, 32));
+
+    internal static string NewCandidateName() => Prefix + Guid.NewGuid().ToString("N") + Suffix;
+
+    internal static byte[]? Create(PlaylistPrimaryRead prior, string candidateName)
+    {
+        if (prior is null || !IsCandidateName(candidateName)) return null;
+        bool present = prior.Kind == PlaylistPrimaryReadKind.Valid && prior.Stamp is { Present: true };
+        bool absent = prior.Kind == PlaylistPrimaryReadKind.Absent && prior.Stamp == PlaylistPrimaryStamp.Absent;
+        if (!present && !absent) return null;
+        byte[]? raw = present ? prior.CopyExactRaw() : Array.Empty<byte>();
+        if (raw is null || raw.Length > BoundedPlaylistSnapshot.MaxWireBytes ||
+            (present && PlaylistPrimaryStamp.FromBytes(raw) != prior.Stamp)) return null;
+        byte[] wire = new byte[Header + raw.Length];
+        Magic.CopyTo(wire);
+        Encoding.ASCII.GetBytes(candidateName.Substring(Prefix.Length, 32)).CopyTo(wire, TokenAt);
+        wire[KindAt] = present ? (byte)1 : (byte)0;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(LengthAt, 4), raw.Length);
+        if (present)
+        {
+            SHA256.HashData(raw).CopyTo(wire, DigestAt);
+            raw.CopyTo(wire, Header);
+        }
+        return wire;
+    }
+
+    internal static PlaylistRecoveryRead FromBytes(ReadOnlySpan<byte> input)
+    {
+        if (input.Length < Header || input.Length > MaxBytes) return Refused();
+        // One private bounded snapshot is the authority for header, prior
+        // bytes and marker digest; do not parse independently changing input.
+        byte[] owned = input.ToArray();
+        ReadOnlySpan<byte> wire = owned;
+        if (!wire[..TokenAt].SequenceEqual(Magic)) return Refused();
+        // Reject non-ASCII bytes before ASCII decoding could replace them.
+        for (int i = TokenAt; i < KindAt; i++)
+            if (!(wire[i] >= (byte)'0' && wire[i] <= (byte)'9' ||
+                  wire[i] >= (byte)'a' && wire[i] <= (byte)'f')) return Refused();
+        string candidateName = Prefix + Encoding.ASCII.GetString(wire.Slice(TokenAt, 32)) + Suffix;
+        int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(wire.Slice(LengthAt, 4));
+        if (length < 0 || length != wire.Length - Header || !IsCandidateName(candidateName)) return Refused();
+        PlaylistPrimaryRead prior;
+        if (wire[KindAt] == 0)
+        {
+            if (length != 0 || !wire.Slice(DigestAt, 32).SequenceEqual(new byte[32])) return Refused();
+            prior = PlaylistPrimaryRead.Absent();
+        }
+        else if (wire[KindAt] == 1)
+        {
+            if (length == 0 || !wire.Slice(DigestAt, 32).SequenceEqual(SHA256.HashData(wire[Header..])))
+                return Refused();
+            prior = PlaylistPrimaryRead.FromBytes(wire[Header..]);
+            if (prior.Kind != PlaylistPrimaryReadKind.Valid || prior.Stamp is null) return Refused();
+        }
+        else return Refused();
+        return new(PlaylistRecoveryKind.Valid,
+            new PlaylistRecoveryStamp(wire.Length, Convert.ToHexString(SHA256.HashData(wire))),
+            prior, candidateName);
+    }
+
+    internal bool SameMarker(PlaylistRecoveryRead other) =>
+        Kind == other.Kind && Marker == other.Marker && CandidateName == other.CandidateName &&
+        Prior?.Stamp == other.Prior?.Stamp;
+}
+
+internal sealed record PlaylistStartupRead(PlaylistPrimaryRead Primary, PlaylistRecoveryRead Recovery,
+    bool NoUnresolvedTemp);
+
+internal enum PlaylistPrimaryWriteKind { Committed, Retained, RetainedRecovery, Unknown }
 internal sealed record PlaylistPrimaryWrite(PlaylistPrimaryWriteKind Kind, PlaylistPrimaryStamp? Stamp)
 {
     internal static PlaylistPrimaryWrite Unknown() => new(PlaylistPrimaryWriteKind.Unknown, null);
 }
 
-internal enum PlaylistOpenKind { Primary, LegacyMigration, Empty, ReadOnlyPrimary, ReadOnlyLegacy }
-internal enum PlaylistCommitKind { Committed, NoChange, Refused, Stale, Busy, ReadOnly, Retained, Unknown }
+internal enum PlaylistOpenKind { Primary, LegacyMigration, Empty, ReadOnlyPrimary, ReadOnlyLegacy, ReadOnlyRecovery }
+internal enum PlaylistCommitKind { Committed, NoChange, Refused, Stale, Busy, ReadOnly, Retained, RetainedRecovery, Unknown }
 internal sealed record PlaylistCommit(PlaylistCommitKind Kind, IReadOnlyList<Playlist>? Rows = null);
 
 // Process/main-thread-confined transaction authority. A caller computes a candidate without
@@ -974,13 +1100,28 @@ internal sealed class PlaylistPersistenceSession
         Writable = writable && stamp is not null && _admitted is not null;
     }
 
-    internal static PlaylistPersistenceSession Open(PlaylistPrimaryRead primary,
+    internal static PlaylistPersistenceSession Open(PlaylistStartupRead startup,
         bool legacyReadKnown, string? legacy)
     {
+        var primary = startup?.Primary ?? PlaylistPrimaryRead.Unknown();
+        var recovery = startup?.Recovery ?? PlaylistRecoveryRead.Unknown();
+        // A known primary can still be displayed, but any unresolved marker,
+        // legacy/new temp, partial/malformed marker or unknown observation
+        // prevents automatic migration and all new writes across restart.
+        if (recovery.Kind != PlaylistRecoveryKind.Absent || startup?.NoUnresolvedTemp != true)
+        {
+            IReadOnlyList<Playlist>? readOnly = primary.Kind == PlaylistPrimaryReadKind.Valid ? primary.Rows : null;
+            if (readOnly is null && recovery.Kind == PlaylistRecoveryKind.Valid &&
+                recovery.Prior is { Kind: PlaylistPrimaryReadKind.Valid } recovered)
+                readOnly = recovered.Rows;
+            if (readOnly is null && legacyReadKnown && legacy is not null)
+                readOnly = BoundedPlaylistSnapshot.Decode(legacy)?.AsReadOnly();
+            return new(readOnly ?? Array.Empty<Playlist>(), null, false, PlaylistOpenKind.ReadOnlyRecovery);
+        }
         if (primary.Kind == PlaylistPrimaryReadKind.Valid && primary.Rows is not null)
             return new(primary.Rows, primary.Stamp, true, PlaylistOpenKind.Primary);
-        // Only positive absence permits a new or migrated primary. An unknown, corrupt,
-        // empty-file or over-limit primary is untouched; legacy is recovery display only.
+        // Only positive absence, with no unresolved recovery state, permits
+        // a new/migrated primary. Unknown primary is never replaced by legacy.
         var old = legacyReadKnown && legacy is not null ? BoundedPlaylistSnapshot.Decode(legacy) : null;
         IReadOnlyList<Playlist> rows = old is null ? Array.Empty<Playlist>() : old.AsReadOnly();
         if (primary.Kind != PlaylistPrimaryReadKind.Absent)
@@ -1028,6 +1169,11 @@ internal sealed class PlaylistPersistenceSession
                 !admitted.Matches(live) || !selected.Matches(candidate) ||
                 PlaylistPrimaryStamp.FromBytes(raw) != wanted || result is null)
                 return Unknown();
+            if (result.Kind == PlaylistPrimaryWriteKind.RetainedRecovery && result.Stamp == prior)
+            {
+                Writable = false;
+                return new(PlaylistCommitKind.RetainedRecovery);
+            }
             if (result.Kind == PlaylistPrimaryWriteKind.Retained && result.Stamp == prior)
                 return new(PlaylistCommitKind.Retained);
             if (result.Kind != PlaylistPrimaryWriteKind.Committed || result.Stamp != wanted)
@@ -1052,6 +1198,7 @@ internal sealed class PlaylistPersistenceSession
 internal static class PlaylistPrimaryFile
 {
     private const string PrimaryName = "PlaylistsV1.txt";
+    private const string RecoveryName = ".PlaylistsV1.recovery";
     private const FileAttributes NonLocal = FileAttributes.ReparsePoint | FileAttributes.Offline |
         FileAttributes.Device | (FileAttributes)0x00440000;
 
@@ -1093,40 +1240,135 @@ internal static class PlaylistPrimaryFile
     private static bool OrdinaryLeaf(FileAttributes flags) =>
         (flags & (FileAttributes.Directory | NonLocal)) == 0;
 
-    private static PlaylistPrimaryRead ReadNamed(string path, string name)
+    private sealed record NamedRead(PlaylistPrimaryReadKind Kind, byte[]? Raw = null);
+
+    private static NamedRead ReadRawNamed(string path, string name, int maximum)
     {
         try
         {
             string? parent = Parent(path, name);
-            if (parent is null) return PlaylistPrimaryRead.Unknown();
+            if (parent is null || maximum <= 0) return new(PlaylistPrimaryReadKind.Unknown);
             FileAttributes flags;
             try { flags = File.GetAttributes(path); }
             catch (FileNotFoundException)
             {
-                if (Parent(path, name) != parent) return PlaylistPrimaryRead.Unknown();
-                try { _ = File.GetAttributes(path); return PlaylistPrimaryRead.Unknown(); }
+                if (Parent(path, name) != parent) return new(PlaylistPrimaryReadKind.Unknown);
+                try { _ = File.GetAttributes(path); return new(PlaylistPrimaryReadKind.Unknown); }
                 catch (FileNotFoundException)
                 {
-                    return Parent(path, name) == parent ? PlaylistPrimaryRead.Absent() : PlaylistPrimaryRead.Unknown();
+                    return new(Parent(path, name) == parent ? PlaylistPrimaryReadKind.Absent : PlaylistPrimaryReadKind.Unknown);
                 }
             }
             if (!OrdinaryLeaf(flags) || Parent(path, name) != parent ||
-                File.GetAttributes(path) != flags) return PlaylistPrimaryRead.Unknown();
+                File.GetAttributes(path) != flags) return new(PlaylistPrimaryReadKind.Unknown);
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 8192, FileOptions.SequentialScan);
             long length = stream.Length;
-            if (length <= 0 || length > BoundedPlaylistSnapshot.MaxWireBytes) return PlaylistPrimaryRead.Refused();
+            if (length <= 0 || length > maximum) return new(PlaylistPrimaryReadKind.Refused);
             var raw = new byte[(int)length];
             stream.ReadExactly(raw);
             if (stream.ReadByte() != -1 || stream.Length != length ||
                 Parent(path, name) != parent || File.GetAttributes(path) != flags)
-                return PlaylistPrimaryRead.Unknown();
-            return PlaylistPrimaryRead.FromBytes(raw);
+                return new(PlaylistPrimaryReadKind.Unknown);
+            return new(PlaylistPrimaryReadKind.Valid, raw);
         }
-        catch (Exception ex) when (OrdinaryFailure(ex)) { return PlaylistPrimaryRead.Unknown(); }
+        catch (Exception ex) when (OrdinaryFailure(ex)) { return new(PlaylistPrimaryReadKind.Unknown); }
+    }
+
+    private static PlaylistPrimaryRead ReadNamed(string path, string name)
+    {
+        var read = ReadRawNamed(path, name, BoundedPlaylistSnapshot.MaxWireBytes);
+        return read.Kind switch
+        {
+            PlaylistPrimaryReadKind.Absent => PlaylistPrimaryRead.Absent(),
+            PlaylistPrimaryReadKind.Valid when read.Raw is not null => PlaylistPrimaryRead.FromBytes(read.Raw),
+            PlaylistPrimaryReadKind.Refused => PlaylistPrimaryRead.Refused(),
+            _ => PlaylistPrimaryRead.Unknown(),
+        };
+    }
+
+    private static PlaylistRecoveryRead ReadRecovery(string path)
+    {
+        var read = ReadRawNamed(path, RecoveryName, PlaylistRecoveryRead.MaxBytes);
+        return read.Kind switch
+        {
+            PlaylistPrimaryReadKind.Absent => PlaylistRecoveryRead.Absent(),
+            PlaylistPrimaryReadKind.Valid when read.Raw is not null => PlaylistRecoveryRead.FromBytes(read.Raw),
+            PlaylistPrimaryReadKind.Refused => PlaylistRecoveryRead.Refused(),
+            _ => PlaylistRecoveryRead.Unknown(),
+        };
+    }
+
+    internal static bool IsUnresolvedTempName(string name) =>
+        string.Equals(name, PrimaryName + ".tmp", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith(".PlaylistsV1.", StringComparison.OrdinalIgnoreCase) &&
+        name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+
+    // Pure finite name admission. Only the exact current candidate may
+    // be present during a known transaction; all other recognized temp
+    // names (including case aliases) and excess/unknown enumeration refuse.
+    internal static bool TempNamespaceAdmission(IEnumerable<string> names, string? candidate)
+    {
+        if (candidate is not null && !PlaylistRecoveryRead.IsCandidateName(candidate)) return false;
+        int visited = 0, admitted = 0;
+        try
+        {
+            foreach (string name in names)
+            {
+                if (++visited > 4096 || string.IsNullOrEmpty(name) || name == "." || name == ".." ||
+                    name.Length > 255 || name.Contains('/') || name.Contains('\\') || name.Contains('\0')) return false;
+                if (IsUnresolvedTempName(name) &&
+                    (candidate is null || !string.Equals(name, candidate, StringComparison.Ordinal) || ++admitted != 1))
+                    return false;
+            }
+            return admitted == (candidate is null ? 0 : 1);
+        }
+        catch (Exception ex) when (OrdinaryFailure(ex)) { return false; }
+    }
+
+    // Names only in one qualified app-owned LocalFolder; no recursive walk,
+    // temp body read or arbitrary deletion. Exact parent rejoin around the
+    // bounded name roster; no claim about a hostile same-SID namespace.
+    private static bool NoUnresolvedTempExcept(string primary, string parent, string? candidate = null)
+    {
+        try
+        {
+            if (Parent(primary, PrimaryName) != parent) return false;
+            IEnumerable<string> Names()
+            {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(parent, "*", SearchOption.TopDirectoryOnly))
+                {
+                    string? leaf = Path.GetFileName(entry);
+                    if (string.IsNullOrEmpty(leaf)) throw new IOException("playlist temp name unknown");
+                    yield return leaf;
+                }
+            }
+            return TempNamespaceAdmission(Names(), candidate) && Parent(primary, PrimaryName) == parent;
+        }
+        catch (Exception ex) when (OrdinaryFailure(ex)) { return false; }
     }
 
     internal static PlaylistPrimaryRead Read(string path) => ReadNamed(path, PrimaryName);
+
+    internal static PlaylistStartupRead ReadStartup(string path)
+    {
+        try
+        {
+            string? parent = Parent(path, PrimaryName);
+            if (parent is null)
+                return new(PlaylistPrimaryRead.Unknown(), PlaylistRecoveryRead.Unknown(), false);
+            string marker = Path.Combine(parent, RecoveryName);
+            var prior = ReadRecovery(marker);
+            bool clear = NoUnresolvedTempExcept(path, parent);
+            var primary = Read(path);
+            var after = ReadRecovery(marker);
+            if (!prior.SameMarker(after) || Parent(path, PrimaryName) != parent)
+                return new(PlaylistPrimaryRead.Unknown(), PlaylistRecoveryRead.Unknown(), false);
+            return new(primary, after, clear && NoUnresolvedTempExcept(path, parent));
+        }
+        catch (Exception ex) when (OrdinaryFailure(ex))
+        { return new(PlaylistPrimaryRead.Unknown(), PlaylistRecoveryRead.Unknown(), false); }
+    }
 
     internal static PlaylistPrimaryWrite Write(string path, PlaylistPrimaryStamp expected, ReadOnlyMemory<byte> payload)
     {
@@ -1137,19 +1379,23 @@ internal static class PlaylistPrimaryFile
         {
             string? parent = Parent(path, PrimaryName);
             if (parent is null) return PlaylistPrimaryWrite.Unknown();
-            string name = ".PlaylistsV1." + Guid.NewGuid().ToString("N") + ".tmp";
+            string name = PlaylistRecoveryRead.NewCandidateName();
             string temp = Path.Combine(parent, name);
+            string marker = Path.Combine(parent, RecoveryName);
             PlaylistPrimaryRead ObservePrimary() =>
                 Parent(path, PrimaryName) == parent ? Read(path) : PlaylistPrimaryRead.Unknown();
             PlaylistPrimaryRead ObserveTemp() =>
                 Parent(temp, name) == parent ? ReadNamed(temp, name) : PlaylistPrimaryRead.Unknown();
-            void Birth()
+            PlaylistRecoveryRead ObserveRecovery() =>
+                Parent(marker, RecoveryName) == parent ? ReadRecovery(marker) : PlaylistRecoveryRead.Unknown();
+            void BirthNamed(string target, string leaf, ReadOnlySpan<byte> raw)
             {
-                if (Parent(temp, name) != parent) throw new IOException("playlist temporary parent changed");
-                using var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                stream.Write(payload.Span);
+                if (Parent(target, leaf) != parent) throw new IOException("playlist temporary parent changed");
+                using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                stream.Write(raw);
                 stream.Flush(flushToDisk: true);
-                // Returning after using disposal is the known exclusive birth/write/flush/close.
+                // Returning after disposal is a known exclusive write/flush/close,
+                // not a guarantee of persistence through power loss.
             }
             void Replace(bool present)
             {
@@ -1158,70 +1404,98 @@ internal static class PlaylistPrimaryFile
                 if (present) File.Replace(temp, path, null, ignoreMetadataErrors: false);
                 else File.Move(temp, path, overwrite: false);
             }
-            void DeleteKnownTemp()
+            void DeleteKnownRecovery(PlaylistRecoveryStamp stamp)
             {
-                if (Parent(temp, name) == parent) File.Delete(temp);
+                // A fixed named previously admitted recovery marker only.
+                // No candidate deletion, rollback or blind cleanup after uncertainty.
+                if (ObservePrimary().Stamp != wanted || ObserveTemp().Kind != PlaylistPrimaryReadKind.Absent ||
+                    !NoUnresolvedTempExcept(path, parent) || ObserveRecovery().Marker != stamp ||
+                    Parent(marker, RecoveryName) != parent)
+                    throw new IOException("playlist recovery cleanup authority changed");
+                File.Delete(marker);
             }
-            return PlaylistPrimaryWriteProtocol.Apply(expected, wanted, ObservePrimary, Birth,
-                ObserveTemp, Replace, DeleteKnownTemp);
+            return PlaylistPrimaryWriteProtocol.Apply(expected, wanted, name, ObservePrimary, ObserveRecovery,
+                () => NoUnresolvedTempExcept(path, parent), () => NoUnresolvedTempExcept(path, parent, name),
+                bytes => BirthNamed(marker, RecoveryName, bytes),
+                () => BirthNamed(temp, name, payload.Span), ObserveTemp, Replace, DeleteKnownRecovery);
         }
         catch (Exception ex) when (OrdinaryFailure(ex)) { return PlaylistPrimaryWrite.Unknown(); }
     }
 }
 
-// Independently testable ordered primary-write protocol. Only an observed exact
-// primary authorizes birth; only a known complete temp and re-observed original
-// authorize replacement; only known replacement and exact post-read authorize live apply.
+// Independently testable ordered primary-write protocol. A fixed exclusive recovery
+// marker of exact prior raw bytes (or explicit prior absence) is known and rejoined
+// before candidate birth and replacement. Any unresolved attempted transaction
+// remains read-only across restart. Neither a thrown ReplaceFile nor Flush(true)
+// proves rollback, file-ID/ACL continuity or power-loss durability.
 internal static class PlaylistPrimaryWriteProtocol
 {
     internal static PlaylistPrimaryWrite Apply(PlaylistPrimaryStamp expected, PlaylistPrimaryStamp wanted,
-        Func<PlaylistPrimaryRead> primary, Action birthFlushClose, Func<PlaylistPrimaryRead> temporary,
-        Action<bool> replace, Action deleteKnownTemporary)
+        string candidateName, Func<PlaylistPrimaryRead> primary, Func<PlaylistRecoveryRead> recovery,
+        Func<bool> noUnresolvedTemp, Func<bool> onlyCurrentTemp,
+        Action<byte[]> birthRecoveryFlushClose, Action birthFlushClose,
+        Func<PlaylistPrimaryRead> temporary, Action<bool> replace, Action<PlaylistRecoveryStamp> deleteKnownRecovery)
     {
         PlaylistPrimaryRead Observe(Func<PlaylistPrimaryRead> read)
         {
             try { return read() ?? PlaylistPrimaryRead.Unknown(); }
             catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return PlaylistPrimaryRead.Unknown(); }
         }
+        PlaylistRecoveryRead ObserveRecovery()
+        {
+            try { return recovery() ?? PlaylistRecoveryRead.Unknown(); }
+            catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return PlaylistRecoveryRead.Unknown(); }
+        }
+        bool Clear()
+        {
+            try { return noUnresolvedTemp(); }
+            catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return false; }
+        }
+        bool OnlyCurrent()
+        {
+            try { return onlyCurrentTemp(); }
+            catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return false; }
+        }
         PlaylistPrimaryWrite RetainedOrUnknown() => Observe(primary).Stamp == expected
-            ? new(PlaylistPrimaryWriteKind.Retained, expected) : PlaylistPrimaryWrite.Unknown();
+            ? new(PlaylistPrimaryWriteKind.RetainedRecovery, expected) : PlaylistPrimaryWrite.Unknown();
 
-        if (expected is null || wanted is null || !wanted.Present || Observe(primary).Stamp != expected)
+        if (expected is null || wanted is null || !wanted.Present || !PlaylistRecoveryRead.IsCandidateName(candidateName))
             return PlaylistPrimaryWrite.Unknown();
-        bool flushed = false, tempProved = false, replacementAttempted = false;
+        var initial = Observe(primary);
+        if (initial.Stamp != expected || ObserveRecovery().Kind != PlaylistRecoveryKind.Absent ||
+            !Clear() || Observe(temporary).Kind != PlaylistPrimaryReadKind.Absent)
+            return PlaylistPrimaryWrite.Unknown();
+        byte[]? markerBytes = PlaylistRecoveryRead.Create(initial, candidateName);
+        if (markerBytes is null) return PlaylistPrimaryWrite.Unknown();
+        var admitted = PlaylistRecoveryRead.FromBytes(markerBytes);
+        if (admitted.Kind != PlaylistRecoveryKind.Valid || admitted.Marker is null ||
+            admitted.Prior?.Stamp != expected || admitted.CandidateName != candidateName)
+            return PlaylistPrimaryWrite.Unknown();
+        bool MarkerExact() => admitted.SameMarker(ObserveRecovery());
+
         try
         {
-            birthFlushClose();
-            flushed = true;
-            if (Observe(temporary).Stamp != wanted) return RetainedOrUnknown();
-            tempProved = true;
-            if (Observe(primary).Stamp != expected) return RetainedOrUnknown();
-            if (Observe(temporary).Stamp != wanted)
-            {
-                tempProved = false;
-                return RetainedOrUnknown();
-            }
-            replacementAttempted = true;
-            replace(expected.Present);
-            if (Observe(primary).Stamp != wanted ||
+            // After any birth attempt, even before a known close, uncertainty
+            // remains visible and blocks another write. No automatic restore.
+            birthRecoveryFlushClose(markerBytes);
+            if (!MarkerExact() || Observe(primary).Stamp != expected || !Clear() ||
                 Observe(temporary).Kind != PlaylistPrimaryReadKind.Absent)
+                return RetainedOrUnknown();
+            birthFlushClose();
+            if (Observe(temporary).Stamp != wanted || Observe(primary).Stamp != expected ||
+                !MarkerExact() || !OnlyCurrent() || Observe(temporary).Stamp != wanted)
+                return RetainedOrUnknown();
+            replace(expected.Present);
+            if (Observe(primary).Stamp != wanted || Observe(temporary).Kind != PlaylistPrimaryReadKind.Absent ||
+                !MarkerExact() || !Clear()) return PlaylistPrimaryWrite.Unknown();
+            // The one known commit path only: no marker deletion after an
+            // uncertain return and no deletion of any candidate/orphan.
+            deleteKnownRecovery(admitted.Marker);
+            if (ObserveRecovery().Kind != PlaylistRecoveryKind.Absent ||
+                Observe(primary).Stamp != wanted || Observe(temporary).Kind != PlaylistPrimaryReadKind.Absent || !Clear())
                 return PlaylistPrimaryWrite.Unknown();
             return new(PlaylistPrimaryWriteKind.Committed, wanted);
         }
         catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return RetainedOrUnknown(); }
-        finally
-        {
-            // Only a known complete, exclusively created own temp before any replacement
-            // attempt can be cleaned, and only after exact candidate proof once again.
-            // Unknown partial/replacement paths remain; no arbitrary deletion or retry.
-            if (flushed && tempProved && !replacementAttempted)
-            {
-                try
-                {
-                    if (Observe(temporary).Stamp == wanted) deleteKnownTemporary();
-                }
-                catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { /* leave uncertain temp */ }
-            }
-        }
     }
 }
