@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace FlitzSound.App.Tests;
 
@@ -11,9 +12,9 @@ namespace FlitzSound.App.Tests;
 /// the overflow-safe field-length bounds check, mirroring
 /// the Android QueueStateCodec tests for the same format
 /// family, and which stored source wins at startup.
-/// Persistence itself (LocalFolder file / legacy
-/// LocalSettings read/write in MainWindow) is not
-/// exercised here.
+/// Pure bounded primary transaction/protocol controls are included. Actual
+/// LocalFolder / LocalSettings, filesystem and WinUI lifecycle are not
+/// exercised; the adapter test refuses an unqualified relative role.
 /// </summary>
 internal static class PlaylistCodecTests
 {
@@ -61,6 +62,26 @@ internal static class PlaylistCodecTests
                    StoredSourceResolution));
         tests.Add(("playlists/large-playlist-round-trip",
                    LargePlaylistRoundTrip));
+        tests.Add(("playlists/bounded-v1-round-trip",
+                   BoundedPlaylistCanonicalRoundTrip));
+        tests.Add(("playlists/bounded-v1-complete-limits",
+                   BoundedPlaylistCompleteLimits));
+        tests.Add(("playlists/bounded-v1-read-refusals",
+                   BoundedPlaylistReadRefusals));
+        tests.Add(("playlists/primary-recovery-authority",
+                   PlaylistRecoveryAuthority));
+        tests.Add(("playlists/primary-commit-ordered",
+                   PlaylistCommitOrdered));
+        tests.Add(("playlists/primary-commit-failure-recovery",
+                   PlaylistCommitFailureAndRecovery));
+        tests.Add(("playlists/primary-commit-reentry-stale",
+                   PlaylistCommitReentryAndStaleIdentity));
+        tests.Add(("playlists/primary-write-protocol-positive",
+                   PlaylistPrimaryProtocolPositive));
+        tests.Add(("playlists/primary-write-protocol-failure",
+                   PlaylistPrimaryProtocolFailure));
+        tests.Add(("playlists/primary-adapter-no-contact",
+                   PlaylistPrimaryAdapterRejectsUnqualifiedPath));
         tests.Add(("queue/round-trip-index",
                    QueueRoundTrip));
         tests.Add(("queue/unsavable-and-malformed",
@@ -921,4 +942,339 @@ internal static class PlaylistCodecTests
             PlaylistCodec.RestoredPositionMs(0, 200_000),
             "zero stays zero");
     }
+
+    private static PlaylistPrimaryRead ReadFixture(params Playlist[] rows)
+    {
+        var encoded = BoundedPlaylistSnapshot.Capture(rows);
+        Check.True(encoded != null, "invented fixture capture");
+        return PlaylistPrimaryRead.FromBytes(encoded!.Utf8Bytes());
+    }
+
+    private static void BoundedPlaylistCanonicalRoundTrip()
+    {
+        var rows = new[] {
+            new Playlist("Mix:|Δ😀", new[] { "a:b", "a:b", "", "音" }),
+            new Playlist("", Array.Empty<string>()),
+        };
+        var snapshot = BoundedPlaylistSnapshot.Capture(rows);
+        Check.True(snapshot != null, "complete bounded capture");
+        Check.Equal(PlaylistCodec.Encode(rows), snapshot!.Encoded, "exact prior generated v1 wire");
+        Check.True(snapshot.Matches(rows), "exact references and values rejoin");
+        byte[] raw = snapshot.Utf8Bytes();
+        var decoded = BoundedPlaylistSnapshot.DecodeUtf8(raw);
+        Check.True(decoded != null, "bounded strict utf8 read");
+        Check.Equal(snapshot.Encoded, PlaylistCodec.Encode(decoded!), "complete repeated values and order");
+        var bom = new byte[raw.Length + 3];
+        bom[0] = 0xef; bom[1] = 0xbb; bom[2] = 0xbf;
+        raw.CopyTo(bom, 3);
+        Check.Equal(snapshot.Encoded, PlaylistCodec.Encode(BoundedPlaylistSnapshot.DecodeUtf8(bom)!),
+            "legacy UTF8 BOM preserved on read");
+        Check.True(BoundedPlaylistSnapshot.DecodeGeneratedUtf8(raw) != null &&
+            BoundedPlaylistSnapshot.DecodeGeneratedUtf8(bom) == null,
+            "write gate admits generated no-BOM only before any named path contact");
+        Check.True(BoundedPlaylistSnapshot.Capture(new[] {
+            new Playlist("bad", new[] { new string('\ud800', 1) }) }) == null,
+            "unpaired surrogate refuses rather than replacing");
+    }
+
+    private sealed class NeverReadPlaylistRows : IReadOnlyList<Playlist>
+    {
+        internal int Contacts;
+        public int Count => BoundedPlaylistSnapshot.MaxRows + 1;
+        public Playlist this[int i] { get { Contacts++; throw new InvalidOperationException("oversize accessed"); } }
+        public IEnumerator<Playlist> GetEnumerator() { Contacts++; throw new InvalidOperationException("oversize enumerated"); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class AlternatingPlaylistPaths : IReadOnlyList<string>
+    {
+        private int _calls;
+        public int Count => 1;
+        public string this[int i] => (++_calls % 2 == 0) ? "bb" : "aa";
+        public IEnumerator<string> GetEnumerator() { yield return this[0]; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static void BoundedPlaylistCompleteLimits()
+    {
+        string big = new string('a', BoundedPlaylistSnapshot.MaxFieldChars);
+        var paths = new string[128];
+        Array.Fill(paths, big);
+        paths[^1] = new string('b', 31_989);
+        var row = new Playlist("x", paths);
+        var exact = BoundedPlaylistSnapshot.Capture(new[] { row });
+        Check.True(exact != null, "exact complete wire admitted");
+        Check.Equal(4_194_304, exact!.Encoded.Length, "exact independent UTF16 boundary");
+        Check.True(BoundedPlaylistSnapshot.Decode(exact.Encoded) != null, "exact boundary read");
+        paths[^1] += "b";
+        Check.True(BoundedPlaylistSnapshot.Capture(new[] { row }) == null, "one char beyond full wire refuses");
+        Check.True(BoundedPlaylistSnapshot.Decode(exact.Encoded + ":") == null, "over-limit read refused before values");
+        var oversized = new NeverReadPlaylistRows();
+        Check.True(BoundedPlaylistSnapshot.Capture(oversized) == null && oversized.Contacts == 0,
+            "oversize rows preflight before any row contact");
+        var tracks = new string[100_000];
+        Array.Fill(tracks, "");
+        var two = new[] { new Playlist("a", tracks), new Playlist("b", tracks) };
+        Check.True(BoundedPlaylistSnapshot.Capture(two) != null, "exact total occurrence limit");
+        Check.True(BoundedPlaylistSnapshot.Capture(new[] { two[0], two[1], new Playlist("c", new[] { "" }) }) == null,
+            "complete library occurrence excess");
+        Check.True(BoundedPlaylistSnapshot.Capture(new[] {
+            new Playlist(new string('a', 32_769), Array.Empty<string>()) }) == null, "field cap");
+        Check.True(BoundedPlaylistSnapshot.Capture(new[] {
+            new Playlist("x", new AlternatingPlaylistPaths()) }) == null, "count-stable value drift refuses");
+    }
+
+    private static void BoundedPlaylistReadRefusals()
+    {
+        foreach (string bad in new[] { "", "01:0", "1:1", "1:0x", "5:10001",
+            "1:1" + "1:x" + "6:100001", "1:1" + "1:x" + "1:1" + "5:ab",
+            "1:1" + "1:" + new string('\ud800', 1) + "1:0" })
+            Check.True(BoundedPlaylistSnapshot.Decode(bad) == null, "malformed canonical wire refuses");
+        Check.True(BoundedPlaylistSnapshot.DecodeUtf8(new byte[] { 0xc3, 0x28 }) == null, "invalid UTF8");
+        Check.True(BoundedPlaylistSnapshot.DecodeUtf8(new byte[] { 0xef, 0xbb, 0xbf }) == null, "BOM-only invalid");
+        Check.True(PlaylistPrimaryRead.FromBytes(Array.Empty<byte>()).Kind == PlaylistPrimaryReadKind.Refused,
+            "present empty file cannot mean missing");
+    }
+
+    private static void PlaylistRecoveryAuthority()
+    {
+        string legacy = PlaylistCodec.Encode(new[] { new Playlist("Legacy", new[] { "p" }) });
+        var empty = ReadFixture();
+        var primary = PlaylistPersistenceSession.Open(empty, true, legacy);
+        Check.True(primary.Writable && primary.OpenKind == PlaylistOpenKind.Primary &&
+            primary.InitialRows.Count == 0, "valid empty primary wins");
+        foreach (var bad in new[] { PlaylistPrimaryRead.Refused(), PlaylistPrimaryRead.Unknown() })
+        {
+            var recovery = PlaylistPersistenceSession.Open(bad, true, legacy);
+            Check.True(!recovery.Writable && recovery.OpenKind == PlaylistOpenKind.ReadOnlyPrimary &&
+                recovery.InitialRows.Count == 1, "legacy is read-only recovery, primary untouched");
+        }
+        var migrate = PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, legacy);
+        Check.True(migrate.Writable && migrate.OpenKind == PlaylistOpenKind.LegacyMigration, "positive absence can migrate");
+        Check.True(PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, null).Writable,
+            "positive primary/legacy absence can create");
+        Check.True(!PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), false, null).Writable,
+            "unknown legacy cannot be overwritten");
+        Check.True(!PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Absent(), true, "").Writable,
+            "malformed legacy retained read-only");
+    }
+
+    private static void PlaylistCommitOrdered()
+    {
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var live = new List<Playlist>(store.InitialRows);
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q", "q" }) };
+        int writes = 0;
+        var committed = store.Commit(live, candidate, 0, (prior, raw) =>
+        {
+            writes++;
+            Check.True(prior == initial.Stamp && live.Count == 1, "old primary/live until exact save");
+            Check.Equal(PlaylistCodec.Encode(candidate),
+                PlaylistCodec.Encode(BoundedPlaylistSnapshot.DecodeUtf8(raw.Span)!), "exact complete candidate sent");
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        Check.True(committed.Kind == PlaylistCommitKind.Committed && committed.Rows?.Count == 2 &&
+            live.Count == 1 && store.Generation == 1 && writes == 1, "only exact saved result returned, no in-place change");
+        Check.True(ReferenceEquals(committed.Rows![0], live[0]), "row identity retained");
+        Check.True(store.Commit(live, candidate, 0, (_, _) => throw new Exception("stale writer")).Kind ==
+            PlaylistCommitKind.Stale, "old generation no writer");
+        live = new List<Playlist>(committed.Rows!);
+        Check.True(store.Commit(live, candidate, 1, (_, _) => throw new Exception("noop writer")).Kind ==
+            PlaylistCommitKind.NoChange, "exact v1 no-op no writer");
+    }
+
+    private sealed class PostWriterThrowRows : IReadOnlyList<Playlist>
+    {
+        private readonly IReadOnlyList<Playlist> _rows;
+        internal bool ThrowNow { get; set; }
+        internal PostWriterThrowRows(IReadOnlyList<Playlist> rows) => _rows = rows;
+        public int Count => _rows.Count;
+        public Playlist this[int i] => ThrowNow ? throw new NotSupportedException("invented postwriter indexer") : _rows[i];
+        public IEnumerator<Playlist> GetEnumerator() => _rows.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static void PlaylistCommitFailureAndRecovery()
+    {
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var live = new List<Playlist>(store.InitialRows);
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        var retained = store.Commit(live, candidate, 0,
+            (prior, _) => new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Retained, prior));
+        Check.True(retained.Kind == PlaylistCommitKind.Retained && store.Writable && store.Generation == 0 &&
+            retained.Rows == null && live.Count == 1, "known retained primary leaves live and permits retry");
+        var unknown = store.Commit(live, candidate, 0,
+            (_, _) => new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, initial.Stamp));
+        Check.True(unknown.Kind == PlaylistCommitKind.Unknown && !store.Writable && unknown.Rows == null,
+            "wrong proof sticky no live apply");
+        Check.True(store.Commit(live, candidate, 0, (_, _) => throw new Exception("unknown writer")).Kind ==
+            PlaylistCommitKind.ReadOnly, "unknown no retry");
+        var other = PlaylistPersistenceSession.Open(initial, true, null);
+        var otherLive = new List<Playlist>(other.InitialRows);
+        var otherCandidate = new List<Playlist>(otherLive) { candidate[1] };
+        Check.True(other.Commit(otherLive, otherCandidate, 0, (_, _) => throw new IOException("invented")).Kind ==
+            PlaylistCommitKind.Unknown && !other.Writable, "ordinary ambiguous failure sticky");
+        var post = PlaylistPersistenceSession.Open(initial, true, null);
+        var postLive = new PostWriterThrowRows(post.InitialRows);
+        var postCandidate = new List<Playlist>(post.InitialRows) { candidate[1] };
+        int attempted = 0;
+        bool threw = false;
+        try
+        {
+            _ = post.Commit(postLive, postCandidate, 0, (_, raw) =>
+            {
+                attempted++;
+                postLive.ThrowNow = true;
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+            });
+        }
+        catch (NotSupportedException) { threw = true; }
+        Check.True(threw && attempted == 1 && !post.Writable, "unexpected postwriter validation is sticky");
+        postLive.ThrowNow = false;
+        Check.True(post.Commit(postLive, postCandidate, 0, (_, _) =>
+            throw new Exception("postwriter successor")).Kind == PlaylistCommitKind.ReadOnly,
+            "no second writer after postwriter uncertainty");
+        var readonlyStore = PlaylistPersistenceSession.Open(PlaylistPrimaryRead.Refused(), true,
+            PlaylistCodec.Encode(live));
+        Check.True(readonlyStore.Commit(readonlyStore.InitialRows, candidate, 0,
+            (_, _) => throw new Exception("read-only writer")).Kind == PlaylistCommitKind.ReadOnly,
+            "malformed primary cannot write legacy fallback");
+    }
+
+    private sealed class CaptureReentrantRows : IReadOnlyList<Playlist>
+    {
+        private readonly IReadOnlyList<Playlist> _rows;
+        private Action? _first;
+        internal CaptureReentrantRows(IReadOnlyList<Playlist> rows, Action first)
+        {
+            _rows = rows;
+            _first = first;
+        }
+        public int Count => _rows.Count;
+        public Playlist this[int i]
+        {
+            get
+            {
+                Action? action = _first;
+                _first = null;
+                action?.Invoke();
+                return _rows[i];
+            }
+        }
+        public IEnumerator<Playlist> GetEnumerator() => _rows.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static void PlaylistCommitReentryAndStaleIdentity()
+    {
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        var store = PlaylistPersistenceSession.Open(initial, true, null);
+        var live = new List<Playlist>(store.InitialRows);
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        var duringCapture = new CaptureReentrantRows(candidate, () =>
+        {
+            Check.True(store.Commit(live, candidate, 0, (_, _) => throw new Exception("capture reentry writer")).Kind ==
+                PlaylistCommitKind.Busy, "single writer gate already held before candidate indexer");
+        });
+        var result = store.Commit(live, duringCapture, 0, (_, raw) =>
+        {
+            Check.True(store.Commit(live, candidate, 0, (_, _) => throw new Exception("reentry writer")).Kind ==
+                PlaylistCommitKind.Busy, "one ordered writer");
+            live[0] = new Playlist(live[0].Name, live[0].Paths); // equal-valued replacement, different identity
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        Check.True(result.Kind == PlaylistCommitKind.Unknown && !store.Writable && result.Rows == null,
+            "stale live after callback cannot publish or overwrite");
+    }
+
+    private sealed class PlaylistWriteFixture
+    {
+        internal readonly PlaylistPrimaryRead Expected;
+        internal readonly PlaylistPrimaryRead Wanted;
+        internal PlaylistPrimaryRead Primary;
+        internal PlaylistPrimaryRead Temp = PlaylistPrimaryRead.Absent();
+        internal readonly List<string> Trace = new();
+        internal bool BirthFault, WrongTemp, ChangePrimary, ReplaceFault, ReplaceBeforeFault, TempRemains;
+
+        internal PlaylistWriteFixture(bool present)
+        {
+            Expected = present ? ReadFixture(new Playlist("Old", new[] { "p" })) : PlaylistPrimaryRead.Absent();
+            Wanted = ReadFixture(new Playlist("New", new[] { "q" }));
+            Primary = Expected;
+        }
+
+        internal PlaylistPrimaryWrite Apply()
+        {
+            return PlaylistPrimaryWriteProtocol.Apply(Expected.Stamp!, Wanted.Stamp!,
+                () => { Trace.Add("P"); return Primary; },
+                () =>
+                {
+                    Trace.Add("B");
+                    if (BirthFault) throw new IOException("invented partial birth");
+                    Temp = WrongTemp ? PlaylistPrimaryRead.Unknown() : Wanted;
+                    if (ChangePrimary) Primary = ReadFixture(new Playlist("Other", new[] { "r" }));
+                },
+                () => { Trace.Add("T"); return Temp; },
+                present =>
+                {
+                    Trace.Add(present ? "R1" : "R0");
+                    if (ReplaceFault && !ReplaceBeforeFault) throw new IOException("invented replacement");
+                    Primary = Wanted;
+                    if (!TempRemains) Temp = PlaylistPrimaryRead.Absent();
+                    if (ReplaceFault) throw new IOException("invented ambiguous successful replacement");
+                },
+                () => { Trace.Add("D"); Temp = PlaylistPrimaryRead.Absent(); });
+        }
+    }
+
+    private static void PlaylistPrimaryProtocolPositive()
+    {
+        foreach (bool present in new[] { false, true })
+        {
+            var f = new PlaylistWriteFixture(present);
+            var result = f.Apply();
+            Check.True(result.Kind == PlaylistPrimaryWriteKind.Committed && result.Stamp == f.Wanted.Stamp,
+                "known exact primary success only");
+            Check.Equal(present ? "P,B,T,P,T,R1,P,T" : "P,B,T,P,T,R0,P,T",
+                string.Join(",", f.Trace), "exact order, replace only known present or no-overwrite absent move");
+        }
+        var stale = new PlaylistWriteFixture(true);
+        stale.Primary = stale.Wanted;
+        Check.True(stale.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "stale initial primary refuses");
+        Check.Equal("P", string.Join(",", stale.Trace), "stale primary no birth");
+    }
+
+    private static void PlaylistPrimaryProtocolFailure()
+    {
+        var birth = new PlaylistWriteFixture(true) { BirthFault = true };
+        Check.True(birth.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "known old primary after partial birth");
+        Check.Equal("P,B,P", string.Join(",", birth.Trace), "no replace/delete after uncertain birth");
+        var temp = new PlaylistWriteFixture(true) { WrongTemp = true };
+        Check.True(temp.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "unknown temp cannot replace");
+        Check.Equal("P,B,T,P", string.Join(",", temp.Trace), "unknown temp no delete");
+        var changed = new PlaylistWriteFixture(true) { ChangePrimary = true };
+        Check.True(changed.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "changed primary no replace");
+        Check.Equal("P,B,T,P,P,T,D", string.Join(",", changed.Trace), "only exact completed own temp cleanup");
+        var replace = new PlaylistWriteFixture(true) { ReplaceFault = true };
+        Check.True(replace.Apply().Kind == PlaylistPrimaryWriteKind.Retained, "known old bytes retained");
+        Check.Equal("P,B,T,P,T,R1,P", string.Join(",", replace.Trace), "no temp delete after replacement attempt");
+        var ambiguous = new PlaylistWriteFixture(true) { ReplaceFault = true, ReplaceBeforeFault = true };
+        Check.True(ambiguous.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "ambiguous return even exact new bytes");
+        Check.Equal("P,B,T,P,T,R1,P", string.Join(",", ambiguous.Trace), "ambiguous no retry or cleanup");
+        var remaining = new PlaylistWriteFixture(true) { TempRemains = true };
+        Check.True(remaining.Apply().Kind == PlaylistPrimaryWriteKind.Unknown, "post temp absence required");
+    }
+
+    private static void PlaylistPrimaryAdapterRejectsUnqualifiedPath()
+    {
+        // Relative role rejected by lexical/local platform gate before any named metadata or file body.
+        Check.True(PlaylistPrimaryFile.Read("relative").Kind == PlaylistPrimaryReadKind.Unknown,
+            "no relative primary");
+        byte[] raw = BoundedPlaylistSnapshot.Capture(Array.Empty<Playlist>())!.Utf8Bytes();
+        Check.True(PlaylistPrimaryFile.Write("relative", PlaylistPrimaryStamp.Absent, raw).Kind == PlaylistPrimaryWriteKind.Unknown,
+            "no relative temporary birth");
+    }
+
 }
