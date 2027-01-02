@@ -993,6 +993,7 @@ def verify_tool_qualification(receipt):
             "private_runtime_verified",
             "private_profile_sha256",
             "private_ca_pin",
+            "private_service_stub",
             "trusted_root",
         }
         if private
@@ -1024,6 +1025,7 @@ def verify_tool_qualification(receipt):
             and q["private_profile_sha256"] == IMAGE36_PROFILE_SHA
             and wire(q["private_ca_pin"]) == wire(list(IMAGE36_CA_PIN))
         )
+        tool.verify_service_stub_receipt(q["private_service_stub"])
         gh = q["private_gh"]
         need(
             type(gh) is dict
@@ -1496,9 +1498,8 @@ def main():
         "flitz-python-static-" + ("upload-" if mode == "produce" else "download-") + ident["run_id"] + "-1"
     )
     if mode == "produce":
-        if os.environ.get(IMAGE_VERSION_ENV) == IMAGE_PRIVATE:
-            PHASE = "PRIVATE_METADATA_DIAGNOSTIC"
-            private_metadata_diagnostic(work)
+        # The private image must now pass its exact live service-stub metadata,
+        # stock, CA, wheel and attestation gates; no unconditional diagnostic successor.
         produce(ident, workspace, temp, work, artifact)
     else:
         verify(ident, workspace, temp, work, artifact)
@@ -1509,6 +1510,10 @@ if __name__ == "__main__":
         main()
     except PrivateMetadataDiagnosticStop:
         print("FLITZ_PRIVATE_METADATA_STOP provider=NO successor=NO", flush=True)
+        raise SystemExit(78) from None
+    except tool.PrivateStubMetadataHold as error:
+        print("FLITZ_PRIVATE_STUB_METADATA_HOLD role=" + error.role + " closed_roles="
+              + str(error.closed_roles) + " ca_resolver_body=NO provider=NO successor=NO", flush=True)
         raise SystemExit(78) from None
     except tool.ChildTerminalHold as error:
         print(

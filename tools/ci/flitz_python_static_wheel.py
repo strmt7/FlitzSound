@@ -12,6 +12,7 @@ import json
 import os
 import re
 import resource
+import signal
 import ssl
 import stat
 import struct
@@ -511,8 +512,10 @@ def qualify(work, *, private_ca_pin=None, private_profile_sha=None):
             type(private_profile_sha) is str and re.fullmatch(r"[0-9a-f]{64}", private_profile_sha),
             "private-image-profile-sha",
         )
+        controls = service_stub_controls()
+        need(controls == STUB_CONTROL_COUNT, "private-stub-controls")
         tls = RootTLS(work, private_ca_pin)
-        context = tls.start()
+        context = tls.start(controls)
         QUALIFY_PHASE = "PRIVATE_GH_INERT"
         gh, stock, private_record = acquire_private_gh(work, context)
         tls.rejoin()
@@ -664,6 +667,7 @@ def qualify(work, *, private_ca_pin=None, private_profile_sha=None):
             private_runtime_verified=True,
             private_profile_sha256=private_profile_sha,
             private_ca_pin=list(private_ca_pin),
+            private_service_stub=tls.service_receipt,
             trusted_root=tuf_record,
         )
     return wheel, result
@@ -1148,6 +1152,154 @@ def trusted_root_inventory(raw):
     return scopes
 
 
+STUB_RESOLVE_DIRECTORY = Path("/run/systemd/resolve")
+STUB_RESOLVE_FILE = Path("/run/systemd/resolve/stub-resolv.conf")
+STUB_RESOLVE_OWNER = (989, 989)
+STUB_METADATA_ROLES = (
+    "ca", "hosts", "nsswitch", "alias", "account-passwd", "account-group", "service-owner",
+    "service-directory", "stub-file", "target-closure",
+)
+STUB_HELD_ROLES = (
+    Path("/"), Path("/etc"), Path("/etc/ssl"), Path("/etc/ssl/certs"), CA_PATH,
+    *RESOLVER_FILES, Path("/etc/passwd"), Path("/etc/group"), Path("/run"), Path("/run/systemd"),
+    STUB_RESOLVE_DIRECTORY, STUB_RESOLVE_FILE,
+)
+STUB_CONTROL_COUNT = 26
+
+
+def exact_service_account(passwd: bytes, group: bytes):
+    # Local bounded account files only, never NSS or a generic service-owner rule.
+    def rows(raw, width):
+        need(type(raw) is bytes and 0 < len(raw) <= 65536, "stub-account-extent")
+        need(raw.endswith(b"\n") and b"\r" not in raw and b"\0" not in raw, "stub-account-wire")
+        fields = [line.split(b":") for line in raw[:-1].split(b"\n")]
+        need(0 < len(fields) <= 2048 and all(len(r) == width and r[0] for r in fields), "stub-account-shape")
+        return fields
+
+    def number(field):
+        need(re.fullmatch(rb"(?:0|[1-9][0-9]{0,9})", field) is not None, "stub-account-number")
+        value = int(field)
+        need(0 <= value < 2**32 - 1, "stub-account-range")
+        return value
+
+    users, groups = rows(passwd, 7), rows(group, 4)
+    name = b"systemd-resolve"
+    user = [r for r in users if r[0] == name]
+    named_group = [r for r in groups if r[0] == name]
+    need(len(user) == len(named_group) == 1, "stub-account-unique-name")
+    uid, gid = number(user[0][2]), number(user[0][3])
+    need(number(named_group[0][2]) == gid and (uid, gid) == STUB_RESOLVE_OWNER, "stub-account-owner")
+    need(sum(number(r[2]) == uid for r in users) == 1, "stub-account-unique-uid")
+    need(sum(number(r[2]) == gid for r in groups) == 1, "stub-account-unique-gid")
+    return uid, gid
+
+
+def exact_service_stub_shape(path, mark, directory, owner):
+    # This is the entire non-root exception: exactly one known directory and one stub leaf.
+    need(type(directory) is bool and type(owner) is tuple and len(owner) == 2
+         and all(type(n) is int for n in owner) and owner == STUB_RESOLVE_OWNER, "stub-owner-authority")
+    need(type(mark) is tuple and len(mark) == 9 and all(type(n) is int for n in mark), "stub-mark-shape")
+    need((mark[4], mark[5]) == owner, "stub-owner-mark")
+    if directory:
+        need(path == STUB_RESOLVE_DIRECTORY and stat.S_ISDIR(mark[2])
+             and stat.S_IMODE(mark[2]) == 0o755 and mark[3] == 2, "stub-directory-shape")
+    else:
+        need(path == STUB_RESOLVE_FILE and stat.S_ISREG(mark[2])
+             and stat.S_IMODE(mark[2]) == 0o644 and mark[3] == 1
+             and 0 < mark[6] <= 65536, "stub-file-shape")
+
+
+def exact_service_stub_alias(mark, link):
+    need(type(mark) is tuple and len(mark) == 9 and all(type(n) is int for n in mark),
+         "stub-alias-mark")
+    need(stat.S_ISLNK(mark[2]) and mark[3] == 1 and mark[4] == mark[5] == 0,
+         "stub-alias-shape")
+    need(type(link) is str and link in (str(STUB_RESOLVE_FILE), "../" + str(STUB_RESOLVE_FILE).lstrip("/")),
+         "stub-alias-target")
+    return STUB_RESOLVE_FILE
+
+
+def service_stub_receipt(extent, controls, closed_roles):
+    need(type(extent) is int and 0 < extent <= 65536 and type(controls) is int
+         and controls == STUB_CONTROL_COUNT and type(closed_roles) is int
+         and closed_roles == len(STUB_HELD_ROLES) == 13, "stub-receipt-shape")
+    return {"uid": 989, "gid": 989, "directory_mode": 0o755, "directory_links": 2,
+            "stub_mode": 0o644, "stub_links": 1, "stub_extent": extent,
+            "alias_target": "STUB_ONLY", "account_roles": 2,
+            "metadata_before_ca_resolver_body": True, "controls": controls,
+            "held_roles": len(STUB_HELD_ROLES), "closed_roles": closed_roles}
+
+
+def verify_service_stub_receipt(row):
+    need(type(row) is dict and {"stub_extent", "controls", "closed_roles"} <= set(row), "stub-receipt-fields")
+    expected = service_stub_receipt(row["stub_extent"], row["controls"], row["closed_roles"])
+    need(set(row) == set(expected) and all(type(row[k]) is type(v) and row[k] == v
+                                          for k, v in expected.items()), "stub-receipt-exact")
+
+
+def service_stub_controls():
+    # Entirely invented metadata and account text; no OS path, body, crypto, network or child contact.
+    passwd = b"root:x:0:0:root:/root:/bin/false\nsystemd-resolve:x:989:989::/:/bin/false\n"
+    group = b"root:x:0:\nsystemd-resolve:x:989:\n"
+    d = (1, 2, stat.S_IFDIR | 0o755, 2, 989, 989, 4096, 3, 4)
+    f = (1, 3, stat.S_IFREG | 0o644, 1, 989, 989, 31, 5, 6)
+    a = (1, 4, stat.S_IFLNK | 0o777, 1, 0, 0, 39, 7, 8)
+    owner = exact_service_account(passwd, group)
+    need(owner == STUB_RESOLVE_OWNER, "stub-control-owner")
+    exact_service_stub_shape(STUB_RESOLVE_DIRECTORY, d, True, owner)
+    exact_service_stub_shape(STUB_RESOLVE_FILE, f, False, owner)
+    need(exact_service_stub_alias(a, str(STUB_RESOLVE_FILE)) == STUB_RESOLVE_FILE, "stub-control-absolute")
+    need(exact_service_stub_alias(a, "../run/systemd/resolve/stub-resolv.conf") == STUB_RESOLVE_FILE,
+         "stub-control-relative")
+    row = service_stub_receipt(f[6], STUB_CONTROL_COUNT, len(STUB_HELD_ROLES))
+    verify_service_stub_receipt(row)
+    count = 6
+
+    def changed(mark, index, value):
+        return mark[:index] + (value,) + mark[index + 1:]
+
+    for bad in (
+        lambda: exact_service_account(passwd + passwd.splitlines(keepends=True)[1], group),
+        lambda: exact_service_account(passwd + b"other:x:989:989::/:/bin/false\n", group),
+        lambda: exact_service_account(passwd, group + b"other:x:989:\n"),
+        lambda: exact_service_account(passwd.replace(b":989:989:", b":988:989:"), group),
+        lambda: exact_service_account(passwd, group.replace(b":989:", b":0989:")),
+        lambda: exact_service_account(passwd[:-1], group),
+        lambda: exact_service_stub_shape(Path("/run/systemd"), d, True, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_DIRECTORY, changed(d, 3, 3), True, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_DIRECTORY, changed(d, 2, stat.S_IFDIR | 0o775), True, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_DIRECTORY, changed(d, 4, 0), True, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_FILE, changed(f, 2, stat.S_IFLNK | 0o777), False, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_FILE, changed(f, 3, 2), False, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_FILE, changed(f, 5, 0), False, owner),
+        lambda: exact_service_stub_shape(STUB_RESOLVE_FILE, changed(f, 6, 65537), False, owner),
+        lambda: exact_service_stub_shape(RESOLVER_TARGETS[1], f, False, owner),
+        lambda: exact_service_stub_alias(a, "../run/systemd/resolve/resolv.conf"),
+        lambda: exact_service_stub_alias(changed(a, 4, 989), str(STUB_RESOLVE_FILE)),
+        lambda: verify_service_stub_receipt(dict(row, metadata_before_ca_resolver_body=1)),
+        lambda: verify_service_stub_receipt(dict(row, unexpected=True)),
+        lambda: verify_service_stub_receipt(dict(row, closed_roles=12)),
+    ):
+        try:
+            bad()
+        except Hold:
+            count += 1
+        else:
+            raise Hold("stub-control-false-accept")
+    need(count == STUB_CONTROL_COUNT, "stub-control-count")
+    return count
+
+
+class PrivateStubMetadataHold(Hold):
+    # This type is raised only after known pre-body metadata refusal and exact owned FD retirement.
+    def __init__(self, role, closed_roles):
+        need(type(role) is str and role in STUB_METADATA_ROLES and type(closed_roles) is int
+             and 0 <= closed_roles <= len(STUB_HELD_ROLES), "stub-hold-role")
+        super().__init__("known-service-stub-metadata-refusal")
+        self.role = role
+        self.closed_roles = closed_roles
+
+
 class RootTLS:
     def __init__(self, work: Path, ca_expected: tuple):
         # Expected CA pin must come from an independently accepted exact same-image profile,
@@ -1182,27 +1334,76 @@ class RootTLS:
         self.phase = "NEW"
         self.trust_pin = None
         self.trust_mark = None
+        self.metadata_role = "ca"
+        self.metadata_unknown = False
+        self.service_owner = None
+        self.service_receipt = None
+        self.service_extent = None
+        self.service_controls = None
+        self.retirement_started = False
+        self.retired_roles = 0
+
+    def _metadata_need(self, ok, label):
+        if not ok:
+            self.metadata_unknown = True
+        need(ok, label)
+
+    def _metadata_rejoin(self):
+        # Insertion order is root-first: every parent is admitted before its named child.
+        # A prior named mark and held descriptor are checked before canonical resolution.
+        try:
+            for path, (fd, mark, _) in self.held.items():
+                self._metadata_need(identity(path.lstat()) == mark == identity(os.fstat(fd)),
+                                    "private-tls-prior-mark")
+                self._metadata_need(path.resolve(strict=True) == path, "private-tls-prior-canonical")
+                self._metadata_need(identity(path.lstat()) == mark == identity(os.fstat(fd)),
+                                    "private-tls-prior-postmark")
+            if self.alias is not None:
+                mark, link, target = self.alias
+                self._metadata_need(target in self.held and target == STUB_RESOLVE_FILE,
+                                    "private-tls-alias-held-target")
+                self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                                    and os.readlink(RESOLVER_ALIAS) == link, "private-tls-alias-prior")
+                self._metadata_need(RESOLVER_ALIAS.resolve(strict=True) == target, "private-tls-alias-canonical")
+                fd, target_mark, _ = self.held[target]
+                self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                                    and os.readlink(RESOLVER_ALIAS) == link
+                                    and identity(target.lstat()) == target_mark == identity(os.fstat(fd)),
+                                    "private-tls-alias-postmark")
+        except BaseException:
+            self.metadata_unknown = True
+            raise
 
     def _node(self, path: Path, directory: bool, cap: int = 0):
-        need(path.is_absolute() and path.resolve(strict=True) == path, "private-tls-root-name")
-        mark = identity(path.lstat())
-        need(
-            mark[4] == mark[5] == 0 and not mark[2] & 0o7022 and not os.access(path, os.W_OK, effective_ids=True),
-            "private-tls-root-owner",
-        )
-        if directory:
-            need(stat.S_ISDIR(mark[2]), "private-tls-root-directory")
-            flags = os.O_DIRECTORY
-        else:
-            need(stat.S_ISREG(mark[2]) and mark[3] == 1 and 0 < mark[6] <= cap, "private-tls-root-file")
-            flags = os.O_NONBLOCK
+        self._metadata_rejoin()
+        need(isinstance(path, Path) and path.is_absolute(), "private-tls-root-name")
         if path in self.held:
-            fd, first, digest = self.held[path]
-            need(mark == first == identity(os.fstat(fd)), "private-tls-root-repeated")
+            fd, first, _ = self.held[path]
             return fd, first
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | flags)
+        try:
+            mark = identity(path.lstat())
+        except FileNotFoundError:
+            raise Hold("private-tls-named-role-missing") from None
+        if path in (STUB_RESOLVE_DIRECTORY, STUB_RESOLVE_FILE):
+            exact_service_stub_shape(path, mark, directory, self.service_owner)
+        else:
+            need(mark[4] == mark[5] == 0 and not mark[2] & 0o7022, "private-tls-root-owner")
+            if directory:
+                need(stat.S_ISDIR(mark[2]), "private-tls-root-directory")
+            else:
+                need(stat.S_ISREG(mark[2]) and mark[3] == 1 and 0 < mark[6] <= cap, "private-tls-root-file")
+        need(os.access in os.supports_follow_symlinks and os.access in os.supports_effective_ids,
+             "private-tls-nonwrite-supported")
+        need(not os.access(path, os.W_OK, effective_ids=True, follow_symlinks=False), "private-tls-nonwrite")
+        self._metadata_need(identity(path.lstat()) == mark, "private-tls-preopen-mark")
+        flags = os.O_DIRECTORY if directory else os.O_NONBLOCK
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | flags)
+        except BaseException:
+            self.metadata_unknown = True
+            raise
         self.held[path] = (fd, mark, None)
-        need(identity(os.fstat(fd)) == mark == identity(path.lstat()), "private-tls-root-fd")
+        self._metadata_rejoin()
         return fd, mark
 
     def _parents(self, path: Path):
@@ -1221,54 +1422,132 @@ class RootTLS:
         )
         return raw
 
-    def _file(self, path: Path, cap: int, expected: tuple | None = None) -> bytes:
-        self._parents(path)
-        fd, mark = self._node(path, False, cap)
+    def _read_held(self, path: Path, expected: tuple | None = None) -> bytes:
+        self._metadata_rejoin()
+        need(path in self.held, "private-tls-held-required")
+        fd, mark, prior_digest = self.held[path]
+        need(prior_digest is None, "private-tls-first-read")
         if expected is not None:
             need(mark[6] == expected[0], "private-tls-expected-extent")
-        raw = self._body(fd, mark)
+        try:
+            raw = self._body(fd, mark)
+        except BaseException:
+            self.metadata_unknown = True
+            raise
         digest = sha(raw)
         need(expected is None or (mark[6], digest) == expected, "private-tls-expected-pin")
-        need(identity(path.lstat()) == mark == identity(os.fstat(fd)), "private-tls-held-file")
+        self._metadata_rejoin()
         self.held[path] = (fd, mark, digest)
         return raw
 
+    def _file(self, path: Path, cap: int, expected: tuple | None = None) -> bytes:
+        # The only pre-complete-metadata body contact is the two fixed root-owned account files.
+        need(path in (Path("/etc/passwd"), Path("/etc/group")) and cap == 65536 and expected is None,
+             "private-tls-account-role")
+        self._parents(path)
+        self._node(path, False, cap)
+        return self._read_held(path, expected)
+
     def _resolver(self):
-        for path in RESOLVER_FILES:
-            self._file(path, 65536)
+        # Admit all resolver metadata, including the exact service-owned stub, before any resolver body.
+        for role, path in zip(("hosts", "nsswitch"), RESOLVER_FILES, strict=True):
+            self.metadata_role = role
+            self._parents(path)
+            self._node(path, False, 65536)
+        self.metadata_role = "alias"
         self._parents(RESOLVER_ALIAS)
-        mark = identity(RESOLVER_ALIAS.lstat())
-        if stat.S_ISLNK(mark[2]):
-            need(mark[4] == mark[5] == 0 and mark[3] == 1, "private-tls-resolver-alias-owner")
-            link = os.readlink(RESOLVER_ALIAS)
-            target = resolver_target(link)
-            need(
-                identity(RESOLVER_ALIAS.lstat()) == mark
-                and os.readlink(RESOLVER_ALIAS) == link
-                and RESOLVER_ALIAS.resolve(strict=True) == target,
-                "private-tls-resolver-target",
-            )
-            self.alias = (mark, link, target)
-            self._file(target, 65536)
-        else:
-            self._file(RESOLVER_ALIAS, 65536)
+        self._metadata_rejoin()
+        try:
+            mark = identity(RESOLVER_ALIAS.lstat())
+        except FileNotFoundError:
+            raise Hold("private-tls-alias-missing") from None
+        need(stat.S_ISLNK(mark[2]) and mark[4] == mark[5] == 0 and mark[3] == 1, "private-tls-alias-shape")
+        link = os.readlink(RESOLVER_ALIAS)
+        target = exact_service_stub_alias(mark, link)
+        self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                            and os.readlink(RESOLVER_ALIAS) == link, "private-tls-alias-preaccount")
+        account_raw = []
+        for role, path in (("account-passwd", Path("/etc/passwd")), ("account-group", Path("/etc/group"))):
+            self.metadata_role = role
+            account_raw.append(self._file(path, 65536))
+        self.metadata_role = "service-owner"
+        try:
+            self.service_owner = exact_service_account(*account_raw)
+        finally:
+            account_raw.clear()
+        self.metadata_role = "service-directory"
+        self._metadata_rejoin()
+        self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                            and os.readlink(RESOLVER_ALIAS) == link, "private-tls-alias-predir")
+        self._parents(STUB_RESOLVE_DIRECTORY)
+        self._node(STUB_RESOLVE_DIRECTORY, True)
+        self.metadata_role = "stub-file"
+        self._metadata_rejoin()
+        self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                            and os.readlink(RESOLVER_ALIAS) == link, "private-tls-alias-prefile")
+        self._parents(target)
+        self._node(target, False, 65536)
+        self.metadata_role = "target-closure"
+        self._metadata_rejoin()
+        self._metadata_need(identity(RESOLVER_ALIAS.lstat()) == mark
+                            and os.readlink(RESOLVER_ALIAS) == link, "private-tls-alias-pretarget")
+        self.alias = (mark, link, target)
+        self._metadata_rejoin()
+
+    def _retire_original(self, known):
+        # A failed original mark/close/post-close join is sticky: no retry, no remaining FD contact.
+        try:
+            self._metadata_need(known and not self.metadata_unknown and not self.retirement_started,
+                                "private-tls-retire-not-admitted")
+            self.retirement_started = True
+            self._metadata_rejoin()
+            count = 0
+            while self.held:
+                self._metadata_rejoin()
+                path = next(reversed(self.held))
+                fd, mark, _ = self.held[path]
+                self._metadata_need(identity(path.lstat()) == mark == identity(os.fstat(fd)),
+                                    "private-tls-retire-original-role")
+                closing_alias = self.alias if self.alias is not None and self.alias[2] == path else None
+                if closing_alias is not None:
+                    alias_mark, link, target = closing_alias
+                    self._metadata_need(target == path == STUB_RESOLVE_FILE
+                                        and identity(RESOLVER_ALIAS.lstat()) == alias_mark
+                                        and os.readlink(RESOLVER_ALIAS) == link
+                                        and identity(path.lstat()) == mark == identity(os.fstat(fd)),
+                                        "private-tls-retire-alias-before")
+                self.held.pop(path)
+                if closing_alias is not None:
+                    self.alias = None
+                os.close(fd)
+                # The remaining original ancestors are still held; do not resolve a retired target.
+                self._metadata_rejoin()
+                self._metadata_need(identity(path.lstat()) == mark, "private-tls-retire-original-name-after")
+                if closing_alias is not None:
+                    alias_mark, link, target = closing_alias
+                    self._metadata_need(target == path
+                                        and identity(RESOLVER_ALIAS.lstat()) == alias_mark
+                                        and os.readlink(RESOLVER_ALIAS) == link
+                                        and identity(path.lstat()) == mark, "private-tls-retire-alias-after")
+                count += 1
+                self.retired_roles += 1
+            self._metadata_need(self.alias is None and self.retired_roles == count,
+                                "private-tls-retire-complete")
+            return count
+        except BaseException:
+            self.metadata_unknown = True
+            raise
+
+    def _retire_metadata_refusal(self, known):
+        return self._retire_original(known)
 
     def _rejoin(self):
+        self._metadata_rejoin()
         for path, (fd, mark, digest) in self.held.items():
-            need(
-                path.resolve(strict=True) == path and identity(path.lstat()) == mark == identity(os.fstat(fd)),
-                "private-tls-root-rejoin",
-            )
             if digest is not None:
+                self._metadata_rejoin()
                 need(sha(self._body(fd, mark)) == digest, "private-tls-root-repeat")
-        if self.alias is not None:
-            mark, link, target = self.alias
-            need(
-                identity(RESOLVER_ALIAS.lstat()) == mark
-                and os.readlink(RESOLVER_ALIAS) == link
-                and RESOLVER_ALIAS.resolve(strict=True) == target,
-                "private-tls-resolver-alias-rejoin",
-            )
+                self._metadata_rejoin()
         if self.stage is not None:
             need(
                 work_identity(identity(self.work.lstat())) == self.work_mark
@@ -1289,7 +1568,7 @@ class RootTLS:
         need(self.phase == "READY", "private-tls-rejoin-state")
         self._rejoin()
 
-    def start(self) -> ssl.SSLContext:
+    def start(self, controls: int) -> ssl.SSLContext:
         need(self.phase == "NEW" and not self.held and self.stage is None, "private-tls-single-use")
         self.phase = "UNKNOWN"
         work_mark = identity(self.work.lstat())
@@ -1304,8 +1583,32 @@ class RootTLS:
             )
         work_names = {p.name for p in self.work.iterdir()}
         need(not work_names, "private-tls-work-empty")
-        ca = self._file(CA_PATH, 2 * 1024**2, self.expected)
-        self._resolver()
+        # No CA/resolver body is read until all exact live metadata is admitted.
+        try:
+            self.metadata_role = "ca"
+            self._parents(CA_PATH)
+            _, ca_mark = self._node(CA_PATH, False, 2 * 1024**2)
+            need(ca_mark[6] == self.expected[0], "private-tls-expected-extent")
+            self._resolver()
+            self._metadata_rejoin()
+            need(self.service_owner == STUB_RESOLVE_OWNER and self.alias is not None
+                 and tuple(self.held) == STUB_HELD_ROLES and len(STUB_HELD_ROLES) == 13
+                 and controls == STUB_CONTROL_COUNT, "private-tls-complete-stub-metadata")
+            self.service_extent = self.held[STUB_RESOLVE_FILE][1][6]
+            self.service_controls = controls
+        except Hold:
+            role = self.metadata_role
+            closed = self._retire_metadata_refusal(not self.metadata_unknown)
+            raise PrivateStubMetadataHold(role, closed) from None
+        except BaseException:
+            self._retire_metadata_refusal(False)
+            raise
+        print("FLITZ_PRIVATE_STUB_METADATA PASS account_roles=2 uid=989 gid=989 dir_mode=0755 dir_links=2 "
+              "stub_mode=0644 stub_links=1 stub_bytes=" + str(self.service_extent)
+              + " held_roles=13 ca_resolver_body=NO network=NO", flush=True)
+        ca = self._read_held(CA_PATH, self.expected)
+        for path in (*RESOLVER_FILES, STUB_RESOLVE_FILE):
+            self._read_held(path)
         self._rejoin()
         need(
             identity(self.work.lstat()) == work_mark
@@ -1372,14 +1675,14 @@ class RootTLS:
         }
 
     def retire(self):
-        # One known final rejoin and close per owned descriptor. Any exception means no successor.
+        # Original bodies are rejoined before metadata-only retirement; no child or body after it.
         need(self.phase == "READY", "private-tls-retire-state")
         self.phase = "UNKNOWN"
         self._rejoin()
-        for path in reversed(tuple(self.held)):
-            fd, mark, _ = self.held.pop(path)
-            os.close(fd)
-            need(identity(path.lstat()) == mark, "private-tls-retire-name")
+        need(tuple(self.held) == STUB_HELD_ROLES and self.service_extent is not None
+             and self.service_controls == STUB_CONTROL_COUNT, "private-tls-retire-expected-roster")
+        closed = self._retire_original(True)
+        self.service_receipt = service_stub_receipt(self.service_extent, self.service_controls, closed)
         self.phase = "RETIRED"
 
 
@@ -1436,6 +1739,18 @@ def private_fd_digest(fd: int, mark: tuple) -> str:
     return h.hexdigest()
 
 
+def _private_timeout_cleanup(proc, pid):
+    # Caller is exclusively the genuine preterminal TimeoutExpired branch.
+    # No PID fallback, no force escalation, no capture/source successor after this attempt.
+    try:
+        if (type(pid) is int and pid > 0 and type(proc.pid) is int and proc.pid == pid
+                and proc.poll() is None and os.getpgid(pid) == pid):
+            os.killpg(pid, signal.SIGTERM)
+            proc.wait(timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _run_private_child(label, argv, work, timeout, fd, tls):
     need(
         type(label) is str
@@ -1481,16 +1796,18 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
     fds = {}
     paths = {}
     marks = {}
-    proc = None
-    closed = False
+    known_terminal_hold = False
     try:
+        # Capture birth is single-use; an uncertain birth or mark never retires another FD.
         for name in ("stdout", "stderr"):
             p = work / (label + "-" + name)
             f = os.open(p, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
             fds[name] = f
             paths[name] = p
             m = identity(os.fstat(f))
-            need(m == identity(p.lstat()) and m[6] == 0, "child-capture-owner")
+            need(m == identity(p.lstat()) and stat.S_ISREG(m[2]) and m[3] == 1
+                 and m[4] == os.geteuid() and stat.S_IMODE(m[2]) == 0o600 and m[6] == 0,
+                 "private-child-capture-owner")
             marks[name] = m
         binding = private_gh_observation(work, Path(argv[0]))
         need(
@@ -1510,62 +1827,78 @@ def _run_private_child(label, argv, work, timeout, fd, tls):
             start_new_session=True,
             preexec_fn=restricted_child,
         )
-        rc = proc.wait(timeout=timeout)
-        need(type(rc) is int and 0 <= rc <= 255 and rc != 79, "child-terminal-unadmitted")
+        pid = proc.pid
+        need(type(pid) is int and pid > 0, "private-child-original-pid")
         try:
-            os.killpg(proc.pid, 0)
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # Only this genuine preterminal timeout may test the original live direct/group.
+            tls.phase = "UNKNOWN"
+            _private_timeout_cleanup(proc, pid)
+            raise
+        except BaseException:
+            tls.phase = "UNKNOWN"
+            raise
+        # A returned disallowed, negative or untyped terminal is sticky BEFORE any group,
+        # poll, signal, capture or source contact. A group ambiguity is equally final.
+        need(type(rc) is int and 0 <= rc <= 255 and rc != 79, "private-child-terminal-unadmitted")
+        need(type(proc.pid) is int and proc.pid == pid, "private-child-original-pid-drift")
+        try:
+            os.killpg(pid, 0)
         except ProcessLookupError:
-            closed = True
+            pass
         else:
-            raise Hold("child-group-open")
-        if rc != 0:
-            raise ChildTerminalHold(label, rc)
+            raise Hold("private-child-group-open")
+        tls.rejoin()
         final = {}
         for name, f in fds.items():
             m = identity(os.fstat(f))
             need(
                 m == identity(paths[name].lstat()) and m[:6] == marks[name][:6] and 0 <= m[6] <= 16 * 1024 * 1024,
-                "child-capture-postmark",
+                "private-child-capture-postmark",
             )
             final[name] = m
         result = {}
-        for name, f in fds.items():
-            m = final[name]
-            need(identity(os.fstat(f)) == m == identity(paths[name].lstat()), "child-capture-prebody")
-            raw = os.pread(f, m[6] + 1, 0)
-            need(
-                len(raw) == m[6]
-                and os.pread(f, m[6] + 1, 0) == raw
-                and os.pread(f, 1, m[6]) == b""
-                and identity(os.fstat(f)) == m == identity(paths[name].lstat()),
-                "child-capture-repeat",
-            )
-            result[name] = raw
-        for name, f in reversed(list(fds.items())):
+        if rc == 0:
+            for name, f in fds.items():
+                m = final[name]
+                need(identity(os.fstat(f)) == m == identity(paths[name].lstat()), "private-child-capture-prebody")
+                raw = os.pread(f, m[6] + 1, 0)
+                need(
+                    len(raw) == m[6]
+                    and os.pread(f, m[6] + 1, 0) == raw
+                    and os.pread(f, 1, m[6]) == b""
+                    and identity(os.fstat(f)) == m == identity(paths[name].lstat()),
+                    "private-child-capture-repeat",
+                )
+                result[name] = raw
+        for name in reversed(tuple(fds)):
+            f = fds[name]
+            need(identity(os.fstat(f)) == final[name] == identity(paths[name].lstat()),
+                 "private-child-capture-preclose")
             del fds[name]
             os.close(f)
-            need(identity(paths[name].lstat()) == final[name], "child-capture-close")
+            need(identity(paths[name].lstat()) == final[name], "private-child-capture-close")
+        if rc != 0:
+            known_terminal_hold = True
+            raise ChildTerminalHold(label, rc)
         return result["stdout"], result["stderr"]
-    except BaseException:
-        if proc is not None and not closed:
-            # Only the positively live original direct Popen; never signal an unverified process group.
-            try:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait(timeout=5)
-            except (OSError, subprocess.SubprocessError):
-                pass
+    except ChildTerminalHold:
+        if not known_terminal_hold:
+            tls.phase = "UNKNOWN"
+            raise Hold("private-child-unattributed-terminal") from None
         raise
-    finally:
-        for f in reversed(list(fds.values())):
-            os.close(f)
+    except BaseException:
+        # No poll/kill, capture read, close, or source rejoin after an unknown terminal or
+        # custody failure. The enclosing one-shot process exits; never retry remaining FDs.
+        tls.phase = "UNKNOWN"
+        raise
 
 
 def held_verify_input(path: Path, expected: tuple) -> tuple:
     mark = identity(path.lstat())
     need(
-        path.resolve(strict=True) == path
-        and stat.S_ISREG(mark[2])
+        stat.S_ISREG(mark[2])
         and mark[3] == 1
         and mark[4] == os.geteuid()
         and stat.S_IMODE(mark[2]) == 0o400
@@ -1573,11 +1906,11 @@ def held_verify_input(path: Path, expected: tuple) -> tuple:
         "private-attestation-input-shape",
     )
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
-    try:
-        verify_input_rejoin(path, fd, mark, expected)
-    except BaseException:
-        os.close(fd)
-        raise
+    need(identity(os.fstat(fd)) == mark == identity(path.lstat()), "private-attestation-input-held")
+    need(path.resolve(strict=True) == path, "private-attestation-input-canonical")
+    need(identity(os.fstat(fd)) == mark == identity(path.lstat()), "private-attestation-input-postcanonical")
+    verify_input_rejoin(path, fd, mark, expected)
+    # On a custody exception, caller marks the whole one-shot invocation UNKNOWN.
     return fd, mark, expected
 
 
@@ -1627,6 +1960,7 @@ def invoke_private_gh(work: Path, path: Path, tls: RootTLS, label: str, args: li
         "gh-private-invoke-authority",
     )
     inputs = {}
+    known_failure_retired = False
     try:
         tls.rejoin()
         if label == "attestation":
@@ -1640,49 +1974,54 @@ def invoke_private_gh(work: Path, path: Path, tls: RootTLS, label: str, args: li
                 inputs[target] = held_verify_input(target, pin)
         observed = private_gh_observation(work, path)
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        mark = observed[0]
+        need(
+            identity(os.fstat(fd)) == mark == identity(path.lstat())
+            and private_fd_digest(fd, mark) == GH_BINARY_SHA
+            and private_fd_digest(fd, mark) == GH_BINARY_SHA,
+            "gh-private-invoke-pin",
+        )
+        tls.rejoin()
+        for target, (input_fd, input_mark, expected) in inputs.items():
+            verify_input_rejoin(target, input_fd, input_mark, expected)
+        terminal = None
         try:
-            mark = observed[0]
-            need(
-                identity(os.fstat(fd)) == mark == identity(path.lstat())
-                and private_fd_digest(fd, mark) == GH_BINARY_SHA
-                and private_fd_digest(fd, mark) == GH_BINARY_SHA,
-                "gh-private-invoke-pin",
-            )
-            tls.rejoin()
-            for target, (input_fd, input_mark, expected) in inputs.items():
-                verify_input_rejoin(target, input_fd, input_mark, expected)
             result = _run_private_child(label, [str(path), *args], work, timeout, fd, tls)
-            need(
-                identity(os.fstat(fd)) == mark == identity(path.lstat())
-                and private_fd_digest(fd, mark) == GH_BINARY_SHA
-                and private_gh_observation(work, path) == observed,
-                "gh-private-invoke-postjoin",
-            )
-            tls.rejoin()
-        finally:
-            os.close(fd)
+        except ChildTerminalHold as error:
+            terminal = error
+            result = None
+        # This branch is reachable only after typed natural terminal, original group absent,
+        # and all exact child capture roles retired. Unknown never reaches source or FD contact.
+        need(tls.phase == "READY" and (terminal is not None or
+             (type(result) is tuple and len(result) == 2 and all(type(raw) is bytes for raw in result))),
+             "gh-private-invoke-known-child")
+        need(
+            identity(os.fstat(fd)) == mark == identity(path.lstat())
+            and private_fd_digest(fd, mark) == GH_BINARY_SHA
+            and private_gh_observation(work, path) == observed,
+            "gh-private-invoke-postjoin",
+        )
+        tls.rejoin()
+        need(identity(os.fstat(fd)) == mark == identity(path.lstat()), "gh-private-invoke-preclose")
+        os.close(fd)
         need(identity(path.lstat()) == mark, "gh-private-invoke-close")
         for target in reversed(tuple(inputs)):
-            input_fd, input_mark, expected = inputs.pop(target)
-            try:
-                verify_input_rejoin(target, input_fd, input_mark, expected)
-            finally:
-                os.close(input_fd)
+            input_fd, input_mark, expected = inputs[target]
+            verify_input_rejoin(target, input_fd, input_mark, expected)
+            inputs.pop(target)
+            os.close(input_fd)
             need(identity(target.lstat()) == input_mark, "private-attestation-input-close")
+        if terminal is not None:
+            tls.retire()
+            known_failure_retired = True
+            raise terminal
         return result
+    except ChildTerminalHold:
+        if not known_failure_retired:
+            tls.phase = "UNKNOWN"
+            raise Hold("private-invoke-unattributed-terminal") from None
+        raise
     except BaseException:
+        # No cleanup/contact after an uncertain child, source, capture or FD closure.
         tls.phase = "UNKNOWN"
         raise
-    finally:
-        # Only original owned remaining FD slots, retired once without any named contact.
-        # A failed close remains UNKNOWN and never permits a successor.
-        uncertain_close = False
-        for target in reversed(tuple(inputs)):
-            input_fd, _mark, _expected = inputs.pop(target)
-            try:
-                os.close(input_fd)
-            except OSError:
-                uncertain_close = True
-        if uncertain_close:
-            tls.phase = "UNKNOWN"
-            raise Hold("private-attestation-input-retire-unknown")
