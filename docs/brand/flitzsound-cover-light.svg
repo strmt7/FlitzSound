@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="640" viewBox="0 0 2000 640" role="img" aria-labelledby="title desc">
+  <title id="title">FlitzSound</title>
+  <desc id="desc">A red abstract waveform and the FlitzSound wordmark.</desc>
+  <g id="flitzsound-logo-mark" fill="none" stroke="#ff303a" stroke-width="26" stroke-linecap="round">
+    <path d="M142 282 V358 M246 210 V430 M350 142 V498 M454 232 V408 M558 282 V358"/>
+  </g>
+  <text id="flitzsound-wordmark" x="720" y="376" fill="#15171c" font-family="Segoe UI, Arial, sans-serif" font-size="182" font-weight="700" textLength="1180" lengthAdjust="spacingAndGlyphs">FlitzSound</text>
+</svg>

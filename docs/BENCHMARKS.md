@@ -55,6 +55,63 @@ an internal regression milestone, not a public benchmark.
   (test-only), 2L test bench (no redistribution licence), any NC/ND
   material in the main corpus.
 
+## Additional independent reference lanes (planned, not measured)
+
+These are supplements to the frozen Public Benchmark Protocol v1, not
+replacements for validation-87 or release-confirmation held-out 118.
+No new audio archive or competitor binary is admitted by this plan.
+
+- **Format conformance, not a ratio headline.** Use the [IETF CELLAR FLAC
+  decoder testbench](https://github.com/ietf-wg-cellar/flac-test-files)
+  as an independent CC0-declared fixture catalogue and
+  [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html) as the format
+  authority. Before any acquisition, admit each selected item's exact
+  version, licence/provenance and content category separately; use
+  synthetic or rights-verified nonmusical fixtures only for this lane.
+  Admit the bounded uncommon valid/invalid stream classes explicitly;
+  retain every unsupported or corrupt-input result. Valid full PCM
+  restoration must match exact sample geometry and canonical PCM hash;
+  malformed data must refuse or return the documented permitted
+  behaviour, never silently decode wrong samples. Keep this independent
+  of the existing first-party .fls conformance vectors. It is not a
+  compression-speed or music-corpus score.
+- **Long speech, separately labelled.** Existing LibriSpeech examples
+  remain separate from music. Evaluate only a later rights-admitted
+  full-file subset of the [LibriSpeech 16 kHz corpus](https://openslr.org/12)
+  and optionally the [LibriTTS 24 kHz corpus](https://openslr.org/60),
+  published as CC BY 4.0 with required attribution. These derive from
+  overlapping spoken-book sources: freeze exact source/book/speaker
+  identities and reject any overlap with development, existing
+  corpus-449 speech, or the chosen confirmation set before admission.
+  No resampled/remixed material is silently substituted, no pooled
+  music headline, and no new decoder or corpus is downloaded here.
+- **Standard commercial benchmark exclusion.** The modern
+  [SPEC CPU 2026 817.flac_s](https://spec.org/cpu2026/Docs/benchmarks/817.flac_s/817.flac_s.html)
+  workload is relevant independent methodology, but the
+  [commercial SPEC package](https://spec.org/order/) has an upfront
+  licence cost (the published CPU 2026 V1.0.1 package is US$3,000)
+  and is excluded under the project's zero-fee rule.
+  Do not acquire, execute or claim an official SPEC score.
+
+Before any actual comparison, independently qualify the exact reference
+FLAC implementation and version, binary/source licence and applicable
+build-only versus redistributable terms; see
+[Xiph FLAC licensing](https://xiph.org/flac/license.html) and its
+[1.5.0 release notes](https://xiph.org/flac/2025/02/11/flac-1-5-0-released.html).
+Xiph distinguishes BSD-licensed reference libraries from GPL utilities;
+reference CLI evaluation remains build/test-only, with no bundled binary
+or blanket downstream dependency-rights claim. Equal full PCM, bit depth,
+channel count, sample rate, tags/art policy,
+thread budget and complete physical archive-byte accounting are required.
+Measure complete cold full decode and independently validated cold seeks
+at predeclared positions, not just warmed isolated blocks; retain loss,
+ties, errors, timeouts, unsupported rows, peak resident memory, CPU/wall
+time and environment. Freeze presets, comparator commands, source-disjoint
+holdout and resource limits before reading actual confirmation audio.
+A software Vulkan/CPU run cannot stand in for physical AMD GPU execution.
+These additions are prospective only: no files, media, code, package,
+rights conclusion, score or release is supplied by this documentation.
+
 ## Results
 
 _Frozen held-out 33 results are below (2026-12-19 run and 2026-12-26 cumulative 33/33 re-measure). The synthetic

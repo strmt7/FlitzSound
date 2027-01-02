@@ -1,3 +1,29 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/flitzsound-cover-dark.svg">
+    <img src="docs/brand/flitzsound-cover-light.svg" alt="FlitzSound logo" width="760">
+  </picture>
+</p>
+
+<!-- BEGIN FLITZ BADGES -->
+[![License scope: see applicable terms](https://img.shields.io/static/v1?label=License&message=Scope&color=orange&style=flat)](LICENSING.md)
+[![CI checks](https://img.shields.io/github/actions/workflow/status/strmt7/FlitzSound/ci.yml?branch=main&event=push&label=CI%20checks&style=flat)](https://github.com/strmt7/FlitzSound/actions/workflows/ci.yml)
+[![Workflow guard](https://img.shields.io/github/actions/workflow/status/strmt7/FlitzSound/flitz-workflow-limit-guard.yml?branch=main&label=Workflow%20guard&style=flat)](https://github.com/strmt7/FlitzSound/actions/workflows/flitz-workflow-limit-guard.yml)
+[![Shared lint: not enrolled](https://img.shields.io/static/v1?label=Lint&message=Not%20enrolled&color=lightgrey&style=flat)](CONTRIBUTING.md)
+[![Commits](https://img.shields.io/github/commit-activity/m/strmt7/FlitzSound?label=Commits&style=flat)](https://github.com/strmt7/FlitzSound/commits/main)
+<!-- END FLITZ BADGES -->
+
+[README](README.md) · [License](LICENSING.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Documentation](docs/README.md)
+
+Workflow badges show the latest matching run on `main`, not coverage of every
+commit. CI includes Windows, Android and portable checks, but can deliberately
+select a smaller scope for documentation-only changes. The workflow guard
+checks platform limits; it is not the shared workflow-security audit or a
+product vulnerability scan. Shared lint and the shared workflow-security
+audit have not yet been enrolled in FlitzSound.
+
+[Coverage](https://codecov.io/gh/strmt7/FlitzSound) · [Dependency review](https://github.com/strmt7/FlitzSound/actions/workflows/dependency-review.yml) · [Release workflow](https://github.com/strmt7/FlitzSound/actions/workflows/release.yml) · [Dependabot](https://github.com/strmt7/FlitzSound/security/dependabot)
+
 # FlitzSound
 
 > **Continuing development?** Start with [docs/FUTURE_IMPLEMENTATION_PLAN.md](docs/FUTURE_IMPLEMENTATION_PLAN.md) (complete handoff plan, 2026-12-31) and [handoff/MANIFEST.md](handoff/MANIFEST.md) (bundled patch queues, preregistrations, and inventories).
