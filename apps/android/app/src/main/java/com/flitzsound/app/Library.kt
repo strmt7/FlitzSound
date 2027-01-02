@@ -649,6 +649,67 @@ object LibraryLogic {
         return movePlaylist(playlists, index, delta)
     }
 
+    /**
+     * Moves the track at [trackIndex] in the playlist at
+     * [playlistIndex] by [delta] positions, returning the
+     * updated list and whether anything changed, or null when
+     * either index names nothing. A move that would leave the
+     * playlist and a zero delta are no-ops (moved = false, list
+     * unchanged) rather than wrapping or clamping; the target
+     * is computed in Long so a hostile delta cannot overflow
+     * into a valid-looking index. Other playlists and the
+     * input list are not mutated. No format change: playlist
+     * order is simply trackIds order.
+     */
+    fun movePlaylistTrack(
+        playlists: List<Playlist>,
+        playlistIndex: Int,
+        trackIndex: Int,
+        delta: Int,
+    ): Pair<List<Playlist>, Boolean>? {
+        val target = playlists.getOrNull(playlistIndex) ?: return null
+        if (trackIndex !in target.trackIds.indices) return null
+        val destination = trackIndex.toLong() + delta.toLong()
+        if (destination < 0 ||
+            destination > target.trackIds.lastIndex ||
+            destination == trackIndex.toLong()
+        ) {
+            return playlists to false
+        }
+        val ids = target.trackIds.toMutableList()
+        ids.add(destination.toInt(), ids.removeAt(trackIndex))
+        // Reordering indistinguishable adjacent IDs may change no stored order.
+        if (ids == target.trackIds) return playlists to false
+        val updated = playlists.mapIndexed { index, playlist ->
+            if (index == playlistIndex) {
+                playlist.copy(trackIds = ids)
+            } else {
+                playlist
+            }
+        }
+        return updated to true
+    }
+
+    /** The new exact row reference is the authority for the next dialog click. */
+    data class PlaylistTrackMoveResult(
+        val playlists: List<Playlist>,
+        val target: Playlist,
+        val moved: Boolean,
+    )
+
+    fun movePlaylistTrackByIdentity(
+        playlists: List<Playlist>,
+        row: Playlist,
+        trackIndex: Int,
+        delta: Int,
+    ): PlaylistTrackMoveResult? {
+        val index = uniquePlaylistIndex(playlists, row) ?: return null
+        val (updated, moved) = movePlaylistTrack(
+            playlists, index, trackIndex, delta,
+        ) ?: return null
+        return PlaylistTrackMoveResult(updated, updated[index], moved)
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

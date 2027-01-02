@@ -322,6 +322,98 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun movePlaylistTrackSwapsAndRejectsOutOfRangeMoves() {
+        val playlists = listOf(
+            Playlist("A", listOf("a", "b", "c")),
+            Playlist("B", listOf("d")),
+        )
+        val down = LibraryLogic.movePlaylistTrack(playlists, 0, 0, 1)
+        assertTrue(down!!.second)
+        assertEquals(listOf("b", "a", "c"), down.first[0].trackIds)
+        assertEquals(playlists[1], down.first[1])
+        assertEquals(listOf("a", "b", "c"), playlists[0].trackIds)
+        val up = LibraryLogic.movePlaylistTrack(playlists, 0, 2, -1)
+        assertEquals(listOf("a", "c", "b"), up!!.first[0].trackIds)
+        // Edge and zero moves are no-ops, never wrap/clamp.
+        val edge = LibraryLogic.movePlaylistTrack(playlists, 0, 0, -1)
+        assertEquals(false, edge!!.second)
+        assertEquals(playlists, edge.first)
+        assertEquals(
+            false,
+            LibraryLogic.movePlaylistTrack(playlists, 0, 2, 1)!!.second,
+        )
+        assertEquals(
+            false,
+            LibraryLogic.movePlaylistTrack(playlists, 0, 1, 0)!!.second,
+        )
+        assertNull(LibraryLogic.movePlaylistTrack(playlists, -1, 0, 1))
+        assertNull(LibraryLogic.movePlaylistTrack(playlists, 2, 0, 1))
+        assertNull(LibraryLogic.movePlaylistTrack(playlists, 0, -1, 1))
+        assertNull(LibraryLogic.movePlaylistTrack(playlists, 0, 3, -1))
+        // Overflowing delta fails closed as a no-op.
+        val hostile =
+            LibraryLogic.movePlaylistTrack(playlists, 0, 1, Int.MAX_VALUE)
+        assertEquals(false, hostile!!.second)
+        assertEquals(playlists, hostile.first)
+    }
+
+    @Test
+    fun movePlaylistTrackRetainsExactIdentityAndNextDialogAuthority() {
+        val ids = listOf("known", "unresolved", "known")
+        val first = Playlist("Same", ids)
+        val second = Playlist("Same", ids)
+        val other = Playlist("Other", listOf("ordinary"))
+        val playlists = listOf(first, second, other)
+        assertEquals(first, second)
+        assertTrue(first !== second)
+        val moved = LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, second, 1, -1,
+        )!!
+        assertTrue(moved.moved)
+        assertTrue(moved.playlists[0] === first)
+        assertTrue(moved.playlists[2] === other)
+        assertTrue(moved.target === moved.playlists[1])
+        assertTrue(moved.target !== second)
+        assertEquals(listOf("unresolved", "known", "known"), moved.target.trackIds)
+        assertEquals(ids, playlists[1].trackIds)
+        assertNull(LibraryLogic.movePlaylistTrackByIdentity(
+            moved.playlists, second, 0, 1,
+        ))
+        val restored = LibraryLogic.movePlaylistTrackByIdentity(
+            moved.playlists, moved.target, 0, 1,
+        )!!
+        assertTrue(restored.moved)
+        assertEquals(ids, restored.target.trackIds)
+        assertTrue(restored.target === restored.playlists[1])
+        assertNull(LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, second.copy(), 1, -1,
+        ))
+        assertNull(LibraryLogic.movePlaylistTrackByIdentity(
+            listOf(second, second), second, 1, -1,
+        ))
+        assertNull(LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, second, -1, 1,
+        ))
+        assertNull(LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, second, ids.size, -1,
+        ))
+        val hostile = LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, second, 1, Int.MIN_VALUE,
+        )!!
+        assertTrue(!hostile.moved)
+        assertTrue(hostile.playlists === playlists)
+        assertTrue(hostile.target === second)
+        val equalTracks = Playlist("Equal", listOf("same", "same"))
+        val equalList = listOf(equalTracks)
+        val equalMove = LibraryLogic.movePlaylistTrackByIdentity(
+            equalList, equalTracks, 0, 1,
+        )!!
+        assertTrue(!equalMove.moved)
+        assertTrue(equalMove.playlists === equalList)
+        assertTrue(equalMove.target === equalTracks)
+    }
+
+    @Test
     fun playlistCodecRoundTripsHostileNames() {
         val playlists = listOf(
             Playlist("Road: trip\n2026", listOf("content://a/1:2", "content://b")),

@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -449,6 +451,10 @@ fun NowPlayingScreen(
     var renameTarget by remember { mutableStateOf<Int?>(null) }
     var renameSnapshot by remember { mutableStateOf<List<Playlist>?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    // Exact row reference for the track-order dialog, never a stale index.
+    var reorderTarget by remember {
+        mutableStateOf<Playlist?>(null, referentialEqualityPolicy())
+    }
     // Distinct value-equal rows must still keep their exact in-session order.
     var playlists by remember {
         mutableStateOf(loadPlaylists(context), referentialEqualityPolicy())
@@ -557,6 +563,107 @@ fun NowPlayingScreen(
                 }
             }
         }
+    }
+
+
+    fun movePlaylistTrackBy(row: Playlist, trackIndex: Int, delta: Int) {
+        if (reorderTarget !== row) {
+            folderStatus = "Playlist row changed; choose the track again."
+            return
+        }
+        if (tab != LibraryTab.PLAYLISTS || openGroup != null || renameTarget != null) {
+            reorderTarget = null
+            folderStatus = "Playlist view changed; nothing was moved."
+            return
+        }
+        val result = LibraryLogic.movePlaylistTrackByIdentity(
+            playlists, row, trackIndex, delta,
+        )
+        if (result == null) {
+            reorderTarget = null
+            folderStatus = "Playlist row changed or is ambiguous; nothing was moved."
+            return
+        }
+        if (!result.moved) {
+            folderStatus = "Playlist track order unchanged."
+            return
+        }
+        val queued = try {
+            updatePlaylists(result.playlists)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+        // updatePlaylists replaces in-memory state before requesting an
+        // asynchronous preference save. Retarget only an exact live new row,
+        // never the old index or a value-equal replacement.
+        val live = LibraryLogic.uniquePlaylistIndex(playlists, result.target) != null
+        if (reorderTarget === row) {
+            reorderTarget = if (live) result.target else null
+        }
+        if (expandedPlaylist === row) {
+            expandedPlaylist = if (live) result.target else null
+        }
+        val direction = if (delta < 0) "up" else "down"
+        folderStatus = when {
+            !live -> "Track move not confirmed; reopen the playlist."
+            queued -> "Moved track $direction (save queued)."
+            else -> "Track moved in this session; saving failed."
+        }
+    }
+
+    reorderTarget?.let { row ->
+        val live = tab == LibraryTab.PLAYLISTS && openGroup == null && renameTarget == null &&
+            LibraryLogic.uniquePlaylistIndex(playlists, row) != null
+        AlertDialog(
+            onDismissRequest = {
+                if (reorderTarget === row) reorderTarget = null
+            },
+            title = { Text(text = "Reorder tracks") },
+            text = {
+                if (!live) {
+                    Text(text = "Playlist changed; close and reopen the track order.")
+                } else {
+                    val byId = library.associateBy { it.id }
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        itemsIndexed(row.trackIds) { trackIndex, trackId ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = byId[trackId]?.displayTitle ?: trackId,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        movePlaylistTrackBy(row, trackIndex, -1)
+                                    },
+                                    enabled = trackIndex > 0,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Move track ${trackIndex + 1} up"
+                                    },
+                                ) { Text(text = "Up") }
+                                TextButton(
+                                    onClick = {
+                                        movePlaylistTrackBy(row, trackIndex, 1)
+                                    },
+                                    enabled = trackIndex < row.trackIds.lastIndex,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Move track ${trackIndex + 1} down"
+                                    },
+                                ) { Text(text = "Down") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (reorderTarget === row) reorderTarget = null
+                }) {
+                    Text(text = "Done")
+                }
+            },
+        )
     }
 
     // Rename dialog. Fully qualified material3 names: the clean
@@ -1970,16 +2077,20 @@ fun NowPlayingScreen(
                             }
                             TextButton(
                                 onClick = {
-                                    val snapshot = playlists.toList()
-                                    val matches = snapshot.indices.filter {
-                                        snapshot[it] === playlist
-                                    }
-                                    if (matches.size == 1) {
-                                        renameDraft = playlist.name
-                                        renameSnapshot = snapshot
-                                        renameTarget = matches.single()
+                                    if (reorderTarget != null) {
+                                        folderStatus = "Close the track order dialog before renaming."
                                     } else {
-                                        folderStatus = "Playlist row is no longer unique."
+                                        val snapshot = playlists.toList()
+                                        val matches = snapshot.indices.filter {
+                                            snapshot[it] === playlist
+                                        }
+                                        if (matches.size == 1) {
+                                            renameDraft = playlist.name
+                                            renameSnapshot = snapshot
+                                            renameTarget = matches.single()
+                                        } else {
+                                            folderStatus = "Playlist row is no longer unique."
+                                        }
                                     }
                                 },
                             ) {
@@ -2040,6 +2151,29 @@ fun NowPlayingScreen(
                                 },
                             ) {
                                 Text(text = "Down")
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    if (tab == LibraryTab.PLAYLISTS &&
+                                        openGroup == null && renameTarget == null &&
+                                        reorderTarget == null &&
+                                        LibraryLogic.uniquePlaylistIndex(
+                                            playlists, playlist,
+                                        ) != null && playlist.trackIds.size > 1
+                                    ) {
+                                        reorderTarget = playlist
+                                    } else {
+                                        folderStatus = "Playlist row is no longer unique."
+                                    }
+                                },
+                                enabled = moveIndex != null && playlist.trackIds.size > 1 &&
+                                    renameTarget == null && reorderTarget == null,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Reorder tracks in ${playlist.name}"
+                                },
+                            ) {
+                                Text(text = "Order")
                             }
                         }
                         if (expandedPlaylist == playlist) {
