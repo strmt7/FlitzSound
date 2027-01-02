@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
     // changed under the view instead of removing whatever
     // shifted into that index.
     private int _openPlaylistIndex = -1;
+    private bool _playlistMutationDialogActive;
     private List<string> _playlistViewPaths = new();
     private int _queueIndex = -1;
     // Queue-view snapshot: the files the displayed rows named
@@ -799,7 +800,8 @@ public sealed partial class MainWindow : Window
             SearchBox == null || SearchCountText == null ||
             RenamePlaylistButton == null || AddToPlaylistButton == null ||
             AddToPlaylistLabel == null || NewPlaylistButton == null ||
-            DeletePlaylistButton == null || ClearSearchButton == null ||
+            MovePlaylistButton == null || DeletePlaylistButton == null ||
+            ClearSearchButton == null ||
             ViewTitleText == null)
             return;
         var items = new List<string>();
@@ -825,6 +827,8 @@ public sealed partial class MainWindow : Window
             QueuePlayButton.Visibility = queueButtons;
             QueueRemoveButton.Visibility = queueButtons;
         }
+        MovePlaylistButton.Visibility = NewPlaylistButton.Visibility;
+        MovePlaylistButton.IsEnabled = _playlists.Count > 1;
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         List<LibraryEntry> filtered =
             LibraryGrouping.Search(_library, _searchQuery);
@@ -1359,84 +1363,193 @@ public sealed partial class MainWindow : Window
     private async void OnRenamePlaylistClicked(
         object sender, RoutedEventArgs e)
     {
-        if (LibraryList == null || StatusText == null ||
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
             _view != LibraryView.Playlists || _openGroup != null)
             return;
-        if (_playlists.Count == 0)
+        _playlistMutationDialogActive = true;
+        try
         {
-            StatusText.Text = "No playlist to rename yet.";
-            return;
-        }
-        var snapshot = new List<Playlist>(_playlists);
-        var names = new List<string>();
-        foreach (Playlist playlist in snapshot)
-            names.Add(playlist.Name);
-        // An open playlist names the intended default; its selected track
-        // index is not a playlist index. The chooser always shows the list.
-        int selected = _openPlaylistIndex;
-        var list = new ListView
-        {
-            ItemsSource = names,
-            SelectedIndex = selected >= 0 &&
-                selected < names.Count ? selected : 0,
-            MaxHeight = 240,
-        };
-        var box = new TextBox
-        {
-            Text = names[list.SelectedIndex],
-            Header = "New name",
-        };
-        list.SelectionChanged += (_, _) =>
-        {
-            if (list.SelectedIndex >= 0 && list.SelectedIndex < names.Count)
-                box.Text = names[list.SelectedIndex];
-        };
-        var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(list);
-        panel.Children.Add(box);
-        var dialog = new ContentDialog
-        {
-            Title = "Rename playlist",
-            Content = panel,
-            PrimaryButtonText = "Rename",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = LibraryList.XamlRoot,
-        };
-        if (await dialog.ShowAsync() !=
-            ContentDialogResult.Primary)
-            return;
-        int index = list.SelectedIndex;
-        if (_view != LibraryView.Playlists || _openGroup != null ||
-            index < 0 || index >= snapshot.Count ||
-            !PlaylistCodec.SamePlaylistSnapshot(_playlists, snapshot))
-        {
+            if (_playlists.Count == 0)
+            {
+                StatusText.Text = "No playlist to rename yet.";
+                return;
+            }
+            var snapshot = new List<Playlist>(_playlists);
+            var names = new List<string>();
+            foreach (Playlist playlist in snapshot)
+                names.Add(playlist.Name);
+            // An open playlist names the intended default; its selected track
+            // index is not a playlist index. The chooser always shows the list.
+            int selected = _openPlaylistIndex;
+            var list = new ListView
+            {
+                ItemsSource = names,
+                SelectedIndex = selected >= 0 &&
+                    selected < names.Count ? selected : 0,
+                MaxHeight = 240,
+            };
+            var box = new TextBox
+            {
+                Text = names[list.SelectedIndex],
+                Header = "New name",
+            };
+            list.SelectionChanged += (_, _) =>
+            {
+                if (list.SelectedIndex >= 0 && list.SelectedIndex < names.Count)
+                    box.Text = names[list.SelectedIndex];
+            };
+            var panel = new StackPanel { Spacing = 12 };
+            panel.Children.Add(list);
+            panel.Children.Add(box);
+            var dialog = new ContentDialog
+            {
+                Title = "Rename playlist",
+                Content = panel,
+                PrimaryButtonText = "Rename",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult result;
+            try { result = await dialog.ShowAsync(); }
+            catch (Exception)
+            {
+                StatusText.Text = "Could not open the rename chooser.";
+                return;
+            }
+            if (result != ContentDialogResult.Primary)
+                return;
+            int index = list.SelectedIndex;
+            if (_view != LibraryView.Playlists || _openGroup != null ||
+                index < 0 || index >= snapshot.Count ||
+                !PlaylistCodec.SamePlaylistSnapshot(_playlists, snapshot))
+            {
+                StatusText.Text =
+                    "That playlist no longer exists; " +
+                    "it was not renamed.";
+                return;
+            }
+            var outcome = PlaylistCodec.RenamePlaylist(
+                _playlists, index, box.Text);
+            if (outcome == null)
+            {
+                StatusText.Text =
+                    "Playlist name cannot be empty.";
+                return;
+            }
+            if (!outcome.Value.Renamed)
+            {
+                StatusText.Text =
+                    $"\"{box.Text.Trim()}\" is already the " +
+                    "name of a playlist.";
+                return;
+            }
+            _playlists = outcome.Value.Playlists;
+            bool saved = SavePlaylists();
+            RefreshLibraryView();
             StatusText.Text =
-                "That playlist no longer exists; " +
-                "it was not renamed.";
-            return;
+                $"Renamed playlist to \"{_playlists[index].Name}\"." +
+                (saved ? "" : " Save not confirmed; this change may be lost.");
         }
-        var outcome = PlaylistCodec.RenamePlaylist(
-            _playlists, index, box.Text);
-        if (outcome == null)
+        finally
         {
-            StatusText.Text =
-                "Playlist name cannot be empty.";
-            return;
+            _playlistMutationDialogActive = false;
         }
-        if (!outcome.Value.Renamed)
+    }
+
+
+    // Move one explicitly chosen playlist in the top-level list. The chooser
+    // names its rows by ordinal and size, but mutation uses the reference
+    // snapshot rather than a name or the selection cleared by view refresh.
+    private async void OnMovePlaylistClicked(
+        object sender, RoutedEventArgs e)
+    {
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
+            _view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex >= 0)
+            return;
+        _playlistMutationDialogActive = true;
+        try
         {
-            StatusText.Text =
-                $"\"{box.Text.Trim()}\" is already the " +
-                "name of a playlist.";
-            return;
+            if (_playlists.Count < 2)
+            {
+                StatusText.Text = "At least two playlists are needed to move.";
+                return;
+            }
+            var prepared = PlaylistCodec.PrepareMovePlaylistChooser(_playlists);
+            if (prepared == null)
+            {
+                StatusText.Text =
+                    "Playlists changed or are too large to show safely; nothing was moved.";
+                return;
+            }
+            var chooser = prepared.Value;
+            var snapshot = chooser.Snapshot;
+            var choices = chooser.Choices;
+            int selected = LibraryList.SelectedIndex;
+            var list = new ListView
+            {
+                ItemsSource = choices,
+                SelectedIndex = selected >= 0 &&
+                    selected < snapshot.Count ? selected : 0,
+                MaxHeight = 240,
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "Move playlist",
+                Content = list,
+                PrimaryButtonText = "Move up",
+                SecondaryButtonText = "Move down",
+                CloseButtonText = "Cancel",
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult result;
+            try { result = await dialog.ShowAsync(); }
+            catch (Exception)
+            {
+                StatusText.Text = "Could not open the move chooser.";
+                return;
+            }
+            if (result != ContentDialogResult.Primary &&
+                result != ContentDialogResult.Secondary)
+                return;
+            if (_view != LibraryView.Playlists || _openGroup != null ||
+                _openPlaylistIndex >= 0)
+            {
+                StatusText.Text =
+                    "Playlist view changed; nothing was moved.";
+                return;
+            }
+            int delta = result == ContentDialogResult.Primary ? -1 : 1;
+            int index = list.SelectedIndex;
+            var outcome = PlaylistCodec.MovePlaylistFromChooser(
+                _playlists, snapshot, chooser.PathCounts, index, delta);
+            if (outcome == null)
+            {
+                StatusText.Text =
+                    "Playlists changed or the choice is ambiguous; " +
+                    "nothing was moved.";
+                return;
+            }
+            string name = snapshot[index].Name;
+            if (!outcome.Value.Moved)
+            {
+                StatusText.Text =
+                    $"\"{name}\" is already " +
+                    (delta < 0 ? "first." : "last.");
+                return;
+            }
+            _playlists = outcome.Value.Playlists;
+            bool saved = SavePlaylists();
+            RefreshLibraryView();
+            StatusText.Text = $"Moved \"{name}\" " +
+                (delta < 0 ? "up." : "down.") +
+                (saved ? "" : " Save not confirmed; this change may be lost.");
         }
-        _playlists = outcome.Value.Playlists;
-        bool saved = SavePlaylists();
-        RefreshLibraryView();
-        StatusText.Text =
-            $"Renamed playlist to \"{_playlists[index].Name}\"." +
-            (saved ? "" : " Save not confirmed; this change may be lost.");
+        finally
+        {
+            _playlistMutationDialogActive = false;
+        }
     }
 
     private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
@@ -1480,124 +1593,137 @@ public sealed partial class MainWindow : Window
     private async void OnAddToPlaylistClicked(
         object sender, RoutedEventArgs e)
     {
-        if (LibraryList == null || StatusText == null)
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null)
             return;
-        PlaylistTrackIntent<LibraryEntry>? intent = _playlistTrackIntent;
-        LibraryEntry? entry = IsPlaylistTrackView()
-            ? PlaylistCodec.ResolveTrackIntent(
-                _displayedTracks, _libraryGeneration, intent)
-            : null;
-        if (entry == null)
+        _playlistMutationDialogActive = true;
+        try
         {
-            SetPlaylistTrackIntent(null);
-            StatusText.Text = "Click a track in the library first.";
-            return;
-        }
-        string path = entry.File.Path;
-        if (string.IsNullOrEmpty(path))
-        {
-            StatusText.Text =
-                $"\"{entry.DisplayTitle}\" has no file path " +
-                "to store in a playlist.";
-            return;
-        }
-        if (_playlists.Count == 0)
-        {
-            _playlists = PlaylistCodec.NewPlaylistWithTrack(
-                _playlists, path);
-            bool saved = SavePlaylists();
-            StatusText.Text =
-                $"Added \"{entry.DisplayTitle}\" to " +
-                $"\"{_playlists[^1].Name}\"." +
-                (saved ? "" : " Save not confirmed; this change may be lost.");
-            return;
-        }
-        var snapshot = new List<Playlist>(_playlists);
-        var choices = new List<string>();
-        foreach (Playlist playlist in snapshot)
-        {
-            bool already = false;
-            foreach (string existing in playlist.Paths)
-                already |= existing == path;
-            choices.Add(
-                $"{playlist.Name} " +
-                $"({playlist.Paths.Count} tracks)" +
-                (already ? " — already added" : ""));
-        }
-        var list = new ListView
-        {
-            ItemsSource = choices,
-            SelectedIndex = 0,
-            MaxHeight = 320,
-        };
-        var dialog = new ContentDialog
-        {
-            Title =
-                $"Add \"{entry.DisplayTitle}\" to playlist",
-            Content = list,
-            PrimaryButtonText = "Add",
-            SecondaryButtonText = "New playlist",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = LibraryList.XamlRoot,
-        };
-        ContentDialogResult result =
-            await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary &&
-            result != ContentDialogResult.Secondary)
-            return;
-        // The modal chooser may outlive a view rebuild, a new track click
-        // or a library rescan. Do not silently add an old/shifted track.
-        if (!ReferenceEquals(intent, _playlistTrackIntent) ||
-            !IsPlaylistTrackView() ||
-            !ReferenceEquals(entry, PlaylistCodec.ResolveTrackIntent(
-                _displayedTracks, _libraryGeneration, intent)) ||
-            !string.Equals(entry.File.Path, path, StringComparison.Ordinal))
-        {
-            if (ReferenceEquals(intent, _playlistTrackIntent))
+            PlaylistTrackIntent<LibraryEntry>? intent = _playlistTrackIntent;
+            LibraryEntry? entry = IsPlaylistTrackView()
+                ? PlaylistCodec.ResolveTrackIntent(
+                    _displayedTracks, _libraryGeneration, intent)
+                : null;
+            if (entry == null)
+            {
                 SetPlaylistTrackIntent(null);
-            StatusText.Text =
-                "Library changed; click the track again. Nothing was added.";
-            return;
+                StatusText.Text = "Click a track in the library first.";
+                return;
+            }
+            string path = entry.File.Path;
+            if (string.IsNullOrEmpty(path))
+            {
+                StatusText.Text =
+                    $"\"{entry.DisplayTitle}\" has no file path " +
+                    "to store in a playlist.";
+                return;
+            }
+            if (_playlists.Count == 0)
+            {
+                _playlists = PlaylistCodec.NewPlaylistWithTrack(
+                    _playlists, path);
+                bool saved = SavePlaylists();
+                StatusText.Text =
+                    $"Added \"{entry.DisplayTitle}\" to " +
+                    $"\"{_playlists[^1].Name}\"." +
+                    (saved ? "" : " Save not confirmed; this change may be lost.");
+                return;
+            }
+            var snapshot = new List<Playlist>(_playlists);
+            var choices = new List<string>();
+            foreach (Playlist playlist in snapshot)
+            {
+                bool already = false;
+                foreach (string existing in playlist.Paths)
+                    already |= existing == path;
+                choices.Add(
+                    $"{playlist.Name} " +
+                    $"({playlist.Paths.Count} tracks)" +
+                    (already ? " — already added" : ""));
+            }
+            var list = new ListView
+            {
+                ItemsSource = choices,
+                SelectedIndex = 0,
+                MaxHeight = 320,
+            };
+            var dialog = new ContentDialog
+            {
+                Title =
+                    $"Add \"{entry.DisplayTitle}\" to playlist",
+                Content = list,
+                PrimaryButtonText = "Add",
+                SecondaryButtonText = "New playlist",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult result;
+            try { result = await dialog.ShowAsync(); }
+            catch (Exception)
+            {
+                StatusText.Text = "Could not open the add-to-playlist chooser.";
+                return;
+            }
+            if (result != ContentDialogResult.Primary &&
+                result != ContentDialogResult.Secondary)
+                return;
+            // The modal chooser may outlive a view rebuild, a new track click
+            // or a library rescan. Do not silently add an old/shifted track.
+            if (!ReferenceEquals(intent, _playlistTrackIntent) ||
+                !IsPlaylistTrackView() ||
+                !ReferenceEquals(entry, PlaylistCodec.ResolveTrackIntent(
+                    _displayedTracks, _libraryGeneration, intent)) ||
+                !string.Equals(entry.File.Path, path, StringComparison.Ordinal))
+            {
+                if (ReferenceEquals(intent, _playlistTrackIntent))
+                    SetPlaylistTrackIntent(null);
+                StatusText.Text =
+                    "Library changed; click the track again. Nothing was added.";
+                return;
+            }
+            if (!PlaylistCodec.SamePlaylistSnapshot(_playlists, snapshot))
+            {
+                StatusText.Text =
+                    "Playlists changed; reopen the chooser. Nothing was added.";
+                return;
+            }
+            if (result == ContentDialogResult.Secondary)
+            {
+                _playlists = PlaylistCodec.NewPlaylistWithTrack(
+                    _playlists, path);
+                bool saved = SavePlaylists();
+                StatusText.Text =
+                    $"Added \"{entry.DisplayTitle}\" to " +
+                    $"\"{_playlists[^1].Name}\"." +
+                    (saved ? "" : " Save not confirmed; this change may be lost.");
+                return;
+            }
+            var outcome = PlaylistCodec.AddTrackToPlaylist(
+                _playlists, list.SelectedIndex, path);
+            if (outcome == null)
+            {
+                StatusText.Text =
+                    "That playlist no longer exists; " +
+                    $"\"{entry.DisplayTitle}\" was not added.";
+                return;
+            }
+            string name =
+                outcome.Value.Playlists[list.SelectedIndex].Name;
+            if (!outcome.Value.Added)
+            {
+                StatusText.Text =
+                    $"\"{entry.DisplayTitle}\" is already in \"{name}\".";
+                return;
+            }
+            _playlists = outcome.Value.Playlists;
+            bool addedSaved = SavePlaylists();
+            StatusText.Text = $"Added \"{entry.DisplayTitle}\" to \"{name}\"." +
+                (addedSaved ? "" : " Save not confirmed; this change may be lost.");
         }
-        if (!PlaylistCodec.SamePlaylistSnapshot(_playlists, snapshot))
+        finally
         {
-            StatusText.Text =
-                "Playlists changed; reopen the chooser. Nothing was added.";
-            return;
+            _playlistMutationDialogActive = false;
         }
-        if (result == ContentDialogResult.Secondary)
-        {
-            _playlists = PlaylistCodec.NewPlaylistWithTrack(
-                _playlists, path);
-            bool saved = SavePlaylists();
-            StatusText.Text =
-                $"Added \"{entry.DisplayTitle}\" to " +
-                $"\"{_playlists[^1].Name}\"." +
-                (saved ? "" : " Save not confirmed; this change may be lost.");
-            return;
-        }
-        var outcome = PlaylistCodec.AddTrackToPlaylist(
-            _playlists, list.SelectedIndex, path);
-        if (outcome == null)
-        {
-            StatusText.Text =
-                "That playlist no longer exists; " +
-                $"\"{entry.DisplayTitle}\" was not added.";
-            return;
-        }
-        string name =
-            outcome.Value.Playlists[list.SelectedIndex].Name;
-        if (!outcome.Value.Added)
-        {
-            StatusText.Text =
-                $"\"{entry.DisplayTitle}\" is already in \"{name}\".";
-            return;
-        }
-        _playlists = outcome.Value.Playlists;
-        bool addedSaved = SavePlaylists();
-        StatusText.Text = $"Added \"{entry.DisplayTitle}\" to \"{name}\"." +
-            (addedSaved ? "" : " Save not confirmed; this change may be lost.");
     }
 
     private void RestorePlaylists()

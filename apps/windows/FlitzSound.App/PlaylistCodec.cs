@@ -297,6 +297,155 @@ internal static class PlaylistCodec
         return (updated, true);
     }
 
+    /// <summary>
+    /// Move the playlist at <paramref name="index"/> by
+    /// <paramref name="delta"/> positions (the UI passes -1/+1),
+    /// preserving every playlist's name and paths. Returns null
+    /// when the index names no playlist; a move that would
+    /// leave the list and a zero delta are honest no-ops
+    /// (Moved false, list unchanged) rather than wrapping or
+    /// clamping onto a neighbour the user did not choose.
+    /// Input is not mutated; the persisted order is simply the
+    /// list order, so no format change.
+    /// </summary>
+    internal static (List<Playlist> Playlists, bool Moved)?
+        MovePlaylist(
+            IReadOnlyList<Playlist> playlists, int index,
+            int delta)
+    {
+        if (index < 0 || index >= playlists.Count)
+            return null;
+        // long arithmetic: a hostile delta must not overflow
+        // into a valid-looking target.
+        long target = (long)index + delta;
+        if (delta == 0 || target < 0 ||
+            target >= playlists.Count)
+            return (new List<Playlist>(playlists), false);
+        var updated = new List<Playlist>(playlists);
+        Playlist moved = updated[index];
+        updated.RemoveAt(index);
+        updated.Insert((int)target, moved);
+        return (updated, true);
+    }
+
+
+    // The chooser shows complete rows, never a truncated subset. Bound the
+    // displayed metadata before building labels; path bodies are not opened.
+    private const int MaxMoveChooserRows = 10_000;
+    private const int MaxMoveChooserNameChars = 32_768;
+    private const int MaxMoveChooserChars = 4 * 1024 * 1024;
+
+    private static bool MatchesMoveChooserRows(
+        IReadOnlyList<Playlist> current,
+        IReadOnlyList<Playlist> snapshot,
+        IReadOnlyList<int> pathCounts)
+    {
+        if (snapshot.Count < 2 || snapshot.Count > MaxMoveChooserRows ||
+            pathCounts.Count != snapshot.Count ||
+            !SamePlaylistSnapshot(current, snapshot))
+            return false;
+        for (int i = 0; i < snapshot.Count; i++)
+        {
+            Playlist row = snapshot[i];
+            if (row is null || row.Paths is null || pathCounts[i] < 0 ||
+                row.Paths.Count != pathCounts[i])
+                return false;
+        }
+        return SamePlaylistSnapshot(current, snapshot);
+    }
+
+    internal static (IReadOnlyList<Playlist> Snapshot,
+        IReadOnlyList<string> Choices, IReadOnlyList<int> PathCounts)?
+        PrepareMovePlaylistChooser(IReadOnlyList<Playlist> current)
+    {
+        int count = current.Count;
+        if (count < 2 || count > MaxMoveChooserRows)
+            return null;
+
+        var snapshot = new List<Playlist>(count);
+        var pathCounts = new int[count];
+        var labelChars = new int[count];
+        long total = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (current.Count != count)
+                return null;
+            Playlist row = current[i];
+            if (row is null || row.Name is null || row.Paths is null ||
+                row.Name.Length > MaxMoveChooserNameChars)
+                return null;
+            int paths = row.Paths.Count;
+            if (paths < 0)
+                return null;
+            // Exact existing label: "<index>. <name> (<count> tracks)".
+            long length = (long)(i + 1).ToString().Length +
+                row.Name.Length + paths.ToString().Length + 12;
+            if (length > MaxMoveChooserChars - total)
+                return null;
+            total += length;
+            labelChars[i] = (int)length;
+            pathCounts[i] = paths;
+            snapshot.Add(row);
+        }
+        if (!MatchesMoveChooserRows(current, snapshot, pathCounts))
+            return null;
+
+        // Only after the complete label budget and reference rejoin.
+        var choices = new List<string>(count);
+        long actual = 0;
+        for (int i = 0; i < count; i++)
+        {
+            Playlist row = snapshot[i];
+            if (row.Paths.Count != pathCounts[i])
+                return null;
+            string label = $"{i + 1}. {row.Name} ({pathCounts[i]} tracks)";
+            if (label.Length != labelChars[i] || label.Length > MaxMoveChooserChars - actual)
+                return null;
+            actual += label.Length;
+            choices.Add(label);
+        }
+        if (actual != total || !MatchesMoveChooserRows(current, snapshot, pathCounts))
+            return null;
+        return (snapshot.AsReadOnly(), choices.AsReadOnly(), Array.AsReadOnly(pathCounts));
+    }
+
+    // Rejoin the same displayed path counts as well as exact row identities
+    // after the chooser returns. Moving a row never edits its paths.
+    internal static (List<Playlist> Playlists, bool Moved)?
+        MovePlaylistFromChooser(
+            IReadOnlyList<Playlist> current,
+            IReadOnlyList<Playlist> snapshot,
+            IReadOnlyList<int> pathCounts, int index, int delta)
+    {
+        return MatchesMoveChooserRows(current, snapshot, pathCounts)
+            ? MovePlaylistFromSnapshot(current, snapshot, index, delta)
+            : null;
+    }
+
+    /// <summary>
+    /// Resolve the explicitly chosen row against the entire reference snapshot
+    /// taken before the chooser. A same-name/value replacement, reorder, or
+    /// changed count is stale. An identical object reference appearing more
+    /// than once is ambiguous; distinct same-name playlists remain selectable.
+    /// </summary>
+    internal static (List<Playlist> Playlists, bool Moved)?
+        MovePlaylistFromSnapshot(
+            IReadOnlyList<Playlist> current,
+            IReadOnlyList<Playlist> snapshot, int index, int delta)
+    {
+        if (index < 0 || index >= snapshot.Count ||
+            !SamePlaylistSnapshot(current, snapshot))
+            return null;
+        Playlist chosen = snapshot[index];
+        int occurrences = 0;
+        foreach (Playlist playlist in current)
+            if (ReferenceEquals(playlist, chosen))
+                occurrences++;
+        return occurrences == 1
+            ? MovePlaylist(current, index, delta)
+            : null;
+    }
+
     internal static List<Playlist>? Decode(string? encoded)
     {
         if (string.IsNullOrEmpty(encoded))

@@ -28,6 +28,14 @@ internal static class PlaylistCodecTests
                    LastClickedTrackAuthority));
         tests.Add(("playlists/save-authority-fallback",
                    SaveAuthorityFallback));
+        tests.Add(("playlists/move-swaps-and-rejects",
+                   MovePlaylist));
+        tests.Add(("playlists/move-snapshot-authority",
+                   MovePlaylistSnapshotAuthority));
+        tests.Add(("playlists/move-chooser-bounded-complete",
+                   MovePlaylistChooserIsBoundedAndExact));
+        tests.Add(("playlists/move-chooser-stale-counts",
+                   MovePlaylistChooserRejectsStaleAndChangedCounts));
         tests.Add(("playlists/wire-format-pinned", WireFormat));
         tests.Add(("playlists/rename-trims-and-rejects",
                    RenamePlaylist));
@@ -231,6 +239,116 @@ internal static class PlaylistCodecTests
             playlists, 0, null) == null, "null name");
     }
 
+    private static void MovePlaylist()
+    {
+        var playlists = new List<Playlist>
+        {
+            new("A", new[] { "a.fls" }),
+            new("B", new[] { "b.fls", "c.fls" }),
+            new("C", new[] { "d.fls" }),
+        };
+        var down = PlaylistCodec.MovePlaylist(playlists, 0, 1);
+        Check.True(down != null && down.Value.Moved,
+            "move down applied");
+        Check.Equal("B", down!.Value.Playlists[0].Name,
+            "down order first");
+        Check.Equal("A", down.Value.Playlists[1].Name,
+            "down order second");
+        Check.Equal(1, down.Value.Playlists[1].Paths.Count,
+            "paths preserved");
+        Check.Equal("A", playlists[0].Name,
+            "input not mutated");
+        var up = PlaylistCodec.MovePlaylist(playlists, 2, -1);
+        Check.True(up != null && up.Value.Moved,
+            "move up applied");
+        Check.Equal("C", up!.Value.Playlists[1].Name,
+            "up order");
+        // Edge and zero moves are no-ops, never wrap/clamp.
+        var edge = PlaylistCodec.MovePlaylist(playlists, 0, -1);
+        Check.True(edge != null && !edge.Value.Moved,
+            "first up is no-op");
+        Check.Equal("A", edge!.Value.Playlists[0].Name,
+            "edge keeps order");
+        var last = PlaylistCodec.MovePlaylist(playlists, 2, 1);
+        Check.True(last != null && !last.Value.Moved,
+            "last down is no-op");
+        var zero = PlaylistCodec.MovePlaylist(playlists, 1, 0);
+        Check.True(zero != null && !zero.Value.Moved,
+            "zero delta is no-op");
+        Check.True(PlaylistCodec.MovePlaylist(
+            playlists, -1, 1) == null, "negative index");
+        Check.True(PlaylistCodec.MovePlaylist(
+            playlists, 3, -1) == null, "past-end index");
+        var hostile = PlaylistCodec.MovePlaylist(
+            playlists, 1, int.MaxValue);
+        Check.True(hostile != null && !hostile.Value.Moved,
+            "overflowing delta fails closed");
+    }
+
+
+    private static void MovePlaylistSnapshotAuthority()
+    {
+        var samePaths = new[] { "a.fls" };
+        var first = new Playlist("Same", samePaths);
+        var second = new Playlist("Same", samePaths);
+        var third = new Playlist("Other", new[] { "b.fls" });
+        var current = new List<Playlist> { first, second, third };
+        var snapshot = new List<Playlist>(current);
+        Check.True(first == second && !ReferenceEquals(first, second),
+            "equal value does not imply the same playlist reference");
+        var moved = PlaylistCodec.MovePlaylistFromSnapshot(
+            current, snapshot, 1, -1);
+        Check.True(moved != null && moved.Value.Moved,
+            "explicit second equal-name row moves");
+        Check.True(ReferenceEquals(moved!.Value.Playlists[0], second) &&
+            ReferenceEquals(moved.Value.Playlists[1], first) &&
+            ReferenceEquals(moved.Value.Playlists[2], third),
+            "exact selected reference moved, other identities retained");
+        Check.True(ReferenceEquals(current[0], first) &&
+            ReferenceEquals(current[1], second),
+            "current and snapshot input order untouched");
+        var replacement = new List<Playlist>
+        {
+            first, new Playlist(second.Name, second.Paths), third,
+        };
+        Check.True(replacement[1] == second &&
+            !ReferenceEquals(replacement[1], second),
+            "replacement value equality adversarial control");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            replacement, snapshot, 1, -1) == null,
+            "same-name equal-value replacement cannot be moved");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            new List<Playlist> { second, first, third },
+            snapshot, 1, -1) == null,
+            "stale reordered snapshot refused");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            new List<Playlist> { first, third },
+            snapshot, 1, -1) == null,
+            "stale removal refused");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            new List<Playlist> { first, second, third, first },
+            snapshot, 1, -1) == null,
+            "stale addition refused");
+        var repeated = new List<Playlist> { first, first, third };
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            repeated, new List<Playlist>(repeated), 0, 1) == null,
+            "same object in two positions is ambiguous");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            current, snapshot, -1, 1) == null,
+            "negative chooser index refused");
+        Check.True(PlaylistCodec.MovePlaylistFromSnapshot(
+            current, snapshot, 3, 1) == null,
+            "past-end chooser index refused");
+        var edge = PlaylistCodec.MovePlaylistFromSnapshot(
+            current, snapshot, 0, -1);
+        Check.True(edge != null && !edge.Value.Moved,
+            "valid first row up is no-op");
+        var hostile = PlaylistCodec.MovePlaylistFromSnapshot(
+            current, snapshot, 1, int.MinValue);
+        Check.True(hostile != null && !hostile.Value.Moved,
+            "extreme negative delta cannot overflow");
+    }
+
     // Playlist record equality compares Paths by reference,
     // so compare name and paths element by element.
     private static void CheckPlaylists(
@@ -252,6 +370,121 @@ internal static class PlaylistCodecTests
                             actual[i].Paths[j],
                             $"{what}: path[{i}][{j}]");
         }
+    }
+
+    private static void MovePlaylistChooserIsBoundedAndExact()
+    {
+        var samePaths = new[] { "a.fls" };
+        var first = new Playlist("Same", samePaths);
+        var second = new Playlist("Same", samePaths);
+        var current = new List<Playlist> { first, second };
+        var prepared = PlaylistCodec.PrepareMovePlaylistChooser(current);
+        Check.True(prepared != null, "exact chooser admitted");
+        var chooser = prepared!.Value;
+        Check.Equal("1. Same (1 tracks)", chooser.Choices[0],
+            "first complete label");
+        Check.Equal("2. Same (1 tracks)", chooser.Choices[1],
+            "second equal-valued row has its own label");
+        Check.True(ReferenceEquals(chooser.Snapshot[0], first) &&
+            ReferenceEquals(chooser.Snapshot[1], second),
+            "exact row references, not equal-valued copies");
+        var edge = PlaylistCodec.MovePlaylistFromChooser(
+            current, chooser.Snapshot, chooser.PathCounts, 0, -1);
+        Check.True(edge != null && !edge.Value.Moved &&
+            ReferenceEquals(edge.Value.Playlists[0], first), "edge remains no-op");
+        var moved = PlaylistCodec.MovePlaylistFromChooser(
+            current, chooser.Snapshot, chooser.PathCounts, 1, -1);
+        Check.True(moved != null && moved.Value.Moved &&
+            ReferenceEquals(moved.Value.Playlists[0], second),
+            "exact selected equal-valued row moved");
+        Check.True(ReferenceEquals(current[0], first) &&
+            ReferenceEquals(current[1], second), "original unchanged");
+
+        var noRead = new MoveChooserRows(10_001, _ =>
+            throw new InvalidOperationException("oversize must not be read"));
+        Check.True(PlaylistCodec.PrepareMovePlaylistChooser(noRead) == null,
+            "row cap before row reads");
+        Check.True(PlaylistCodec.PrepareMovePlaylistChooser(new List<Playlist> { first }) == null,
+            "one row has nothing to move");
+        Check.True(PlaylistCodec.PrepareMovePlaylistChooser(new List<Playlist>
+        {
+            first, new(new string('x', 32_769), Array.Empty<string>()),
+        }) == null, "name cap before label copy");
+
+        const int cap = 4 * 1024 * 1024;
+        var rows = new List<Playlist>();
+        string bigName = new string('x', 32_768);
+        int prefix = 0;
+        for (int i = 1; i <= 127; i++)
+        {
+            rows.Add(new Playlist(bigName, Array.Empty<string>()));
+            prefix += $"{i}. {bigName} (0 tracks)".Length;
+        }
+        int finalIndex = 128;
+        int zero = 0;
+        int tail = cap - prefix - $"{finalIndex}.  ({zero} tracks)".Length;
+        Check.True(tail > 0 && tail <= 32_768, "exact bound fixture");
+        rows.Add(new Playlist(new string('x', tail), Array.Empty<string>()));
+        var exact = PlaylistCodec.PrepareMovePlaylistChooser(rows);
+        Check.True(exact != null, "exact complete display extent");
+        int extent = 0;
+        foreach (string label in exact!.Value.Choices)
+            extent += label.Length;
+        Check.Equal(cap, extent, "all labels at exact bound");
+        rows[127] = new Playlist(new string('x', tail + 1), Array.Empty<string>());
+        Check.True(PlaylistCodec.PrepareMovePlaylistChooser(rows) == null,
+            "one character over refuses whole chooser");
+        Check.Equal(128, rows.Count, "no truncated input or mutation");
+    }
+
+    private static void MovePlaylistChooserRejectsStaleAndChangedCounts()
+    {
+        var first = new Playlist("Same", new List<string> { "a" });
+        var second = new Playlist("Same", first.Paths);
+        int reads = 0;
+        var drifting = new MoveChooserRows(2, i => i == 0
+            ? (++reads == 1 ? first : new Playlist(first.Name, first.Paths)) : second);
+        Check.True(PlaylistCodec.PrepareMovePlaylistChooser(drifting) == null,
+            "equal replacement during snapshot preparation refused");
+
+        var mutablePaths = new List<string> { "a" };
+        var row = new Playlist("Mutable", mutablePaths);
+        var current = new List<Playlist> { row, second };
+        var prepared = PlaylistCodec.PrepareMovePlaylistChooser(current)!.Value;
+        mutablePaths.Add("b");
+        Check.True(PlaylistCodec.MovePlaylistFromChooser(current,
+            prepared.Snapshot, prepared.PathCounts, 0, 1) == null,
+            "same row changed displayed track count while chooser open");
+        Check.True(ReferenceEquals(current[0], row) &&
+            ReferenceEquals(current[1], second), "stale move leaves order unchanged");
+
+        var replacement = new List<Playlist> { row, new Playlist(second.Name, second.Paths) };
+        var fresh = PlaylistCodec.PrepareMovePlaylistChooser(current)!.Value;
+        Check.True(PlaylistCodec.MovePlaylistFromChooser(replacement,
+            fresh.Snapshot, fresh.PathCounts, 1, -1) == null,
+            "stale equal-value row replacement refused");
+        Check.True(PlaylistCodec.MovePlaylistFromChooser(current,
+            fresh.Snapshot, new[] { 2 }, 0, 1) == null,
+            "incomplete displayed count authority refused");
+    }
+
+    private sealed class MoveChooserRows : IReadOnlyList<Playlist>
+    {
+        private readonly Func<int, Playlist> _read;
+        public MoveChooserRows(int count, Func<int, Playlist> read)
+        {
+            Count = count;
+            _read = read;
+        }
+        public int Count { get; }
+        public Playlist this[int index] => _read(index);
+        public IEnumerator<Playlist> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+                yield return this[i];
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
+            GetEnumerator();
     }
 
     private static void WireFormat()

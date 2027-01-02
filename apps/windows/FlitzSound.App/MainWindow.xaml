@@ -138,6 +138,10 @@
                                 Content="Delete playlist"
                                 Visibility="Collapsed"
                                 Click="OnPlaylistDeleteClicked" />
+                        <Button x:Name="MovePlaylistButton"
+                                Content="Move playlist"
+                                Visibility="Collapsed"
+                                Click="OnMovePlaylistClicked" />
                         <Button x:Name="DeletePlaylistButton"
                                 Content="Delete playlist"
                                 Visibility="Collapsed"
