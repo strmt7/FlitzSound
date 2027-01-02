@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -59,7 +60,13 @@ public sealed partial class MainWindow : Window
     private List<LibraryEntry> _displayedTracks = new();
     private PlaylistTrackIntent<LibraryEntry>? _playlistTrackIntent;
     private string _searchQuery = "";
-    private List<Playlist> _playlists = new();
+    private IReadOnlyList<Playlist> _playlists = Array.Empty<Playlist>();
+    private static Task<PlaylistPersistenceOwner>? s_playlistOwnerLoad;
+    private PlaylistPersistenceOwner? _playlistStore;
+    private long _playlistGeneration;
+    private bool _playlistWindowClosed;
+    private bool _playlistCloseAwaiting;
+    private bool _playlistCloseAuthorized;
     private bool _refreshingList;
     // internal: App's file-activation filter checks the
     // same list, so picker, drop and activation agree.
@@ -204,6 +211,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Closed += (_, _) => _playlistWindowClosed = true;
+        AppWindow.Closing += OnPlaylistWindowClosing;
         ExtendsContentIntoTitleBar = true;
         // The custom title bar row replaces the hidden system
         // title bar: register it as the drag region, keep its
@@ -268,7 +277,7 @@ public sealed partial class MainWindow : Window
         RestoreOutputSetting();
         RestoreRepeatShuffle();
         RestoreVolume();
-        RestorePlaylists();
+        _ = RestorePlaylistsAsync();
         // Fire-and-forget: resolving paths is async, and the
         // restore yields to any explicit open/play meanwhile
         // (generation guards inside).
@@ -782,7 +791,7 @@ public sealed partial class MainWindow : Window
         if (AddToPlaylistButton == null || AddToPlaylistLabel == null)
             return;
         LibraryEntry? entry = intent?.Track;
-        AddToPlaylistButton.IsEnabled = entry != null;
+        AddToPlaylistButton.IsEnabled = entry != null && PlaylistMutationsReady;
         AddToPlaylistLabel.Text = entry == null
             ? "Add clicked track to playlist\u2026"
             : $"Add \"{entry.DisplayTitle}\" to playlist\u2026";
@@ -828,7 +837,7 @@ public sealed partial class MainWindow : Window
             QueueRemoveButton.Visibility = queueButtons;
         }
         MovePlaylistButton.Visibility = NewPlaylistButton.Visibility;
-        MovePlaylistButton.IsEnabled = _playlists.Count > 1;
+        UpdatePlaylistMutationControls();
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         List<LibraryEntry> filtered =
             LibraryGrouping.Search(_library, _searchQuery);
@@ -1231,9 +1240,10 @@ public sealed partial class MainWindow : Window
         await PlayPlaylistAsync(_playlists[_openPlaylistIndex]);
     }
 
-    private void OnPlaylistRemoveTrackClicked(
+    private async void OnPlaylistRemoveTrackClicked(
         object sender, RoutedEventArgs e)
     {
+        if (_playlistWindowClosed) return;
         if (_view != LibraryView.Playlists || _openGroup != null ||
             _openPlaylistIndex < 0 ||
             _openPlaylistIndex >= _playlists.Count)
@@ -1241,115 +1251,116 @@ public sealed partial class MainWindow : Window
             StatusText.Text = "Open a playlist first.";
             return;
         }
-        int index = LibraryList.SelectedIndex;
-        if (index < 0 || index >= _playlistViewPaths.Count)
+        if (!CanStartPlaylistMutation()) return;
+        try
         {
-            StatusText.Text = "Select a playlist track first.";
-            return;
+            int index = LibraryList.SelectedIndex;
+            if (index < 0 || index >= _playlistViewPaths.Count)
+            {
+                StatusText.Text = "Select a playlist track first.";
+                return;
+            }
+            int playlistIndex = _openPlaylistIndex;
+            Playlist playlist = _playlists[playlistIndex];
+            // The displayed position is still the exact occurrence to remove.
+            if (index >= playlist.Paths.Count ||
+                playlist.Paths[index] != _playlistViewPaths[index])
+            {
+                StatusText.Text = "Playlist changed; that track was not removed. Select it again.";
+                RefreshLibraryView();
+                return;
+            }
+            Playlist? updated = PlaylistCodec.RemoveTrackAt(playlist, index);
+            if (updated == null)
+            {
+                StatusText.Text = "Playlist changed; that track was not removed. Select it again.";
+                RefreshLibraryView();
+                return;
+            }
+            string removedPath = _playlistViewPaths[index];
+            string? removed = Path.GetFileName(removedPath);
+            if (string.IsNullOrEmpty(removed))
+                removed = string.IsNullOrEmpty(removedPath) ? "(no path)" : removedPath;
+            var candidate = new List<Playlist>(_playlists);
+            candidate[playlistIndex] = updated;
+            if (!await CommitPlaylistCandidateAsync(candidate, playlist, updated)) return;
+            StatusText.Text = $"Removed \"{removed}\" from \"{playlist.Name}\".";
         }
-        Playlist playlist = _playlists[_openPlaylistIndex];
-        // Fail closed if the playlist changed since the rows
-        // were built: the selected index must still name the
-        // same path, or Remove would drop a shifted track.
-        if (index >= playlist.Paths.Count ||
-            playlist.Paths[index] != _playlistViewPaths[index])
+        catch (Exception)
         {
-            StatusText.Text =
-                "Playlist changed; that track was not removed. " +
-                "Select it again.";
-            RefreshLibraryView();
-            return;
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist removal could not be completed.";
         }
-        Playlist? updated =
-            PlaylistCodec.RemoveTrackAt(playlist, index);
-        if (updated == null)
-        {
-            StatusText.Text =
-                "Playlist changed; that track was not removed. " +
-                "Select it again.";
-            RefreshLibraryView();
-            return;
-        }
-        string removedPath = _playlistViewPaths[index];
-        string removed = Path.GetFileName(removedPath);
-        if (string.IsNullOrEmpty(removed))
-            removed = string.IsNullOrEmpty(removedPath)
-                ? "(no path)" : removedPath;
-        _playlists[_openPlaylistIndex] = updated;
-        bool saved = SavePlaylists();
-        RefreshLibraryView();
-        StatusText.Text =
-            $"Removed \"{removed}\" from \"{playlist.Name}\"." +
-            (saved ? "" : " Save not confirmed; this change may be lost.");
     }
 
-    private void OnPlaylistDeleteClicked(
+    private async void OnPlaylistDeleteClicked(
         object sender, RoutedEventArgs e)
     {
+        if (_playlistWindowClosed) return;
         if (_view != LibraryView.Playlists || _openGroup != null ||
             _openPlaylistIndex < 0)
         {
             StatusText.Text = "Open a playlist first.";
             return;
         }
-        if (_openPlaylistIndex >= _playlists.Count)
+        if (!CanStartPlaylistMutation()) return;
+        try
         {
-            _openPlaylistIndex = -1;
-            RefreshLibraryView();
-            StatusText.Text = "That playlist is no longer there.";
-            return;
+            int index = _openPlaylistIndex;
+            if (index >= _playlists.Count)
+            {
+                _openPlaylistIndex = -1;
+                RefreshLibraryView();
+                StatusText.Text = "That playlist is no longer there.";
+                return;
+            }
+            string name = _playlists[index].Name;
+            var candidate = new List<Playlist>(_playlists);
+            candidate.RemoveAt(index);
+            if (!await CommitPlaylistCandidateAsync(candidate)) return;
+            StatusText.Text = $"Deleted playlist \"{name}\".";
         }
-        string name = _playlists[_openPlaylistIndex].Name;
-        _playlists.RemoveAt(_openPlaylistIndex);
-        _openPlaylistIndex = -1;
-        bool saved = SavePlaylists();
-        RefreshLibraryView();
-        StatusText.Text = $"Deleted playlist \"{name}\"." +
-            (saved ? "" : " Save not confirmed; this change may be lost.");
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist deletion could not be completed.";
+        }
     }
 
-    private void OnNewPlaylistClicked(object sender, RoutedEventArgs e)
+    private async void OnNewPlaylistClicked(object sender, RoutedEventArgs e)
     {
+        if (_playlistWindowClosed) return;
+        if (_view != LibraryView.Playlists || _openGroup != null || _openPlaylistIndex >= 0)
+            return;
+        if (!CanStartPlaylistMutation()) return;
         if (_library.Count == 0)
         {
             StatusText.Text = "Open a library folder first.";
             return;
         }
-        var libraryPaths = new List<string?>();
-        foreach (LibraryEntry entry in _library)
-            libraryPaths.Add(entry.File.Path);
-        (List<string> paths, int skippedPathless) =
-            PlaylistCodec.SnapshotPaths(libraryPaths);
-        if (paths.Count == 0)
+        try
         {
-            // Nothing storable: do not create and persist an
-            // empty playlist and call it a success.
-            StatusText.Text =
-                "No playlist created: none of the library tracks " +
-                "has a file path to store.";
-            return;
+            // Complete bounded admission before allocating the new playlist paths.
+            // File.Path is existing library metadata only; no track body is opened.
+            var result = BoundedPlaylistSnapshot.CreateFromLibrary(
+                _playlists, _library, entry => entry.File.Path);
+            if (result.Kind == PlaylistLibraryCandidateKind.Empty)
+            {
+                StatusText.Text = "No playlist created: none of the library tracks has a file path to store.";
+                return;
+            }
+            if (result.Kind != PlaylistLibraryCandidateKind.Ready || result.Rows is null)
+            {
+                StatusText.Text = "Library or playlist set changed or is too large to save safely. Nothing was created.";
+                return;
+            }
+            if (!await CommitPlaylistCandidateAsync(result.Rows)) return;
+            StatusText.Text = result.Skipped == 0
+                ? $"Created playlist \"{result.Name}\" with {result.Stored} tracks."
+                : $"Created playlist \"{result.Name}\" with {result.Stored} tracks ({result.Skipped} without a file path skipped).";
         }
-        // Smallest unused number, not Count + 1: after deleting
-        // "Playlist 1" from {1, 2}, Count + 1 reissues
-        // "Playlist 2", leaving two indistinguishable playlists
-        // (rows and status messages name them only by this).
-        var existingNames = new HashSet<string>();
-        foreach (Playlist playlist in _playlists)
-            existingNames.Add(playlist.Name);
-        int number = 1;
-        while (existingNames.Contains($"Playlist {number}"))
-            number++;
-        string name = $"Playlist {number}";
-        _playlists.Add(new Playlist(name, paths));
-        bool saved = SavePlaylists();
-        RefreshLibraryView();
-        StatusText.Text = (skippedPathless == 0
-            ? $"Created playlist \"{name}\" with {paths.Count} tracks."
-            : $"Created playlist \"{name}\" with {paths.Count} tracks " +
-              $"({skippedPathless} without a file path skipped).") +
-            (saved
-                ? ""
-                : " Save not confirmed for the next launch.");
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist creation could not be completed.";
+        }
     }
 
     // Playlists only ever get auto-generated names
@@ -1364,9 +1375,10 @@ public sealed partial class MainWindow : Window
         object sender, RoutedEventArgs e)
     {
         if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
-            _view != LibraryView.Playlists || _openGroup != null)
+            _view != LibraryView.Playlists || _openGroup != null || !CanStartPlaylistMutation())
             return;
         _playlistMutationDialogActive = true;
+        UpdatePlaylistMutationControls();
         try
         {
             if (_playlists.Count == 0)
@@ -1414,9 +1426,10 @@ public sealed partial class MainWindow : Window
             try { result = await dialog.ShowAsync(); }
             catch (Exception)
             {
-                StatusText.Text = "Could not open the rename chooser.";
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the rename chooser.";
                 return;
             }
+            if (_playlistWindowClosed) return;
             if (result != ContentDialogResult.Primary)
                 return;
             int index = list.SelectedIndex;
@@ -1444,16 +1457,20 @@ public sealed partial class MainWindow : Window
                     "name of a playlist.";
                 return;
             }
-            _playlists = outcome.Value.Playlists;
-            bool saved = SavePlaylists();
-            RefreshLibraryView();
-            StatusText.Text =
-                $"Renamed playlist to \"{_playlists[index].Name}\"." +
-                (saved ? "" : " Save not confirmed; this change may be lost.");
+            var candidate = outcome.Value.Playlists;
+            Playlist renamed = candidate[index];
+            string name = renamed.Name;
+            if (!await CommitPlaylistCandidateAsync(candidate, snapshot[index], renamed)) return;
+            StatusText.Text = $"Renamed playlist to \"{name}\".";
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist rename could not be completed.";
         }
         finally
         {
             _playlistMutationDialogActive = false;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
         }
     }
 
@@ -1466,9 +1483,10 @@ public sealed partial class MainWindow : Window
     {
         if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
             _view != LibraryView.Playlists || _openGroup != null ||
-            _openPlaylistIndex >= 0)
+            _openPlaylistIndex >= 0 || !CanStartPlaylistMutation())
             return;
         _playlistMutationDialogActive = true;
+        UpdatePlaylistMutationControls();
         try
         {
             if (_playlists.Count < 2)
@@ -1507,9 +1525,10 @@ public sealed partial class MainWindow : Window
             try { result = await dialog.ShowAsync(); }
             catch (Exception)
             {
-                StatusText.Text = "Could not open the move chooser.";
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the move chooser.";
                 return;
             }
+            if (_playlistWindowClosed) return;
             if (result != ContentDialogResult.Primary &&
                 result != ContentDialogResult.Secondary)
                 return;
@@ -1539,44 +1558,47 @@ public sealed partial class MainWindow : Window
                     (delta < 0 ? "first." : "last.");
                 return;
             }
-            _playlists = outcome.Value.Playlists;
-            bool saved = SavePlaylists();
-            RefreshLibraryView();
-            StatusText.Text = $"Moved \"{name}\" " +
-                (delta < 0 ? "up." : "down.") +
-                (saved ? "" : " Save not confirmed; this change may be lost.");
+            if (!await CommitPlaylistCandidateAsync(outcome.Value.Playlists)) return;
+            StatusText.Text = $"Moved \"{name}\" " + (delta < 0 ? "up." : "down.");
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist move could not be completed.";
         }
         finally
         {
             _playlistMutationDialogActive = false;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
         }
     }
 
-    private void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
+    private async void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
     {
-        // Delete what is visibly selected, nothing else. A
-        // remembered index outlived RefreshLibraryView clearing
-        // the list selection (navigate away and back, or create
-        // a playlist), so Delete removed a playlist the UI showed
-        // as unselected. The list selection is the single source
-        // of truth; -1 (nothing selected) deletes nothing.
-        int index = _view == LibraryView.Playlists && _openGroup == null
-            ? LibraryLogic.PlaylistDeleteIndex(
-                LibraryList.SelectedIndex, _playlists.Count)
-            : -1;
-        if (index < 0)
+        if (_playlistWindowClosed) return;
+        if (!CanStartPlaylistMutation()) return;
+        try
         {
-            StatusText.Text = "Select a playlist first.";
-            return;
+            // Top-level selection alone is authoritative; a track row in an open
+            // playlist cannot be interpreted as a top-level playlist index.
+            int index = _view == LibraryView.Playlists && _openGroup == null &&
+                _openPlaylistIndex < 0
+                ? LibraryLogic.PlaylistDeleteIndex(LibraryList.SelectedIndex, _playlists.Count)
+                : -1;
+            if (index < 0)
+            {
+                StatusText.Text = "Select a playlist first.";
+                return;
+            }
+            string name = _playlists[index].Name;
+            var candidate = new List<Playlist>(_playlists);
+            candidate.RemoveAt(index);
+            if (!await CommitPlaylistCandidateAsync(candidate)) return;
+            StatusText.Text = $"Deleted playlist \"{name}\".";
         }
-        string name = _playlists[index].Name;
-        _playlists.RemoveAt(index);
-        bool saved = SavePlaylists();
-        RefreshLibraryView();
-        StatusText.Text = $"Deleted playlist \"{name}\"." +
-            (saved
-                ? ""
-                : " Save not confirmed for the next launch.");
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist deletion could not be completed.";
+        }
     }
 
     // Add the selected library/group track to a playlist the
@@ -1593,9 +1615,11 @@ public sealed partial class MainWindow : Window
     private async void OnAddToPlaylistClicked(
         object sender, RoutedEventArgs e)
     {
-        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null)
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
+            !CanStartPlaylistMutation())
             return;
         _playlistMutationDialogActive = true;
+        UpdatePlaylistMutationControls();
         try
         {
             PlaylistTrackIntent<LibraryEntry>? intent = _playlistTrackIntent;
@@ -1609,6 +1633,7 @@ public sealed partial class MainWindow : Window
                 StatusText.Text = "Click a track in the library first.";
                 return;
             }
+            string title = entry.DisplayTitle;
             string path = entry.File.Path;
             if (string.IsNullOrEmpty(path))
             {
@@ -1619,13 +1644,10 @@ public sealed partial class MainWindow : Window
             }
             if (_playlists.Count == 0)
             {
-                _playlists = PlaylistCodec.NewPlaylistWithTrack(
-                    _playlists, path);
-                bool saved = SavePlaylists();
-                StatusText.Text =
-                    $"Added \"{entry.DisplayTitle}\" to " +
-                    $"\"{_playlists[^1].Name}\"." +
-                    (saved ? "" : " Save not confirmed; this change may be lost.");
+                var first = PlaylistCodec.NewPlaylistWithTrack(_playlists, path);
+                string firstName = first[^1].Name;
+                if (!await CommitPlaylistCandidateAsync(first)) return;
+                StatusText.Text = $"Added \"{title}\" to \"{firstName}\".";
                 return;
             }
             var snapshot = new List<Playlist>(_playlists);
@@ -1661,9 +1683,10 @@ public sealed partial class MainWindow : Window
             try { result = await dialog.ShowAsync(); }
             catch (Exception)
             {
-                StatusText.Text = "Could not open the add-to-playlist chooser.";
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the add-to-playlist chooser.";
                 return;
             }
+            if (_playlistWindowClosed) return;
             if (result != ContentDialogResult.Primary &&
                 result != ContentDialogResult.Secondary)
                 return;
@@ -1689,13 +1712,15 @@ public sealed partial class MainWindow : Window
             }
             if (result == ContentDialogResult.Secondary)
             {
-                _playlists = PlaylistCodec.NewPlaylistWithTrack(
-                    _playlists, path);
-                bool saved = SavePlaylists();
-                StatusText.Text =
-                    $"Added \"{entry.DisplayTitle}\" to " +
-                    $"\"{_playlists[^1].Name}\"." +
-                    (saved ? "" : " Save not confirmed; this change may be lost.");
+                if (_playlists.Count >= BoundedPlaylistSnapshot.MaxRows)
+                {
+                    StatusText.Text = "Playlist set is too large to add another playlist.";
+                    return;
+                }
+                var added = PlaylistCodec.NewPlaylistWithTrack(_playlists, path);
+                string addedName = added[^1].Name;
+                if (!await CommitPlaylistCandidateAsync(added)) return;
+                StatusText.Text = $"Added \"{title}\" to \"{addedName}\".";
                 return;
             }
             var outcome = PlaylistCodec.AddTrackToPlaylist(
@@ -1715,48 +1740,135 @@ public sealed partial class MainWindow : Window
                     $"\"{entry.DisplayTitle}\" is already in \"{name}\".";
                 return;
             }
-            _playlists = outcome.Value.Playlists;
-            bool addedSaved = SavePlaylists();
-            StatusText.Text = $"Added \"{entry.DisplayTitle}\" to \"{name}\"." +
-                (addedSaved ? "" : " Save not confirmed; this change may be lost.");
+            var candidate = outcome.Value.Playlists;
+            int chosen = list.SelectedIndex;
+            if (!await CommitPlaylistCandidateAsync(candidate, snapshot[chosen], candidate[chosen])) return;
+            StatusText.Text = $"Added \"{title}\" to \"{name}\".";
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Adding to a playlist could not be completed.";
         }
         finally
         {
             _playlistMutationDialogActive = false;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
         }
     }
 
-    private void RestorePlaylists()
+    private async void OnPlaylistWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        // Each source is read independently so one failing
-        // (unpackaged/debug runs may have no ApplicationData
-        // at all) cannot lose the other. The LocalFolder file
-        // wins once present; the legacy LocalSettings value
-        // is the migration fallback (see
-        // PlaylistCodec.ResolveStored).
-        string? fileEncoded = null;
-        string? legacyEncoded = null;
+        if (_playlistWindowClosed || _playlistCloseAuthorized) return;
+        // A recreated view may not have adopted the process owner yet.
+        var owner = _playlistStore;
+        if (owner == null && s_playlistOwnerLoad is { IsCompletedSuccessfully: true } loaded)
+            owner = loaded.Result;
+        if (owner == null) return; // the load alone cannot have submitted a write
+        PlaylistCloseRequest request = owner.RequestGracefulClose();
+        if (request.Kind == PlaylistCloseKind.Immediate) return;
+        // Cancel the system close synchronously, before any await. The owner
+        // is already closed to every new write, including another view.
+        args.Cancel = true;
+        if (request.Kind != PlaylistCloseKind.WaitForOwner || request.Completion is not Task terminal)
+            return;
+        _playlistCloseAwaiting = true;
+        UpdatePlaylistMutationControls();
+        ReportPlaylistClose("Closing after the pending playlist save finishes.");
+        // Return the system event with Cancel already set, even if the exact
+        // owner task became terminal synchronously. Resume on the known
+        // dispatcher context before allowing a single programmatic Close.
+        await Task.Yield();
+        try { await terminal; }
+        catch (Exception) { /* known terminal owner failure, not a known successful save */ }
+        // Even if this view was forced away, the process owner must retire
+        // the exact terminal once so a recreated window can close normally.
+        if (!owner.CompleteGracefulClose(terminal))
+        {
+            ReportPlaylistClose("Playlist save has not reached a confirmed terminal state. Closing remains pending.");
+            return;
+        }
+        if (_playlistWindowClosed) return;
+        _playlistCloseAuthorized = true;
+        try { Close(); }
+        catch (Exception)
+        {
+            // No automatic second Close or save. A later explicit user close
+            // is allowed because the original owner completion is known.
+            ReportPlaylistClose("The pending save ended, but the window could not close. Close the app again.");
+        }
+        finally { _playlistCloseAuthorized = false; }
+    }
+
+    private void ReportPlaylistClose(string message)
+    {
+        if (_playlistWindowClosed) return;
+        try { if (StatusText != null) StatusText.Text = message; }
+        catch (Exception) { /* detached view is not process close authority */ }
+    }
+
+    private static async Task<PlaylistPersistenceOwner> LoadPlaylistOwnerAsync()
+    {
+        string? path = null;
+        try { path = PlaylistFilePath(); }
+        catch (Exception) { /* unavailable app-owned primary is unknown, not absent */ }
+        PlaylistStartupRead startup = path is string fixedPath
+            ? await Task.Run(() => PlaylistPrimaryFile.ReadStartup(fixedPath))
+            : new(PlaylistPrimaryRead.Unknown(), PlaylistRecoveryRead.Unknown(), false);
+        bool legacyReadKnown = false;
+        string? legacy = null;
+        if (startup.Primary.Kind != PlaylistPrimaryReadKind.Valid)
+        {
+            // LocalSettings may be unavailable or of the wrong type. Only a
+            // positively absent key or exact string is known. Its platform string
+            // has already been materialized before the bounded parser runs.
+            try
+            {
+                var values = ApplicationData.Current.LocalSettings.Values;
+                if (!values.ContainsKey("PlaylistsV1")) legacyReadKnown = true;
+                else if (values["PlaylistsV1"] is string text)
+                {
+                    legacy = text;
+                    legacyReadKnown = true;
+                }
+            }
+            catch (Exception) { /* unknown legacy remains read-only */ }
+        }
+        var session = await Task.Run(() => PlaylistPersistenceSession.Open(startup, legacyReadKnown, legacy));
+        // Process-owned writer captures only exact app LocalFolder path, not a window.
+        return new PlaylistPersistenceOwner(session, (prior, raw) => path is string exactPath
+            ? PlaylistPrimaryFile.Write(exactPath, prior, raw) : PlaylistPrimaryWrite.Unknown());
+    }
+
+    private async Task RestorePlaylistsAsync()
+    {
         try
         {
-            string path = PlaylistFilePath();
-            if (File.Exists(path))
-                fileEncoded = File.ReadAllText(path);
+            // One application/dispatcher owner task across a closed/recreated window.
+            var loading = s_playlistOwnerLoad ??= LoadPlaylistOwnerAsync();
+            var owner = await loading;
+            try { await owner.WhenIdle; }
+            catch (Exception) { /* owner invalidated after known worker failure */ }
+            if (_playlistWindowClosed) return;
+            _playlistStore = owner;
+            bool refreshed = AdoptPlaylistRows(owner);
+            if (owner.GracefulClosePending)
+                StatusText.Text = "Playlist edits are disabled because the app is closing. Restart the app to edit again.";
+            else if (owner.RecoveryReviewRequired)
+                StatusText.Text = "Playlist recovery needs review. Editing is disabled; no automatic recovery or replacement was attempted.";
+            else if (!owner.Writable)
+                StatusText.Text = "Playlists are read-only: saved data could not be safely confirmed. No new edits are allowed.";
+            else if (!refreshed)
+                StatusText.Text = "Saved playlists were loaded; the view could not be refreshed.";
         }
-        catch
+        catch (Exception)
         {
-            // Fall through to the legacy value below.
+            if (!_playlistWindowClosed)
+                StatusText.Text = "Playlists could not be loaded safely. Editing is disabled.";
         }
-        try
+        finally
         {
-            legacyEncoded = ApplicationData.Current.LocalSettings
-                .Values["PlaylistsV1"] as string;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
         }
-        catch
-        {
-            // Unpackaged/debug runs may have no LocalSettings.
-        }
-        _playlists = PlaylistCodec.ResolveStored(
-            fileEncoded, legacyEncoded);
     }
 
     private static string PlaylistFilePath() =>
@@ -1764,32 +1876,144 @@ public sealed partial class MainWindow : Window
             ApplicationData.Current.LocalFolder.Path,
             "PlaylistsV1.txt");
 
-    // Returns whether the playlist set was actually
-    // persisted; callers must not announce an unsaved
-    // create/delete as durable. The file is the primary
-    // store because a LocalSettings value is capped at
-    // 8192 bytes (Microsoft), far below one library-sized
-    // playlist snapshot, and the previous settings-only
-    // save swallowed that overflow. Written via a temp
-    // file + replace, so the primary is not written piecemeal.
-    // The legacy fallback is best-effort: a valid older primary
-    // still wins at restore, so the fallback cannot confirm a save.
-    private bool SavePlaylists()
+    private bool PlaylistMutationsReady =>
+        !_playlistWindowClosed && !_playlistCloseAwaiting && !_playlistMutationDialogActive &&
+        _playlistStore is PlaylistPersistenceOwner owner && owner.Writable && !owner.Busy &&
+        !owner.GracefulClosePending &&
+        ReferenceEquals(_playlists, owner.Rows) && _playlistGeneration == owner.Generation;
+
+    private void UpdatePlaylistMutationControls()
     {
-        string encoded = PlaylistCodec.Encode(_playlists);
-        return PlaylistCodec.SaveWithPrimaryAuthority(
-            () =>
+        if (_playlistWindowClosed) return;
+        try
+        {
+            bool ready = PlaylistMutationsReady;
+            if (RenamePlaylistButton != null) RenamePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
+            if (NewPlaylistButton != null) NewPlaylistButton.IsEnabled = ready;
+            if (MovePlaylistButton != null) MovePlaylistButton.IsEnabled = ready && _playlists.Count > 1;
+            if (DeletePlaylistButton != null) DeletePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
+            if (PlaylistRemoveTrackButton != null) PlaylistRemoveTrackButton.IsEnabled = ready;
+            if (PlaylistDeleteButton != null) PlaylistDeleteButton.IsEnabled = ready;
+            if (AddToPlaylistButton != null) AddToPlaylistButton.IsEnabled = ready && _playlistTrackIntent != null;
+        }
+        catch (Exception) { /* detached view controls are not writer authority */ }
+    }
+
+    private bool CanStartPlaylistMutation()
+    {
+        if (_playlistWindowClosed || _playlistCloseAwaiting || _playlistMutationDialogActive) return false;
+        var owner = _playlistStore;
+        if (owner == null)
+        {
+            StatusText.Text = "Playlists are still loading or unavailable.";
+            return false;
+        }
+        if (owner.GracefulClosePending)
+        {
+            StatusText.Text = "Playlist edits are disabled because the app is closing.";
+            return false;
+        }
+        if (owner.Busy)
+        {
+            StatusText.Text = "Another playlist save is still running.";
+            return false;
+        }
+        if (!owner.Writable)
+        {
+            StatusText.Text = owner.RecoveryReviewRequired
+                ? "Playlist recovery needs review before editing. Existing saved and recovery data will not be overwritten."
+                : "Playlists are read-only until saved storage can be safely confirmed.";
+            return false;
+        }
+        if (!ReferenceEquals(_playlists, owner.Rows) || _playlistGeneration != owner.Generation)
+        {
+            AdoptPlaylistRows(owner);
+            StatusText.Text = "Playlists changed; select the item again.";
+            return false;
+        }
+        return true;
+    }
+
+    private bool AdoptPlaylistRows(PlaylistPersistenceOwner owner,
+        Playlist? replacedOld = null, Playlist? replacedNew = null)
+    {
+        // Navigation can change while the worker is pending. Rejoin whichever
+        // exact unique playlist is open NOW, never restore an old index/view.
+        int open = -1;
+        try
+        {
+            if (_view == LibraryView.Playlists && _openGroup == null)
+                open = PlaylistCodec.RejoinOpenPlaylist(
+                    _playlists, _openPlaylistIndex, owner.Rows, replacedOld, replacedNew);
+        }
+        catch (Exception) { /* uncertain view identity closes it, never changes saved rows */ }
+        _playlists = owner.Rows;
+        _playlistGeneration = owner.Generation;
+        _openPlaylistIndex = open;
+        try
+        {
+            if (_view == LibraryView.Playlists) RefreshLibraryView();
+            else UpdatePlaylistMutationControls();
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    private async Task<bool> CommitPlaylistCandidateAsync(IReadOnlyList<Playlist> candidate,
+        Playlist? replacedOld = null, Playlist? replacedNew = null)
+    {
+        var owner = _playlistStore;
+        if (_playlistWindowClosed || _playlistCloseAwaiting || owner == null || owner.GracefulClosePending) return false;
+        try
+        {
+            Task<PlaylistCommit> pending = owner.Submit(_playlists, candidate, _playlistGeneration);
+            UpdatePlaylistMutationControls();
+            PlaylistCommit result = await pending; // owner includes known worker terminal and canonical publication
+            if (_playlistWindowClosed || _playlistCloseAwaiting || owner.GracefulClosePending) return false;
+            if (result.Kind == PlaylistCommitKind.Committed)
             {
-                string path = PlaylistFilePath();
-                string tempPath = path + ".tmp";
-                File.WriteAllText(tempPath, encoded);
-                File.Move(tempPath, path, overwrite: true);
-            },
-            () =>
+                if (!ReferenceEquals(result.Rows, owner.Rows))
+                {
+                    bool refreshed = AdoptPlaylistRows(owner);
+                    StatusText.Text = refreshed ? "Playlists were saved and changed again; view refreshed."
+                        : "Playlists were saved and changed again; reopen the playlist view.";
+                    return false;
+                }
+                if (!AdoptPlaylistRows(owner, replacedOld, replacedNew))
+                {
+                    StatusText.Text = "Playlist saved; the view could not be refreshed.";
+                    return false;
+                }
+                return true;
+            }
+            if (result.Kind == PlaylistCommitKind.Stale && !ReferenceEquals(_playlists, owner.Rows))
+                AdoptPlaylistRows(owner);
+            StatusText.Text = result.Kind switch
             {
-                ApplicationData.Current.LocalSettings.Values["PlaylistsV1"] =
-                    encoded;
-            });
+                PlaylistCommitKind.Retained => "Playlist change was not saved; existing saved data was retained.",
+                PlaylistCommitKind.RetainedRecovery => "Existing playlist data was retained, but recovery needs review. Editing is disabled.",
+                PlaylistCommitKind.Unknown => "Save outcome could not be confirmed. Playlist recovery needs review; editing is disabled.",
+                PlaylistCommitKind.Closing => "Playlist edits are disabled because the app is closing.",
+                PlaylistCommitKind.ReadOnly => owner.RecoveryReviewRequired
+                    ? "Playlist recovery needs review before editing. No recovery files will be overwritten."
+                    : "Playlists are read-only until saved storage can be safely confirmed.",
+                PlaylistCommitKind.Busy => "Another playlist save is still running.",
+                PlaylistCommitKind.Stale => "Playlists changed; select the item again. Nothing was saved.",
+                PlaylistCommitKind.NoChange => "Playlist unchanged.",
+                _ => "Playlist change was too large or changed during preparation. Nothing was saved.",
+            };
+            return false;
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed)
+                StatusText.Text = "Playlist save was not confirmed. Playlist recovery needs review; editing is disabled.";
+            return false;
+        }
+        finally
+        {
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
+        }
     }
 
     private static string QueueFilePath() =>

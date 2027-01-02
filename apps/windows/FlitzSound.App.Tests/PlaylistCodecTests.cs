@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace FlitzSound.App.Tests;
 
@@ -88,6 +90,24 @@ internal static class PlaylistCodecTests
                    PlaylistPrimaryProtocolFailure));
         tests.Add(("playlists/primary-adapter-no-contact",
                    PlaylistPrimaryAdapterRejectsUnqualifiedPath));
+        tests.Add(("playlists/process-owner-worker-recreate",
+                   PlaylistOwnerOrderedWorkerAndRecreate));
+        tests.Add(("playlists/process-owner-retain-cancel",
+                   PlaylistOwnerRetainedAndCancellation));
+        tests.Add(("playlists/process-owner-postworker-drift",
+                   PlaylistOwnerPostWorkerDriftAndFault));
+        tests.Add(("playlists/bounded-library-candidate",
+                   PlaylistBoundedLibraryCandidate));
+        tests.Add(("playlists/open-reference-rejoin",
+                   PlaylistOpenReferenceRejoin));
+        tests.Add(("playlists/close-pending-owner-terminal",
+                   PlaylistGracefulClosePendingAndTerminal));
+        tests.Add(("playlists/close-retained-or-failed-terminal",
+                   PlaylistGracefulCloseRetainedOrFailure));
+        tests.Add(("playlists/process-owner-recovery-readonly-recreate",
+                   PlaylistOwnerRecoveryReadOnlyAcrossRecreate));
+        tests.Add(("playlists/process-owner-retained-recovery-terminal",
+                   PlaylistOwnerRetainedRecoveryTerminal));
         tests.Add(("queue/round-trip-index",
                    QueueRoundTrip));
         tests.Add(("queue/unsavable-and-malformed",
@@ -1537,4 +1557,320 @@ internal static class PlaylistCodecTests
         Check.True(PlaylistPrimaryFile.Write("relative", PlaylistPrimaryStamp.Absent, raw).Kind == PlaylistPrimaryWriteKind.Unknown,
             "no relative marker/candidate birth");
     }
+
+    private static void PlaylistOwnerOrderedWorkerAndRecreate()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture has no UI synchronization context");
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        var session = OpenCleanForFixture(initial, true, null);
+        using var started = new ManualResetEventSlim();
+        using var complete = new ManualResetEventSlim();
+        int calls = 0;
+        var owner = new PlaylistPersistenceOwner(session, (prior, raw) =>
+        {
+            Interlocked.Increment(ref calls);
+            started.Set();
+            if (!complete.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+            Check.True(prior == initial.Stamp, "worker receives exact prior only");
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        var oldView = owner.Rows;
+        var candidate = new List<Playlist>(oldView) { new Playlist("B", new[] { "q" }) };
+        Task<PlaylistCommit> pending = owner.Submit(oldView, candidate, 0);
+        try
+        {
+            Check.True(started.Wait(TimeSpan.FromSeconds(5)), "owned worker started");
+            Check.True(owner.Busy && ReferenceEquals(owner.Rows, oldView) && owner.Generation == 0,
+                "no canonical/live change while worker pending");
+            Check.True(ReferenceEquals(owner.WhenIdle, pending), "recreated view joins same owner completion");
+            Check.True(owner.Submit(oldView, candidate, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Busy,
+                "no successor worker while original pending");
+            Check.Equal(1, calls, "one physical fake writer");
+        }
+        finally { complete.Set(); }
+        var result = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(result.Kind == PlaylistCommitKind.Committed && ReferenceEquals(result.Rows, owner.Rows) &&
+            owner.Generation == 1 && !owner.Busy && owner.WhenIdle.IsCompleted && owner.Rows.Count == 2,
+            "known worker and owner completion publish canonical rows");
+        Check.True(owner.Submit(oldView, candidate, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Stale,
+            "old detached view cannot overwrite recreated current rows");
+        Check.Equal(1, calls, "no stale successor writer");
+    }
+
+    private static void PlaylistGracefulClosePendingAndTerminal()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        using var started = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        int calls = 0;
+        var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, raw) =>
+        {
+            Interlocked.Increment(ref calls);
+            started.Set();
+            if (!finish.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        Check.True(owner.RequestGracefulClose().Kind == PlaylistCloseKind.Immediate &&
+            !owner.GracefulClosePending, "idle closing needs no deferred write gate");
+        var live = owner.Rows;
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        Task<PlaylistCommit> pending = owner.Submit(live, candidate, 0);
+        try
+        {
+            Check.True(started.Wait(TimeSpan.FromSeconds(5)), "owned worker started");
+            var close = owner.RequestGracefulClose();
+            Check.True(close.Kind == PlaylistCloseKind.WaitForOwner &&
+                ReferenceEquals(close.Completion, pending) && ReferenceEquals(close.Completion, owner.WhenIdle) &&
+                owner.GracefulClosePending, "first close holds exact owner terminal");
+            Check.True(owner.RequestGracefulClose().Kind == PlaylistCloseKind.AlreadyPending,
+                "duplicate close produces no second waiter");
+            Check.True(!owner.CompleteGracefulClose(pending) &&
+                !owner.CompleteGracefulClose(Task.CompletedTask),
+                "neither active nor unrelated task may authorize close");
+            Check.True(owner.Submit(live, candidate, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Closing &&
+                calls == 1, "process close prevents another view or callsite from writing");
+        }
+        finally { finish.Set(); }
+        var result = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(result.Kind == PlaylistCommitKind.Committed && owner.Rows.Count == 2 &&
+            owner.CompleteGracefulClose(pending), "exact known terminal permits one deferred close");
+        Check.True(!owner.CompleteGracefulClose(pending) &&
+            owner.RequestGracefulClose().Kind == PlaylistCloseKind.Immediate &&
+            owner.GracefulClosePending, "no duplicate automatic close; explicit close is now allowed");
+        var after = owner.Rows;
+        Check.True(owner.Submit(after, new List<Playlist>(after),
+            owner.Generation).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Closing &&
+            calls == 1, "recreated view stays closed to writes after terminal");
+    }
+
+    private static void PlaylistGracefulCloseRetainedOrFailure()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        foreach (bool cancel in new[] { false, true })
+        {
+            var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+            using var started = new ManualResetEventSlim();
+            using var finish = new ManualResetEventSlim();
+            int calls = 0;
+            var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, raw) =>
+            {
+                Interlocked.Increment(ref calls);
+                started.Set();
+                if (!finish.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+                if (cancel) throw new OperationCanceledException("invented terminal cancellation");
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Retained, prior);
+            });
+            var live = owner.Rows;
+            var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+            Task<PlaylistCommit> pending = owner.Submit(live, candidate, 0);
+            try
+            {
+                Check.True(started.Wait(TimeSpan.FromSeconds(5)), "owned worker started");
+                var close = owner.RequestGracefulClose();
+                Check.True(close.Kind == PlaylistCloseKind.WaitForOwner &&
+                    ReferenceEquals(close.Completion, pending), "exact failed or retained worker still must close");
+            }
+            finally { finish.Set(); }
+            var result = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            Check.True(result.Kind == (cancel ? PlaylistCommitKind.Unknown : PlaylistCommitKind.Retained) &&
+                ReferenceEquals(owner.Rows, live) && owner.Generation == 0,
+                "known terminal failure is not a successful save");
+            Check.True(owner.CompleteGracefulClose(pending) &&
+                !owner.CompleteGracefulClose(pending) &&
+                owner.RequestGracefulClose().Kind == PlaylistCloseKind.Immediate,
+                "known failure permits one close authorization, not a save retry");
+            Check.True(owner.Submit(live, candidate, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Closing &&
+                calls == 1, "even retained writable storage cannot accept a successor during close");
+        }
+    }
+
+    private static void PlaylistOwnerRetainedAndCancellation()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        int calls = 0;
+        var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, raw) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Retained, prior);
+            throw new OperationCanceledException("invented terminal cancellation");
+        });
+        var live = owner.Rows;
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        PlaylistCommit Finish(Task<PlaylistCommit> task) => task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        var retained = Finish(owner.Submit(live, candidate, 0));
+        Check.True(retained.Kind == PlaylistCommitKind.Retained && owner.Writable && !owner.RecoveryReviewRequired && !owner.Busy &&
+            ReferenceEquals(owner.Rows, live) && owner.Generation == 0, "known retained old state permits explicit retry");
+        var cancelled = Finish(owner.Submit(live, candidate, 0));
+        Check.True(cancelled.Kind == PlaylistCommitKind.Unknown && !owner.Writable && owner.RecoveryReviewRequired && !owner.Busy &&
+            ReferenceEquals(owner.Rows, live), "canceled worker terminal unknown retains old image read-only");
+        Check.True(Finish(owner.Submit(live, candidate, 0)).Kind == PlaylistCommitKind.ReadOnly &&
+            calls == 2, "no successor after uncertain cancellation");
+    }
+
+    private static void PlaylistOwnerPostWorkerDriftAndFault()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+        using var started = new ManualResetEventSlim();
+        using var complete = new ManualResetEventSlim();
+        var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (_, raw) =>
+        {
+            started.Set();
+            if (!complete.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        var live = owner.Rows;
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        var pending = owner.Submit(live, candidate, 0);
+        try
+        {
+            Check.True(started.Wait(TimeSpan.FromSeconds(5)), "worker started with immutable bytes");
+            candidate[1] = new Playlist("B", new[] { "q" }); // equal value, changed original reference
+            Check.True(owner.Busy && ReferenceEquals(owner.Rows, live), "no premature canonical update");
+        }
+        finally { complete.Set(); }
+        var result = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(result.Kind == PlaylistCommitKind.Unknown && !owner.Writable && owner.RecoveryReviewRequired && ReferenceEquals(owner.Rows, live),
+            "candidate replacement while worker ran cannot publish");
+
+        var session = OpenCleanForFixture(initial, true, null);
+        var post = new PostWriterThrowRows(new List<Playlist>(session.InitialRows) { new Playlist("C", new[] { "r" }) });
+        int attempted = 0;
+        var faultOwner = new PlaylistPersistenceOwner(session, (_, raw) =>
+        {
+            Interlocked.Increment(ref attempted);
+            post.ThrowNow = true;
+            return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, PlaylistPrimaryStamp.FromBytes(raw.Span));
+        });
+        bool threw = false;
+        try { _ = faultOwner.Submit(faultOwner.Rows, post, 0).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult(); }
+        catch (NotSupportedException) { threw = true; }
+        Check.True(threw && attempted == 1 && !faultOwner.Writable && faultOwner.RecoveryReviewRequired && !faultOwner.Busy &&
+            faultOwner.Rows.Count == 1, "unexpected postworker fault sticky, no new live rows");
+        Check.True(faultOwner.Submit(faultOwner.Rows, post, 0).GetAwaiter().GetResult().Kind ==
+            PlaylistCommitKind.ReadOnly, "faulted worker no retry");
+    }
+
+    private sealed record InventedLibraryRow(string? Path);
+    private sealed class NeverReadLibraryRows : IReadOnlyList<InventedLibraryRow>
+    {
+        internal int Contacts;
+        public int Count => BoundedPlaylistSnapshot.MaxRowTracks + 1;
+        public InventedLibraryRow this[int i] { get { Contacts++; throw new InvalidOperationException("oversize accessed"); } }
+        public IEnumerator<InventedLibraryRow> GetEnumerator() { Contacts++; throw new InvalidOperationException("oversize enumerated"); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static void PlaylistBoundedLibraryCandidate()
+    {
+        var old = new[] { new Playlist("Playlist 1", new[] { "a" }), new Playlist("Playlist 3", new[] { "b" }) };
+        var library = new[] { new InventedLibraryRow("same"), new InventedLibraryRow(null), new InventedLibraryRow("same") };
+        var ready = BoundedPlaylistSnapshot.CreateFromLibrary(old, library, x => x.Path);
+        Check.True(ready.Kind == PlaylistLibraryCandidateKind.Ready && ready.Stored == 2 &&
+            ready.Skipped == 1 && ready.Name == "Playlist 2" && ready.Rows?.Count == 3,
+            "complete library candidate preserves gap naming and pathless report");
+        Check.True(ReferenceEquals(old[0], ready.Rows![0]) && ready.Rows[2].Paths[0] == "same" &&
+            ready.Rows[2].Paths[1] == "same", "row identity and duplicate occurrence retained");
+        var empty = BoundedPlaylistSnapshot.CreateFromLibrary(old, new[] { new InventedLibraryRow("") }, x => x.Path);
+        Check.True(empty.Kind == PlaylistLibraryCandidateKind.Empty && empty.Rows is null, "all pathless no creation");
+        var huge = new NeverReadLibraryRows();
+        Check.True(BoundedPlaylistSnapshot.CreateFromLibrary(old, huge, x => x.Path).Kind ==
+            PlaylistLibraryCandidateKind.Refused && huge.Contacts == 0, "oversize before metadata contact");
+        int selectors = 0;
+        Check.True(BoundedPlaylistSnapshot.CreateFromLibrary(old, new[] { new InventedLibraryRow("a") },
+            _ => (++selectors % 2 == 0) ? "b" : "a").Kind == PlaylistLibraryCandidateKind.Refused,
+            "same-count path metadata drift refuses");
+        var many = new string[100_000];
+        Array.Fill(many, "");
+        var full = new[] { new Playlist("one", many), new Playlist("two", many) };
+        Check.True(BoundedPlaylistSnapshot.CreateFromLibrary(full, new[] { new InventedLibraryRow("one-more") }, x => x.Path).Kind ==
+            PlaylistLibraryCandidateKind.Refused, "remaining complete occurrence budget before new playlist");
+    }
+
+    private static void PlaylistOpenReferenceRejoin()
+    {
+        var a = new Playlist("Same", new[] { "p" });
+        var b = new Playlist("Same", new[] { "p" }); // equal value, distinct object
+        var c = new Playlist("Other", new[] { "q" });
+        var old = new[] { a, b, c };
+        Check.Equal(0, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { b, a, c }), "move follows exact open row");
+        Check.Equal(-1, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { a, c }), "delete closes exact open row");
+        var replaced = new Playlist("Renamed", b.Paths);
+        Check.Equal(1, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { a, replaced, c }, b, replaced),
+            "explicit replacement follows exact row");
+        Check.Equal(-1, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { a, new Playlist(b.Name, b.Paths), c }),
+            "value-equal unknown replacement cannot reopen");
+        Check.Equal(-1, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { b, b, a }), "ambiguous ref refuses");
+        Check.Equal(-1, PlaylistCodec.RejoinOpenPlaylist(old, 1, new[] { b, replaced, c }, b, replaced),
+            "inconsistent retained old replacement refuses");
+    }
+
+    private static void PlaylistOwnerRecoveryReadOnlyAcrossRecreate()
+    {
+        var old = ReadFixture(new Playlist("A", new[] { "p" }));
+        var marker = PlaylistRecoveryRead.FromBytes(PlaylistRecoveryRead.Create(old, RecoveryTemp)!);
+        var session = PlaylistPersistenceSession.Open(
+            new(PlaylistPrimaryRead.Unknown(), marker, false), true, null);
+        int contacts = 0;
+        var owner = new PlaylistPersistenceOwner(session, (_, _) =>
+        {
+            contacts++;
+            throw new InvalidOperationException("read-only recovery contacted writer");
+        });
+        var live = owner.Rows;
+        Check.True(owner.OpenKind == PlaylistOpenKind.ReadOnlyRecovery && owner.RecoveryReviewRequired &&
+            !owner.Writable && live.Count == 1 && live[0].Name == "A", "known prior recovery display only");
+        var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+        Check.True(owner.Submit(live, candidate, owner.Generation).GetAwaiter().GetResult().Kind ==
+            PlaylistCommitKind.ReadOnly && contacts == 0 && ReferenceEquals(owner.Rows, live),
+            "recreated view cannot write from unresolved recovery");
+        Check.True(owner.WhenIdle.IsCompleted && owner.RequestGracefulClose().Kind == PlaylistCloseKind.Immediate,
+            "read-only recovery requires no fabricated writer or close");
+    }
+
+    private static void PlaylistOwnerRetainedRecoveryTerminal()
+    {
+        foreach (bool closing in new[] { false, true })
+        {
+            var initial = ReadFixture(new Playlist("A", new[] { "p" }));
+            using var started = new ManualResetEventSlim();
+            using var finish = new ManualResetEventSlim();
+            int calls = 0;
+            var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                started.Set();
+                if (!finish.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.RetainedRecovery, prior);
+            });
+            var live = owner.Rows;
+            var candidate = new List<Playlist>(live) { new Playlist("B", new[] { "q" }) };
+            Task<PlaylistCommit> pending = owner.Submit(live, candidate, 0);
+            try
+            {
+                Check.True(started.Wait(TimeSpan.FromSeconds(5)), "owned recovery worker started");
+                Check.True(owner.Busy && ReferenceEquals(owner.Rows, live), "no premature rows");
+                if (closing)
+                {
+                    var request = owner.RequestGracefulClose();
+                    Check.True(request.Kind == PlaylistCloseKind.WaitForOwner &&
+                        ReferenceEquals(request.Completion, pending), "close waits exact recovery worker");
+                }
+            }
+            finally { finish.Set(); }
+            var result = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            Check.True(result.Kind == PlaylistCommitKind.RetainedRecovery && !owner.Writable &&
+                owner.RecoveryReviewRequired && !owner.Busy && owner.Generation == 0 &&
+                ReferenceEquals(owner.Rows, live), "known old retained, unresolved recovery, never publish");
+            Check.True(owner.Submit(live, candidate, 0).GetAwaiter().GetResult().Kind ==
+                (closing ? PlaylistCommitKind.Closing : PlaylistCommitKind.ReadOnly) && calls == 1,
+                "no successor after retained recovery across views");
+            if (closing)
+                Check.True(owner.CompleteGracefulClose(pending) && !owner.CompleteGracefulClose(pending),
+                    "one known terminal close, not save success");
+        }
+    }
+
 }

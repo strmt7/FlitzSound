@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace FlitzSound.App;
 
@@ -189,6 +190,35 @@ internal static class PlaylistCodec
             if (!ReferenceEquals(current[i], snapshot[i]))
                 return false;
         return true;
+    }
+
+    // Rejoin a currently open playlist by unique reference, not an index/name that
+    // may now name another row. Only the exact known replacement pair may retarget it.
+    internal static int RejoinOpenPlaylist(IReadOnlyList<Playlist> before, int index,
+        IReadOnlyList<Playlist> after, Playlist? replacedOld = null, Playlist? replacedNew = null)
+    {
+        if (index < 0 || index >= before.Count) return -1;
+        Playlist target = before[index];
+        if (target is null) return -1;
+        int occurrences = 0;
+        foreach (Playlist row in before)
+            if (ReferenceEquals(row, target)) occurrences++;
+        if (occurrences != 1) return -1;
+        if (ReferenceEquals(target, replacedOld))
+        {
+            if (replacedNew is null || ReferenceEquals(replacedOld, replacedNew)) return -1;
+            foreach (Playlist row in after)
+                if (ReferenceEquals(row, replacedOld)) return -1;
+            target = replacedNew;
+        }
+        int found = -1;
+        for (int i = 0; i < after.Count; i++)
+        {
+            if (!ReferenceEquals(after[i], target)) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
     }
 
     // The displayed list is replaced on every view rebuild. Keep its exact
@@ -800,6 +830,77 @@ internal sealed class BoundedPlaylistSnapshot
         catch (InvalidOperationException) { return false; }
     }
 
+    // Build the "new playlist from library" candidate only after the complete
+    // old+new wire, row and occurrence budget is known; no partial path snapshot.
+    internal static PlaylistLibraryCandidate CreateFromLibrary<T>(IReadOnlyList<Playlist> rows,
+        IReadOnlyList<T> library, Func<T, string?> pathOf) where T : class
+    {
+        try
+        {
+            int n = library.Count;
+            if (n < 0 || n > MaxRowTracks || rows.Count < 0 || rows.Count >= MaxRows)
+                return PlaylistLibraryCandidate.Refused();
+            var prior = Capture(rows);
+            if (prior is null) return PlaylistLibraryCandidate.Refused();
+            int existingTracks = 0;
+            var names = new HashSet<string>();
+            foreach (Playlist row in prior.Rows)
+            {
+                if (row.Paths.Count > MaxTotalTracks - existingTracks) return PlaylistLibraryCandidate.Refused();
+                existingTracks += row.Paths.Count;
+                names.Add(row.Name);
+            }
+            int number = 1;
+            while (names.Contains($"Playlist {number}")) number++;
+            string name = $"Playlist {number}";
+            long total = prior.Encoded.Length - NumberFieldCost(prior.Rows.Count) +
+                NumberFieldCost(prior.Rows.Count + 1);
+            if (!FieldCost(ref total, name) || !prior.Matches(rows)) return PlaylistLibraryCandidate.Refused();
+
+            // Bounded references only; no new playlist path array/string builder before full admission.
+            var refs = new T[n];
+            var observed = new string?[n];
+            int stored = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (library.Count != n) return PlaylistLibraryCandidate.Refused();
+                T entry = library[i];
+                if (entry is null) return PlaylistLibraryCandidate.Refused();
+                refs[i] = entry;
+                string? path = pathOf(entry);
+                observed[i] = path;
+                if (string.IsNullOrEmpty(path)) continue;
+                if (stored >= MaxTotalTracks - existingTracks || !FieldCost(ref total, path))
+                    return PlaylistLibraryCandidate.Refused();
+                stored++;
+            }
+            bool MatchesLibrary()
+            {
+                if (library.Count != n) return false;
+                for (int i = 0; i < n; i++)
+                    if (library.Count != n || !ReferenceEquals(library[i], refs[i]) ||
+                        !string.Equals(pathOf(refs[i]), observed[i], StringComparison.Ordinal)) return false;
+                return library.Count == n;
+            }
+            if (!AddCost(ref total, NumberFieldCost(stored)) || !prior.Matches(rows) || !MatchesLibrary())
+                return PlaylistLibraryCandidate.Refused();
+            if (stored == 0) return new(PlaylistLibraryCandidateKind.Empty, null, null, 0, n);
+            var paths = new string[stored];
+            int at = 0;
+            foreach (string? path in observed)
+                if (!string.IsNullOrEmpty(path)) paths[at++] = path;
+            if (at != stored) return PlaylistLibraryCandidate.Refused();
+            var candidate = new List<Playlist>(prior.Rows) { new Playlist(name, Array.AsReadOnly(paths)) };
+            var selected = Capture(candidate);
+            if (selected is null || selected.Encoded.Length != total || !prior.Matches(rows) ||
+                !MatchesLibrary()) return PlaylistLibraryCandidate.Refused();
+            return new(PlaylistLibraryCandidateKind.Ready, selected.Rows, name, stored, n - stored);
+        }
+        catch (ArgumentException) { return PlaylistLibraryCandidate.Refused(); }
+        catch (IndexOutOfRangeException) { return PlaylistLibraryCandidate.Refused(); }
+        catch (InvalidOperationException) { return PlaylistLibraryCandidate.Refused(); }
+    }
+
     internal byte[] Utf8Bytes() => new UTF8Encoding(false, true).GetBytes(Encoded);
 
     private static bool Number(ReadOnlySpan<char> value, int cap, out int result)
@@ -891,6 +992,13 @@ internal sealed class BoundedPlaylistSnapshot
         }
         catch (DecoderFallbackException) { return null; }
     }
+}
+
+internal enum PlaylistLibraryCandidateKind { Ready, Empty, Refused }
+internal sealed record PlaylistLibraryCandidate(PlaylistLibraryCandidateKind Kind,
+    IReadOnlyList<Playlist>? Rows, string? Name, int Stored, int Skipped)
+{
+    internal static PlaylistLibraryCandidate Refused() => new(PlaylistLibraryCandidateKind.Refused, null, null, 0, 0);
 }
 
 internal sealed record PlaylistPrimaryStamp
@@ -1074,7 +1182,7 @@ internal sealed record PlaylistPrimaryWrite(PlaylistPrimaryWriteKind Kind, Playl
 }
 
 internal enum PlaylistOpenKind { Primary, LegacyMigration, Empty, ReadOnlyPrimary, ReadOnlyLegacy, ReadOnlyRecovery }
-internal enum PlaylistCommitKind { Committed, NoChange, Refused, Stale, Busy, ReadOnly, Retained, RetainedRecovery, Unknown }
+internal enum PlaylistCommitKind { Committed, NoChange, Refused, Stale, Busy, ReadOnly, Retained, RetainedRecovery, Unknown, Closing }
 internal sealed record PlaylistCommit(PlaylistCommitKind Kind, IReadOnlyList<Playlist>? Rows = null);
 
 // Process/main-thread-confined transaction authority. A caller computes a candidate without
@@ -1086,6 +1194,8 @@ internal sealed class PlaylistPersistenceSession
     private PlaylistPrimaryStamp? _stamp;
     private bool _busy;
     internal bool Writable { get; private set; }
+    // This is a conservative review state, not proof a marker exists.
+    internal bool RecoveryReviewRequired { get; private set; }
     internal long Generation { get; private set; }
     internal PlaylistOpenKind OpenKind { get; }
     internal IReadOnlyList<Playlist> InitialRows { get; }
@@ -1095,6 +1205,7 @@ internal sealed class PlaylistPersistenceSession
     {
         InitialRows = rows;
         OpenKind = kind;
+        RecoveryReviewRequired = kind == PlaylistOpenKind.ReadOnlyRecovery;
         _admitted = BoundedPlaylistSnapshot.Capture(rows);
         _stamp = stamp;
         Writable = writable && stamp is not null && _admitted is not null;
@@ -1133,63 +1244,249 @@ internal sealed class PlaylistPersistenceSession
 
     private PlaylistCommit Unknown()
     {
-        Writable = false;
+        Invalidate();
         return new(PlaylistCommitKind.Unknown);
     }
 
+    private sealed class Prepared
+    {
+        internal readonly BoundedPlaylistSnapshot Admitted, Selected;
+        internal readonly IReadOnlyList<Playlist> Live, Candidate;
+        internal readonly PlaylistPrimaryStamp Prior, Wanted;
+        internal readonly byte[] Raw;
+        internal readonly long Generation;
+
+        internal Prepared(BoundedPlaylistSnapshot admitted, BoundedPlaylistSnapshot selected,
+            IReadOnlyList<Playlist> live, IReadOnlyList<Playlist> candidate, PlaylistPrimaryStamp prior,
+            PlaylistPrimaryStamp wanted, byte[] raw, long generation)
+        {
+            Admitted = admitted;
+            Selected = selected;
+            Live = live;
+            Candidate = candidate;
+            Prior = prior;
+            Wanted = wanted;
+            Raw = raw;
+            Generation = generation;
+        }
+    }
+
+    private Prepared? Prepare(IReadOnlyList<Playlist> live, IReadOnlyList<Playlist> candidate,
+        long generation, out PlaylistCommit? refusal)
+    {
+        refusal = null;
+        if (_busy) { refusal = new(PlaylistCommitKind.Busy); return null; }
+        var admitted = _admitted;
+        var prior = _stamp;
+        if (!Writable || admitted is null || prior is null)
+        {
+            refusal = new(PlaylistCommitKind.ReadOnly);
+            return null;
+        }
+        if (generation != Generation || Generation == long.MaxValue)
+        {
+            refusal = new(PlaylistCommitKind.Stale);
+            return null;
+        }
+        _busy = true; // before any list/indexer contact
+        bool keep = false;
+        try
+        {
+            if (!admitted.Matches(live)) { refusal = new(PlaylistCommitKind.Stale); return null; }
+            var selected = BoundedPlaylistSnapshot.Capture(candidate);
+            if (selected is null) { refusal = new(PlaylistCommitKind.Refused); return null; }
+            if (!admitted.Matches(live) || !selected.Matches(candidate))
+            {
+                refusal = new(PlaylistCommitKind.Stale);
+                return null;
+            }
+            if (string.Equals(selected.Encoded, admitted.Encoded, StringComparison.Ordinal))
+            {
+                refusal = new(PlaylistCommitKind.NoChange);
+                return null;
+            }
+            byte[] raw = selected.Utf8Bytes();
+            var wanted = PlaylistPrimaryStamp.FromBytes(raw);
+            if (wanted is null) { refusal = new(PlaylistCommitKind.Refused); return null; }
+            if (generation != Generation || !ReferenceEquals(_admitted, admitted) || _stamp != prior ||
+                !admitted.Matches(live) || !selected.Matches(candidate))
+            {
+                refusal = new(PlaylistCommitKind.Stale);
+                return null;
+            }
+            var prepared = new Prepared(admitted, selected, live, candidate, prior, wanted, raw, generation);
+            keep = true;
+            return prepared;
+        }
+        finally { if (!keep) _busy = false; }
+    }
+
+    private PlaylistCommit Complete(Prepared p, PlaylistPrimaryWrite? result)
+    {
+        // Only the calling UI/process owner after known worker terminal applies this.
+        if (!_busy || !Writable || p.Generation != Generation || !ReferenceEquals(_admitted, p.Admitted) ||
+            _stamp != p.Prior || !p.Admitted.Matches(p.Live) || !p.Selected.Matches(p.Candidate) ||
+            PlaylistPrimaryStamp.FromBytes(p.Raw) != p.Wanted || result is null)
+            return Unknown();
+        if (result.Kind == PlaylistPrimaryWriteKind.RetainedRecovery && result.Stamp == p.Prior)
+        {
+            Invalidate();
+            return new(PlaylistCommitKind.RetainedRecovery);
+        }
+        if (result.Kind == PlaylistPrimaryWriteKind.Retained && result.Stamp == p.Prior)
+            return new(PlaylistCommitKind.Retained);
+        if (result.Kind != PlaylistPrimaryWriteKind.Committed || result.Stamp != p.Wanted)
+            return Unknown();
+        _admitted = p.Selected;
+        _stamp = p.Wanted;
+        Generation++;
+        return new(PlaylistCommitKind.Committed, p.Selected.Rows);
+    }
+
+    // Existing pure synchronous protocol tests use this exact shared prepare/complete path.
     internal PlaylistCommit Commit(IReadOnlyList<Playlist> live, IReadOnlyList<Playlist> candidate,
         long generation, Func<PlaylistPrimaryStamp, ReadOnlyMemory<byte>, PlaylistPrimaryWrite> writer)
     {
-        if (_busy) return new(PlaylistCommitKind.Busy);
-        var admitted = _admitted;
-        var prior = _stamp;
-        if (!Writable || admitted is null || prior is null) return new(PlaylistCommitKind.ReadOnly);
-        if (generation != Generation || Generation == long.MaxValue) return new(PlaylistCommitKind.Stale);
-        _busy = true; // before any list/indexer contact, including candidate capture
-        bool writerAttempted = false;
+        var p = Prepare(live, candidate, generation, out var refusal);
+        if (p is null) return refusal!;
         try
         {
-            if (!admitted.Matches(live)) return new(PlaylistCommitKind.Stale);
-            var selected = BoundedPlaylistSnapshot.Capture(candidate);
-            if (selected is null) return new(PlaylistCommitKind.Refused);
-            if (!admitted.Matches(live) || !selected.Matches(candidate)) return new(PlaylistCommitKind.Stale);
-            if (string.Equals(selected.Encoded, admitted.Encoded, StringComparison.Ordinal))
-                return new(PlaylistCommitKind.NoChange);
-            byte[] raw = selected.Utf8Bytes();
-            var wanted = PlaylistPrimaryStamp.FromBytes(raw);
-            if (wanted is null) return new(PlaylistCommitKind.Refused);
-            if (generation != Generation || !ReferenceEquals(_admitted, admitted) || _stamp != prior ||
-                !admitted.Matches(live) || !selected.Matches(candidate)) return new(PlaylistCommitKind.Stale);
             PlaylistPrimaryWrite result;
-            writerAttempted = true;
-            try { result = writer(prior, raw); }
+            try { result = writer(p.Prior, p.Raw); }
             catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return Unknown(); }
-            catch { Writable = false; throw; }
-            if (generation != Generation || !ReferenceEquals(_admitted, admitted) || _stamp != prior ||
-                !admitted.Matches(live) || !selected.Matches(candidate) ||
-                PlaylistPrimaryStamp.FromBytes(raw) != wanted || result is null)
-                return Unknown();
-            if (result.Kind == PlaylistPrimaryWriteKind.RetainedRecovery && result.Stamp == prior)
-            {
-                Writable = false;
-                return new(PlaylistCommitKind.RetainedRecovery);
-            }
-            if (result.Kind == PlaylistPrimaryWriteKind.Retained && result.Stamp == prior)
-                return new(PlaylistCommitKind.Retained);
-            if (result.Kind != PlaylistPrimaryWriteKind.Committed || result.Stamp != wanted)
-                return Unknown();
-            _admitted = selected;
-            _stamp = wanted;
-            Generation++;
-            return new(PlaylistCommitKind.Committed, selected.Rows);
+            return Complete(p, result);
         }
-        catch
-        {
-            // Unexpected validation/collection failures after the writer may hide a mutation.
-            if (writerAttempted) Writable = false;
-            throw;
-        }
+        catch { Invalidate(); throw; } // any unexpected post-attempt uncertainty is sticky
         finally { _busy = false; }
+    }
+
+    // Calling WinUI dispatcher owns prepare/complete. The worker closure receives only
+    // immutable authority/payload and the process-owned file writer; no view/list/window.
+    // No cancellation request can clear busy while the worker remains physically pending.
+    internal async Task<PlaylistCommit> CommitAsync(IReadOnlyList<Playlist> live, IReadOnlyList<Playlist> candidate,
+        long generation, Func<PlaylistPrimaryStamp, ReadOnlyMemory<byte>, PlaylistPrimaryWrite> writer)
+    {
+        var p = Prepare(live, candidate, generation, out var refusal);
+        if (p is null) return refusal!;
+        try
+        {
+            PlaylistPrimaryStamp prior = p.Prior;
+            ReadOnlyMemory<byte> payload = p.Raw;
+            PlaylistPrimaryWrite result;
+            try
+            {
+                Task<PlaylistPrimaryWrite> worker = Task.Run(() => writer(prior, payload));
+                result = await worker; // same dispatcher; known terminal before completion/release
+                if (!worker.IsCompletedSuccessfully) return Unknown();
+            }
+            catch (OperationCanceledException) { return Unknown(); }
+            catch (Exception ex) when (PlaylistPrimaryFile.OrdinaryFailure(ex)) { return Unknown(); }
+            return Complete(p, result);
+        }
+        catch { Invalidate(); throw; }
+        finally { _busy = false; }
+    }
+
+    internal void Invalidate()
+    {
+        Writable = false;
+        RecoveryReviewRequired = true;
+    }
+}
+
+internal enum PlaylistCloseKind { Immediate, WaitForOwner, AlreadyPending }
+internal readonly record struct PlaylistCloseRequest(PlaylistCloseKind Kind, Task? Completion = null);
+
+// One process-owned writer and canonical playlist generation, independent of any window.
+// In WinUI the custom Program entry point redirects same-key launches before creating App;
+// methods here are confined to its dispatcher after the bounded initial load.
+internal sealed class PlaylistPersistenceOwner
+{
+    private readonly PlaylistPersistenceSession _session;
+    private readonly Func<PlaylistPrimaryStamp, ReadOnlyMemory<byte>, PlaylistPrimaryWrite> _writer;
+    private IReadOnlyList<Playlist> _rows;
+    private Task<PlaylistCommit>? _pending;
+    private Task? _closeWait;
+    private bool _closeReady;
+
+    internal IReadOnlyList<Playlist> Rows => _rows;
+    internal bool Writable => _session.Writable;
+    internal bool RecoveryReviewRequired => _session.RecoveryReviewRequired;
+    internal long Generation => _session.Generation;
+    internal PlaylistOpenKind OpenKind => _session.OpenKind;
+    internal bool Busy => _pending is not null;
+    internal bool GracefulClosePending => _closeWait is not null;
+    // Completion includes owner publication, not just worker return.
+    internal Task WhenIdle => _pending is Task pending ? pending : Task.CompletedTask;
+
+    // Dispatcher-confined: one synchronous close request captures the exact
+    // pending owner completion and closes admission before the UI awaits it.
+    // This is orderly user close only, not a forced shutdown/crash guarantee.
+    internal PlaylistCloseRequest RequestGracefulClose()
+    {
+        if (_closeReady) return new(PlaylistCloseKind.Immediate);
+        if (_closeWait is not null) return new(PlaylistCloseKind.AlreadyPending);
+        if (_pending is null) return new(PlaylistCloseKind.Immediate);
+        _closeWait = WhenIdle;
+        return new(PlaylistCloseKind.WaitForOwner, _closeWait);
+    }
+
+    internal bool CompleteGracefulClose(Task terminal)
+    {
+        if (_closeReady || _closeWait is null || !ReferenceEquals(terminal, _closeWait) ||
+            !terminal.IsCompleted || Busy) return false;
+        _closeReady = true;
+        // Never reopen write admission on a closing/recreated window. After
+        // known terminal even a failed save may close; success is not implied.
+        return true;
+    }
+
+    internal PlaylistPersistenceOwner(PlaylistPersistenceSession session,
+        Func<PlaylistPrimaryStamp, ReadOnlyMemory<byte>, PlaylistPrimaryWrite> writer)
+    {
+        _session = session;
+        _writer = writer;
+        _rows = session.InitialRows;
+    }
+
+    internal Task<PlaylistCommit> Submit(IReadOnlyList<Playlist> viewRows,
+        IReadOnlyList<Playlist> candidate, long generation)
+    {
+        if (GracefulClosePending) return Task.FromResult(new PlaylistCommit(PlaylistCommitKind.Closing));
+        if (_pending is not null) return Task.FromResult(new PlaylistCommit(PlaylistCommitKind.Busy));
+        if (!Writable) return Task.FromResult(new PlaylistCommit(PlaylistCommitKind.ReadOnly));
+        if (!ReferenceEquals(viewRows, _rows) || generation != Generation)
+            return Task.FromResult(new PlaylistCommit(PlaylistCommitKind.Stale));
+        var completion = new TaskCompletionSource<PlaylistCommit>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending = completion.Task; // even reentrant candidate indexers see the owned pending commit
+        _ = RunCommitAsync(completion, candidate, generation);
+        return completion.Task;
+    }
+
+    private async Task RunCommitAsync(TaskCompletionSource<PlaylistCommit> completion,
+        IReadOnlyList<Playlist> candidate, long generation)
+    {
+        try
+        {
+            PlaylistCommit result = await _session.CommitAsync(_rows, candidate, generation, _writer);
+            if (result.Kind == PlaylistCommitKind.Committed)
+            {
+                if (result.Rows is null)
+                {
+                    _session.Invalidate();
+                    result = new(PlaylistCommitKind.Unknown);
+                }
+                else _rows = result.Rows;
+            }
+            _pending = null;
+            completion.SetResult(result);
+        }
+        catch (Exception ex)
+        {
+            _session.Invalidate();
+            _pending = null;
+            completion.SetException(ex);
+        }
     }
 }
 
