@@ -6,8 +6,14 @@ distribution of an unreviewed artifact.
 
 ## FlitzSound source
 
-The repository's [LICENSE](LICENSE) is the GNU Affero General Public License,
-version 3 (AGPL). Where a source file explicitly specifies AGPL-3.0-or-later,
+The repository's [LICENSE](LICENSE) identifies the separate applicable terms.
+The full GNU Affero General Public License, version 3 (AGPL) is preserved
+byte-for-byte in [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt). This is the
+former root LICENSE at commit `4cc5c56cbce976e04307f949d72ff55c534c869d`,
+Git blob `7d84c29129c775713b228afaeba677cba5becfd1`, 34,495 bytes, raw SHA-256
+`30e03737a2ee94f4af2303fbf90aae55a93a026b7046b9aa5702d537227e9237`.
+Its relocation neither changes that license nor removes any existing grant.
+Where a source file explicitly specifies AGPL-3.0-or-later,
 its own notice governs that version choice. Keep the existing copyright,
 attribution and license notices, including in material without an individual
 SPDX header; an absent header is not a public-domain declaration.
@@ -54,8 +60,9 @@ The scope does not include third-party or derived expression, the .NET
 SDK/BCL, format or protocol facts, generated PE/PDB artifacts, data, external
 tool or service terms, other study files, the application, combined works, or
 any package. No exclusive title, patent clearance, commercial distribution
-eligibility, or platform rights are established by the grant. The existing
-root AGPL license text and all prior grants and notices remain in effect.
+eligibility, or platform rights are established by the grant. The full former
+root AGPL license text at LICENSES/AGPL-3.0.txt and all prior grants and notices
+remain in effect.
 
 ## Third-party source and build material
 
@@ -107,8 +114,13 @@ their source and package identities, corresponding-source and attribution
 obligations, required license/NOTICE texts, compiler/runtime redistribution
 terms, corpus-derived artifact rights, and applicable security and platform
 checks. Maintain both third-party attribution and the current original-source
-license. Do not substitute the repository's license indicator or a successful
-build for artifact-level rights evidence.
+license. The native install and future binary stage retain the licensing index,
+LICENSING.md and the complete named AGPL-3.0, Apache-2.0 and Flitz
+Noncommercial-1.0 texts. The release packaging CLI requires the exact reviewed
+license-text roster and contents before creating an archive. This is a notice
+retention check, not an artifact rights or corresponding-source decision.
+Do not substitute the repository's license indicator or a successful build
+for artifact-level rights evidence.
 
 Commercial-use terms, possible patent obligations, distribution-channel
 fees and platform signing requirements are distinct questions. Nothing in

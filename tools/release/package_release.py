@@ -27,6 +27,43 @@ from release_paths import (
 ZIP_EPOCH_FLOOR = 315532800
 
 
+# Fixed reviewed text roles for the actual Tier A release packaging CLI.
+# Changes require an explicit renewed source/rights review of these pins. This
+# checks notice retention, not legal eligibility or corresponding-source rights.
+RELEASE_LICENSE_PINS = {
+    'LICENSE': (2750,
+        'b20b16396bad1c39141ceaf2097c3e1005445ab89eadf4c08a2054c1cb69c2c5'),
+    'LICENSING.md': (9857,
+        'fb68bf142656cc073d1d46088b3c6c3f0379548809fde3d32ae41a62c07bb321'),
+    'LICENSES/AGPL-3.0.txt': (34495,
+        '30e03737a2ee94f4af2303fbf90aae55a93a026b7046b9aa5702d537227e9237'),
+    'LICENSES/Apache-2.0.txt': (11358,
+        'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'),
+    'LICENSES/Flitz-Noncommercial-1.0.txt': (5540,
+        'e842a14275498f8bf5ae15f0f4f97cc84eca676f4648c7db4565543878c8d722'),
+}
+
+
+def validate_release_licenses(snapshot) -> None:
+    """Check all required stage names and extents before opening any license body."""
+    entries = {entry.name: entry for entry in snapshot.files}
+    need(set(RELEASE_LICENSE_PINS) <= set(entries), "release license roster incomplete")
+    expected_names = {name for name in RELEASE_LICENSE_PINS if name.startswith("LICENSES/")}
+    actual_names = {name for name in entries if name.startswith("LICENSES/")}
+    need(actual_names == expected_names, "release license namespace file roster mismatch")
+    actual_dirs = {path.relative_to(snapshot.root).as_posix()
+                   for path, _ in snapshot.directories
+                   if path != snapshot.root
+                   and path.relative_to(snapshot.root).parts[0] == "LICENSES"}
+    need(actual_dirs == {"LICENSES"}, "release license namespace directory roster mismatch")
+    for name, (size, _) in RELEASE_LICENSE_PINS.items():
+        need(entries[name].size == size, "release license extent mismatch")
+    rejoin_stage(snapshot)
+    for name, (_, digest) in RELEASE_LICENSE_PINS.items():
+        need(strong_hash(entries[name]) == digest, "release license digest mismatch")
+    rejoin_stage(snapshot)
+
+
 def staged_files(stage: Path) -> list[tuple[str, Path]]:
     """Compatibility view of the complete admitted stage roster."""
     return [(entry.name, entry.path) for entry in snapshot_stage(stage).files]
@@ -42,11 +79,16 @@ def archive_budget(snapshot) -> int:
     return extent + extent // 8 + len(snapshot.files) * 8192 + 1024**2
 
 
-def package(stage: Path, prefix: str, epoch: int, out: Path, fmt: str) -> None:
+def package(stage: Path, prefix: str, epoch: int, out: Path, fmt: str, *,
+            require_release_licenses: bool = False) -> None:
+    # The low-level generic writer remains useful for invented archive tests;
+    # the release CLI below always requires the complete reviewed notice roster.
     prefix = portable_name(prefix)
     epoch = checked_epoch(epoch)
     need(fmt in ("tar.gz", "zip"), "unsupported release archive format")
     snapshot = snapshot_stage(stage)
+    if require_release_licenses:
+        validate_release_licenses(snapshot)
     destination, chain = output_path(out, stage=snapshot)
     def write_tar(stream):
         with gzip.GzipFile(filename="", mode="wb", fileobj=stream,
@@ -76,8 +118,12 @@ def package(stage: Path, prefix: str, epoch: int, out: Path, fmt: str) -> None:
                 info.file_size = entry.size
                 with verified_input(entry) as incoming, zf.open(info, "w") as outgoing:
                     stream_copy(incoming, outgoing, entry.size)
+    def revalidate():
+        rejoin_stage(snapshot)
+        if require_release_licenses:
+            validate_release_licenses(snapshot)
     exclusive_output(destination, chain, write_tar if fmt == "tar.gz" else write_zip_to,
-                     lambda: rejoin_stage(snapshot), archive_budget(snapshot))
+                     revalidate, archive_budget(snapshot))
 
 
 def write_tar_gz(stage: Path, prefix: str, epoch: int, out: Path) -> None:
@@ -307,7 +353,8 @@ def main(argv: list[str]) -> int:
                     help="fresh filename in an existing ordinary directory outside stage")
     args = ap.parse_args(argv)
     try:
-        package(args.stage, args.prefix, args.epoch, args.out, args.format)
+        package(args.stage, args.prefix, args.epoch, args.out, args.format,
+                require_release_licenses=True)
         print(f"{sha256(args.out)}  {args.out.name}")
     except (OSError, ReleasePathError) as exc:
         print(f"release packaging HOLD: {type(exc).__name__}", file=sys.stderr)

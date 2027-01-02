@@ -93,9 +93,10 @@ def make_document(version: str, commit: str, epoch: int, entries: tuple) -> dict
             "comment":
                 "Inventory of the supplied complete release archives; "
                 "not a dependency, member-content, or rights scan. "
-                "The repository root declares AGPL-3.0-or-later; "
-                "existing third-party grants and notices are unchanged. "
-                f"Corresponding source asset: flitzsound-{version}-source.tar.gz. "
+                "The retained AGPL version 3 text is LICENSES/AGPL-3.0.txt; "
+                "applicable per-file AGPL-3.0-or-later notices, existing grants and third-party terms are unchanged. "
+                "The licensing index is not an archive-level license declaration. "
+                f"Expected corresponding source asset (not verified here): flitzsound-{version}-source.tar.gz. "
                 "SHA1 is SPDX-required file metadata, not a security trust decision; SHA256 is retained.",
         }],
         "files": files,

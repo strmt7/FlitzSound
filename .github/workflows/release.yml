@@ -224,14 +224,20 @@ jobs:
             -exec cp {} "$stage/lib/" \; || true
           cp core/include/flitzsound/*.hpp core/include/flitzsound/*.h \
              "$stage/include/flitzsound/"
-          cp LICENSE README.md CHANGELOG.md "$stage/"
+          cp LICENSE LICENSING.md README.md CHANGELOG.md "$stage/"
+          mkdir -p "$stage/LICENSES"
+          cp LICENSES/AGPL-3.0.txt LICENSES/Apache-2.0.txt \
+             LICENSES/Flitz-Noncommercial-1.0.txt "$stage/LICENSES/"
           cp docs/FORMAT.md "$stage/FORMAT.md"
           cat > "$stage/SOURCE.txt" <<EOF
-          FlitzSound $VERSION is AGPL-3.0-or-later. The complete
-          corresponding source for this binary is
-          flitzsound-$VERSION-source.tar.gz on the same GitHub
-          release, and tag v$VERSION at
-          https://github.com/strmt7/FlitzSound
+          FlitzSound $VERSION retains the applicable AGPL version 3 and
+          per-file AGPL-3.0-or-later notices. See LICENSE, LICENSING.md
+          and the complete license texts in LICENSES/.
+          Covered material requires the matching corresponding source at
+          flitzsound-$VERSION-source.tar.gz on the same GitHub release,
+          and tag v$VERSION at https://github.com/strmt7/FlitzSound.
+          The exact corresponding source and distribution rights must be
+          independently reviewed before this release may be distributed.
           EOF
           find "$stage" -type f | sort
       - name: Package deterministically
@@ -436,7 +442,7 @@ jobs:
           software is safe or bug-free). Windows binaries are
           unsigned: SmartScreen will warn. See the unsigned-binary
           disclosure in the repository docs before choosing
-          "Run anyway". Corresponding source (AGPL-3.0-or-later):
+          "Run anyway". Applicable AGPL corresponding source:
           the `-source.tar.gz` asset on this release.
           EOF
       - name: Create DRAFT release with all assets, then stop

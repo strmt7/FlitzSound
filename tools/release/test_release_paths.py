@@ -357,6 +357,10 @@ class ReleaseControls(unittest.TestCase):
         self.assertEqual(package["licenseDeclared"], "NOASSERTION")
         self.assertEqual(package["licenseConcluded"], "NOASSERTION")
         self.assertIn("AGPL-3.0-or-later", package["comment"])
+        self.assertIn("LICENSES/AGPL-3.0.txt", package["comment"])
+        self.assertIn("not an archive-level license declaration", package["comment"])
+        self.assertIn("not verified here", package["comment"])
+        self.assertNotIn("root declares", package["comment"])
         self.assertIn("not a dependency, member-content, or rights scan", package["comment"])
         self.assertIn(COMMIT, doc["documentNamespace"])
         self.assertEqual(package["externalRefs"][0]["referenceLocator"],
@@ -449,6 +453,161 @@ class ReleaseControls(unittest.TestCase):
                 sbom.write_document(VERSION, COMMIT, EPOCH, out, [a, b])
         self.assertFalse(out.exists())
         self.assertEqual(sorted(p.name for p in self.outdir.iterdir()), sorted((a.name, b.name)))
+
+    def invented_license_roster(self):
+        names = (
+            "LICENSE", "LICENSING.md", "LICENSES/AGPL-3.0.txt",
+            "LICENSES/Apache-2.0.txt", "LICENSES/Flitz-Noncommercial-1.0.txt",
+        )
+        self.assertEqual(set(pack.RELEASE_LICENSE_PINS), set(names))
+        for size, digest in pack.RELEASE_LICENSE_PINS.values():
+            self.assertGreater(size, 0)
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        bodies = {name: ("invented notice for " + name).encode("ascii") for name in names}
+        (self.stage / "LICENSES").mkdir()
+        for name, body in bodies.items():
+            (self.stage / name).write_bytes(body)
+        pins = {name: (len(body), hashlib.sha256(body).hexdigest())
+                for name, body in bodies.items()}
+        return bodies, pins
+
+    def test_release_license_pins_bind_fixed_checkout_text_roles(self):
+        # Only the five named legal text paths, never the whole checkout tree.
+        root = Path(__file__).absolute().parents[2]
+        entries = {name: paths.describe_input(root / name, name)
+                   for name in pack.RELEASE_LICENSE_PINS}
+        for name, (size, _) in pack.RELEASE_LICENSE_PINS.items():
+            self.assertEqual(entries[name].size, size)
+        for name, (_, digest) in pack.RELEASE_LICENSE_PINS.items():
+            self.assertEqual(paths.strong_hash(entries[name]), digest)
+
+    def test_release_license_roster_and_extent_refuse_before_body(self):
+        bodies, pins = self.invented_license_roster()
+        name = "LICENSES/AGPL-3.0.txt"
+        (self.stage / name).unlink()
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins), \
+                mock.patch.object(pack, "strong_hash") as hashing:
+            with self.assertRaisesRegex(paths.ReleasePathError, "roster incomplete"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            hashing.assert_not_called()
+            # A root licensing index is not a substitute for the full AGPL text.
+            (self.stage / name).write_bytes(bodies["LICENSE"])
+            with self.assertRaisesRegex(paths.ReleasePathError, "extent mismatch"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            hashing.assert_not_called()
+
+    def test_release_license_namespace_extra_members_refused_before_body(self):
+        _, pins = self.invented_license_roster()
+        extra = self.stage / "LICENSES" / "extra.txt"
+        extra.write_bytes(b"invented unreviewed notice")
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins), \
+                mock.patch.object(pack, "strong_hash") as hashing:
+            with self.assertRaisesRegex(paths.ReleasePathError, "namespace file roster"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            extra.unlink()
+            nested = self.stage / "LICENSES" / "nested"
+            nested.mkdir()
+            with self.assertRaisesRegex(paths.ReleasePathError, "namespace directory roster"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            (nested / "extra.txt").write_bytes(b"invented unreviewed nested notice")
+            with self.assertRaisesRegex(paths.ReleasePathError, "namespace file roster"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            hashing.assert_not_called()
+
+    def test_release_license_crlf_derivative_refused_not_normalized(self):
+        _, pins = self.invented_license_roster()
+        name = "LICENSES/AGPL-3.0.txt"
+        canonical = b"invented first line\ninvented second line\n"
+        pins[name] = (len(canonical), hashlib.sha256(canonical).hexdigest())
+        (self.stage / name).write_bytes(canonical)
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins):
+            pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            (self.stage / name).write_bytes(canonical.replace(b"\n", b"\r\n"))
+            with mock.patch.object(pack, "strong_hash") as hashing:
+                with self.assertRaisesRegex(paths.ReleasePathError, "extent mismatch"):
+                    pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+                hashing.assert_not_called()
+
+    def test_release_license_checkout_eol_policy_exact_named_paths(self):
+        root = Path(__file__).absolute().parents[2]
+        entry = paths.describe_input(root / ".gitattributes", ".gitattributes")
+        self.assertLessEqual(entry.size, 4096)
+        with paths.verified_input(entry) as stream:
+            raw = stream.read(entry.size)
+        self.assertNotIn(b"\r", raw)
+        rules = [line for line in raw.decode("ascii").splitlines()
+                 if line and not line.startswith("#")]
+        self.assertEqual(len(rules), len(set(rules)))
+        # Every current rule is an explicit root-relative literal, never a global
+        # pattern that could silently re-normalize unrelated existing material.
+        for rule in rules:
+            self.assertRegex(rule, r"^/[A-Za-z0-9._/-]+ text eol=lf$")
+        for name in pack.RELEASE_LICENSE_PINS:
+            self.assertIn("/" + name + " text eol=lf", rules)
+
+    def test_release_license_equal_extent_wrong_digest_refused(self):
+        bodies, pins = self.invented_license_roster()
+        name = "LICENSES/AGPL-3.0.txt"
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins):
+            pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+            (self.stage / name).write_bytes(b"X" * len(bodies[name]))
+            with self.assertRaisesRegex(paths.ReleasePathError, "digest mismatch"):
+                pack.validate_release_licenses(paths.snapshot_stage(self.stage))
+
+    def test_release_cli_requires_licenses_before_any_archive_output(self):
+        output = self.outdir / "refused.zip"
+        args = ["--stage", str(self.stage), "--prefix", "safe", "--format", "zip",
+                "--epoch", str(EPOCH), "--out", str(output)]
+        error = io.StringIO()
+        with mock.patch.object(pack, "output_path") as destination, \
+                mock.patch.object(pack, "exclusive_output") as writer, \
+                contextlib.redirect_stderr(error):
+            self.assertEqual(pack.main(args), 1)
+        destination.assert_not_called()
+        writer.assert_not_called()
+        self.assertFalse(output.exists())
+        self.assertEqual(error.getvalue(), "release packaging HOLD: ReleasePathError\n")
+
+    def test_release_cli_retains_all_exact_license_members(self):
+        bodies, pins = self.invented_license_roster()
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins):
+            for fmt in ("zip", "tar.gz"):
+                output = self.outdir / ("complete." + fmt)
+                args = ["--stage", str(self.stage), "--prefix", "safe", "--format", fmt,
+                        "--epoch", str(EPOCH), "--out", str(output)]
+                with self.subTest(fmt=fmt), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(pack.main(args), 0)
+                    if fmt == "zip":
+                        with zipfile.ZipFile(output) as archive:
+                            for name, body in bodies.items():
+                                self.assertEqual(archive.namelist().count("safe/" + name), 1)
+                                self.assertEqual(archive.read("safe/" + name), body)
+                    else:
+                        with tarfile.open(output, "r:gz") as archive:
+                            for name, body in bodies.items():
+                                self.assertEqual(archive.getnames().count("safe/" + name), 1)
+                                with archive.extractfile("safe/" + name) as member:
+                                    self.assertEqual(member.read(), body)
+
+    def test_release_license_rejoin_refuses_changed_text_before_publication(self):
+        bodies, pins = self.invented_license_roster()
+        output = self.outdir / "refused.zip"
+        name = "LICENSING.md"
+        calls = []
+
+        def changed(destination, chain, writer, revalidate, budget):
+            calls.append("prepublication")
+            (self.stage / name).write_bytes(bodies[name] + b"changed")
+            revalidate()
+            self.fail("changed license must not reach publication")
+
+        with mock.patch.object(pack, "RELEASE_LICENSE_PINS", pins), \
+                mock.patch.object(pack, "exclusive_output", side_effect=changed):
+            with self.assertRaises(paths.ReleasePathError):
+                pack.package(self.stage, "safe", EPOCH, output, "zip",
+                             require_release_licenses=True)
+        self.assertEqual(calls, ["prepublication"])
+        self.assertFalse(output.exists())
 
     def test_source_release_policy_and_corresponding_source_gate(self):
         tree = (b"100644 blob " + b"a"*40 + b"      3\tLICENSE\0"

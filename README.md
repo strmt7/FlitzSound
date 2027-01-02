@@ -128,7 +128,8 @@ bit-exactly before writing output.
 ## License
 
 The repository retains the GNU Affero General Public License, version 3
-([LICENSE](LICENSE)); applicable per-file AGPL-3.0-or-later notices and
+([complete preserved text](LICENSES/AGPL-3.0.txt)); the root
+[LICENSE](LICENSE) is the scope index. Applicable per-file AGPL-3.0-or-later notices and
 all other existing grants remain in effect. See the [licensing and
 provenance index](LICENSING.md) for the limited parallel grant on specific
 original development-study source and the separate third-party and
