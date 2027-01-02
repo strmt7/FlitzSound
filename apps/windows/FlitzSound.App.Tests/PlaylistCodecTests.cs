@@ -47,6 +47,14 @@ internal static class PlaylistCodecTests
                    PlaylistTrackReorderCompleteBounds));
         tests.Add(("playlists/track-reorder-owner-terminal",
                    PlaylistTrackReorderOwnerTerminal));
+        tests.Add(("playlists/duplicate-copy-ordinal-and-wire",
+                   PlaylistDuplicateOrdinalAndWire));
+        tests.Add(("playlists/duplicate-stale-identity",
+                   PlaylistDuplicateStaleIdentity));
+        tests.Add(("playlists/duplicate-complete-wire-bounds",
+                   PlaylistDuplicateCompleteBounds));
+        tests.Add(("playlists/duplicate-owner-retained-terminal",
+                   PlaylistDuplicateOwnerTerminal));
         tests.Add(("playlists/wire-format-pinned", WireFormat));
         tests.Add(("playlists/rename-trims-and-rejects",
                    RenamePlaylist));
@@ -675,6 +683,162 @@ internal static class PlaylistCodecTests
         Check.True(choice.Move(owner.Rows, 2, -1) == null &&
             owner.Submit(live, moved.Rows, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Stale &&
             calls == 2, "stale menu cannot submit successor after committed generation");
+    }
+
+    private static void PlaylistDuplicateOrdinalAndWire()
+    {
+        var paths = new List<string> { "known", "unresolved", "known", "" };
+        var first = new Playlist("Same", paths);
+        var second = new Playlist("Same", paths);
+        var collision = new Playlist("Same (copy)", Array.Empty<string>());
+        var lower = new Playlist("same (copy 2)", Array.Empty<string>());
+        var blank = new Playlist(" ", Array.Empty<string>());
+        var rows = new[] { first, second, collision, lower, blank };
+        var menu = PlaylistDuplicateChooser.Prepare(rows)!;
+        Check.True(menu.Choices.Count == rows.Length &&
+            menu.Choices[0] == "1. Same (4 tracks)" && menu.Choices[1] == "2. Same (4 tracks)",
+            "exact complete ordinal rows including equal names");
+        var result = menu.Duplicate(rows, 1)!;
+        Check.True(result.Rows.Count == 6 && ReferenceEquals(result.Original, second) &&
+            ReferenceEquals(result.Rows[0], first) && ReferenceEquals(result.Rows[1], second) &&
+            ReferenceEquals(result.Rows[2], result.Copy) && ReferenceEquals(result.Rows[3], collision) &&
+            ReferenceEquals(result.Rows[4], lower) && ReferenceEquals(result.Rows[5], blank),
+            "copy inserted immediately after exact chosen row");
+        Check.Equal("Same (copy 2)", result.Copy.Name, "ordinal case-sensitive first unused suffix");
+        Check.True(!ReferenceEquals(result.Copy.Paths, paths) && result.Copy.Paths.Count == 4 &&
+            result.Copy.Paths[0] == "known" && result.Copy.Paths[1] == "unresolved" &&
+            result.Copy.Paths[2] == "known" && result.Copy.Paths[3] == "",
+            "independent copy preserves every occurrence and unresolved/empty path");
+        string wire = BoundedPlaylistSnapshot.Capture(result.Rows)!.Encoded;
+        var decoded = BoundedPlaylistSnapshot.Decode(wire)!;
+        Check.Equal(wire, PlaylistCodec.Encode(decoded), "unchanged v1 wire round trip");
+        var blankResult = menu.Duplicate(rows, 4)!;
+        Check.Equal("Playlist (copy)", blankResult.Copy.Name, "blank name has historical readable base");
+        Check.True(blankResult.Copy.Paths.Count == 0 && rows.Length == 5,
+            "empty playlist copy and no original insertion");
+        paths[1] = "changed";
+        Check.Equal("unresolved", result.Copy.Paths[1], "the copied path collection is not aliased to the original");
+    }
+
+    private static void PlaylistDuplicateStaleIdentity()
+    {
+        var paths = new List<string> { "x", "y" };
+        var otherPaths = new List<string> { "z" };
+        var first = new Playlist("Same", paths);
+        var second = new Playlist("Same", otherPaths);
+        var rows = new List<Playlist> { first, second };
+        var menu = PlaylistDuplicateChooser.Prepare(rows)!;
+        Check.True(menu.Duplicate(rows, -1) == null && menu.Duplicate(rows, 2) == null,
+            "no default or invalid explicit row choice");
+        rows[1] = new Playlist(second.Name, second.Paths);
+        Check.True(menu.Duplicate(rows, 0) == null, "equal replacement elsewhere invalidates chooser");
+        rows[1] = second;
+        otherPaths[0] = "other";
+        Check.True(menu.Duplicate(rows, 0) == null, "unselected same-count value drift refused");
+        otherPaths[0] = "z";
+        paths[1] = "other";
+        Check.True(menu.Duplicate(rows, 0) == null, "selected same-count value drift refused");
+        paths[1] = "y";
+        rows.Reverse();
+        Check.True(menu.Duplicate(rows, 0) == null, "row reorder refused");
+        rows.Reverse();
+        var ambiguous = new[] { first, first };
+        Check.True(PlaylistDuplicateChooser.Prepare(ambiguous)!.Duplicate(ambiguous, 0) == null,
+            "same exact row object twice is ambiguous");
+        Check.True(rows.Count == 2 && ReferenceEquals(rows[0], first) && paths[1] == "y",
+            "no stale candidate mutation");
+    }
+
+    private static void PlaylistDuplicateCompleteBounds()
+    {
+        var impossible = new NeverReadPlaylistRows();
+        Check.True(PlaylistDuplicateChooser.Prepare(impossible) == null && impossible.Contacts == 0,
+            "row cap before original row contact");
+        var fullRows = new Playlist[BoundedPlaylistSnapshot.MaxRows];
+        for (int i = 0; i < fullRows.Length; i++)
+            fullRows[i] = new Playlist("P", Array.Empty<string>());
+        Check.True(PlaylistDuplicateChooser.Prepare(fullRows)!.Duplicate(fullRows, 0) == null,
+            "new row would exceed full current roster cap");
+        var hugeName = new[] { new Playlist(new string('n', BoundedPlaylistSnapshot.MaxFieldChars),
+            Array.Empty<string>()) };
+        Check.True(PlaylistDuplicateChooser.Prepare(hugeName)!.Duplicate(hugeName, 0) == null,
+            "copy name suffix would exceed complete field cap");
+        var hugePaths = new string[BoundedPlaylistSnapshot.MaxRowTracks];
+        Array.Fill(hugePaths, string.Empty);
+        var fullTracks = new[] { new Playlist("A", hugePaths), new Playlist("B", hugePaths) };
+        Check.True(PlaylistDuplicateChooser.Prepare(fullTracks)!.Duplicate(fullTracks, 0) == null,
+            "all occurrences count against total, even repeated paths and shared original path list");
+
+        var filler = new string[128];
+        Array.Fill(filler, new string('p', BoundedPlaylistSnapshot.MaxFieldChars));
+        filler[^1] = new string('p', 31_964);
+        var rows = new[] { new Playlist("A", new[] { "x" }), new Playlist("F", filler) };
+        var first = BoundedPlaylistSnapshot.Capture(rows)!;
+        // The extra "A (copy)" and its one occurrence cost exactly 16 v1 chars;
+        // the one-digit row count increases without changing its field extent.
+        Check.Equal(BoundedPlaylistSnapshot.MaxWireChars - 16, first.Encoded.Length,
+            "exact original wire extent");
+        var ready = PlaylistDuplicateChooser.Prepare(rows)!.Duplicate(rows, 0)!;
+        Check.Equal(BoundedPlaylistSnapshot.MaxWireChars,
+            BoundedPlaylistSnapshot.Capture(ready.Rows)!.Encoded.Length, "exact full candidate admitted");
+        filler[^1] += "p";
+        var over = PlaylistDuplicateChooser.Prepare(rows);
+        Check.True(over != null && over.Duplicate(rows, 0) == null &&
+            rows.Length == 2 && rows[0].Paths.Count == 1, "one excess wire char refuses complete copy");
+    }
+
+    private static void PlaylistDuplicateOwnerTerminal()
+    {
+        Check.True(SynchronizationContext.Current is null, "console fixture context");
+        var initial = ReadFixture(new Playlist("A", new[] { "x", "x", "unresolved" }));
+        var intended = ReadFixture(new Playlist("A", new[] { "x", "x", "unresolved" }),
+            new Playlist("A (copy)", new[] { "x", "x", "unresolved" }));
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        int calls = 0;
+        var owner = new PlaylistPersistenceOwner(OpenCleanForFixture(initial, true, null), (prior, raw) =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (PlaylistPrimaryStamp.FromBytes(raw.Span) != intended.Stamp)
+                return PlaylistPrimaryWrite.Unknown();
+            if (call == 1)
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(8))) return PlaylistPrimaryWrite.Unknown();
+                return new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Retained, prior);
+            }
+            return call == 2
+                ? new PlaylistPrimaryWrite(PlaylistPrimaryWriteKind.Committed, intended.Stamp)
+                : PlaylistPrimaryWrite.Unknown();
+        });
+        var live = owner.Rows;
+        var menu = PlaylistDuplicateChooser.Prepare(live)!;
+        Check.True(menu.Duplicate(live, -1) == null && calls == 0 && !owner.Busy,
+            "no explicit choice produces no candidate or writer");
+        var candidate = menu.Duplicate(live, 0)!;
+        var pending = owner.Submit(live, candidate.Rows, 0);
+        try
+        {
+            Check.True(started.Wait(TimeSpan.FromSeconds(5)) && owner.Busy &&
+                !pending.IsCompleted && owner.Generation == 0 && owner.Rows.Count == 1 &&
+                ReferenceEquals(owner.Rows, live), "no live insertion while fake worker pending");
+            Check.True(owner.Submit(live, candidate.Rows, 0).GetAwaiter().GetResult().Kind ==
+                PlaylistCommitKind.Busy && calls == 1, "no competing write");
+        }
+        finally { release.Set(); }
+        var retained = pending.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(retained.Kind == PlaylistCommitKind.Retained && owner.Writable &&
+            owner.Generation == 0 && ReferenceEquals(owner.Rows, live) && live.Count == 1,
+            "known retained old store does not publish copy");
+        var committed = owner.Submit(live, candidate.Rows, 0).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Check.True(committed.Kind == PlaylistCommitKind.Committed && owner.Generation == 1 &&
+            ReferenceEquals(owner.Rows, committed.Rows) && owner.Rows.Count == 2 &&
+            ReferenceEquals(owner.Rows[0], live[0]) && owner.Rows[1].Name == "A (copy)" &&
+            owner.Rows[1].Paths[1] == "x" && owner.Rows[1].Paths[2] == "unresolved",
+            "only exact terminal commit publishes complete duplicate");
+        Check.True(menu.Duplicate(owner.Rows, 0) == null &&
+            owner.Submit(live, candidate.Rows, 0).GetAwaiter().GetResult().Kind == PlaylistCommitKind.Stale &&
+            calls == 2, "stale original menu cannot publish a successor generation");
     }
 
     private sealed class MoveChooserRows : IReadOnlyList<Playlist>

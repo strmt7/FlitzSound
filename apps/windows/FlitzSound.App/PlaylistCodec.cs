@@ -664,13 +664,50 @@ internal static class PlaylistCodec
     }
 }
 
+// Shared complete ordinal row labels. A name is never a row identifier;
+// both chooser types keep the same exact bounded source snapshot.
+internal static class PlaylistOrdinalLabels
+{
+    internal const int MaxChars = 4 * 1024 * 1024;
+    internal static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+
+    internal static bool AddCost(ref long total, long length)
+    {
+        if (length < 0 || length > MaxChars - total) return false;
+        total += length;
+        return true;
+    }
+
+    internal static IReadOnlyList<string>? Rows(BoundedPlaylistSnapshot snapshot,
+        IReadOnlyList<Playlist> current)
+    {
+        if (snapshot.Rows.Count == 0) return null;
+        long total = 0;
+        for (int i = 0; i < snapshot.Rows.Count; i++)
+            if (!AddCost(ref total, (long)Number(i + 1).Length +
+                snapshot.Rows[i].Name.Length + Number(snapshot.TrackCountAt(i)).Length + 12))
+                return null;
+        if (!snapshot.Matches(current)) return null;
+        var labels = new string[snapshot.Rows.Count];
+        long actual = 0;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            labels[i] = Number(i + 1) + ". " + snapshot.Rows[i].Name +
+                " (" + Number(snapshot.TrackCountAt(i)) + " tracks)";
+            if (!AddCost(ref actual, labels[i].Length)) return null;
+        }
+        return actual == total && snapshot.Matches(current)
+            ? Array.AsReadOnly(labels) : null;
+    }
+}
+
 // A two-stage chooser owns one complete, bounded snapshot of the live rows.
 // The second menu binds the selected row reference and each track occurrence
 // by ordinal, not path or basename. Nothing here opens a track or changes live
 // rows; the process persistence owner alone may publish a changed candidate.
 internal sealed class PlaylistTrackReorderChooser
 {
-    internal const int MaxLabelChars = 4 * 1024 * 1024;
+    internal const int MaxLabelChars = PlaylistOrdinalLabels.MaxChars;
     private readonly BoundedPlaylistSnapshot _snapshot;
     private readonly int _selectedRow;
     internal IReadOnlyList<string> PlaylistChoices { get; }
@@ -685,48 +722,14 @@ internal sealed class PlaylistTrackReorderChooser
         TrackChoices = tracks;
     }
 
-    private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
-
-    private static bool AddLabelCost(ref long total, long length)
-    {
-        if (length < 0 || length > MaxLabelChars - total) return false;
-        total += length;
-        return true;
-    }
-
     internal bool Matches(IReadOnlyList<Playlist> current) => _snapshot.Matches(current);
 
     internal static PlaylistTrackReorderChooser? Prepare(IReadOnlyList<Playlist> current)
     {
         var snapshot = BoundedPlaylistSnapshot.Capture(current);
-        if (snapshot is null || snapshot.Rows.Count == 0) return null;
-        long total = 0;
-        for (int i = 0; i < snapshot.Rows.Count; i++)
-            if (!AddLabelCost(ref total, (long)Number(i + 1).Length +
-                snapshot.Rows[i].Name.Length + Number(snapshot.TrackCountAt(i)).Length + 12))
-                return null;
-        // Only allocate labels after the complete roster and label extent.
-        if (!snapshot.Matches(current)) return null;
-        var labels = new string[snapshot.Rows.Count];
-        long actual = 0;
-        for (int i = 0; i < labels.Length; i++)
-        {
-            labels[i] = Number(i + 1) + ". " + snapshot.Rows[i].Name +
-                " (" + Number(snapshot.TrackCountAt(i)) + " tracks)";
-            if (!AddLabelCost(ref actual, labels[i].Length)) return null;
-        }
-        return actual == total && snapshot.Matches(current)
-            ? new(snapshot, Array.AsReadOnly(labels), -1, null) : null;
-    }
-
-    private bool UniqueRow(int index)
-    {
-        if (index < 0 || index >= _snapshot.Rows.Count) return false;
-        Playlist selected = _snapshot.Rows[index];
-        int occurrences = 0;
-        foreach (Playlist row in _snapshot.Rows)
-            if (ReferenceEquals(row, selected)) occurrences++;
-        return occurrences == 1;
+        if (snapshot is null) return null;
+        var labels = PlaylistOrdinalLabels.Rows(snapshot, current);
+        return labels is null ? null : new(snapshot, labels, -1, null);
     }
 
     private static string PathLabel(string path) => path.Length == 0 ? "(no path)" : path;
@@ -736,12 +739,12 @@ internal sealed class PlaylistTrackReorderChooser
     internal PlaylistTrackReorderChooser? ChoosePlaylist(
         IReadOnlyList<Playlist> current, int index)
     {
-        if (_selectedRow != -1 || !Matches(current) || !UniqueRow(index)) return null;
+        if (_selectedRow != -1 || !Matches(current) || !_snapshot.UniqueRow(index)) return null;
         var paths = _snapshot.TrackPathsAt(index);
         if (paths.Count < 2) return null;
         long total = 0;
         for (int i = 0; i < paths.Count; i++)
-            if (!AddLabelCost(ref total, (long)Number(i + 1).Length + 2 +
+            if (!PlaylistOrdinalLabels.AddCost(ref total, (long)PlaylistOrdinalLabels.Number(i + 1).Length + 2 +
                 PathLabel(paths[i]).Length))
                 return null;
         if (!Matches(current)) return null;
@@ -749,8 +752,8 @@ internal sealed class PlaylistTrackReorderChooser
         long actual = 0;
         for (int i = 0; i < labels.Length; i++)
         {
-            labels[i] = Number(i + 1) + ". " + PathLabel(paths[i]);
-            if (!AddLabelCost(ref actual, labels[i].Length)) return null;
+            labels[i] = PlaylistOrdinalLabels.Number(i + 1) + ". " + PathLabel(paths[i]);
+            if (!PlaylistOrdinalLabels.AddCost(ref actual, labels[i].Length)) return null;
         }
         return actual == total && Matches(current)
             ? new(_snapshot, PlaylistChoices, index, Array.AsReadOnly(labels)) : null;
@@ -759,7 +762,7 @@ internal sealed class PlaylistTrackReorderChooser
     internal PlaylistTrackReorderResult? Move(
         IReadOnlyList<Playlist> current, int index, int delta)
     {
-        if (TrackChoices is null || !UniqueRow(_selectedRow) || !Matches(current)) return null;
+        if (TrackChoices is null || !_snapshot.UniqueRow(_selectedRow) || !Matches(current)) return null;
         var paths = _snapshot.TrackPathsAt(_selectedRow);
         if (TrackChoices.Count != paths.Count || index < 0 || index >= paths.Count) return null;
         Playlist old = _snapshot.Rows[_selectedRow];
@@ -788,6 +791,37 @@ internal sealed class PlaylistTrackReorderChooser
 
 internal sealed record PlaylistTrackReorderResult(bool Moved,
     IReadOnlyList<Playlist> Rows, Playlist Old, Playlist Replacement);
+
+// A duplicate chooser has no arbitrary row-index or mutable label authority.
+// It returns one bounded independent candidate; the process persistence owner
+// alone may commit and publish it.
+internal sealed class PlaylistDuplicateChooser
+{
+    private readonly BoundedPlaylistSnapshot _snapshot;
+    internal IReadOnlyList<string> Choices { get; }
+
+    private PlaylistDuplicateChooser(BoundedPlaylistSnapshot snapshot, IReadOnlyList<string> choices)
+    {
+        _snapshot = snapshot;
+        Choices = choices;
+    }
+
+    internal static PlaylistDuplicateChooser? Prepare(IReadOnlyList<Playlist> current)
+    {
+        var snapshot = BoundedPlaylistSnapshot.Capture(current);
+        if (snapshot is null) return null;
+        var labels = PlaylistOrdinalLabels.Rows(snapshot, current);
+        return labels is null ? null : new(snapshot, labels);
+    }
+
+    internal bool Matches(IReadOnlyList<Playlist> current) => _snapshot.Matches(current);
+
+    internal PlaylistDuplicateResult? Duplicate(IReadOnlyList<Playlist> current, int index) =>
+        _snapshot.Duplicate(current, index);
+}
+
+internal sealed record PlaylistDuplicateResult(IReadOnlyList<Playlist> Rows,
+    Playlist Original, Playlist Copy);
 
 // Bounded, complete v1 persistence for the app-owned playlist store only.
 // The old codec remains available for legacy tests/queue helpers; new mutation
@@ -955,6 +989,59 @@ internal sealed class BoundedPlaylistSnapshot
         catch (ArgumentOutOfRangeException) { return false; }
         catch (IndexOutOfRangeException) { return false; }
         catch (InvalidOperationException) { return false; }
+    }
+
+    // The chosen object must occur exactly once in the admitted ordered rows.
+    internal bool UniqueRow(int index)
+    {
+        if (index < 0 || index >= _refs.Length) return false;
+        int occurrences = 0;
+        foreach (Playlist row in _refs)
+            if (ReferenceEquals(row, _refs[index])) occurrences++;
+        return occurrences == 1;
+    }
+
+    // Admit the complete old+copy v1 field and occurrence budgets before
+    // allocating the independent path collection or a candidate row.
+    internal PlaylistDuplicateResult? Duplicate(IReadOnlyList<Playlist> current, int index)
+    {
+        if (!UniqueRow(index) || _refs.Length >= MaxRows || !Matches(current)) return null;
+        int existing = 0;
+        foreach (string[] paths in _paths)
+        {
+            if (paths.Length > MaxTotalTracks - existing) return null;
+            existing += paths.Length;
+        }
+        int count = _paths[index].Length;
+        if (count > MaxTotalTracks - existing) return null;
+        Playlist original = _refs[index];
+        string baseName = string.IsNullOrWhiteSpace(original.Name) ? "Playlist" : original.Name;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Playlist row in _refs) names.Add(row.Name);
+        string? copyName = null;
+        // At most Count occupied names can block a suffix. Preserve the
+        // historical exact case-sensitive first-unused spelling.
+        for (int suffix = 1; suffix <= _refs.Length + 1; suffix++)
+        {
+            string tail = suffix == 1 ? " (copy)" :
+                " (copy " + suffix.ToString(CultureInfo.InvariantCulture) + ")";
+            if (baseName.Length > MaxFieldChars - tail.Length) return null;
+            string proposed = baseName + tail;
+            if (!names.Contains(proposed)) { copyName = proposed; break; }
+        }
+        if (copyName is null) return null;
+        long total = Encoded.Length - NumberFieldCost(_refs.Length) + NumberFieldCost(_refs.Length + 1);
+        if (!FieldCost(ref total, copyName) || !AddCost(ref total, NumberFieldCost(count))) return null;
+        foreach (string path in _paths[index])
+            if (!FieldCost(ref total, path)) return null;
+        if (!Matches(current)) return null;
+        var copyPaths = (string[])_paths[index].Clone();
+        Playlist copy = new(copyName, Array.AsReadOnly(copyPaths));
+        var candidate = new List<Playlist>(Rows);
+        candidate.Insert(index + 1, copy);
+        var selected = Capture(candidate);
+        if (selected is null || selected.Encoded.Length != total || !Matches(current)) return null;
+        return new(selected.Rows, original, copy);
     }
 
     // Build the "new playlist from library" candidate only after the complete

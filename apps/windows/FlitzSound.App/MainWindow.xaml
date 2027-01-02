@@ -147,6 +147,11 @@
                                 Visibility="Collapsed"
                                 ToolTipService.ToolTip="Move one selected track within a playlist"
                                 Click="OnReorderTracksClicked" />
+                        <Button x:Name="DuplicatePlaylistButton"
+                                Content="Duplicate playlist"
+                                Visibility="Collapsed"
+                                ToolTipService.ToolTip="Copy one selected playlist and its track order"
+                                Click="OnDuplicatePlaylistClicked" />
                         <Button x:Name="DeletePlaylistButton"
                                 Content="Delete playlist"
                                 Visibility="Collapsed"

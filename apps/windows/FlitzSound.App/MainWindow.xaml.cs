@@ -810,7 +810,7 @@ public sealed partial class MainWindow : Window
             RenamePlaylistButton == null || AddToPlaylistButton == null ||
             AddToPlaylistLabel == null || NewPlaylistButton == null ||
             MovePlaylistButton == null || ReorderTracksButton == null ||
-            DeletePlaylistButton == null ||
+            DuplicatePlaylistButton == null || DeletePlaylistButton == null ||
             ClearSearchButton == null ||
             ViewTitleText == null)
             return;
@@ -839,6 +839,7 @@ public sealed partial class MainWindow : Window
         }
         MovePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         ReorderTracksButton.Visibility = NewPlaylistButton.Visibility;
+        DuplicatePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         UpdatePlaylistMutationControls();
         DeletePlaylistButton.Visibility = NewPlaylistButton.Visibility;
         List<LibraryEntry> filtered =
@@ -1707,6 +1708,85 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Duplicate the explicitly chosen ordinal row; no default selection and
+    // no mutation until the recovery-aware process owner confirms the save.
+    private async void OnDuplicatePlaylistClicked(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMutationDialogActive || LibraryList == null || StatusText == null ||
+            _view != LibraryView.Playlists || _openGroup != null ||
+            _openPlaylistIndex >= 0 || !CanStartPlaylistMutation() ||
+            _playlistStore is not PlaylistPersistenceOwner owner)
+            return;
+        var live = _playlists;
+        long generation = _playlistGeneration;
+        _playlistMutationDialogActive = true;
+        UpdatePlaylistMutationControls();
+        try
+        {
+            var menu = PlaylistDuplicateChooser.Prepare(live);
+            if (menu is null)
+            {
+                StatusText.Text = "No complete playlist chooser is available; nothing was duplicated.";
+                return;
+            }
+            bool StillOwnsChoice() =>
+                !_playlistWindowClosed && !_playlistCloseAwaiting &&
+                _playlistMutationDialogActive && ReferenceEquals(owner, _playlistStore) &&
+                ReferenceEquals(live, _playlists) && ReferenceEquals(live, owner.Rows) &&
+                _playlistGeneration == generation && owner.Generation == generation &&
+                owner.Writable && !owner.Busy && !owner.GracefulClosePending &&
+                _view == LibraryView.Playlists && _openGroup == null &&
+                _openPlaylistIndex < 0 && menu.Matches(live);
+
+            if (!StillOwnsChoice()) return;
+            var playlists = new ListView
+            {
+                ItemsSource = menu.Choices,
+                SelectedIndex = -1,
+                MaxHeight = 240,
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "Duplicate playlist",
+                Content = playlists,
+                PrimaryButtonText = "Duplicate",
+                CloseButtonText = "Cancel",
+                XamlRoot = LibraryList.XamlRoot,
+            };
+            ContentDialogResult choice;
+            try { choice = await dialog.ShowAsync(); }
+            catch (Exception)
+            {
+                if (!_playlistWindowClosed) StatusText.Text = "Could not open the playlist chooser.";
+                return;
+            }
+            if (_playlistWindowClosed || choice != ContentDialogResult.Primary) return;
+            if (!StillOwnsChoice())
+            {
+                StatusText.Text = "Playlists changed; nothing was duplicated.";
+                return;
+            }
+            var result = menu.Duplicate(live, playlists.SelectedIndex);
+            if (result is null || !StillOwnsChoice())
+            {
+                if (!_playlistWindowClosed)
+                    StatusText.Text = "Choice is missing, stale, ambiguous or too large; nothing was duplicated.";
+                return;
+            }
+            if (!await CommitPlaylistCandidateAsync(result.Rows)) return;
+            StatusText.Text = $"Duplicated \"{result.Original.Name}\" as \"{result.Copy.Name}\".";
+        }
+        catch (Exception)
+        {
+            if (!_playlistWindowClosed) StatusText.Text = "Playlist duplication could not be completed.";
+        }
+        finally
+        {
+            _playlistMutationDialogActive = false;
+            if (!_playlistWindowClosed) UpdatePlaylistMutationControls();
+        }
+    }
+
     private async void OnDeletePlaylistClicked(object sender, RoutedEventArgs e)
     {
         if (_playlistWindowClosed) return;
@@ -2027,6 +2107,7 @@ public sealed partial class MainWindow : Window
             if (NewPlaylistButton != null) NewPlaylistButton.IsEnabled = ready;
             if (MovePlaylistButton != null) MovePlaylistButton.IsEnabled = ready && _playlists.Count > 1;
             if (ReorderTracksButton != null) ReorderTracksButton.IsEnabled = ready && _playlists.Count > 0;
+            if (DuplicatePlaylistButton != null) DuplicatePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
             if (DeletePlaylistButton != null) DeletePlaylistButton.IsEnabled = ready && _playlists.Count > 0;
             if (PlaylistRemoveTrackButton != null) PlaylistRemoveTrackButton.IsEnabled = ready;
             if (PlaylistDeleteButton != null) PlaylistDeleteButton.IsEnabled = ready;
