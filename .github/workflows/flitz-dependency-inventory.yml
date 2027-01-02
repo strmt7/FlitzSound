@@ -1,0 +1,335 @@
+name: "Flitz tracked dependency input inventory"
+
+"on":
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+  schedule:
+    - cron: "32 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-inputs:
+    name: "Tracked declarations only (not a vulnerability scan)"
+    # Public standard hosted jobs only; an absent/private visibility is HOLD, not scan success.
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require authorized repository and main ref
+        shell: bash
+        run: |
+          set -eu
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch|push|schedule) ;;
+            *) exit 78 ;;
+          esac
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = strmt7/FlitzSound
+          test "$GITHUB_REPOSITORY_ID" = 1496313846
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 28989754
+          if ! [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ &&
+                  "${GITHUB_SHA:-}" =~ [1-9a-f] &&
+                  "${GITHUB_WORKFLOW_SHA:-}" == "${GITHUB_SHA:-}" ]]; then
+            printf '%s\n' 'HOLD: workflow definition does not match the selected commit.' >&2
+            exit 78
+          fi
+
+      - name: Check out the exact dispatched revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: "${{ github.sha }}"
+          persist-credentials: false
+          fetch-depth: 1
+          lfs: false
+          submodules: false
+
+      - name: Record closed tracked dependency-input roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+          git_bin=/usr/bin/git
+          test "$GITHUB_REPOSITORY" = strmt7/FlitzSound
+          test "$GITHUB_REPOSITORY_ID" = 1496313846
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 28989754
+          format=sha1
+          oid_ok() { [[ "$1" =~ ^[0-9a-f]{40}$ && "$1" =~ [1-9a-f] ]]; }
+          count_ok() {
+            [[ "$1" =~ ^(0|[1-9][0-9]{0,8})$ ]] && test "$1" -le "$2"
+          }
+          account_entry_bytes() {
+            local prior=$1 next=$2 limit=$3
+            count_ok "$limit" 1048576 && count_ok "$prior" "$limit" &&
+              count_ok "$next" "$limit" && test "$next" -gt 0 &&
+              test "$prior" -le "$((limit - next))"
+          }
+          exact_extent_end() {
+            test -z "$1" && count_ok "$3" 1048576 &&
+              count_ok "$2" "$3" && test "$2" -eq "$3"
+          }
+          path_ok() {
+            [[ "$1" =~ ^[A-Za-z0-9_./-]+$ && ${#1} -le 512 &&
+               "$1" != /* && "$1" != */ &&
+               "/$1/" != *//* && "/$1/" != */./* &&
+               "/$1/" != */../* && "/$1/" != */.git/* ]]
+          }
+          # A declaration roster only. No package resolution, file bodies,
+          # advisory lookup, compiler execution, or coverage is inferred.
+          classify() {
+            local relative=$1
+            path_ok "$relative" || return 78
+            case "$relative" in
+              .github/workflows/actions.lock) role=workflow-dependency-lock ;;
+              .github/workflows/*)
+                [[ "$relative" =~ ^[.]github/workflows/[A-Za-z0-9_.-]+[.]ya?ml$ ]] || return 78
+                role=workflow-declarations ;;
+              .github/dependabot.yml) role=updater-config ;;
+              .github/requirements/*) return 78 ;;
+              CMakeLists.txt|*/CMakeLists.txt|*.cmake|CMakePresets.json|*/CMakePresets.json)
+                role=native-build-input ;;
+              cmake/*|*_CMakeLists.txt|CMakeUserPresets.json|*/CMakeUserPresets.json) return 78 ;;
+              apps/android/app/build.gradle.kts|apps/android/build.gradle.kts|\
+              apps/android/settings.gradle.kts|apps/android/gradle.properties|\
+              apps/android/gradle/wrapper/gradle-wrapper.properties|apps/android/gradle/libs.versions.toml)
+                role=gradle-declaration ;;
+              apps/android/gradlew|apps/android/gradlew.bat)
+                role=gradle-wrapper-launcher-evidence ;;
+              apps/android/gradle/wrapper/gradle-wrapper.jar)
+                role=gradle-wrapper-binary-metadata-only ;;
+              apps/android/gradle.lockfile|apps/android/app/gradle.lockfile)
+                role=gradle-lock-evidence ;;
+              apps/android/gradle/verification-metadata.xml)
+                role=gradle-artifact-verification-evidence ;;
+              apps/android/gradle/*|*.gradle|*.gradle.kts|*/gradle.properties|*/gradle.lockfile|\
+              */verification-metadata.xml|*/gradlew|*/gradlew.bat|*/gradle-wrapper.jar|\
+              */gradle-wrapper.properties|*/libs.versions.toml) return 78 ;;
+              *.csproj) role=dotnet-project-declaration ;;
+              Directory.Build.props|*/Directory.Build.props|Directory.Build.targets|*/Directory.Build.targets|\
+              Directory.Packages.props|*/Directory.Packages.props|*.sln|*.slnx)
+                role=dotnet-build-declaration ;;
+              tools/ci/managed_pdb_neutral/NuGet.Config|tools/ci/managed_pdb_neutral/global.json)
+                role=dotnet-neutral-config ;;
+              apps/windows/FlitzSound.App/packages.lock.json)
+                role=nuget-lock-evidence ;;
+              *.fsproj|*.vbproj|*.vcxproj|*.props|*.targets|NuGet.Config|*/NuGet.Config|\
+              nuget.config|*/nuget.config|global.json|*/global.json|packages.lock.json|\
+              */packages.lock.json|packages.config|*/packages.config) return 78 ;;
+              apps/android/app/src/*/AndroidManifest.xml|apps/windows/*/Package.appxmanifest)
+                role=platform-package-manifest ;;
+              *AndroidManifest.xml|*.appxmanifest) return 78 ;;
+              bench/competitor-pins.draft.json|bench/tool-pins.draft.json)
+                role=benchmark-draft-pin-evidence-not-active ;;
+              bench/*-pins*.json) return 78 ;;
+              tools/release/source_release_policy.json)
+                role=source-rights-policy-evidence-not-dependency-closure ;;
+              tools/*-lock.json|tools/*sdk*.json|RELEASE-DEPENDENCIES.md|*/RELEASE-DEPENDENCIES.md|\
+              pyproject.toml|*/pyproject.toml|requirements*.in|*/requirements*.in|\
+              requirements*.txt|*/requirements*.txt|package.json|*/package.json|\
+              package-lock.json|*/package-lock.json|Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock)
+                return 78 ;;
+              *) role=outside-declaration-roster ;;
+            esac
+          }
+          expect_role() {
+            classify "$1" && test "$role" = "$2"
+          }
+          # Invented finite pure controls run before Git contact.
+          oid_ok 1111111111111111111111111111111111111111
+          if oid_ok 0000000000000000000000000000000000000000 ||
+             oid_ok 1111111111111111111111111111111111111111111111111111111111111111; then exit 78; fi
+          count_ok 1048576 1048576
+          count_ok 4096 4096
+          count_ok 256 256
+          if count_ok 1048577 1048576 || count_ok 4097 4096 ||
+             count_ok 257 256 || count_ok 01 256; then exit 78; fi
+          account_entry_bytes 0 2 4
+          account_entry_bytes 2 2 4
+          exact_extent_end "" 4 4
+          # An early failed NUL read can leave an empty value. That does not
+          # prove the complete prior extent was consumed.
+          if account_entry_bytes 3 2 4 || account_entry_bytes 0 0 4 ||
+             account_entry_bytes 0 2 1048577 || exact_extent_end "" 2 4 ||
+             exact_extent_end fragment 4 4 || exact_extent_end "" 5 4; then exit 78; fi
+          expect_role .github/workflows/example.yml workflow-declarations
+          expect_role .github/workflows/actions.lock workflow-dependency-lock
+          expect_role .github/dependabot.yml updater-config
+          expect_role tests/deep/fixture/CMakeLists.txt native-build-input
+          expect_role research/nested/fixture.cmake native-build-input
+          expect_role apps/android/app/build.gradle.kts gradle-declaration
+          expect_role apps/android/gradle/wrapper/gradle-wrapper.properties gradle-declaration
+          expect_role apps/android/gradlew gradle-wrapper-launcher-evidence
+          expect_role apps/android/gradlew.bat gradle-wrapper-launcher-evidence
+          expect_role apps/android/gradle/wrapper/gradle-wrapper.jar gradle-wrapper-binary-metadata-only
+          expect_role apps/android/app/gradle.lockfile gradle-lock-evidence
+          expect_role apps/android/gradle/verification-metadata.xml gradle-artifact-verification-evidence
+          expect_role apps/windows/FlitzSound.App/FlitzSound.App.csproj dotnet-project-declaration
+          expect_role apps/windows/Directory.Build.props dotnet-build-declaration
+          expect_role tools/ci/managed_pdb_neutral/NuGet.Config dotnet-neutral-config
+          expect_role apps/windows/FlitzSound.App/packages.lock.json nuget-lock-evidence
+          expect_role apps/android/app/src/main/AndroidManifest.xml platform-package-manifest
+          expect_role apps/windows/FlitzSound.App/Package.appxmanifest platform-package-manifest
+          expect_role bench/tool-pins.draft.json benchmark-draft-pin-evidence-not-active
+          expect_role tools/release/source_release_policy.json source-rights-policy-evidence-not-dependency-closure
+          expect_role src/ordinary.cpp outside-declaration-roster
+          for refused in .github/workflows/deep/unreviewed.yml .github/requirements/unknown.txt tools/unknown-sdk-lock.json \
+              cmake/unknown.txt tests/x_CMakeLists.txt tests/../CMakeLists.txt \
+              tests//CMakeLists.txt .git/config apps/android/gradle/extra.jar \
+              apps/android/other/build.gradle.kts apps/android/other/gradle.lockfile apps/windows/other/packages.lock.json \
+              apps/windows/other/NuGet.Config other/AndroidManifest.xml bench/unknown-pins.json \
+              tools/unreviewed/requirements.txt tools/unreviewed/package.json; do
+            if classify "$refused"; then exit 78; fi
+          done
+          oid_ok "$GITHUB_SHA"
+          test "$("$git_bin" rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$("$git_bin" rev-parse --show-object-format=storage)" = "$format"
+          tree=$("$git_bin" rev-parse --verify "HEAD^{tree}")
+          oid_ok "$tree"
+
+          test -d "$RUNNER_TEMP"
+          test ! -L "$RUNNER_TEMP"
+          scratch=$(mktemp -d -- "$RUNNER_TEMP/flitz-dependency-inputs.XXXXXXXX")
+          retire() {
+            local rc=$?
+            trap - EXIT
+            if ! rm -f -- "$scratch/tree" "$scratch/rows" || ! rmdir -- "$scratch"; then
+              printf "%s\n" "HOLD: inventory scratch did not retire." >&2
+              exit 78
+            fi
+            exit "$rc"
+          }
+          trap retire EXIT
+
+          # Complete tracked leaf metadata, bounded before processing any
+          # entry. This is not a recursive working-tree read or a claim that
+          # every other leaf contributes to dependency resolution.
+          if ! "$git_bin" ls-tree -r -l -z --full-tree "$GITHUB_SHA" |
+            /usr/bin/head -c 1048577 > "$scratch/tree"; then
+            printf '%s\n' "HOLD: inventory tree production failed or its capture limit was exceeded." >&2
+            exit 78
+          fi
+          if ! tree_bytes=$(/usr/bin/wc -c < "$scratch/tree") ||
+            ! count_ok "$tree_bytes" 1048576 || ! test "$tree_bytes" -gt 0; then
+            printf '%s\n' "HOLD: inventory tree byte count was unavailable or exceeded 1048576." >&2
+            exit 78
+          fi
+          declare -A seen=()
+          entries=0
+          processed_bytes=0
+          selected=0
+          outside=0
+          declare -A role_counts=()
+          admitted_roles=(workflow-declarations workflow-dependency-lock updater-config native-build-input
+              gradle-declaration gradle-wrapper-launcher-evidence gradle-wrapper-binary-metadata-only
+              gradle-lock-evidence gradle-artifact-verification-evidence dotnet-project-declaration
+              dotnet-build-declaration dotnet-neutral-config nuget-lock-evidence platform-package-manifest
+              benchmark-draft-pin-evidence-not-active source-rights-policy-evidence-not-dependency-closure)
+          for role in "${admitted_roles[@]}"; do role_counts[$role]=0; done
+          : > "$scratch/rows"
+          # Read one NUL-terminated entry at a time; refuse a partial final
+          # entry and cap the number before another metadata row is handled.
+          while IFS= read -r -d "" entry; do
+            entries=$((entries+1))
+            count_ok "$entries" 4096 || exit 78
+            # LC_ALL=C makes the length of this retained ASCII entry bytes;
+            # each successful read consumed exactly one NUL delimiter too.
+            entry_bytes=$((${#entry}+1))
+            if ! account_entry_bytes "$processed_bytes" "$entry_bytes" "$tree_bytes"; then
+              printf '%s\n' "HOLD: inventory read exceeded its original bounded extent." >&2
+              exit 78
+            fi
+            processed_bytes=$((processed_bytes+entry_bytes))
+            [[ "$entry" == *$'\t'* && ${#entry} -le 1024 ]]
+            relative=${entry#*$'\t'}
+            header=${entry%%$'\t'*}
+            read -r mode type oid bytes extra <<< "$header"
+            [[ "$mode" == 100644 || "$mode" == 100755 ]]
+            [[ "$type" == blob && "$bytes" =~ ^(0|[1-9][0-9]{0,8})$ && -z "$extra" ]]
+            oid_ok "$oid"
+            path_ok "$relative"
+            [[ -z "${seen[$relative]:-}" ]]
+            seen[$relative]=1
+            if ! classify "$relative"; then
+              printf '%s\n' "HOLD: unadmitted dependency-input path role." >&2
+              exit 78
+            fi
+            if [[ "$role" == outside-declaration-roster ]]; then
+              outside=$((outside+1))
+              continue
+            fi
+            selected=$((selected+1))
+            count_ok "$selected" 256 || exit 78
+            [[ "$mode" == 100644 || "$mode" == 100755 ]]
+            [[ "$bytes" != 0 ]]
+            [[ -v "role_counts[$role]" ]]
+            if [[ "$role" == workflow-dependency-lock ||
+                  "$role" == gradle-wrapper-binary-metadata-only ]]; then
+              [[ "$mode" == 100644 ]] || exit 78
+            fi
+            if [[ "$relative" == apps/android/gradlew ]]; then
+              [[ "$mode" == 100755 ]] || exit 78
+            elif [[ "$relative" == apps/android/gradlew.bat ]]; then
+              [[ "$mode" == 100644 ]] || exit 78
+            fi
+            role_counts[$role]=$((${role_counts[$role]}+1))
+            printf "%s\t%s\t%s\t%s\t%s\n" "$role" "$relative" "$mode" "$oid" "$bytes" >> "$scratch/rows"
+          done < "$scratch/tree"
+          if ! exact_extent_end "$entry" "$processed_bytes" "$tree_bytes"; then
+            printf '%s\n' "HOLD: inventory read stopped before its exact bounded NUL extent or left a partial row." >&2
+            exit 78
+          fi
+          test "$entries" -ge 2
+          test "$entries" -eq "$((selected+outside))"
+          role_total=0
+          for role in "${admitted_roles[@]}"; do
+            role_total=$((role_total+${role_counts[$role]}))
+          done
+          test "$selected" -eq "$role_total"
+          test "${role_counts[workflow-declarations]}" -gt 0
+          test "${role_counts[workflow-dependency-lock]}" -le 1
+          test "${role_counts[updater-config]}" = 1
+          test "${role_counts[native-build-input]}" -ge 2
+          test "${role_counts[gradle-declaration]}" -ge 5
+          test "${role_counts[gradle-wrapper-binary-metadata-only]}" = 1
+          test "${role_counts[gradle-wrapper-launcher-evidence]}" = 2
+          test "${role_counts[dotnet-project-declaration]}" -ge 6
+          test "${role_counts[dotnet-neutral-config]}" = 2
+          test "${role_counts[platform-package-manifest]}" -ge 2
+          test "${role_counts[benchmark-draft-pin-evidence-not-active]}" = 2
+          test "${role_counts[source-rights-policy-evidence-not-dependency-closure]}" = 1
+          for required in .github/dependabot.yml .github/workflows/flitz-dependency-inventory.yml \
+              CMakeLists.txt apps/android/app/src/main/cpp/CMakeLists.txt \
+              apps/android/app/build.gradle.kts apps/android/build.gradle.kts \
+              apps/android/settings.gradle.kts apps/android/gradle.properties \
+              apps/android/gradle/wrapper/gradle-wrapper.properties apps/android/gradle/wrapper/gradle-wrapper.jar \
+              apps/android/gradlew apps/android/gradlew.bat \
+              apps/windows/FlitzSound.App/FlitzSound.App.csproj apps/windows/FlitzSound.App.Tests/FlitzSound.App.Tests.csproj \
+              apps/windows/FlitzSound.NativeMetadata.Tests/FlitzSound.NativeMetadata.Tests.csproj tools/ci/managed_pdb_neutral/alpha/FlitzPdbAlpha.csproj \
+              tools/ci/managed_pdb_neutral/analyzer/FlitzPdbNeutral.csproj tools/ci/managed_pdb_neutral/beta/FlitzPdbBeta.csproj \
+              tools/ci/managed_pdb_neutral/NuGet.Config tools/ci/managed_pdb_neutral/global.json \
+              apps/android/app/src/main/AndroidManifest.xml apps/windows/FlitzSound.App/Package.appxmanifest \
+              bench/competitor-pins.draft.json bench/tool-pins.draft.json \
+              tools/release/source_release_policy.json; do
+            test "${seen[$required]:-0}" = 1
+          done
+          rows_bytes=$(/usr/bin/wc -c < "$scratch/rows")
+          count_ok "$rows_bytes" 262144
+          test "$rows_bytes" -gt 0
+          sort -o "$scratch/rows" "$scratch/rows"
+          roster=$(sha256sum < "$scratch/rows")
+          roster=${roster%% *}
+          [[ "$roster" =~ ^[0-9a-f]{64}$ ]]
+          test "$("$git_bin" rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$("$git_bin" rev-parse --show-object-format=storage)" = "$format"
+          test "$("$git_bin" rev-parse --verify "HEAD^{tree}")" = "$tree"
+          printf "%s\n" "schema=flitz-tracked-dependency-inputs-v2 result=INVENTORY_ONLY advisories=NOT_QUERIED coverage=UNASSESSED"
+          printf "repo=%s repository_id=%s owner_id=%s commit_git_oid=%s tree_git_oid=%s object_format=%s roster_sha256=%s tracked_leaves=%s selected=%s outside_declaration_roster=%s\n" \
+            "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY_ID" "$GITHUB_REPOSITORY_OWNER_ID" \
+            "$GITHUB_SHA" "$tree" "$format" "$roster" "$entries" "$selected" "$outside"
+          for role in "${admitted_roles[@]}"; do
+            printf "role=%s tracked=%s\n" "$role" "${role_counts[$role]}"
+          done
