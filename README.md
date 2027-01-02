@@ -101,4 +101,9 @@ bit-exactly before writing output.
 
 ## License
 
-AGPL-3.0-or-later, like the other Flitz projects. See [LICENSE](LICENSE).
+The repository retains the GNU Affero General Public License, version 3
+([LICENSE](LICENSE)); applicable per-file AGPL-3.0-or-later notices and
+all other existing grants remain in effect. See the [licensing and
+provenance index](LICENSING.md) for the limited parallel grant on specific
+original development-study source and the separate third-party and
+release-rights boundaries.

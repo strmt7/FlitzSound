@@ -16,7 +16,11 @@ The project's existing public grants remain in effect. A parallel licensing
 arrangement must identify the original expression and actual rights holder,
 preserve third-party terms and prior grants, and avoid treating repository
 control, commit authorship or a signature as proof of exclusive copyright
-ownership. See the [provenance and release rights gate](docs/LICENSING_PROVENANCE.md).
+ownership. See the [provenance and release rights gate](docs/LICENSING_PROVENANCE.md),
+including the path-introduction metadata for native production source and
+the earlier Windows and Android application-source baseline. These records
+are provenance evidence, not a new grant, a complete source-origin review,
+or commercial distribution clearance.
 
 ### Original portable-PDB development study (parallel grant)
 
