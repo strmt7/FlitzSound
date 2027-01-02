@@ -770,6 +770,137 @@ class LibraryLogicTest {
         assertNull(LibraryLogic.renamePlaylist(playlists, 0, "   "))
     }
     @Test
+    fun duplicatePlaylistBoundsTheCompleteWireAndTotalOccurrences() {
+        val target = Playlist("A", listOf("id"))
+        val tooMany = List(100_000) { "id" }
+        val full = listOf(Playlist("One", tooMany), Playlist("Two", tooMany))
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(full, full[0]))
+        assertEquals(2, full.size)
+        assertTrue(full[0].trackIds === tooMany && full[1].trackIds === tooMany)
+
+        // The entire canonical v1 value including headers, names and
+        // length-prefixes is exactly 4 Mi UTF-16 characters here.
+        val chunk = "x".repeat(32_768)
+        val exactIds = List(63) { chunk } + "x".repeat(32_372)
+        val exact = listOf(Playlist("A", exactIds))
+        val admitted = requireNotNull(LibraryLogic.duplicatePlaylistByIdentity(exact, exact[0]))
+        assertEquals(4 * 1024 * 1024, LibraryLogic.encodePlaylists(admitted.first).length)
+        assertEquals(exactIds, admitted.second.trackIds)
+        assertTrue(admitted.first[0] === exact[0] && admitted.second.trackIds !== exactIds)
+        val overflow = listOf(Playlist("A", List(63) { chunk } + "x".repeat(32_373)))
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(overflow, overflow[0]))
+        assertNull(LibraryLogic.duplicatePlaylist(listOf(Playlist("n".repeat(32_768), listOf("x"))), 0))
+        assertNull(LibraryLogic.duplicatePlaylist(listOf(Playlist("A", listOf("x".repeat(32_769)))), 0))
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(listOf(target), target.copy()))
+        assertEquals(listOf("id"), target.trackIds)
+    }
+
+    @Test
+    fun duplicatePlaylistRefusesCountAndIdentityDriftBeforeReturningACopy() {
+        val badIds = object : AbstractList<String>() {
+            override val size: Int get() = 1
+            override fun get(index: Int): String = "x"
+            override fun iterator(): Iterator<String> = listOf("x", "y").iterator()
+        }
+        val badRow = Playlist("Bad", badIds)
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(listOf(badRow), badRow))
+        val original = Playlist("Same", listOf("x"))
+        val replacement = original.copy()
+        var reads = 0
+        val replaced = object : AbstractList<Playlist>() {
+            override val size: Int get() = 1
+            override fun get(index: Int): Playlist =
+                if (reads++ == 0) original else replacement
+        }
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(replaced, original))
+        assertTrue(original !== replacement)
+        assertEquals(listOf("x"), original.trackIds)
+        val noRead = object : AbstractList<Playlist>() {
+            override val size: Int get() = 10_000
+            override fun get(index: Int): Playlist = error("full row set should not be read")
+        }
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(noRead, original))
+    }
+
+    @Test
+    fun duplicatePlaylistCopiesAfterOriginalWithUnusedName() {
+        val playlists = listOf(
+            Playlist("Road", listOf("a", "b")),
+            Playlist("Road (copy)", listOf("c")),
+            Playlist("", emptyList()),
+        )
+        val updated = LibraryLogic.duplicatePlaylist(playlists, 0)!!
+        // Inserted after the original; "(copy)" was taken, so
+        // the first unused name is "(copy 2)". Input untouched.
+        assertEquals(4, updated.size)
+        assertEquals(Playlist("Road (copy 2)", listOf("a", "b")), updated[1])
+        assertEquals(playlists[1], updated[2])
+        assertEquals(3, playlists.size)
+        // Blank names copy under a readable base name.
+        assertEquals(
+            "Playlist (copy)",
+            LibraryLogic.duplicatePlaylist(playlists, 2)!![3].name,
+        )
+        // Bad indices fail closed, never a partial copy.
+        assertNull(LibraryLogic.duplicatePlaylist(playlists, -1))
+        assertNull(LibraryLogic.duplicatePlaylist(playlists, 3))
+        assertNull(LibraryLogic.duplicatePlaylist(emptyList(), 0))
+    }
+
+
+    @Test
+    fun duplicatePlaylistRespectsIdentityCopyAndPersistedCaps() {
+        val ids = mutableListOf("known", "unresolved", "known")
+        val first = Playlist("Same", ids)
+        val second = Playlist("Same", ids)
+        val other = Playlist("Same (copy)", emptyList())
+        val playlists = listOf(first, second, other)
+        assertEquals(first, second)
+        assertTrue(first !== second)
+        val (updated, copy) =
+            LibraryLogic.duplicatePlaylistByIdentity(playlists, second)!!
+        assertEquals(4, updated.size)
+        assertTrue(updated[0] === first)
+        assertTrue(updated[1] === second)
+        assertTrue(updated[2] === copy)
+        assertTrue(updated[3] === other)
+        assertEquals("Same (copy 2)", copy.name)
+        assertEquals(ids, copy.trackIds)
+        assertTrue(copy.trackIds !== ids)
+        assertEquals(3, playlists.size)
+        ids[1] = "changed"
+        assertEquals("unresolved", copy.trackIds[1])
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(
+            playlists, second.copy(),
+        ))
+        assertNull(LibraryLogic.duplicatePlaylistByIdentity(
+            listOf(second, second), second,
+        ))
+        val atLimit = List(10_000) { Playlist("Row $it", emptyList()) }
+        assertNull(LibraryLogic.duplicatePlaylist(atLimit, 0))
+        assertEquals(10_000, atLimit.size)
+        val below = List(9_999) { Playlist("Row $it", emptyList()) }
+        val grown = LibraryLogic.duplicatePlaylist(below, 0)!!
+        assertEquals(10_000, grown.size)
+        assertEquals(grown, LibraryLogic.decodePlaylists(
+            LibraryLogic.encodePlaylists(grown),
+        ))
+        val tooManyTracks = Playlist("Oversize", List(100_001) { "id" })
+        assertNull(LibraryLogic.duplicatePlaylist(
+            listOf(tooManyTracks), 0,
+        ))
+        assertNull(LibraryLogic.duplicatePlaylist(
+            listOf(first, tooManyTracks), 0,
+        ))
+        val maxTracks = Playlist("At limit", List(100_000) { "id" })
+        val maxCopy = LibraryLogic.duplicatePlaylist(listOf(maxTracks), 0)!!
+        assertEquals(100_000, maxCopy[1].trackIds.size)
+        assertEquals(maxCopy, LibraryLogic.decodePlaylists(
+            LibraryLogic.encodePlaylists(maxCopy),
+        ))
+    }
+
+    @Test
     fun folderGrantSelectionSkipsFileGrantsAndPrefersLatestFolder() {
         val file = FolderGrantLogic.Grant("content://doc/file.fls", false, true)
         val oldTree = FolderGrantLogic.Grant("content://tree/old", true, true)

@@ -710,6 +710,159 @@ object LibraryLogic {
         return PlaylistTrackMoveResult(updated, updated[index], moved)
     }
 
+    // The full v1 string is one preference value. Keep the same bounded
+    // occurrence and UTF-16 wire budget used by the planned complete save
+    // sequence, before duplication can amplify any existing stored data.
+    private const val MAX_DUPLICATE_TOTAL_TRACKS = 200_000
+    private const val MAX_DUPLICATE_FIELD_CHARS = 32_768
+    private const val MAX_DUPLICATE_SERIALIZED_CHARS = 4 * 1024 * 1024
+
+    private data class DuplicateExtent(val tracks: Int, val chars: Long)
+
+    private fun duplicateDigits(value: Int): Int {
+        var rest = value
+        var digits = 1
+        while (rest >= 10) {
+            rest /= 10
+            digits++
+        }
+        return digits
+    }
+
+    private fun duplicateFieldCost(length: Int): Long? =
+        if (length in 0..MAX_DUPLICATE_FIELD_CHARS) duplicateDigits(length).toLong() + 1L + length
+        else null
+
+    private fun duplicateExtent(playlists: List<Playlist>): DuplicateExtent? {
+        val rowCount = playlists.size
+        if (rowCount !in 0..MAX_PLAYLISTS) return null
+        var chars = duplicateFieldCost(duplicateDigits(rowCount)) ?: return null
+        var tracks = 0
+        var seenRows = 0
+        fun admit(length: Int): Boolean {
+            val cost = duplicateFieldCost(length) ?: return false
+            if (cost > MAX_DUPLICATE_SERIALIZED_CHARS.toLong() - chars) return false
+            chars += cost
+            return true
+        }
+        for (row in playlists) {
+            if (seenRows >= rowCount) return null
+            seenRows++
+            val count = row.trackIds.size
+            if (count !in 0..MAX_TRACKS || count > MAX_DUPLICATE_TOTAL_TRACKS - tracks) return null
+            tracks += count
+            if (!admit(row.name.length) || !admit(duplicateDigits(count))) return null
+            var seen = 0
+            for (id in row.trackIds) {
+                if (seen >= count || !admit(id.length)) return null
+                seen++
+            }
+            if (seen != count || row.trackIds.size != count) return null
+        }
+        if (seenRows != rowCount || playlists.size != rowCount) return null
+        return DuplicateExtent(tracks, chars)
+    }
+
+    /**
+     * Returns [playlists] plus a copy of the playlist at
+     * [playlistIndex], inserted immediately after it, or null
+     * when the index names nothing or its complete candidate would
+     * exceed the row, occurrence, field or v1 wire limits. All data
+     * is admitted before any duplicate ID or row list copy. The copy
+     * is named "<name> (copy)",
+     * then "<name> (copy 2)" and so on, first unused name, so
+     * it stays distinguishable from the original for the
+     * rename/reorder guards; a blank name copies as
+     * "Playlist (copy)". Track ids are copied in order and
+     * the input list is not mutated. No format change.
+     */
+    fun duplicatePlaylist(
+        playlists: List<Playlist>,
+        playlistIndex: Int,
+    ): List<Playlist>? {
+        val rowCount = playlists.size
+        if (rowCount !in 1 until MAX_PLAYLISTS || playlistIndex !in 0 until rowCount) return null
+        val target = playlists.getOrNull(playlistIndex) ?: return null
+        val extent = duplicateExtent(playlists) ?: return null
+        val targetCount = target.trackIds.size
+        if (targetCount !in 0..MAX_TRACKS || targetCount > MAX_DUPLICATE_TOTAL_TRACKS - extent.tracks ||
+            playlists.size != rowCount || playlists.getOrNull(playlistIndex) !== target
+        ) return null
+
+        // Collect only bounded name references after the admitted original
+        // extent, then price the new name and complete duplicate v1 wire.
+        val names = hashSetOf<String>()
+        var seenRows = 0
+        for (row in playlists) {
+            if (seenRows >= rowCount) return null
+            names.add(row.name)
+            seenRows++
+        }
+        if (seenRows != rowCount || playlists.size != rowCount) return null
+        val base = target.name.ifBlank { "Playlist" }
+        var copyName = "$base (copy)"
+        var suffix = 2
+        while (copyName in names) {
+            copyName = "$base (copy $suffix)"
+            suffix++
+        }
+        val oldCount = duplicateFieldCost(duplicateDigits(rowCount)) ?: return null
+        val newCount = duplicateFieldCost(duplicateDigits(rowCount + 1)) ?: return null
+        var chars = extent.chars - oldCount + newCount
+        if (chars > MAX_DUPLICATE_SERIALIZED_CHARS) return null
+        fun admit(length: Int): Boolean {
+            val cost = duplicateFieldCost(length) ?: return false
+            if (cost > MAX_DUPLICATE_SERIALIZED_CHARS.toLong() - chars) return false
+            chars += cost
+            return true
+        }
+        if (!admit(copyName.length) || !admit(duplicateDigits(targetCount))) return null
+        var seenIds = 0
+        for (id in target.trackIds) {
+            if (seenIds >= targetCount || !admit(id.length)) return null
+            seenIds++
+        }
+        if (seenIds != targetCount || target.trackIds.size != targetCount ||
+            playlists.size != rowCount || playlists.getOrNull(playlistIndex) !== target ||
+            duplicateExtent(playlists) != extent
+        ) return null
+
+        // Only now allocate the duplicate ID list and complete row list.
+        val ids = ArrayList<String>(targetCount)
+        for (id in target.trackIds) {
+            if (ids.size >= targetCount) return null
+            ids.add(id)
+        }
+        if (ids.size != targetCount || target.trackIds.size != targetCount || ids != target.trackIds) return null
+        val copy = Playlist(copyName, ids)
+        val updated = ArrayList<Playlist>(rowCount + 1)
+        var index = 0
+        for (row in playlists) {
+            if (index >= rowCount || (index == playlistIndex && row !== target)) return null
+            updated.add(row)
+            if (index == playlistIndex) updated.add(copy)
+            index++
+        }
+        if (index != rowCount || playlists.size != rowCount ||
+            duplicateExtent(updated) != DuplicateExtent(extent.tracks + targetCount, chars)
+        ) return null
+        return updated
+    }
+
+
+    /** Copy one exact live rendered row; the returned copy is the inserted reference. */
+    fun duplicatePlaylistByIdentity(
+        playlists: List<Playlist>,
+        row: Playlist,
+    ): Pair<List<Playlist>, Playlist>? {
+        if (playlists.size !in 1 until MAX_PLAYLISTS) return null
+        val index = uniquePlaylistIndex(playlists, row) ?: return null
+        if (playlists.getOrNull(index) !== row) return null
+        val updated = duplicatePlaylist(playlists, index) ?: return null
+        if (updated.getOrNull(index) !== row) return null
+        return updated to updated[index + 1]
+    }
+
     // Playlist persistence: length-prefixed fields in one string,
     // so names/URIs containing any separator survive round-trip.
     // Format per playlist: name, count, then that many track ids;

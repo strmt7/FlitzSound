@@ -566,6 +566,34 @@ fun NowPlayingScreen(
     }
 
 
+
+    fun duplicatePlaylist(row: Playlist) {
+        if (tab != LibraryTab.PLAYLISTS || openGroup != null ||
+            renameTarget != null || reorderTarget != null
+        ) {
+            folderStatus = "Close the playlist editor before duplicating."
+            return
+        }
+        val result = LibraryLogic.duplicatePlaylistByIdentity(playlists, row)
+        if (result == null) {
+            folderStatus = "Playlist row is stale, ambiguous, or at the saved-list limit."
+            return
+        }
+        val (updated, copy) = result
+        val queued = try {
+            updatePlaylists(updated)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+        val live = LibraryLogic.uniquePlaylistIndex(playlists, copy) != null
+        folderStatus = when {
+            !live -> "Playlist duplication not confirmed."
+            queued -> "Duplicated \"${row.name}\" as \"${copy.name}\" (save queued)."
+            else -> "Playlist duplicated in this session; saving failed."
+        }
+    }
+
     fun movePlaylistTrackBy(row: Playlist, trackIndex: Int, delta: Int) {
         if (reorderTarget !== row) {
             folderStatus = "Playlist row changed; choose the track again."
@@ -2174,6 +2202,23 @@ fun NowPlayingScreen(
                                 },
                             ) {
                                 Text(text = "Order")
+                            }
+                        }
+
+                        // Separate secondary actions from the compact move/order row.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = { duplicatePlaylist(playlist) },
+                                enabled = moveIndex != null &&
+                                    renameTarget == null && reorderTarget == null,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Duplicate playlist ${playlist.name}"
+                                },
+                            ) {
+                                Text(text = "Duplicate")
                             }
                         }
                         if (expandedPlaylist == playlist) {
